@@ -1,0 +1,178 @@
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import hash_password
+from app.models.auth import (
+    SystemConfig,
+    UnifiedDepartment,
+    UnifiedPermission,
+    UnifiedRole,
+    UnifiedRolePermission,
+    UnifiedUser,
+    UnifiedUserRole,
+)
+
+
+LEGACY_PERMISSION_CODE_MAPPING = {
+    "auth:dashboard": "dashboard:view",
+}
+
+
+def seed_initial_data(db: Session) -> None:
+    settings = get_settings()
+
+    department = db.query(UnifiedDepartment).filter(UnifiedDepartment.code == "ROOT").first()
+    if department is None:
+        department = UnifiedDepartment(
+            code="ROOT",
+            name="总部",
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(department)
+        db.flush()
+
+    role = db.query(UnifiedRole).filter(UnifiedRole.code == settings.default_role_code).first()
+    if role is None:
+        role = UnifiedRole(
+            code=settings.default_role_code,
+            name=settings.default_role_name,
+            data_scope="ALL",
+            status="ACTIVE",
+            is_system=True,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(role)
+        db.flush()
+
+    permissions = [
+        ("dashboard:view", "数据看板", "MENU", "/dashboard", "Dashboard", None),
+        ("crm:lead", "线索列表", "MENU", "/crm/leads", "LeadList", None),
+        ("auth:user", "用户管理", "MENU", "/auth/users", "Users", None),
+        ("auth:user:create", "新增用户", "BUTTON", None, None, None),
+        ("auth:user:update", "编辑用户", "BUTTON", None, None, None),
+        ("auth:user:export", "导出用户", "BUTTON", None, None, None),
+        ("auth:user:reset-password", "重置密码", "BUTTON", None, None, None),
+        ("auth:role", "角色管理", "MENU", "/auth/roles", "Roles", None),
+        ("auth:role:create", "新增角色", "BUTTON", None, None, None),
+        ("auth:role:update", "编辑角色", "BUTTON", None, None, None),
+        ("auth:role:assign-permissions", "分配权限", "BUTTON", None, None, None),
+        ("auth:role:data-scope", "数据权限", "BUTTON", None, None, None),
+        ("auth:permission", "权限管理", "MENU", "/auth/permissions", "Permissions", None),
+        ("auth:department", "部门管理", "MENU", "/auth/departments", "Departments", None),
+        ("auth:post", "岗位管理", "MENU", "/auth/posts", "Posts", None),
+    ]
+
+    for legacy_code, target_code in LEGACY_PERMISSION_CODE_MAPPING.items():
+        legacy_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == legacy_code).first()
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+
+        if legacy_permission is None:
+            continue
+
+        if target_permission is None:
+            legacy_permission.code = target_code
+            legacy_permission.updated_by = 1
+            db.add(legacy_permission)
+            continue
+
+        existing_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == legacy_permission.id)
+            .all()
+        }
+        target_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == target_permission.id)
+            .all()
+        }
+        for role_id in existing_role_ids - target_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
+        db.query(UnifiedRolePermission).filter(
+            UnifiedRolePermission.permission_id == legacy_permission.id
+        ).delete(synchronize_session=False)
+        db.delete(legacy_permission)
+        db.flush()
+
+    for code, name, permission_type, path, route_name, parent_id in permissions:
+        permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == code).first()
+        if permission is None:
+            permission = UnifiedPermission(
+                code=code,
+                name=name,
+                type=permission_type,
+                path=path,
+                route_name=route_name,
+                parent_id=parent_id,
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+            db.add(permission)
+        else:
+            permission.name = name
+            permission.type = permission_type
+            permission.path = path
+            permission.route_name = route_name
+            permission.parent_id = parent_id
+            permission.status = "ACTIVE"
+            permission.updated_by = 1
+            db.add(permission)
+
+    db.flush()
+
+    existing_permission_ids = {
+        item.permission_id
+        for item in db.query(UnifiedRolePermission).filter(UnifiedRolePermission.role_id == role.id).all()
+    }
+    permission_rows = db.query(UnifiedPermission).filter(UnifiedPermission.is_deleted.is_(False)).all()
+    for permission in permission_rows:
+        if permission.id not in existing_permission_ids:
+            db.add(UnifiedRolePermission(role_id=role.id, permission_id=permission.id, created_by=1))
+
+    admin_user = db.query(UnifiedUser).filter(UnifiedUser.username == settings.admin_init_username).first()
+    if admin_user is None:
+        initial_password = settings.admin_init_password
+        if initial_password == "CHANGE_ME":
+            initial_password = "Admin@123456"
+
+        admin_user = UnifiedUser(
+            username=settings.admin_init_username,
+            password_hash=hash_password(initial_password),
+            real_name=settings.admin_init_real_name,
+            department_id=department.id,
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(admin_user)
+        db.flush()
+
+    admin_user.real_name = settings.admin_init_real_name
+    admin_user.department_id = department.id
+    admin_user.status = "ACTIVE"
+    admin_user.updated_by = 1
+    db.add(admin_user)
+
+    if db.query(UnifiedUserRole).filter(UnifiedUserRole.user_id == admin_user.id, UnifiedUserRole.role_id == role.id).first() is None:
+        db.add(UnifiedUserRole(user_id=admin_user.id, role_id=role.id, created_by=1))
+
+    if db.query(SystemConfig).filter(SystemConfig.config_key == "system.default_password_expire_days").first() is None:
+        db.add(
+            SystemConfig(
+                config_key="system.default_password_expire_days",
+                config_value="90",
+                config_name="默认密码过期天数",
+                status="ACTIVE",
+                is_encrypted=False,
+                created_by=1,
+                updated_by=1,
+            )
+        )
+
+    db.commit()

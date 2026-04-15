@@ -1,0 +1,198 @@
+import { Link, useLocation } from "react-router-dom";
+import { navigationSections, type NavigationItem } from "../adminNavigation";
+import "./index.css";
+
+type AdminSidebarProps = {
+  expandedMenus: Record<string, boolean>;
+  isSidebarCollapsed: boolean;
+  isMobileSidebarOpen: boolean;
+  onToggleMenu: (sectionTitle: string, itemLabel: string) => void;
+  onToggleSidebar: () => void;
+  onNavigate: () => void;
+};
+
+function hasActiveChild(item: NavigationItem, pathname: string) {
+  return Boolean(item.children?.some((child) => child.path === pathname));
+}
+
+function findChildrenTooltip(item: NavigationItem) {
+  return item.children
+    ?.filter((child) => child.label)
+    .map((child) => child.label)
+    .join(" / ");
+}
+
+function AdminSidebar({
+  expandedMenus,
+  isSidebarCollapsed,
+  isMobileSidebarOpen,
+  onToggleMenu,
+  onToggleSidebar,
+  onNavigate,
+}: AdminSidebarProps) {
+  const { pathname } = useLocation();
+
+  return (
+    <aside
+      className={`prototype-sidebar ${isMobileSidebarOpen ? "mobile-open" : ""}`}
+    >
+      <div className="prototype-sidebar-header">
+        <div>
+          <h4>
+            <i className="bi bi-mortarboard-fill" /> 瀚联教育
+          </h4>
+          <p>培训学校管理系统 v2.0</p>
+        </div>
+        <button
+          type="button"
+          className="prototype-sidebar-toggle"
+          onClick={onToggleSidebar}
+          aria-label={isSidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
+        >
+          <i
+            className={`bi ${isSidebarCollapsed ? "bi-layout-sidebar-inset" : "bi-layout-sidebar"}`}
+          />
+        </button>
+      </div>
+
+      <div className="prototype-sidebar-scroll">
+        {navigationSections.map((section) => (
+          <nav key={section.title} className="prototype-nav-section">
+            <div className="prototype-nav-section-title">{section.title}</div>
+            {section.items.map((item) => {
+              const menuKey = `${section.title}-${item.label}`;
+              const isExpanded = expandedMenus[menuKey];
+              const isActive =
+                item.path === pathname || hasActiveChild(item, pathname);
+              const tooltip = isSidebarCollapsed ? item.label : undefined;
+              const childrenTooltip = isSidebarCollapsed
+                ? findChildrenTooltip(item)
+                : undefined;
+
+              if (item.children) {
+                return (
+                  <div
+                    key={menuKey}
+                    className="prototype-nav-group"
+                    data-tooltip={tooltip}
+                    data-children-tooltip={childrenTooltip}
+                  >
+                    <button
+                      type="button"
+                      className={`prototype-nav-item has-submenu ${isExpanded ? "expanded" : ""} ${isActive ? "active" : ""}`}
+                      onClick={() => onToggleMenu(section.title, item.label)}
+                      aria-expanded={isExpanded}
+                      title={tooltip}
+                    >
+                      <span className="prototype-nav-item-main">
+                        {item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                        <span className="prototype-nav-item-label">
+                          {item.label}
+                        </span>
+                      </span>
+                      {item.badge ? (
+                        <span className="prototype-badge">{item.badge}</span>
+                      ) : null}
+                    </button>
+                    <div
+                      className={`prototype-submenu ${isExpanded ? "open" : ""}`}
+                    >
+                      {item.children.map((child) => {
+                        const childActive = child.path === pathname;
+                        const childClassName = `prototype-nav-item prototype-submenu-item ${childActive ? "active" : ""} ${child.disabled ? "disabled" : ""}`;
+
+                        if (child.disabled || !child.path) {
+                          return (
+                            <button
+                              key={`${menuKey}-${child.label}`}
+                              type="button"
+                              className={childClassName}
+                            >
+                              <span className="prototype-submenu-dot" />
+                              <span className="prototype-nav-item-label">
+                                {child.label}
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <Link
+                            key={`${menuKey}-${child.label}`}
+                            to={child.path}
+                            className={childClassName}
+                            onClick={onNavigate}
+                          >
+                            <span className="prototype-submenu-dot" />
+                            <span className="prototype-nav-item-label">
+                              {child.label}
+                            </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              }
+
+              const itemClassName = `prototype-nav-item ${isActive ? "active" : ""} ${item.disabled ? "disabled" : ""}`;
+
+              if (item.disabled || !item.path) {
+                return (
+                  <div
+                    key={menuKey}
+                    className="prototype-nav-group"
+                    data-tooltip={tooltip}
+                  >
+                    <button
+                      type="button"
+                      className={itemClassName}
+                      title={tooltip}
+                    >
+                      <span className="prototype-nav-item-main">
+                        {item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                        <span className="prototype-nav-item-label">
+                          {item.label}
+                        </span>
+                      </span>
+                      {item.badge ? (
+                        <span className="prototype-badge">{item.badge}</span>
+                      ) : null}
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={menuKey}
+                  className="prototype-nav-group"
+                  data-tooltip={tooltip}
+                >
+                  <Link
+                    to={item.path}
+                    className={itemClassName}
+                    onClick={onNavigate}
+                    title={tooltip}
+                  >
+                    <span className="prototype-nav-item-main">
+                      {item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                      <span className="prototype-nav-item-label">
+                        {item.label}
+                      </span>
+                    </span>
+                    {item.badge ? (
+                      <span className="prototype-badge">{item.badge}</span>
+                    ) : null}
+                  </Link>
+                </div>
+              );
+            })}
+          </nav>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+export default AdminSidebar;

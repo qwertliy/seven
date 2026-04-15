@@ -1,0 +1,103 @@
+.prototype-tab-nav {
+  display: flex;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.prototype-tab-item {
+  padding: 14px 24px;
+  color: #666;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.prototype-tab-item.active {
+  background: #eff6ff;
+  color: #4a90e2;
+  font-weight: 600;
+}
+
+.prototype-role-card {
+  margin-bottom: 16px;
+  border-radius: 12px;
+  padding: 20px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.prototype-role-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.prototype-role-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.prototype-role-desc {
+  margin-top: 4px;
+  color: #666;
+  font-size: 13px;
+}
+
+.prototype-role-stats {
+  display: flex;
+  gap: 24px;
+  color: #666;
+  font-size: 13px;
+}
+
+.prototype-permission-section {
+  border-top: 1px solid #f0f0f0;
+  padding-top: 16px;
+}
+
+.prototype-permission-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.prototype-permission-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.prototype-permission-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 6px 12px;
+  color: #666;
+  font-size: 13px;
+}
+
+.prototype-permission-item.checked {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.text-purple {
+  color: #8b5cf6;
+}
+
+@media (max-width: 992px) {
+  .prototype-role-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

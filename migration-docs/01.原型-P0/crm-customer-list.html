@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>客户列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">客户列表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增客户</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">1,256</div>
+                <div class="stat-label">客户总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">856</div>
+                <div class="stat-label">跟进中</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">312</div>
+                <div class="stat-label">已成交</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">88</div>
+                <div class="stat-label">流失客户</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="姓名/电话/微信">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">意向度</div>
+                    <select class="filter-select">
+                        <option>全部</option>
+                        <option>高意向</option>
+                        <option>中意向</option>
+                        <option>低意向</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">客户状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>跟进中</option>
+                        <option>待成交</option>
+                        <option>已成交</option>
+                        <option>已流失</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">客户类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>物业监控室</option>
+                        <option>第三方服务</option>
+                        <option>应届学生</option>
+                        <option>安保人员</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">归属销售</div>
+                    <select class="filter-select">
+                        <option>全部销售</option>
+                        <option>王小明</option>
+                        <option>李丽</option>
+                        <option>张伟</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                    <button class="btn btn-secondary ms-2">重置</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>客户ID</th>
+                        <th>客户姓名</th>
+                        <th>联系电话</th>
+                        <th>微信号</th>
+                        <th>意向证书</th>
+                        <th>意向班型</th>
+                        <th>客户类型</th>
+                        <th>意向度</th>
+                        <th>跟进状态</th>
+                        <th>归属销售</th>
+                        <th>最近跟进</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>C20260329001</td>
+                        <td><a href="crm-customer-detail.html" class="link">张三</a></td>
+                        <td>138****5678</td>
+                        <td>zhangsan_wx</td>
+                        <td>消操、注安</td>
+                        <td>VIP班</td>
+                        <td>物业监控室</td>
+                        <td><span class="status-tag status-danger">高意向</span></td>
+                        <td><span class="status-tag status-success">跟进中</span></td>
+                        <td>王小明</td>
+                        <td>3天前</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>C20260329002</td>
+                        <td><a href="crm-customer-detail.html" class="link">李四</a></td>
+                        <td>139****1234</td>
+                        <td>lisi_wx</td>
+                        <td>一消</td>
+                        <td>强化班</td>
+                        <td>消防工程</td>
+                        <td><span class="status-tag status-warning">中意向</span></td>
+                        <td><span class="status-tag status-info">待成交</span></td>
+                        <td>李丽</td>
+                        <td>1天前</td>
+                        <td>
+                            <button class="btn btn-sm btn-success">成交</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>C20260329003</td>
+                        <td><a href="crm-customer-detail.html" class="link">王五</a></td>
+                        <td>137****9876</td>
+                        <td>-</td>
+                        <td>应急救援员</td>
+                        <td>基础班</td>
+                        <td>安保人员</td>
+                        <td><span class="status-tag status-info">低意向</span></td>
+                        <td><span class="status-tag status-success">跟进中</span></td>
+                        <td>张伟</td>
+                        <td>7天前</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>C20260329004</td>
+                        <td><a href="crm-customer-detail.html" class="link">赵六</a></td>
+                        <td>136****5432</td>
+                        <td>zhaoliu_wx</td>
+                        <td>注安</td>
+                        <td>冲刺班</td>
+                        <td>第三方服务</td>
+                        <td><span class="status-tag status-danger">高意向</span></td>
+                        <td><span class="status-tag status-default">已成交</span></td>
+                        <td>王小明</td>
+                        <td>2026-03-28</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>C20260329005</td>
+                        <td><a href="crm-customer-detail.html" class="link">钱七</a></td>
+                        <td>135****8765</td>
+                        <td>qianqi_wx</td>
+                        <td>消操</td>
+                        <td>VIP班</td>
+                        <td>应届学生</td>
+                        <td><span class="status-tag status-info">低意向</span></td>
+                        <td><span class="status-tag status-danger">已流失</span></td>
+                        <td>王芳</td>
+                        <td>15天前</td>
+                        <td>
+                            <button class="btn btn-sm btn-warning">激活</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 1,256 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                        <option>每页100条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">63</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

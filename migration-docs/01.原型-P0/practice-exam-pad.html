@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实操考试 - 考试界面</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f0f4f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; }
+        .exam-header { background: linear-gradient(135deg, #1e3a5f, #2d5a87); color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+        .exam-header-left { display: flex; align-items: center; gap: 12px; }
+        .exam-header-left .title { font-size: 18px; font-weight: 600; }
+        .exam-timer { font-size: 24px; font-weight: 700; }
+        .exam-progress { font-size: 14px; opacity: 0.8; }
+        .exam-body { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+        .student-info { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+        .student-info .info-item { display: flex; align-items: center; gap: 6px; color: #475569; }
+        .student-info .info-item i { color: #4A90E2; }
+        .question-card { background: #fff; border-radius: 12px; padding: 24px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .question-title { font-size: 16px; font-weight: 600; color: #1a1f36; margin-bottom: 16px; }
+        .question-score { display: inline-block; background: #eff6ff; color: #1e40af; font-size: 12px; padding: 2px 8px; border-radius: 4px; margin-left: 8px; font-weight: 500; }
+        .material-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 20px; line-height: 1.8; font-size: 14px; color: #334155; }
+        .material-label { font-size: 13px; font-weight: 600; color: #64748b; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+        .sub-question { margin-bottom: 24px; }
+        .sub-question-title { font-size: 14px; font-weight: 600; color: #1a1f36; margin-bottom: 12px; }
+        .option-item { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 2px solid #e5e7eb; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s; }
+        .option-item:hover { border-color: #4A90E2; background: #f0f7ff; }
+        .option-item.selected { border-color: #4A90E2; background: #eff6ff; }
+        .option-letter { width: 32px; height: 32px; border-radius: 50%; background: #f3f4f6; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: #374151; flex-shrink: 0; }
+        .option-item.selected .option-letter { background: #4A90E2; color: #fff; }
+        .option-text { font-size: 14px; color: #374151; }
+        .textarea-answer { width: 100%; min-height: 120px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; font-size: 14px; resize: vertical; font-family: inherit; }
+        .textarea-answer:focus { outline: none; border-color: #4A90E2; box-shadow: 0 0 0 3px rgba(74,144,226,0.1); }
+        .nav-buttons { display: flex; justify-content: space-between; margin-top: 24px; }
+        .nav-btn { padding: 12px 32px; border-radius: 8px; font-size: 15px; border: none; cursor: pointer; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; }
+        .nav-btn-prev { background: #f3f4f6; color: #666; }
+        .nav-btn-prev:hover { background: #e5e7eb; }
+        .nav-btn-next { background: #4A90E2; color: #fff; }
+        .nav-btn-next:hover { background: #357abd; }
+        .question-nav { background: #fff; border-radius: 12px; padding: 20px 24px; margin-top: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .question-nav-title { font-size: 14px; font-weight: 600; color: #475569; margin-bottom: 12px; }
+        .question-nav-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+        .q-num { width: 36px; height: 36px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid #e5e7eb; background: #fff; color: #666; transition: all 0.2s; }
+        .q-num.answered { background: #4A90E2; color: #fff; border-color: #4A90E2; }
+        .q-num.current { background: #f59e0b; color: #fff; border-color: #f59e0b; }
+        .q-num.unanswered { background: #f3f4f6; color: #9ca3af; border-color: #e5e7eb; }
+        .q-legend { display: flex; gap: 16px; margin-top: 12px; font-size: 12px; color: #64748b; }
+        .q-legend-item { display: flex; align-items: center; gap: 4px; }
+        .q-legend-dot { width: 12px; height: 12px; border-radius: 3px; }
+        .q-legend-dot.blue { background: #4A90E2; }
+        .q-legend-dot.orange { background: #f59e0b; }
+        .q-legend-dot.gray { background: #e5e7eb; }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="exam-header">
+        <div class="exam-header-left">
+            <i class="bi bi-clipboard2-check" style="font-size: 22px;"></i>
+            <span class="title">实操考试 - 消防设施操作员</span>
+        </div>
+        <div style="text-align: right;">
+            <div class="exam-timer"><i class="bi bi-clock"></i> 剩余时间: 45:30</div>
+            <div class="exam-progress">已答 2/15 题</div>
+        </div>
+    </div>
+
+    <!-- Body -->
+    <div class="exam-body">
+        <!-- Student Info -->
+        <div class="student-info">
+            <div class="info-item">
+                <i class="bi bi-person-circle"></i>
+                <span>当前学员：张三（身份证后4位：1234）</span>
+            </div>
+            <div class="info-item">
+                <i class="bi bi-hash"></i>
+                <span>第 3/15 题</span>
+            </div>
+            <div class="info-item">
+                <i class="bi bi-person-badge"></i>
+                <span>监考教师：王老师</span>
+            </div>
+        </div>
+
+        <!-- Question Card -->
+        <div class="question-card">
+            <div class="question-title">
+                三、材料分析题
+            </div>
+
+            <!-- Material Box -->
+            <div class="material-label"><i class="bi bi-file-text"></i> 阅读材料</div>
+            <div class="material-box">
+                某商业综合体地下一层设有火灾自动报警系统，包含感烟探测器、手动报警按钮和消防广播系统。某日，值班人员发现火灾报警控制器显示"2区03号感烟探测器"报火警信号，同时联动控制器自动启动了该区域的消防广播。值班人员到达现场后，确认为探测器误报，需要对系统进行复位操作。
+            </div>
+
+            <!-- Sub-question 1 -->
+            <div class="sub-question">
+                <div class="sub-question-title">
+                    （1）火灾报警控制器收到报警信号后，值班人员首先应进行以下哪项操作？<span class="question-score">2分</span>
+                </div>
+                <div class="option-item" onclick="selectOption(this)">
+                    <div class="option-letter">A</div>
+                    <div class="option-text">直接按下控制器"复位"键</div>
+                </div>
+                <div class="option-item" onclick="selectOption(this)">
+                    <div class="option-letter">B</div>
+                    <div class="option-text">立即拨打119报警电话</div>
+                </div>
+                <div class="option-item selected" onclick="selectOption(this)">
+                    <div class="option-letter">C</div>
+                    <div class="option-text">携带对讲机和相关工具到现场核实火情</div>
+                </div>
+                <div class="option-item" onclick="selectOption(this)">
+                    <div class="option-letter">D</div>
+                    <div class="option-text">关闭消防广播系统</div>
+                </div>
+            </div>
+
+            <!-- Sub-question 2 -->
+            <div class="sub-question">
+                <div class="sub-question-title">
+                    （2）请简述确认为误报后，值班人员对火灾报警控制器进行复位操作的步骤。<span class="question-score">3分</span>
+                </div>
+                <textarea class="textarea-answer" placeholder="请在此输入您的答案..."></textarea>
+            </div>
+        </div>
+
+        <!-- Navigation Buttons -->
+        <div class="nav-buttons">
+            <button class="nav-btn nav-btn-prev"><i class="bi bi-chevron-left"></i> 上一题</button>
+            <button class="nav-btn nav-btn-next">下一题 <i class="bi bi-chevron-right"></i></button>
+        </div>
+
+        <!-- Question Navigation -->
+        <div class="question-nav">
+            <div class="question-nav-title">答题进度</div>
+            <div class="question-nav-grid">
+                <div class="q-num answered">1</div>
+                <div class="q-num answered">2</div>
+                <div class="q-num current">3</div>
+                <div class="q-num unanswered">4</div>
+                <div class="q-num unanswered">5</div>
+                <div class="q-num unanswered">6</div>
+                <div class="q-num unanswered">7</div>
+                <div class="q-num unanswered">8</div>
+                <div class="q-num unanswered">9</div>
+                <div class="q-num unanswered">10</div>
+                <div class="q-num unanswered">11</div>
+                <div class="q-num unanswered">12</div>
+                <div class="q-num unanswered">13</div>
+                <div class="q-num unanswered">14</div>
+                <div class="q-num unanswered">15</div>
+            </div>
+            <div class="q-legend">
+                <div class="q-legend-item"><div class="q-legend-dot blue"></div> 已答</div>
+                <div class="q-legend-item"><div class="q-legend-dot orange"></div> 当前</div>
+                <div class="q-legend-item"><div class="q-legend-dot gray"></div> 未答</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function selectOption(el) {
+            const parent = el.closest('.sub-question');
+            parent.querySelectorAll('.option-item').forEach(item => item.classList.remove('selected'));
+            el.classList.add('selected');
+        }
+    </script>
+</body>
+</html>

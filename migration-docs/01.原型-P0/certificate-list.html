@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>证书管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">证书管理</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增证书</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">2,580</div>
+                <div class="stat-label">证书总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">本月发放</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">32</div>
+                <div class="stat-label">待发放</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">18</div>
+                <div class="stat-label">即将到期</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="证书编号/学员姓名">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">证书类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>消防设施操作员</option>
+                        <option>注册安全工程师</option>
+                        <option>一级消防工程师</option>
+                        <option>应急救援员</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">证书状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>待发放</option>
+                        <option>已发放</option>
+                        <option>已过期</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">发证日期</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>证书编号</th>
+                        <th>学员姓名</th>
+                        <th>联系电话</th>
+                        <th>证书类型</th>
+                        <th>证书等级</th>
+                        <th>发证日期</th>
+                        <th>有效期至</th>
+                        <th>证书状态</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="placeholder.html" class="link" style="color: #999; cursor: not-allowed;">XF20260329001</a></td>
+                        <td>张三</td>
+                        <td>138****5678</td>
+                        <td>消防设施操作员</td>
+                        <td>中级</td>
+                        <td>2026-03-15</td>
+                        <td>2032-03-14</td>
+                        <td><span class="status-tag status-success">已发放</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">查看</button>
+                            <button class="btn btn-sm btn-secondary">下载</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="placeholder.html" class="link" style="color: #999; cursor: not-allowed;">ZA20260329002</a></td>
+                        <td>李四</td>
+                        <td>139****1234</td>
+                        <td>注册安全工程师</td>
+                        <td>中级</td>
+                        <td>2026-03-10</td>
+                        <td>2032-03-09</td>
+                        <td><span class="status-tag status-warning">待发放</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">发放</button>
+                            <button class="btn btn-sm btn-secondary">查看</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="placeholder.html" style="color: #999; cursor: not-allowed;" class="link">YF20260329003</a></td>
+                        <td>王五</td>
+                        <td>137****9876</td>
+                        <td>一级消防工程师</td>
+                        <td>一级</td>
+                        <td>2026-02-20</td>
+                        <td>2032-02-19</td>
+                        <td><span class="status-tag status-success">已发放</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">查看</button>
+                            <button class="btn btn-sm btn-secondary">下载</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="placeholder.html" style="color: #999; cursor: not-allowed;" class="link">YJ20260329004</a></td>
+                        <td>赵六</td>
+                        <td>136****5432</td>
+                        <td>应急救援员</td>
+                        <td>五级</td>
+                        <td>2020-03-01</td>
+                        <td>2026-02-28</td>
+                        <td><span class="status-tag status-danger">已过期</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-warning">提醒续期</button>
+                            <button class="btn btn-sm btn-secondary">查看</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 2,580 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">129</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

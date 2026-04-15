@@ -1,0 +1,172 @@
+export type NavigationItem = {
+  label: string;
+  icon?: string;
+  badge?: string;
+  disabled?: boolean;
+  path?: string;
+  children?: NavigationItem[];
+};
+
+export type NavigationSection = {
+  title: string;
+  items: NavigationItem[];
+};
+
+export const navigationSections: NavigationSection[] = [
+  {
+    title: "概览",
+    items: [
+      {
+        label: "数据看板",
+        icon: "bi-grid-1x2",
+        path: "/dashboard",
+      },
+    ],
+  },
+  {
+    title: "CRM管理",
+    items: [
+      {
+        label: "C端线索",
+        icon: "bi-person-lines-fill",
+        badge: "12",
+        children: [
+          { label: "线索列表", path: "/crm/leads" },
+          { label: "公海池", disabled: true },
+          { label: "分配管理", disabled: true },
+        ],
+      },
+      {
+        label: "客户跟进",
+        icon: "bi-people",
+        children: [
+          { label: "客户列表", disabled: true },
+          { label: "跟进记录", disabled: true },
+          { label: "跟进提醒", disabled: true },
+        ],
+      },
+      {
+        label: "成交管理",
+        icon: "bi-currency-yen",
+        children: [
+          { label: "成交列表", disabled: true },
+          { label: "合同管理", disabled: true },
+          { label: "收款记录", disabled: true },
+        ],
+      },
+      {
+        label: "B端企业",
+        icon: "bi-building",
+        children: [
+          { label: "企业档案", disabled: true },
+          { label: "项目管理", disabled: true },
+          { label: "商机管理", disabled: true },
+          { label: "招投标", disabled: true },
+          { label: "招标库", disabled: true },
+          { label: "企业合同", disabled: true },
+        ],
+      },
+      {
+        label: "合伙人",
+        icon: "bi-share-nodes",
+        children: [
+          { label: "合伙人列表", disabled: true },
+          { label: "积分明细", disabled: true },
+        ],
+      },
+    ],
+  },
+  {
+    title: "课程管理",
+    items: [
+      {
+        label: "课程中心",
+        icon: "bi-play-circle",
+        children: [
+          { label: "课程体系", disabled: true },
+          { label: "课程列表", disabled: true },
+          { label: "课程分类", disabled: true },
+        ],
+      },
+      {
+        label: "题库管理",
+        icon: "bi-collection",
+        children: [
+          { label: "题目列表", disabled: true },
+          { label: "批量导入", disabled: true },
+          { label: "试卷管理", disabled: true },
+        ],
+      },
+      {
+        label: "模拟考试",
+        icon: "bi-clipboard-check",
+        children: [
+          { label: "考试列表", disabled: true },
+          { label: "场景管理", disabled: true },
+          { label: "成绩管理", disabled: true },
+        ],
+      },
+      {
+        label: "讲师管理",
+        icon: "bi-person-video3",
+        children: [{ label: "讲师列表", disabled: true }],
+      },
+    ],
+  },
+  {
+    title: "教务管理",
+    items: [
+      {
+        label: "学员管理",
+        icon: "bi-person-badge",
+        children: [
+          { label: "学员列表", disabled: true },
+          { label: "订单管理", disabled: true },
+        ],
+      },
+      {
+        label: "约课管理",
+        icon: "bi-calendar-check",
+        children: [
+          { label: "排课管理", disabled: true },
+          { label: "预约记录", disabled: true },
+          { label: "签到记录", disabled: true },
+        ],
+      },
+      {
+        label: "考试管理",
+        icon: "bi-clipboard-check",
+        children: [
+          { label: "报名管理", disabled: true },
+          { label: "成绩管理", disabled: true },
+          { label: "证书管理", disabled: true },
+          { label: "实操考试", disabled: true },
+        ],
+      },
+      {
+        label: "工种生命周期",
+        icon: "bi-arrow-repeat",
+        children: [{ label: "生命周期管理", disabled: true }],
+      },
+    ],
+  },
+  {
+    title: "运营管理",
+    items: [
+      { label: "活动管理", icon: "bi-megaphone", disabled: true },
+      { label: "优惠券", icon: "bi-ticket-perforated", disabled: true },
+      { label: "消息通知", icon: "bi-bell", disabled: true },
+    ],
+  },
+  {
+    title: "系统管理",
+    items: [
+      { label: "数据报表", icon: "bi-bar-chart", disabled: true },
+      { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
+      { label: "角色管理", icon: "bi-person-gear", path: "/auth/roles" },
+      { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
+      { label: "系统设置", icon: "bi-gear", disabled: true },
+      { label: "操作日志", icon: "bi-clock-history", disabled: true },
+    ],
+  },
+];

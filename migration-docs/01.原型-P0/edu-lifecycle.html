@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工种生命周期管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <!-- 页面标题 -->
+    <div class="page-header">
+        <div class="page-title">工种生命周期管理</div>
+    </div>
+
+    <!-- 工种Tab -->
+    <div class="tab-nav" style="margin-bottom: 16px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div class="tab-item active" data-tab="xiaofang">消防设施操作员</div>
+        <div class="tab-item" data-tab="zhuce">注册消防工程师</div>
+        <div class="tab-item" data-tab="anquan">注册安全工程师</div>
+        <div class="tab-item" data-tab="yingji">应急救援员</div>
+    </div>
+
+    <!-- 流程总览 -->
+    <div style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="font-size: 14px; font-weight: 600; margin-bottom: 16px;">流程总览 — <span id="flowTitle">消防设施操作员</span></div>
+        <div style="display: flex; align-items: center; gap: 4px; overflow-x: auto;">
+            <div style="flex: 1; text-align: center; padding: 12px 8px; background: #dbeafe; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #2563eb;">12</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">资料收集</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div style="flex: 1; text-align: center; padding: 12px 8px; background: #fef3c7; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #d97706;">8</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">报名提交</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div style="flex: 1; text-align: center; padding: 12px 8px; background: #dcfce7; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #16a34a;">6</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">入围确认</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div style="flex: 1; text-align: center; padding: 12px 8px; background: #e0e7ff; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #4f46e5;">6</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">缴费确认</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div style="flex: 1; text-align: center; padding: 12px 8px; background: #fce4ec; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #c62828;">4</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">考试安排</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div style="flex: 1; text-align: center; padding: 12px 8px; background: #f3f4f6; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #6b7280;">2</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">取证</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 筛选区域 -->
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">学员姓名/电话</div>
+                <input type="text" class="filter-input" placeholder="输入姓名或电话">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">当前节点</div>
+                <select class="filter-select">
+                    <option value="">全部</option>
+                    <option>资料收集</option>
+                    <option>报名提交</option>
+                    <option>入围确认</option>
+                    <option>缴费确认</option>
+                    <option>考试安排</option>
+                    <option>取证</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">预警状态</div>
+                <select class="filter-select">
+                    <option value="">全部</option>
+                    <option>正常</option>
+                    <option>超时预警</option>
+                    <option>异常</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 学员生命周期表格 -->
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>学员姓名</th>
+                    <th>联系电话</th>
+                    <th>工种</th>
+                    <th>当前节点</th>
+                    <th>节点状态</th>
+                    <th>停留天数</th>
+                    <th>预警</th>
+                    <th>下一步操作</th>
+                    <th>教务老师</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><a class="link">张三</a></td>
+                    <td>138****5678</td>
+                    <td>消操</td>
+                    <td>缴费确认</td>
+                    <td><span class="status-tag status-info">进行中</span></td>
+                    <td>2天</td>
+                    <td>—</td>
+                    <td style="font-size: 12px; color: #999;">确认鉴定费缴纳</td>
+                    <td>王老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-primary">推进</button>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">李四</a></td>
+                    <td>139****1234</td>
+                    <td>消操</td>
+                    <td>资料收集</td>
+                    <td><span class="status-tag status-danger">超时</span></td>
+                    <td>5天</td>
+                    <td><i class="bi bi-exclamation-triangle-fill" style="color: #f59e0b; font-size: 16px;"></i></td>
+                    <td style="font-size: 12px; color: #999;">催促提交身份证照片</td>
+                    <td>王老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-warning">催办</button>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">王五</a></td>
+                    <td>137****9876</td>
+                    <td>消操</td>
+                    <td>考试安排</td>
+                    <td><span class="status-tag status-warning">待补考</span></td>
+                    <td>0天</td>
+                    <td>—</td>
+                    <td style="font-size: 12px; color: #999;">安排补考时间</td>
+                    <td>李老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-primary">安排</button>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">赵六</a></td>
+                    <td>136****5432</td>
+                    <td>消操</td>
+                    <td>入围确认</td>
+                    <td><span class="status-tag status-info">进行中</span></td>
+                    <td>1天</td>
+                    <td>—</td>
+                    <td style="font-size: 12px; color: #999;">等待鉴定站公布名单</td>
+                    <td>王老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-secondary">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">孙七</a></td>
+                    <td>135****8765</td>
+                    <td>消操</td>
+                    <td>取证</td>
+                    <td><span class="status-tag status-success">已完成</span></td>
+                    <td>0天</td>
+                    <td><i class="bi bi-check-circle-fill" style="color: #10b981; font-size: 16px;"></i></td>
+                    <td style="font-size: 12px; color: #999;">证书已发放</td>
+                    <td>李老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-secondary">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">周八</a></td>
+                    <td>134****4321</td>
+                    <td>消操</td>
+                    <td>报名提交</td>
+                    <td><span class="status-tag status-info">进行中</span></td>
+                    <td>3天</td>
+                    <td>—</td>
+                    <td style="font-size: 12px; color: #999;">在鉴定站官网提交报名</td>
+                    <td>李老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-primary">推进</button>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <!-- 分页 -->
+        <div class="pagination-area">
+            <div class="pagination-info">共 38 条记录，第 1/4 页</div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>&lt;</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">4</button>
+                <button class="page-btn">&gt;</button>
+                <select class="page-size-select">
+                    <option>10条/页</option>
+                    <option>20条/页</option>
+                    <option>50条/页</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI 教务助手浮动卡片 -->
+    <div style="position: fixed; bottom: 24px; right: 24px; width: 320px; background: #fff; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); overflow: hidden; z-index: 100;">
+        <div style="background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; padding: 12px 16px; display: flex; align-items: center; gap: 8px;">
+            <i class="bi bi-robot"></i>
+            <span style="font-weight: 600;">AI 教务助手</span>
+            <button style="margin-left: auto; background: none; border: none; color: #fff; cursor: pointer;"><i class="bi bi-dash-lg"></i></button>
+        </div>
+        <div style="padding: 16px; font-size: 13px; max-height: 200px; overflow-y: auto;">
+            <div style="background: #f0f4ff; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;">
+                <div style="font-weight: 500; margin-bottom: 4px;">&#9888;&#65039; 超时提醒</div>
+                <div style="color: #666;">学员李四资料收集已超时2天，建议立即联系催办，所需材料：身份证正反面照片。</div>
+            </div>
+            <div style="background: #f0fdf4; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;">
+                <div style="font-weight: 500; margin-bottom: 4px;">&#128203; 批量操作建议</div>
+                <div style="color: #666;">当前有6位学员在"报名提交"节点，可统一在鉴定站提交报名。</div>
+            </div>
+            <div style="background: #fffbeb; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-weight: 500; margin-bottom: 4px;">&#128197; 鉴定站数据</div>
+                <div style="color: #666;">鉴定站对接：待定（当前为手动操作模式）</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Tab 切换
+        const tabNames = {
+            xiaofang: '消防设施操作员',
+            zhuce: '注册消防工程师',
+            anquan: '注册安全工程师',
+            yingji: '应急救援员'
+        };
+
+        document.querySelectorAll('.tab-item').forEach(tab => {
+            tab.addEventListener('click', function() {
+                document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+                this.classList.add('active');
+                const key = this.getAttribute('data-tab');
+                document.getElementById('flowTitle').textContent = tabNames[key] || '';
+            });
+        });
+    </script>
+</body>
+</html>

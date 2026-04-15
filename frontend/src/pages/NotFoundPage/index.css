@@ -1,0 +1,31 @@
+.prototype-empty-page {
+  display: flex;
+  min-height: calc(100vh - 160px);
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+}
+
+.prototype-empty-page h1 {
+  margin: 0;
+  font-size: 64px;
+}
+
+.prototype-empty-page p {
+  margin: 0;
+  color: #666;
+}
+
+.prototype-empty-icon {
+  display: inline-flex;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #eff6ff;
+  color: #4a90e2;
+  font-size: 28px;
+}

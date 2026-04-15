@@ -1,0 +1,41 @@
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: str = Field(default="local", alias="APP_ENV")
+    app_name: str = Field(default="jh-edu-backend", alias="APP_NAME")
+    app_host: str = Field(default="0.0.0.0", alias="APP_HOST")
+    app_port: int = Field(default=8000, alias="APP_PORT")
+    app_log_level: str = Field(default="INFO", alias="APP_LOG_LEVEL")
+    app_cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173", alias="APP_CORS_ORIGINS")
+    api_prefix: str = Field(default="/api/v2", alias="API_PREFIX")
+    auth_api_prefix: str = Field(default="/api/auth", alias="AUTH_API_PREFIX")
+    request_id_header: str = Field(default="X-Request-Id", alias="REQUEST_ID_HEADER")
+    database_url: str = Field(default="postgresql+psycopg://root@127.0.0.1:5432/postgres", alias="DATABASE_URL")
+    postgres_schema: str = Field(default="public", alias="POSTGRES_SCHEMA")
+    redis_url: str = Field(default="redis://127.0.0.1:6379/0", alias="REDIS_URL")
+    jwt_secret_key: str = Field(default="CHANGE_ME_TO_A_LONG_RANDOM_SECRET", alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_access_token_expire_minutes: int = Field(default=1440, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES")
+    jwt_refresh_token_expire_minutes: int = Field(default=10080, alias="JWT_REFRESH_TOKEN_EXPIRE_MINUTES")
+    jwt_issuer: str = Field(default="jh-edu-auth", alias="JWT_ISSUER")
+    jwt_audience: str = Field(default="jh-edu-web", alias="JWT_AUDIENCE")
+    admin_init_username: str = Field(default="admin", alias="ADMIN_INIT_USERNAME")
+    admin_init_password: str = Field(default="CHANGE_ME", alias="ADMIN_INIT_PASSWORD")
+    admin_init_real_name: str = Field(default="系统管理员", alias="ADMIN_INIT_REAL_NAME")
+    default_role_code: str = Field(default="SUPER_ADMIN", alias="DEFAULT_ROLE_CODE")
+    default_role_name: str = Field(default="超级管理员", alias="DEFAULT_ROLE_NAME")
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.app_cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,111 @@
+import { Outlet, useLocation } from "react-router-dom";
+import { useMemo, useState } from "react";
+import AdminHeader from "../../components/admin/AdminHeader";
+import AdminSidebar from "../../components/admin/AdminSidebar";
+import { navigationSections } from "../../components/admin/adminNavigation";
+import { adminPageMeta } from "../../components/admin/pageRegistry";
+import "./index.css";
+
+function createInitialExpandedMenus(activePath: string) {
+  const expandedState: Record<string, boolean> = {};
+
+  navigationSections.forEach((section) => {
+    section.items.forEach((item) => {
+      if (!item.children) {
+        return;
+      }
+      const key = `${section.title}-${item.label}`;
+      expandedState[key] = item.children.some(
+        (child) => child.path === activePath,
+      );
+    });
+  });
+
+  return expandedState;
+}
+
+function buildExpandedMenus(
+  activePath: string,
+  previous: Record<string, boolean>,
+) {
+  const nextState = { ...previous };
+
+  navigationSections.forEach((section) => {
+    section.items.forEach((item) => {
+      if (!item.children) {
+        return;
+      }
+      const key = `${section.title}-${item.label}`;
+      if (item.children.some((child) => child.path === activePath)) {
+        nextState[key] = true;
+      }
+    });
+  });
+
+  return nextState;
+}
+
+function AdminLayout() {
+  const { pathname } = useLocation();
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
+    createInitialExpandedMenus(pathname),
+  );
+
+  const currentTitle = useMemo(() => {
+    return adminPageMeta[pathname]?.title ?? "后台管理";
+  }, [pathname]);
+
+  const syncedExpandedMenus = useMemo(() => {
+    return buildExpandedMenus(pathname, expandedMenus);
+  }, [expandedMenus, pathname]);
+
+  const toggleMenu = (sectionTitle: string, itemLabel: string) => {
+    const key = `${sectionTitle}-${itemLabel}`;
+    setExpandedMenus((previous) => ({
+      ...previous,
+      [key]: !previous[key],
+    }));
+  };
+
+  const toggleSidebar = () => {
+    if (window.matchMedia("(max-width: 992px)").matches) {
+      setIsMobileSidebarOpen((previous) => !previous);
+      return;
+    }
+
+    setIsSidebarCollapsed((previous) => !previous);
+  };
+
+  const closeMobileSidebar = () => {
+    setIsMobileSidebarOpen(false);
+  };
+
+  return (
+    <div
+      className={`prototype-admin-shell ${isSidebarCollapsed ? "sidebar-collapsed" : ""} ${isMobileSidebarOpen ? "mobile-sidebar-open" : ""}`}
+    >
+      <div
+        className="prototype-sidebar-backdrop"
+        onClick={closeMobileSidebar}
+      />
+      <AdminSidebar
+        expandedMenus={syncedExpandedMenus}
+        isSidebarCollapsed={isSidebarCollapsed}
+        isMobileSidebarOpen={isMobileSidebarOpen}
+        onToggleMenu={toggleMenu}
+        onToggleSidebar={toggleSidebar}
+        onNavigate={closeMobileSidebar}
+      />
+      <main className="prototype-main-content">
+        <AdminHeader title={currentTitle} onToggleSidebar={toggleSidebar} />
+        <section className="prototype-content-area">
+          <Outlet />
+        </section>
+      </main>
+    </div>
+  );
+}
+
+export default AdminLayout;

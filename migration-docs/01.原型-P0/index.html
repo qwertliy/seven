@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>瀚联教育 - 后台管理系统</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #4A90E2;
+            --sidebar-width: 220px;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; }
+        .sidebar {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: var(--sidebar-width);
+            height: 100vh;
+            background: linear-gradient(180deg, #1a1f36 0%, #2d3555 100%);
+            color: #fff;
+            overflow-y: auto;
+            z-index: 1000;
+        }
+        .sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .sidebar-header h4 { font-size: 16px; font-weight: 600; margin: 0; }
+        .sidebar-header p { font-size: 11px; color: rgba(255,255,255,0.5); margin: 4px 0 0; }
+        .nav-section { padding: 8px 0; }
+        .nav-section-title {
+            padding: 8px 16px;
+            font-size: 11px;
+            color: rgba(255,255,255,0.4);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .nav-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 16px;
+            color: rgba(255,255,255,0.7);
+            text-decoration: none;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .nav-item:hover, .nav-item.active {
+            background: rgba(74, 144, 226, 0.2);
+            color: #fff;
+        }
+        .nav-item i { width: 18px; margin-right: 10px; font-size: 15px; }
+        .submenu { display: none; background: rgba(0,0,0,0.15); }
+        .submenu .nav-item { padding-left: 44px; font-size: 12px; }
+        .nav-item.has-submenu::after {
+            content: '\F282';
+            font-family: 'bootstrap-icons';
+            margin-left: auto;
+            font-size: 12px;
+            transition: transform 0.2s;
+        }
+        .nav-item.has-submenu.expanded::after { transform: rotate(180deg); }
+        .badge { background: #e74c3c; color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 10px; margin-left: auto; }
+        
+        /* 禁用链接样式 */
+        .nav-item.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            position: relative;
+        }
+        .nav-item.disabled:hover {
+            background: transparent;
+            color: rgba(255,255,255,0.5);
+        }
+        .nav-item.disabled::after {
+            content: '此部分不在本次需求范围';
+            position: absolute;
+            right: 16px;
+            font-size: 10px;
+            color: #f39c12;
+            white-space: nowrap;
+        }
+        .nav-item.has-submenu.disabled::after {
+            content: '\F282';
+            font-family: 'bootstrap-icons';
+            margin-left: auto;
+            font-size: 12px;
+            transition: transform 0.2s;
+        }
+        .nav-item.disabled .submenu-overlay {
+            display: none;
+        }
+        .main-content { margin-left: var(--sidebar-width); min-height: 100vh; }
+        .top-header {
+            background: #fff;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #666; }
+        .user-info { display: flex; align-items: center; gap: 12px; }
+        .user-avatar {
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .content-area { padding: 20px; }
+        .content-frame { width: 100%; height: calc(100vh - 80px); border: none; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h4><i class="bi bi-mortarboard-fill"></i> 瀚联教育</h4>
+            <p>培训学校管理系统 v2.0</p>
+        </div>
+        <nav class="nav-section">
+            <div class="nav-section-title">概览</div>
+            <a class="nav-item active disabled" onclick="return false;"><i class="bi bi-grid-1x2"></i> 数据看板</a>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">CRM管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-person-lines-fill"></i> C端线索<span class="badge">12</span></a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-lead-list.html')">线索列表</a>
+                <a class="nav-item" onclick="loadPage('crm-lead-pool.html')">公海池</a>
+                <a class="nav-item disabled" onclick="return false;">分配管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-people"></i> 客户跟进</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-customer-list.html')">客户列表</a>
+                <a class="nav-item disabled" onclick="return false;">跟进记录</a>
+                <a class="nav-item disabled" onclick="return false;">跟进提醒</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-currency-yen"></i> 成交管理</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">成交列表</a>
+                <a class="nav-item" onclick="loadPage('crm-contract-list.html')">合同管理</a>
+                <a class="nav-item disabled" onclick="return false;">收款记录</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-building"></i> B端企业</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-enterprise-list.html')">企业档案</a>
+                <a class="nav-item" onclick="loadPage('b-project-list.html')">项目管理</a>
+                <a class="nav-item" onclick="loadPage('crm-opportunity-list.html')">商机管理</a>
+                <a class="nav-item" onclick="loadPage('crm-bidding-list.html')">招投标</a>
+                <a class="nav-item" onclick="loadPage('bidding-library.html')">招标库</a>
+                <a class="nav-item disabled" onclick="return false;">企业合同</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-share-nodes"></i> 合伙人</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-partner-list.html')">合伙人列表</a>
+                <a class="nav-item" onclick="loadPage('crm-partner-rebate.html')">积分明细</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">课程管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-play-circle"></i> 课程中心</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('course-cert-tree.html')">课程体系</a>
+                <a class="nav-item" onclick="loadPage('course-list.html')">课程列表</a>
+                <a class="nav-item disabled" onclick="return false;">课程分类</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-collection"></i> 题库管理</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">题目列表</a>
+                <a class="nav-item disabled" onclick="return false;">批量导入</a>
+                <a class="nav-item disabled" onclick="return false;">试卷管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-clipboard-check"></i> 模拟考试</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">考试列表</a>
+                <a class="nav-item disabled" onclick="return false;">场景管理</a>
+                <a class="nav-item disabled" onclick="return false;">成绩管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-person-video3"></i> 讲师管理</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">讲师列表</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">教务管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-person-badge"></i> 学员管理</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">学员列表</a>
+                <a class="nav-item disabled" onclick="return false;">订单管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-calendar-check"></i> 约课管理</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">排课管理</a>
+                <a class="nav-item disabled" onclick="return false;">预约记录</a>
+                <a class="nav-item disabled" onclick="return false;">签到记录</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-clipboard-check"></i> 考试管理</a>
+            <div class="submenu">
+                <a class="nav-item disabled" onclick="return false;">报名管理</a>
+                <a class="nav-item disabled" onclick="return false;">成绩管理</a>
+                <a class="nav-item" onclick="loadPage('certificate-list.html')">证书管理</a>
+                <a class="nav-item" onclick="loadPage('practice-exam-list.html')">实操考试</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-arrow-repeat"></i> 工种生命周期</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('edu-lifecycle.html')">生命周期管理</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">运营管理</div>
+            <a class="nav-item disabled" onclick="return false;"><i class="bi bi-megaphone"></i> 活动管理</a>
+            <a class="nav-item disabled" onclick="return false;"><i class="bi bi-ticket-perforated"></i> 优惠券</a>
+            <a class="nav-item disabled" onclick="return false;"><i class="bi bi-bell"></i> 消息通知</a>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">系统管理</div>
+            <a class="nav-item disabled" onclick="return false;"><i class="bi bi-bar-chart"></i> 数据报表</a>
+            <a class="nav-item" onclick="loadPage('permission.html')"><i class="bi bi-shield-lock"></i> 权限管理</a>
+            <a class="nav-item" onclick="loadPage('settings.html')"><i class="bi bi-gear"></i> 系统设置</a>
+            <a class="nav-item disabled" onclick="return false;"><i class="bi bi-clock-history"></i> 操作日志</a>
+        </nav>
+    </div>
+    <div class="main-content">
+        <div class="top-header">
+            <div class="breadcrumb">
+                <i class="bi bi-house"></i>
+                <span>/</span>
+                <span id="currentPage">数据看板</span>
+            </div>
+            <div class="user-info">
+                <i class="bi bi-bell" style="font-size: 18px; cursor: pointer; position: relative;">
+                    <span style="position: absolute; top: -4px; right: -4px; background: #e74c3c; color: #fff; font-size: 9px; padding: 1px 4px; border-radius: 8px;">3</span>
+                </i>
+                <div class="user-avatar">张</div>
+                <div>
+                    <div style="font-size: 13px; font-weight: 500;">张经理</div>
+                    <div style="font-size: 11px; color: #666;">管理员</div>
+                </div>
+            </div>
+        </div>
+        <div class="content-area">
+            <div id="welcomeMessage" style="padding: 40px; text-align: center; color: #666;">
+                <h3>欢迎使用消防培训CRM系统</h3>
+                <p style="margin-top: 16px;">请从左侧菜单选择功能模块开始使用</p>
+            </div>
+            <iframe id="contentFrame" class="content-frame" style="display: none;"></iframe>
+        </div>
+    </div>
+    <script>
+        function toggleMenu(el) {
+            el.classList.toggle('expanded');
+            const submenu = el.nextElementSibling;
+            if (submenu && submenu.classList.contains('submenu')) {
+                submenu.style.display = submenu.style.display === 'block' ? 'none' : 'block';
+            }
+        }
+        function loadPage(page) {
+            const welcomeMsg = document.getElementById('welcomeMessage');
+            const contentFrame = document.getElementById('contentFrame');
+            
+            welcomeMsg.style.display = 'none';
+            contentFrame.style.display = 'block';
+            contentFrame.src = page;
+            
+            document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+            event.target.closest('.nav-item')?.classList.add('active');
+            const name = page.replace('.html', '').replace(/-/g, ' ');
+            document.getElementById('currentPage').textContent = name.charAt(0).toUpperCase() + name.slice(1);
+        }
+    </script>
+</body>
+</html>

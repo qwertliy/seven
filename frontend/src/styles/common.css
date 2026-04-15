@@ -1,0 +1,130 @@
+.prototype-page-shell {
+  min-height: calc(100vh - 96px);
+}
+
+.prototype-filter-card {
+  margin-bottom: 16px;
+  border-radius: 8px;
+  padding: 16px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.prototype-filter-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #666;
+  font-size: 12px;
+}
+
+.prototype-table-card {
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.prototype-table thead th {
+  background: #f8fafc;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-color);
+  color: #666;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.prototype-table tbody td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  color: var(--text-color);
+  font-size: 13px;
+}
+
+.prototype-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.prototype-link {
+  color: var(--primary-color);
+  cursor: pointer;
+}
+
+.prototype-link:hover {
+  text-decoration: underline;
+}
+
+.prototype-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #f0f0f0;
+  padding: 12px 16px;
+  color: #666;
+  font-size: 13px;
+}
+
+.prototype-form-alert {
+  margin-bottom: 16px;
+  border: 1px solid rgba(239, 68, 68, 0.18);
+  border-radius: 10px;
+  background: #fff1f2;
+  padding: 10px 12px;
+  color: #be123c;
+  font-size: 13px;
+}
+
+.btn {
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  box-shadow: none;
+}
+
+.btn-sm {
+  padding: 8px 20px;
+  font-size: 13px;
+}
+
+.btn-primary {
+  border-color: #4a90e2;
+  background: #4a90e2;
+  color: #fff;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary:active {
+  border-color: #3f82cf;
+  background: #3f82cf;
+  color: #fff;
+  box-shadow: none;
+}
+
+.btn-outline-secondary,
+.btn-light {
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #666;
+}
+
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus,
+.btn-outline-secondary:active,
+.btn-light:hover,
+.btn-light:focus,
+.btn-light:active {
+  border-color: #d8dde6;
+  background: #f9fafb;
+  color: #4b5563;
+  box-shadow: none;
+}
+
+@media (max-width: 992px) {
+  .prototype-pagination {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+}
