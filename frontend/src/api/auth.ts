@@ -80,6 +80,7 @@ export type UserListItem = {
   postId?: number;
   status: string;
   tokenVersion: number;
+  lastLoginAt?: string;
   roleIds: number[];
 };
 
@@ -98,6 +99,7 @@ export type RoleListItem = {
   status: string;
   isSystem: boolean;
   permissionIds: number[];
+  userCount: number;
   remark?: string;
 };
 
@@ -121,7 +123,31 @@ export type DepartmentItem = {
   id: number;
   code: string;
   name: string;
+  parentId?: number;
+  leader?: string;
+  phone?: string;
+  sort: number;
   status: string;
+  remark?: string;
+};
+
+export type DepartmentFormPayload = {
+  code?: string;
+  name: string;
+  parentId?: number;
+  leader?: string;
+  phone?: string;
+  sort?: number;
+  status: string;
+  remark?: string;
+};
+
+export type DataPermissionRule = {
+  id: number;
+  roleId: number;
+  module: string;
+  scopeType: string;
+  scopeValue?: string;
 };
 
 export type PostItem = {
@@ -192,6 +218,14 @@ export async function deleteUser(id: number) {
   return response.data.data;
 }
 
+export async function resetUserPassword(id: number, newPassword: string) {
+  const response = await apiClient.post<ApiResponse<{ reset: boolean }>>(
+    `/api/auth/users/${id}/reset-password`,
+    { newPassword },
+  );
+  return response.data.data;
+}
+
 export async function fetchRoles() {
   const response =
     await apiClient.get<ApiResponse<RoleListItem[]>>("/api/auth/roles");
@@ -221,6 +255,16 @@ export async function deleteRole(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
     `/api/auth/roles/${id}`,
   );
+  return response.data.data;
+}
+
+export async function assignRolePermissions(
+  id: number,
+  permissionIds: number[],
+) {
+  const response = await apiClient.put<
+    ApiResponse<{ roleId: number; permissionIds: number[] }>
+  >(`/api/auth/roles/${id}/permissions`, { permissionIds });
   return response.data.data;
 }
 
@@ -260,6 +304,50 @@ export async function deletePermission(id: number) {
 export async function fetchDepartments() {
   const response = await apiClient.get<ApiResponse<DepartmentItem[]>>(
     "/api/auth/departments",
+  );
+  return response.data.data;
+}
+
+export async function createDepartment(payload: DepartmentFormPayload) {
+  const response = await apiClient.post<ApiResponse<DepartmentItem>>(
+    "/api/auth/departments",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateDepartment(
+  id: number,
+  payload: Omit<DepartmentFormPayload, "code">,
+) {
+  const response = await apiClient.put<ApiResponse<DepartmentItem>>(
+    `/api/auth/departments/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteDepartment(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/auth/departments/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchRoleDataPermissions(roleId: number) {
+  const response = await apiClient.get<ApiResponse<DataPermissionRule[]>>(
+    `/api/auth/roles/${roleId}/data-permissions`,
+  );
+  return response.data.data;
+}
+
+export async function setRoleDataPermissions(
+  roleId: number,
+  rules: Array<{ module: string; scopeType: string; scopeValue?: string }>,
+) {
+  const response = await apiClient.put<ApiResponse<DataPermissionRule[]>>(
+    `/api/auth/roles/${roleId}/data-permissions`,
+    { rules },
   );
   return response.data.data;
 }

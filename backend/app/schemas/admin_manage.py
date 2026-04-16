@@ -1,6 +1,45 @@
 from pydantic import BaseModel, Field
 
 
+class ResetPasswordRequest(BaseModel):
+    new_password: str = Field(alias="newPassword", min_length=6, max_length=128)
+
+
+class AssignRolePermissionsRequest(BaseModel):
+    permission_ids: list[int] = Field(default_factory=list, alias="permissionIds")
+
+
+class SetDataPermissionRequest(BaseModel):
+    module: str = Field(default="*", max_length=128)
+    scope_type: str = Field(alias="scopeType")
+    scope_value: str | None = Field(default=None, alias="scopeValue")
+
+
+class BatchSetDataPermissionsRequest(BaseModel):
+    rules: list[SetDataPermissionRequest] = Field(default_factory=list)
+
+
+class DepartmentCreateRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=128)
+    parent_id: int | None = Field(default=None, alias="parentId")
+    leader: str | None = None
+    phone: str | None = None
+    sort: int = 0
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
+class DepartmentUpdateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    parent_id: int | None = Field(default=None, alias="parentId")
+    leader: str | None = None
+    phone: str | None = None
+    sort: int = 0
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
 class UserCreateRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=6, max_length=128)

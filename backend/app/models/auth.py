@@ -109,8 +109,10 @@ class UnifiedPermission(AuditMixin, Base):
 
 class DataPermissionRule(AuditMixin, Base):
     __tablename__ = "data_permission_rules"
+    __table_args__ = (UniqueConstraint("role_id", "module", name="uq_data_permission_rules_role_module"),)
 
     role_id: Mapped[int] = mapped_column(ForeignKey("unified_roles.id"), nullable=False)
+    module: Mapped[str] = mapped_column(String(128), nullable=False, default="*")
     scope_type: Mapped[str] = mapped_column(String(32), nullable=False)
     scope_value: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button, Select } from "antd";
 import { fetchRoles, type RoleListItem } from "../../api/auth";
 import PermissionControl from "../../components/auth/PermissionControl";
 import PageHeader from "../../components/PageHeader";
@@ -26,7 +27,6 @@ function RolePage() {
     async function loadRoles() {
       setIsLoading(true);
       setErrorMessage("");
-
       try {
         const roleData = await fetchRoles();
         setRoles(roleData);
@@ -38,24 +38,14 @@ function RolePage() {
         setIsLoading(false);
       }
     }
-
     loadRoles();
   }, []);
 
   const filteredRoles = useMemo(() => {
     return roles.filter((item) => {
-      if (nameKeyword && !item.name.includes(nameKeyword.trim())) {
-        return false;
-      }
-
-      if (codeKeyword && !item.code.includes(codeKeyword.trim())) {
-        return false;
-      }
-
-      if (statusFilter && item.status !== statusFilter) {
-        return false;
-      }
-
+      if (nameKeyword && !item.name.includes(nameKeyword.trim())) return false;
+      if (codeKeyword && !item.code.includes(codeKeyword.trim())) return false;
+      if (statusFilter && item.status !== statusFilter) return false;
       return true;
     });
   }, [codeKeyword, nameKeyword, roles, statusFilter]);
@@ -72,9 +62,13 @@ function RolePage() {
         title="角色管理"
         actions={
           <PermissionControl permission="auth:role:create">
-            <button className="btn btn-primary btn-sm">
-              <i className="bi bi-plus-lg" /> 新增角色
-            </button>
+            <Button
+              type="primary"
+              size="small"
+              icon={<i className="bi bi-plus-lg" />}
+            >
+              新增角色
+            </Button>
           </PermissionControl>
         }
       />
@@ -87,7 +81,7 @@ function RolePage() {
               className="form-control form-control-sm"
               placeholder="请输入角色名称"
               value={nameKeyword}
-              onChange={(event) => setNameKeyword(event.target.value)}
+              onChange={(e) => setNameKeyword(e.target.value)}
             />
           </div>
           <div className="col-md-4 col-xl-3">
@@ -96,31 +90,31 @@ function RolePage() {
               className="form-control form-control-sm"
               placeholder="请输入角色编码"
               value={codeKeyword}
-              onChange={(event) => setCodeKeyword(event.target.value)}
+              onChange={(e) => setCodeKeyword(e.target.value)}
             />
           </div>
           <div className="col-md-4 col-xl-2">
             <label className="prototype-filter-label">状态</label>
-            <select
-              className="form-select form-select-sm"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="">全部状态</option>
-              <option value="ACTIVE">启用</option>
-              <option value="DISABLED">禁用</option>
-            </select>
+            <Select
+              size="small"
+              style={{ width: "100%" }}
+              placeholder="全部状态"
+              allowClear
+              value={statusFilter || undefined}
+              onChange={(val) => setStatusFilter(val ?? "")}
+              options={[
+                { value: "ACTIVE", label: "启用" },
+                { value: "DISABLED", label: "禁用" },
+              ]}
+            />
           </div>
           <div className="col-md-4 col-xl-2 d-flex gap-2">
-            <button className="btn btn-primary btn-sm w-100">
+            <Button type="primary" size="small" className="w-100">
               <i className="bi bi-search" /> 查询
-            </button>
-            <button
-              className="btn btn-outline-secondary btn-sm w-100"
-              onClick={resetFilters}
-            >
+            </Button>
+            <Button size="small" className="w-100" onClick={resetFilters}>
               重置
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -173,17 +167,13 @@ function RolePage() {
                     <td>
                       <div className="d-flex gap-2 flex-wrap">
                         <PermissionControl permission="auth:role:update">
-                          <button className="btn btn-light btn-sm">编辑</button>
+                          <Button size="small">编辑</Button>
                         </PermissionControl>
                         <PermissionControl permission="auth:role:assign-permissions">
-                          <button className="btn btn-outline-secondary btn-sm">
-                            分配权限
-                          </button>
+                          <Button size="small">分配权限</Button>
                         </PermissionControl>
                         <PermissionControl permission="auth:role:data-scope">
-                          <button className="btn btn-outline-secondary btn-sm">
-                            数据权限
-                          </button>
+                          <Button size="small">数据权限</Button>
                         </PermissionControl>
                       </div>
                     </td>

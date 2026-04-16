@@ -1,0 +1,35 @@
+.dept-tree-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dept-expand-btn {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: #9ca3af;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.dept-expand-btn:hover {
+  color: #4a90e2;
+}
+
+.dept-expand-placeholder {
+  display: inline-block;
+  width: 18px;
+  flex-shrink: 0;
+}
+
+.dept-tree-icon {
+  color: #4a90e2;
+  font-size: 14px;
+  flex-shrink: 0;
+}

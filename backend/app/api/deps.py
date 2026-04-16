@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from functools import partial
 
 from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -9,7 +10,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.request_context import get_request_id
 from app.db.session import get_db
-from app.models.auth import UnifiedUser
+from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -53,3 +54,34 @@ def get_current_user(
         raise AppError("AUTH-UNAUTHORIZED-001", "登录已失效，请重新登录", 401)
 
     return user
+
+
+def _get_user_permission_codes(db: Session, user: UnifiedUser) -> set[str]:
+    rows = (
+        db.query(UnifiedRolePermission, UnifiedPermission)
+        .join(UnifiedUserRole, UnifiedUserRole.role_id == UnifiedRolePermission.role_id)
+        .join(UnifiedPermission, UnifiedRolePermission.permission_id == UnifiedPermission.id)
+        .filter(UnifiedUserRole.user_id == user.id)
+        .all()
+    )
+    return {row[1].code for row in rows}
+
+
+class _RequirePermission:
+    def __init__(self, permission_code: str) -> None:
+        self._permission_code = permission_code
+
+    def __call__(
+        self,
+        current_user: UnifiedUser = Depends(get_current_user),
+        db: Session = Depends(db_dependency),
+    ) -> UnifiedUser:
+        codes = _get_user_permission_codes(db, current_user)
+        if self._permission_code not in codes:
+            raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{self._permission_code}", 403)
+        return current_user
+
+
+def require_permission(permission_code: str) -> _RequirePermission:
+    return _RequirePermission(permission_code)
+

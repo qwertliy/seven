@@ -162,8 +162,8 @@ export const navigationSections: NavigationSection[] = [
     title: "系统管理",
     items: [
       { label: "数据报表", icon: "bi-bar-chart", disabled: true },
+      { label: "部门管理", icon: "bi-diagram-3", path: "/auth/departments" },
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
-      { label: "角色管理", icon: "bi-person-gear", path: "/auth/roles" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
       { label: "系统设置", icon: "bi-gear", disabled: true },
       { label: "操作日志", icon: "bi-clock-history", disabled: true },

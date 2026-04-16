@@ -9,11 +9,11 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/leads": {
     title: "线索列表",
   },
+  "/auth/departments": {
+    title: "部门管理",
+  },
   "/auth/users": {
     title: "用户管理",
-  },
-  "/auth/roles": {
-    title: "角色管理",
   },
   "/auth/permissions": {
     title: "权限管理",

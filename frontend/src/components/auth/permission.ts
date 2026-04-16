@@ -8,7 +8,10 @@ export function hasPermission(user: AuthUser | null, permissionCode: string) {
   return user?.permissionCodes.includes(permissionCode) ?? false;
 }
 
-export function hasAnyPermission(user: AuthUser | null, permissionCodes: string[]) {
+export function hasAnyPermission(
+  user: AuthUser | null,
+  permissionCodes: string[],
+) {
   if (permissionCodes.length === 0) {
     return true;
   }
@@ -35,12 +38,12 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "crm:lead");
   }
 
-  if (normalizedPath.startsWith("/auth/users")) {
-    return hasPermission(user, "auth:user");
+  if (normalizedPath.startsWith("/auth/departments")) {
+    return hasPermission(user, "auth:department");
   }
 
-  if (normalizedPath.startsWith("/auth/roles")) {
-    return hasPermission(user, "auth:role");
+  if (normalizedPath.startsWith("/auth/users")) {
+    return hasPermission(user, "auth:user");
   }
 
   if (normalizedPath.startsWith("/auth/permissions")) {
@@ -50,7 +53,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
   return true;
 }
 
-export function canAccessUserRow(user: AuthUser | null, row: { id: number; roleCodes?: string[]; status?: string }) {
+export function canAccessUserRow(
+  user: AuthUser | null,
+  row: { id: number; roleCodes?: string[]; status?: string },
+) {
   if (!user) {
     return false;
   }
@@ -62,7 +68,10 @@ export function canAccessUserRow(user: AuthUser | null, row: { id: number; roleC
   return row.id === user.id;
 }
 
-export function canResetUserPassword(user: AuthUser | null, row: { id: number; roleCodes?: string[] }) {
+export function canResetUserPassword(
+  user: AuthUser | null,
+  row: { id: number; roleCodes?: string[] },
+) {
   if (!hasPermission(user, "auth:user:reset-password")) {
     return false;
   }
@@ -71,5 +80,8 @@ export function canResetUserPassword(user: AuthUser | null, row: { id: number; r
     return false;
   }
 
-  return !(row.roleCodes ?? []).includes("SUPER_ADMIN") || (user?.roleCodes ?? []).includes("SUPER_ADMIN");
+  return (
+    !(row.roleCodes ?? []).includes("SUPER_ADMIN") ||
+    (user?.roleCodes ?? []).includes("SUPER_ADMIN")
+  );
 }

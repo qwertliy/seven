@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.security import hash_password
 from app.models.auth import (
+    DataPermissionRule,
+    UnifiedDepartment,
     UnifiedPermission,
     UnifiedRole,
     UnifiedRolePermission,
@@ -10,6 +12,9 @@ from app.models.auth import (
     UnifiedUserRole,
 )
 from app.schemas.admin_manage import (
+    BatchSetDataPermissionsRequest,
+    DepartmentCreateRequest,
+    DepartmentUpdateRequest,
     PermissionCreateRequest,
     PermissionUpdateRequest,
     RoleCreateRequest,
@@ -25,7 +30,7 @@ def _replace_user_roles(db: Session, user_id: int, role_ids: list[int]) -> None:
         db.add(UnifiedUserRole(user_id=user_id, role_id=role_id, created_by=1))
 
 
-def _replace_role_permissions(db: Session, role_id: int, permission_ids: list[int]) -> None:
+def replace_role_permissions(db: Session, role_id: int, permission_ids: list[int]) -> None:
     db.query(UnifiedRolePermission).filter(UnifiedRolePermission.role_id == role_id).delete()
     for permission_id in sorted(set(permission_ids)):
         db.add(UnifiedRolePermission(role_id=role_id, permission_id=permission_id, created_by=1))
@@ -85,6 +90,18 @@ def delete_user(db: Session, user_id: int) -> None:
     db.commit()
 
 
+def reset_user_password(db: Session, user_id: int, new_password: str) -> None:
+    user = db.query(UnifiedUser).filter(UnifiedUser.id == user_id, UnifiedUser.is_deleted.is_(False)).first()
+    if user is None:
+        raise AppError("USER-NOT_FOUND-001", "用户不存在", 404)
+
+    user.password_hash = hash_password(new_password)
+    user.token_version += 1
+    user.updated_by = 1
+    db.add(user)
+    db.commit()
+
+
 def create_role(db: Session, payload: RoleCreateRequest) -> UnifiedRole:
     if db.query(UnifiedRole).filter(UnifiedRole.code == payload.code).first() is not None:
         raise AppError("ROLE-CONFLICT-001", "角色编码已存在", 409)
@@ -101,7 +118,7 @@ def create_role(db: Session, payload: RoleCreateRequest) -> UnifiedRole:
     )
     db.add(role)
     db.flush()
-    _replace_role_permissions(db, role.id, payload.permission_ids)
+    replace_role_permissions(db, role.id, payload.permission_ids)
     db.commit()
     db.refresh(role)
     return role
@@ -118,7 +135,7 @@ def update_role(db: Session, role_id: int, payload: RoleUpdateRequest) -> Unifie
     role.remark = payload.remark
     role.updated_by = 1
     db.add(role)
-    _replace_role_permissions(db, role.id, payload.permission_ids)
+    replace_role_permissions(db, role.id, payload.permission_ids)
     db.commit()
     db.refresh(role)
     return role
@@ -199,3 +216,87 @@ def delete_permission(db: Session, permission_id: int) -> None:
     permission.updated_by = 1
     db.add(permission)
     db.commit()
+
+
+def create_department(db: Session, payload: DepartmentCreateRequest) -> UnifiedDepartment:
+    if db.query(UnifiedDepartment).filter(UnifiedDepartment.code == payload.code).first() is not None:
+        raise AppError("DEPT-CONFLICT-001", "部门编码已存在", 409)
+
+    dept = UnifiedDepartment(
+        code=payload.code,
+        name=payload.name,
+        parent_id=payload.parent_id,
+        leader=payload.leader,
+        phone=payload.phone,
+        sort=payload.sort,
+        status=payload.status,
+        remark=payload.remark,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(dept)
+    db.commit()
+    db.refresh(dept)
+    return dept
+
+
+def update_department(db: Session, dept_id: int, payload: DepartmentUpdateRequest) -> UnifiedDepartment:
+    dept = db.query(UnifiedDepartment).filter(UnifiedDepartment.id == dept_id, UnifiedDepartment.is_deleted.is_(False)).first()
+    if dept is None:
+        raise AppError("DEPT-NOT_FOUND-001", "部门不存在", 404)
+
+    dept.name = payload.name
+    dept.parent_id = payload.parent_id
+    dept.leader = payload.leader
+    dept.phone = payload.phone
+    dept.sort = payload.sort
+    dept.status = payload.status
+    dept.remark = payload.remark
+    dept.updated_by = 1
+    db.add(dept)
+    db.commit()
+    db.refresh(dept)
+    return dept
+
+
+def delete_department(db: Session, dept_id: int) -> None:
+    dept = db.query(UnifiedDepartment).filter(UnifiedDepartment.id == dept_id, UnifiedDepartment.is_deleted.is_(False)).first()
+    if dept is None:
+        raise AppError("DEPT-NOT_FOUND-001", "部门不存在", 404)
+
+    has_children = db.query(UnifiedDepartment).filter(
+        UnifiedDepartment.parent_id == dept_id,
+        UnifiedDepartment.is_deleted.is_(False),
+    ).first() is not None
+    if has_children:
+        raise AppError("DEPT-HAS_CHILDREN-001", "请先删除该部门下的子部门", 400)
+
+    dept.is_deleted = True
+    dept.updated_by = 1
+    db.add(dept)
+    db.commit()
+
+
+def get_role_data_permissions(db: Session, role_id: int) -> list[DataPermissionRule]:
+    return db.query(DataPermissionRule).filter(DataPermissionRule.role_id == role_id).all()
+
+
+def set_role_data_permissions(db: Session, role_id: int, payload: BatchSetDataPermissionsRequest) -> list[DataPermissionRule]:
+    db.query(DataPermissionRule).filter(DataPermissionRule.role_id == role_id).delete()
+    rules = []
+    for rule in payload.rules:
+        obj = DataPermissionRule(
+            role_id=role_id,
+            module=rule.module,
+            scope_type=rule.scope_type,
+            scope_value=rule.scope_value,
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(obj)
+        rules.append(obj)
+    db.commit()
+    for rule in rules:
+        db.refresh(rule)
+    return rules

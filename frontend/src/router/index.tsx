@@ -2,12 +2,12 @@ import { Navigate, useRoutes } from "react-router-dom";
 import RouteGuard from "../components/auth/RouteGuard";
 import AdminLayout from "../layouts/AdminLayout";
 import DashboardPage from "../pages/DashboardPage";
+import DepartmentPage from "../pages/DepartmentPage";
 import ForbiddenPage from "../pages/ForbiddenPage";
 import LeadListPage from "../pages/LeadListPage";
 import LoginPage from "../pages/LoginPage";
 import NotFoundPage from "../pages/NotFoundPage";
 import PermissionPage from "../pages/PermissionPage";
-import RolePage from "../pages/RolePage";
 import UserPage from "../pages/UserPage";
 
 function AppRouter() {
@@ -45,12 +45,12 @@ function AppRouter() {
               element: <LeadListPage />,
             },
             {
-              path: "auth/users",
-              element: <UserPage />,
+              path: "auth/departments",
+              element: <DepartmentPage />,
             },
             {
-              path: "auth/roles",
-              element: <RolePage />,
+              path: "auth/users",
+              element: <UserPage />,
             },
             {
               path: "auth/permissions",

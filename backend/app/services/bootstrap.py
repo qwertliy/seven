@@ -47,22 +47,41 @@ def seed_initial_data(db: Session) -> None:
         db.add(role)
         db.flush()
 
+    # Permission tree:
+    # Each tuple: (code, name, type, path, route_name, parent_code, sort)
     permissions = [
-        ("dashboard:view", "数据看板", "MENU", "/dashboard", "Dashboard", None),
-        ("crm:lead", "线索列表", "MENU", "/crm/leads", "LeadList", None),
-        ("auth:user", "用户管理", "MENU", "/auth/users", "Users", None),
-        ("auth:user:create", "新增用户", "BUTTON", None, None, None),
-        ("auth:user:update", "编辑用户", "BUTTON", None, None, None),
-        ("auth:user:export", "导出用户", "BUTTON", None, None, None),
-        ("auth:user:reset-password", "重置密码", "BUTTON", None, None, None),
-        ("auth:role", "角色管理", "MENU", "/auth/roles", "Roles", None),
-        ("auth:role:create", "新增角色", "BUTTON", None, None, None),
-        ("auth:role:update", "编辑角色", "BUTTON", None, None, None),
-        ("auth:role:assign-permissions", "分配权限", "BUTTON", None, None, None),
-        ("auth:role:data-scope", "数据权限", "BUTTON", None, None, None),
-        ("auth:permission", "权限管理", "MENU", "/auth/permissions", "Permissions", None),
-        ("auth:department", "部门管理", "MENU", "/auth/departments", "Departments", None),
-        ("auth:post", "岗位管理", "MENU", "/auth/posts", "Posts", None),
+        # ── Top-level MENU nodes ──────────────────────────────────────
+        ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
+        ("crm:lead",           "线索管理",   "MENU",   "/crm/leads",          "LeadList",    None,              10),
+        ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       None,              20),
+        ("auth:department",    "部门管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
+        ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", None,              30),
+        # ── auth:user button children ─────────────────────────────────
+        ("auth:user:create",          "新增用户", "BUTTON", None, None, "auth:user", 1),
+        ("auth:user:update",          "编辑用户", "BUTTON", None, None, "auth:user", 2),
+        ("auth:user:delete",          "删除用户", "BUTTON", None, None, "auth:user", 3),
+        ("auth:user:export",          "导出用户", "BUTTON", None, None, "auth:user", 4),
+        ("auth:user:reset-password",  "重置密码", "BUTTON", None, None, "auth:user", 5),
+        # ── auth:department button children ───────────────────────────
+        ("auth:department:create", "新增部门", "BUTTON", None, None, "auth:department", 1),
+        ("auth:department:update", "编辑部门", "BUTTON", None, None, "auth:department", 2),
+        ("auth:department:delete", "删除部门", "BUTTON", None, None, "auth:department", 3),
+        # ── auth:permission button children ───────────────────────────
+        ("auth:role:create",              "新增角色", "BUTTON", None, None, "auth:permission", 1),
+        ("auth:role:update",              "编辑角色", "BUTTON", None, None, "auth:permission", 2),
+        ("auth:role:delete",              "删除角色", "BUTTON", None, None, "auth:permission", 3),
+        ("auth:role:assign-permissions",  "分配权限", "BUTTON", None, None, "auth:permission", 4),
+        ("auth:role:set-data-permission", "配置数据权限", "BUTTON", None, None, "auth:permission", 5),
+        ("auth:permission:create",        "新增权限",   "BUTTON", None, None, "auth:permission", 6),
+        ("auth:permission:update",        "编辑权限",   "BUTTON", None, None, "auth:permission", 7),
+        ("auth:permission:delete",        "删除权限",   "BUTTON", None, None, "auth:permission", 8),
+        # ── crm:lead button children ──────────────────────────────────
+        ("crm:lead:create",      "新建线索",   "BUTTON", None, None, "crm:lead", 1),
+        ("crm:lead:update",      "编辑线索",   "BUTTON", None, None, "crm:lead", 2),
+        ("crm:lead:delete",      "删除线索",   "BUTTON", None, None, "crm:lead", 3),
+        ("crm:lead:assign",      "分配线索",   "BUTTON", None, None, "crm:lead", 4),
+        ("crm:lead:import",      "导入线索",   "BUTTON", None, None, "crm:lead", 5),
+        ("crm:lead:export",      "导出线索",   "BUTTON", None, None, "crm:lead", 6),
     ]
 
     for legacy_code, target_code in LEGACY_PERMISSION_CODE_MAPPING.items():
@@ -99,7 +118,13 @@ def seed_initial_data(db: Session) -> None:
         db.delete(legacy_permission)
         db.flush()
 
-    for code, name, permission_type, path, route_name, parent_id in permissions:
+    for code, name, permission_type, path, route_name, parent_code, sort in permissions:
+        parent_id = None
+        if parent_code:
+            parent_perm = db.query(UnifiedPermission).filter(UnifiedPermission.code == parent_code).first()
+            if parent_perm:
+                parent_id = parent_perm.id
+
         permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == code).first()
         if permission is None:
             permission = UnifiedPermission(
@@ -109,6 +134,7 @@ def seed_initial_data(db: Session) -> None:
                 path=path,
                 route_name=route_name,
                 parent_id=parent_id,
+                sort=sort,
                 status="ACTIVE",
                 created_by=1,
                 updated_by=1,
@@ -120,6 +146,7 @@ def seed_initial_data(db: Session) -> None:
             permission.path = path
             permission.route_name = route_name
             permission.parent_id = parent_id
+            permission.sort = sort
             permission.status = "ACTIVE"
             permission.updated_by = 1
             db.add(permission)
