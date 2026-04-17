@@ -1,5 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { navigationSections, type NavigationItem } from "../adminNavigation";
+import { canAccessPath } from "../../auth/permission";
+import useAuth from "../../auth/useAuth";
 import "./index.css";
 
 type AdminSidebarProps = {
@@ -22,6 +24,36 @@ function findChildrenTooltip(item: NavigationItem) {
     .join(" / ");
 }
 
+function filterNavigationItem(
+  item: NavigationItem,
+  user: ReturnType<typeof useAuth>["user"],
+): NavigationItem | null {
+  if (item.children) {
+    const visibleChildren = item.children.filter((child) => {
+      if (child.disabled || !child.path) {
+        return true;
+      }
+
+      return canAccessPath(user, child.path);
+    });
+
+    if (visibleChildren.length === 0) {
+      return null;
+    }
+
+    return {
+      ...item,
+      children: visibleChildren,
+    };
+  }
+
+  if (item.disabled || !item.path) {
+    return item;
+  }
+
+  return canAccessPath(user, item.path) ? item : null;
+}
+
 function AdminSidebar({
   expandedMenus,
   isSidebarCollapsed,
@@ -31,6 +63,15 @@ function AdminSidebar({
   onNavigate,
 }: AdminSidebarProps) {
   const { pathname } = useLocation();
+  const { user } = useAuth();
+  const visibleSections = navigationSections
+    .map((section) => ({
+      ...section,
+      items: section.items
+        .map((item) => filterNavigationItem(item, user))
+        .filter((item): item is NavigationItem => item !== null),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <aside
@@ -56,7 +97,7 @@ function AdminSidebar({
       </div>
 
       <div className="prototype-sidebar-scroll">
-        {navigationSections.map((section) => (
+        {visibleSections.map((section) => (
           <nav key={section.title} className="prototype-nav-section">
             <div className="prototype-nav-section-title">{section.title}</div>
             {section.items.map((item) => {

@@ -12,6 +12,7 @@ class UnifiedDepartment(AuditMixin, Base):
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     leader: Mapped[str | None] = mapped_column(String(64))
+    leader_user_id: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"))
     phone: Mapped[str | None] = mapped_column(String(32))
     sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)

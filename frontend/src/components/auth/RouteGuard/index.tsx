@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import useAuth from "../useAuth";
 import { canAccessPath } from "../permission";
-import { readAccessToken, readStoredUser } from "../authStorage";
 
 type RouteGuardProps = {
   requireAuth?: boolean;
@@ -8,10 +8,19 @@ type RouteGuardProps = {
 
 function RouteGuard({ requireAuth = true }: RouteGuardProps) {
   const location = useLocation();
-  const token = readAccessToken();
-  const user = readStoredUser();
+  const { accessToken, isBootstrapping, user } = useAuth();
 
-  if (requireAuth && !token) {
+  if (requireAuth && isBootstrapping) {
+    return (
+      <div className="prototype-page-shell">
+        <div className="prototype-table-card text-center py-5 text-muted">
+          权限同步中...
+        </div>
+      </div>
+    );
+  }
+
+  if (requireAuth && !accessToken) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
@@ -19,7 +28,7 @@ function RouteGuard({ requireAuth = true }: RouteGuardProps) {
     return <Navigate to="/403" replace />;
   }
 
-  if (!requireAuth && token) {
+  if (!requireAuth && accessToken) {
     return <Navigate to="/dashboard" replace />;
   }
 

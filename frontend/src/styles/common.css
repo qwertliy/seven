@@ -17,11 +17,49 @@
   font-size: 12px;
 }
 
+.prototype-filter-card .ant-select,
+.prototype-filter-card .ant-input-number {
+  width: 100%;
+}
+
 .prototype-table-card {
   overflow: hidden;
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.prototype-ant-table .ant-table {
+  background: transparent;
+}
+
+.prototype-ant-table .ant-table-container table > thead > tr > th,
+.prototype-ant-table .ant-table-thead > tr > th {
+  background: #f8fafc !important;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-color);
+  color: #666;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.prototype-ant-table .ant-table-container table > tbody > tr > td,
+.prototype-ant-table .ant-table-tbody > tr > td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  color: var(--text-color);
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.ant-table-row:hover > td,
+.prototype-ant-table .ant-table-tbody > tr > td.ant-table-cell-row-hover {
+  background: #f8fafc !important;
+}
+
+.prototype-ant-table .ant-table-placeholder .ant-table-cell {
+  padding: 32px 16px;
 }
 
 .prototype-table thead th {
@@ -52,6 +90,17 @@
 
 .prototype-link:hover {
   text-decoration: underline;
+}
+
+.prototype-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.prototype-table-actions .ant-btn.ant-btn-sm {
+  border-radius: 4px;
+  box-shadow: none;
 }
 
 .prototype-pagination {
@@ -122,6 +171,11 @@
 }
 
 @media (max-width: 992px) {
+  .prototype-ant-table .ant-pagination {
+    justify-content: center;
+    padding: 12px;
+  }
+
   .prototype-pagination {
     flex-direction: column;
     align-items: flex-start;

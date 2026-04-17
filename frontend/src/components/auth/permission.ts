@@ -42,6 +42,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "auth:department");
   }
 
+  if (normalizedPath.startsWith("/auth/posts")) {
+    return hasPermission(user, "auth:post");
+  }
+
   if (normalizedPath.startsWith("/auth/users")) {
     return hasPermission(user, "auth:user");
   }

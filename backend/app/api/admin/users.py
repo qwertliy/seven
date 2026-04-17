@@ -1,0 +1,103 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.api.admin._helpers import user_role_map
+from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.auth import UnifiedUser
+from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
+from app.services.admin import create_user, delete_user, reset_user_password, update_user
+from app.services.auth import build_login_payload
+from app.services.data_scope import resolve_data_scope
+
+router = APIRouter()
+
+
+@router.get("/users")
+def list_users(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    scope = resolve_data_scope(db, current_user, "auth:user")
+    query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False))
+
+    if scope["type"] == "DEPT" or scope["type"] == "DEPT_AND_CHILD" or scope["type"] == "CUSTOM":
+        dept_ids = scope.get("deptIds", [])
+        query = query.filter(UnifiedUser.department_id.in_(dept_ids) if dept_ids else UnifiedUser.id.is_(None))
+    elif scope["type"] == "SELF":
+        query = query.filter(UnifiedUser.id == current_user.id)
+
+    users = query.order_by(UnifiedUser.id.asc()).all()
+    role_mapping = user_role_map(db)
+
+    data = {
+        "items": [
+            {
+                "id": item.id,
+                "username": item.username,
+                "realName": item.real_name,
+                "phone": item.phone,
+                "email": item.email,
+                "departmentId": item.department_id,
+                "postId": item.post_id,
+                "status": item.status,
+                "tokenVersion": item.token_version,
+                "lastLoginAt": item.last_login_at,
+                "roleIds": sorted(role_mapping.get(item.id, [])),
+            }
+            for item in users
+        ],
+        "total": len(users),
+    }
+    return success_response(data, get_request_id())
+
+
+@router.post("/users")
+def create_user_route(
+    payload: UserCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:user:create")),
+):
+    user = create_user(db, payload)
+    return success_response(build_login_payload(db, user), get_request_id(), status_code=201)
+
+
+@router.put("/users/{user_id}")
+def update_user_route(
+    user_id: int,
+    payload: UserUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:user:update")),
+):
+    user = update_user(db, user_id, payload)
+    return success_response(build_login_payload(db, user), get_request_id())
+
+
+@router.delete("/users/{user_id}")
+def delete_user_route(
+    user_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:user:delete")),
+):
+    delete_user(db, user_id)
+    return success_response({"deleted": True}, get_request_id())
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_user_password_route(
+    user_id: int,
+    payload: ResetPasswordRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:user:reset-password")),
+):
+    reset_user_password(db, user_id, payload.new_password)
+    return success_response({"reset": True}, get_request_id())
+
+
+@router.get("/me")
+def get_me(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    return success_response(build_login_payload(db, current_user), get_request_id())

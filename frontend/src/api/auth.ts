@@ -125,6 +125,7 @@ export type DepartmentItem = {
   name: string;
   parentId?: number;
   leader?: string;
+  leaderId?: number;
   phone?: string;
   sort: number;
   status: string;
@@ -136,6 +137,7 @@ export type DepartmentFormPayload = {
   name: string;
   parentId?: number;
   leader?: string;
+  leaderId?: number;
   phone?: string;
   sort?: number;
   status: string;
@@ -154,7 +156,17 @@ export type PostItem = {
   id: number;
   code: string;
   name: string;
+  sort: number;
   status: string;
+  remark?: string;
+};
+
+export type PostFormPayload = {
+  code?: string;
+  name: string;
+  sort: number;
+  status: string;
+  remark?: string;
 };
 
 export async function login(payload: LoginPayload) {
@@ -355,5 +367,31 @@ export async function setRoleDataPermissions(
 export async function fetchPosts() {
   const response =
     await apiClient.get<ApiResponse<PostItem[]>>("/api/auth/posts");
+  return response.data.data;
+}
+
+export async function createPost(payload: PostFormPayload) {
+  const response = await apiClient.post<ApiResponse<PostItem>>(
+    "/api/auth/posts",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updatePost(
+  id: number,
+  payload: Omit<PostFormPayload, "code">,
+) {
+  const response = await apiClient.put<ApiResponse<PostItem>>(
+    `/api/auth/posts/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deletePost(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/auth/posts/${id}`,
+  );
   return response.data.data;
 }

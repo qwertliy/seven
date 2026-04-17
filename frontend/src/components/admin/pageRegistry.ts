@@ -12,6 +12,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/auth/departments": {
     title: "部门管理",
   },
+  "/auth/posts": {
+    title: "岗位管理",
+  },
   "/auth/users": {
     title: "用户管理",
   },

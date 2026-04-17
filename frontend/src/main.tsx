@@ -23,14 +23,16 @@ createRoot(document.getElementById("root")!).render(
             colorBorder: "#e5e7eb",
             colorBgLayout: "#f5f7fa",
             borderRadius: 6,
+            borderRadiusSM: 4,
             fontSize: 14,
             fontFamily:
               "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
           },
           components: {
             Button: {
-              paddingInlineSM: 20,
-              controlHeightSM: 32,
+              paddingInlineSM: 12,
+              controlHeightSM: 28,
+              contentFontSizeSM: 12,
             },
           },
         }}

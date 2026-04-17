@@ -24,6 +24,7 @@ class DepartmentCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
+    leader_id: int | None = Field(default=None, alias="leaderId")
     phone: str | None = None
     sort: int = 0
     status: str = "ACTIVE"
@@ -34,6 +35,7 @@ class DepartmentUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
+    leader_id: int | None = Field(default=None, alias="leaderId")
     phone: str | None = None
     sort: int = 0
     status: str = "ACTIVE"
@@ -77,6 +79,21 @@ class RoleUpdateRequest(BaseModel):
     data_scope: str = Field(default="ALL", alias="dataScope")
     status: str = "ACTIVE"
     permission_ids: list[int] = Field(default_factory=list, alias="permissionIds")
+    remark: str | None = None
+
+
+class PostCreateRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=128)
+    sort: int = 0
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
+class PostUpdateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    sort: int = 0
+    status: str = "ACTIVE"
     remark: str | None = None
 
 

@@ -270,13 +270,8 @@
 .perm-assign-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   cursor: pointer;
   margin: 0;
-}
-
-.perm-assign-item input[type="checkbox"] {
-  display: none;
 }
 
 .perm-checkbox-label {

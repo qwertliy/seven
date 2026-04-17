@@ -8,6 +8,7 @@ import LeadListPage from "../pages/LeadListPage";
 import LoginPage from "../pages/LoginPage";
 import NotFoundPage from "../pages/NotFoundPage";
 import PermissionPage from "../pages/PermissionPage";
+import PostPage from "../pages/PostPage";
 import UserPage from "../pages/UserPage";
 
 function AppRouter() {
@@ -47,6 +48,10 @@ function AppRouter() {
             {
               path: "auth/departments",
               element: <DepartmentPage />,
+            },
+            {
+              path: "auth/posts",
+              element: <PostPage />,
             },
             {
               path: "auth/users",

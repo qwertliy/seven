@@ -11,8 +11,15 @@
 
 .login-card {
   width: min(100%, 420px);
-  border-radius: 20px;
   box-shadow: 0 28px 64px rgba(20, 34, 66, 0.14);
+}
+
+.login-card.ant-card {
+  border-radius: 20px;
+}
+
+.login-card .ant-card-body {
+  padding: 32px 32px 40px;
 }
 
 .login-title {
@@ -40,6 +47,20 @@
   margin-bottom: 16px;
 }
 
-.prototype-login-form .form-control {
+.prototype-login-form .ant-input,
+.prototype-login-form .ant-input-affix-wrapper,
+.prototype-login-form .ant-btn {
   min-height: 44px;
+  border-radius: 12px;
+}
+
+.prototype-login-form .ant-form-item-label > label {
+  color: #475569;
+  font-size: 13px;
+}
+
+@media (max-width: 576px) {
+  .login-card .ant-card-body {
+    padding: 28px 22px 32px;
+  }
 }

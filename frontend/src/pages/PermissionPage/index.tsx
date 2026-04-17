@@ -425,11 +425,11 @@ function AssignPermissionsModal({
                 const isMenu = menuIdSet.has(item.id);
                 const parentIds = item.parentId ? [item.parentId] : [];
                 return (
-                  <label key={item.id} className="perm-assign-item">
-                    <Checkbox
-                      checked={selected.has(item.id)}
-                      onChange={() => toggleItem(item.id, parentIds)}
-                    />
+                  <div
+                    key={item.id}
+                    className="perm-assign-item"
+                    onClick={() => toggleItem(item.id, parentIds)}
+                  >
                     <span
                       className={`prototype-permission-item${selected.has(item.id) ? " checked" : ""}${isMenu ? " perm-item-menu" : " perm-item-btn"}`}
                       style={{ cursor: "pointer" }}
@@ -443,7 +443,7 @@ function AssignPermissionsModal({
                       />
                       {item.name}
                     </span>
-                  </label>
+                  </div>
                 );
               })}
             </div>

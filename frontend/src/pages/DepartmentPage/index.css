@@ -4,28 +4,25 @@
   gap: 6px;
 }
 
-.dept-expand-btn {
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: #9ca3af;
-  flex-shrink: 0;
-  font-size: 11px;
+.prototype-dept-table .ant-table-row-expand-icon {
+  border-color: #d8e0ea;
+  background: #fff;
+  box-shadow: none;
 }
 
-.dept-expand-btn:hover {
+.prototype-dept-table .ant-table-row-expand-icon:hover {
+  border-color: #4a90e2;
   color: #4a90e2;
 }
 
-.dept-expand-placeholder {
-  display: inline-block;
-  width: 18px;
-  flex-shrink: 0;
+.prototype-dept-table .ant-table-row-expand-icon::before,
+.prototype-dept-table .ant-table-row-expand-icon::after {
+  background: currentColor;
+}
+
+.prototype-dept-table .prototype-table-actions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .dept-tree-icon {

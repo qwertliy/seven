@@ -1,11 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
-import { Button, Form, Input, InputNumber, Modal, Select, message } from "antd";
+import { type Key, useEffect, useMemo, useState } from "react";
+import {
+  Button,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Table,
+  message,
+  type TableColumnsType,
+} from "antd";
+import { useNavigate } from "react-router-dom";
 import {
   createDepartment,
   deleteDepartment,
   fetchDepartments,
+  fetchUsers,
   updateDepartment,
   type DepartmentItem,
+  type UserListItem,
 } from "../../api/auth";
 import PermissionControl from "../../components/auth/PermissionControl";
 import PageHeader from "../../components/PageHeader";
@@ -33,12 +47,14 @@ function DeptFormModal({
   mode,
   dept,
   departments,
+  users,
   onClose,
   onSaved,
 }: {
   mode: "create" | "edit";
   dept?: DepartmentItem;
   departments: DepartmentItem[];
+  users: UserListItem[];
   onClose: () => void;
   onSaved: (saved: DepartmentItem) => void;
 }) {
@@ -50,10 +66,12 @@ function DeptFormModal({
     setIsSaving(true);
     try {
       let result: DepartmentItem;
+      const leaderUser = users.find((u) => u.id === Number(values.leaderId));
       const payload = {
         name: values.name.trim(),
         parentId: values.parentId ? Number(values.parentId) : undefined,
-        leader: values.leader?.trim() || undefined,
+        leader: leaderUser?.realName || values.leader?.trim() || undefined,
+        leaderId: values.leaderId ? Number(values.leaderId) : undefined,
         phone: values.phone?.trim() || undefined,
         sort: values.sort ?? 0,
         status: values.status,
@@ -85,6 +103,11 @@ function DeptFormModal({
     .filter((d) => d.id !== dept?.id)
     .map((d) => ({ value: String(d.id), label: d.name }));
 
+  const userOptions = users.map((u) => ({
+    value: String(u.id),
+    label: u.realName + (u.username ? ` (${u.username})` : ""),
+  }));
+
   return (
     <Modal
       open
@@ -107,6 +130,7 @@ function DeptFormModal({
           code: dept?.code ?? "",
           name: dept?.name ?? "",
           parentId: dept?.parentId?.toString() ?? undefined,
+          leaderId: dept?.leaderId?.toString() ?? undefined,
           leader: dept?.leader ?? "",
           phone: dept?.phone ?? "",
           sort: dept?.sort ?? 0,
@@ -147,8 +171,18 @@ function DeptFormModal({
             </Form.Item>
           </div>
           <div className="col-6 ps-2">
-            <Form.Item name="leader" label="负责人">
-              <Input placeholder="请输入负责人姓名" />
+            <Form.Item name="leaderId" label="部门负责人">
+              <Select
+                placeholder="请选择负责人"
+                allowClear
+                showSearch
+                filterOption={(input, option) =>
+                  (option?.label ?? "")
+                    .toLowerCase()
+                    .includes(input.toLowerCase())
+                }
+                options={userOptions}
+              />
             </Form.Item>
           </div>
         </div>
@@ -188,112 +222,28 @@ type ModalState =
   | { type: "edit"; dept: DepartmentItem }
   | { type: "delete"; dept: DepartmentItem };
 
-function DeptTreeRow({
-  node,
-  depth,
-  departments,
-  onEdit,
-  onDelete,
-  onAddChild,
-}: {
-  node: DeptNode;
-  depth: number;
-  departments: DepartmentItem[];
-  onEdit: (dept: DepartmentItem) => void;
-  onDelete: (dept: DepartmentItem) => void;
-  onAddChild: (parentId: number) => void;
-}) {
-  const [expanded, setExpanded] = useState(true);
-  const hasChildren = node.children.length > 0;
-
-  return (
-    <>
-      <tr>
-        <td>
-          <div className="dept-tree-name" style={{ paddingLeft: depth * 24 }}>
-            {hasChildren ? (
-              <button
-                className="dept-expand-btn"
-                onClick={() => setExpanded(!expanded)}
-              >
-                <i
-                  className={`bi ${expanded ? "bi-caret-down-fill" : "bi-caret-right-fill"}`}
-                />
-              </button>
-            ) : (
-              <span className="dept-expand-placeholder" />
-            )}
-            <i className="bi bi-building dept-tree-icon" />
-            <span>{node.name}</span>
-          </div>
-        </td>
-        <td className="text-muted" style={{ fontSize: 12 }}>
-          {node.code}
-        </td>
-        <td>{node.leader ?? "-"}</td>
-        <td>{node.phone ?? "-"}</td>
-        <td>{node.sort}</td>
-        <td>
-          <StatusTag
-            variant={node.status === "ACTIVE" ? "success" : "warning"}
-            label={node.status === "ACTIVE" ? "启用" : "禁用"}
-          />
-        </td>
-        <td>
-          <div className="d-flex gap-2">
-            <PermissionControl permission="auth:department:create">
-              <Button
-                size="small"
-                icon={<i className="bi bi-plus" />}
-                onClick={() => onAddChild(node.id)}
-              >
-                子部门
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="auth:department:update">
-              <Button size="small" onClick={() => onEdit(node)}>
-                编辑
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="auth:department:delete">
-              <Button size="small" danger onClick={() => onDelete(node)}>
-                删除
-              </Button>
-            </PermissionControl>
-          </div>
-        </td>
-      </tr>
-      {expanded &&
-        node.children.map((child) => (
-          <DeptTreeRow
-            key={child.id}
-            node={child}
-            depth={depth + 1}
-            departments={departments}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onAddChild={onAddChild}
-          />
-        ))}
-    </>
-  );
-}
-
 function DepartmentPage() {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [users, setUsers] = useState<UserListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [modal, setModal] = useState<ModalState>({ type: "none" });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [expandedRowKeys, setExpandedRowKeys] = useState<Key[]>([]);
 
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
       setErrorMessage("");
       try {
-        const data = await fetchDepartments();
-        setDepartments(data);
+        const [deptData, userData] = await Promise.all([
+          fetchDepartments(),
+          fetchUsers(),
+        ]);
+        setDepartments(deptData);
+        setUsers(userData.items);
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : "数据加载失败");
       } finally {
@@ -304,6 +254,99 @@ function DepartmentPage() {
   }, []);
 
   const tree = useMemo(() => buildTree(departments), [departments]);
+
+  useEffect(() => {
+    setExpandedRowKeys(departments.map((item) => item.id));
+  }, [departments]);
+
+  const columns: TableColumnsType<DeptNode> = [
+    {
+      title: "部门名称",
+      dataIndex: "name",
+      width: 260,
+      render: (value: string) => (
+        <div className="dept-tree-name">
+          <i className="bi bi-building dept-tree-icon" />
+          <span>{value}</span>
+        </div>
+      ),
+    },
+    {
+      title: "编码",
+      dataIndex: "code",
+      width: 180,
+      render: (value: string) => <span className="text-muted">{value}</span>,
+    },
+    {
+      title: "负责人",
+      dataIndex: "leader",
+      width: 140,
+      render: (value?: string) => value ?? "-",
+    },
+    {
+      title: "联系电话",
+      dataIndex: "phone",
+      width: 150,
+      render: (value?: string) => value ?? "-",
+    },
+    {
+      title: "排序",
+      dataIndex: "sort",
+      width: 100,
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => (
+        <StatusTag
+          variant={value === "ACTIVE" ? "success" : "warning"}
+          label={value === "ACTIVE" ? "启用" : "禁用"}
+        />
+      ),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 240,
+      fixed: "right",
+      render: (_, node) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="auth:department:create">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              icon={<i className="bi bi-plus" />}
+              onClick={() => setModal({ type: "create", parentId: node.id })}
+            >
+              子部门
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="auth:department:update">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => setModal({ type: "edit", dept: node })}
+            >
+              编辑
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="auth:department:delete">
+            <Button
+              size="small"
+              color="danger"
+              variant="filled"
+              onClick={() => setModal({ type: "delete", dept: node })}
+            >
+              删除
+            </Button>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
 
   function handleSaved(saved: DepartmentItem) {
     setDepartments((prev) => {
@@ -348,16 +391,25 @@ function DepartmentPage() {
       <PageHeader
         title="部门管理"
         actions={
-          <PermissionControl permission="auth:department:create">
-            <Button
-              type="primary"
-              size="small"
-              icon={<i className="bi bi-plus-lg" />}
-              onClick={() => setModal({ type: "create" })}
-            >
-              新增部门
-            </Button>
-          </PermissionControl>
+          <Space size={8} wrap>
+            <PermissionControl permission="auth:post">
+              <Button
+                icon={<i className="bi bi-briefcase" />}
+                onClick={() => navigate("/auth/posts")}
+              >
+                岗位管理
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="auth:department:create">
+              <Button
+                type="primary"
+                icon={<i className="bi bi-plus-lg" />}
+                onClick={() => setModal({ type: "create" })}
+              >
+                新增部门
+              </Button>
+            </PermissionControl>
+          </Space>
         }
       />
 
@@ -366,50 +418,20 @@ function DepartmentPage() {
       ) : null}
 
       <div className="prototype-table-card">
-        <div className="table-responsive">
-          <table className="table prototype-table align-middle mb-0">
-            <thead>
-              <tr>
-                <th style={{ minWidth: 200 }}>部门名称</th>
-                <th>编码</th>
-                <th>负责人</th>
-                <th>联系电话</th>
-                <th>排序</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-4 text-muted">
-                    数据加载中...
-                  </td>
-                </tr>
-              ) : tree.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-4 text-muted">
-                    暂无部门数据
-                  </td>
-                </tr>
-              ) : (
-                tree.map((node) => (
-                  <DeptTreeRow
-                    key={node.id}
-                    node={node}
-                    depth={0}
-                    departments={departments}
-                    onEdit={(dept) => setModal({ type: "edit", dept })}
-                    onDelete={(dept) => setModal({ type: "delete", dept })}
-                    onAddChild={(parentId) =>
-                      setModal({ type: "create", parentId })
-                    }
-                  />
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Table<DeptNode>
+          className="prototype-ant-table prototype-dept-table"
+          rowKey="id"
+          columns={columns}
+          dataSource={tree}
+          loading={isLoading}
+          pagination={false}
+          scroll={{ x: 1160 }}
+          expandable={{
+            expandedRowKeys,
+            onExpandedRowsChange: (keys) => setExpandedRowKeys([...keys]),
+          }}
+          locale={{ emptyText: "暂无部门数据" }}
+        />
       </div>
 
       {(modal.type === "create" || modal.type === "edit") && (
@@ -429,6 +451,7 @@ function DepartmentPage() {
                 : undefined
           }
           departments={departments}
+          users={users}
           onClose={() => setModal({ type: "none" })}
           onSaved={handleSaved}
         />

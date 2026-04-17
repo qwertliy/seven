@@ -1,0 +1,29 @@
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.models.auth import UnifiedRolePermission, UnifiedUserRole
+
+
+def user_role_map(db: Session) -> dict[int, list[int]]:
+    mapping: dict[int, list[int]] = {}
+    rows = db.query(UnifiedUserRole).all()
+    for row in rows:
+        mapping.setdefault(row.user_id, []).append(row.role_id)
+    return mapping
+
+
+def role_user_count_map(db: Session) -> dict[int, int]:
+    rows = (
+        db.query(UnifiedUserRole.role_id, func.count(UnifiedUserRole.user_id).label("cnt"))
+        .group_by(UnifiedUserRole.role_id)
+        .all()
+    )
+    return {row.role_id: row.cnt for row in rows}
+
+
+def role_permission_map(db: Session) -> dict[int, list[int]]:
+    mapping: dict[int, list[int]] = {}
+    rows = db.query(UnifiedRolePermission).all()
+    for row in rows:
+        mapping.setdefault(row.role_id, []).append(row.permission_id)
+    return mapping

@@ -1,10 +1,10 @@
 import axios from "axios";
 import {
-  accessTokenStorageKey,
   clearAuthSession,
+  persistAuthSession,
+  readAccessToken,
   readRefreshToken,
   readStoredUser,
-  refreshTokenStorageKey,
 } from "../components/auth/authStorage";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
@@ -36,18 +36,11 @@ async function refreshAccessToken() {
         };
 
         if (data.user) {
-          window.localStorage.setItem(
-            accessTokenStorageKey,
-            data.token.accessToken,
-          );
-          window.localStorage.setItem(
-            refreshTokenStorageKey,
-            data.token.refreshToken,
-          );
-          window.localStorage.setItem(
-            "jh-edu-auth-user",
-            JSON.stringify(data.user),
-          );
+          persistAuthSession({
+            accessToken: data.token.accessToken,
+            refreshToken: data.token.refreshToken,
+            user: data.user,
+          });
         }
 
         return {
@@ -64,7 +57,7 @@ async function refreshAccessToken() {
 }
 
 apiClient.interceptors.request.use((config) => {
-  const token = window.localStorage.getItem(accessTokenStorageKey);
+  const token = readAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }

@@ -1,4 +1,5 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Button, Space } from "antd";
+import { useNavigate } from "react-router-dom";
 import { clearAuthSession } from "../../components/auth/authStorage";
 import "./index.css";
 
@@ -17,18 +18,12 @@ function ForbiddenPage() {
       </div>
       <h1>403</h1>
       <p>当前账号暂未开通该页面访问权限，请联系管理员处理。</p>
-      <div className="d-flex gap-2">
-        <Link to="/dashboard" className="btn btn-primary">
+      <Space size={12} wrap>
+        <Button type="primary" onClick={() => navigate("/dashboard")}>
           返回首页
-        </Link>
-        <button
-          type="button"
-          className="btn btn-outline-secondary"
-          onClick={handleRelogin}
-        >
-          重新登录
-        </button>
-      </div>
+        </Button>
+        <Button onClick={handleRelogin}>重新登录</Button>
+      </Space>
     </div>
   );
 }

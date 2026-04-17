@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Checkbox, Form, Input, Modal, Select, message } from "antd";
+import {
+  Button,
+  Checkbox,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Table,
+  message,
+  type TableColumnsType,
+} from "antd";
 import {
   createUser,
   deleteUser,
@@ -378,6 +389,7 @@ function UserPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [modal, setModal] = useState<UserModalState>({ type: "none" });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     async function loadData() {
@@ -421,22 +433,154 @@ function UserPage() {
 
   const filteredUsers = useMemo(() => {
     return users.filter((item) => {
-      if (usernameKeyword && !item.username.includes(usernameKeyword.trim()))
+      if (usernameKeyword && !item.username.includes(usernameKeyword.trim())) {
         return false;
-      if (realNameKeyword && !item.realName.includes(realNameKeyword.trim()))
+      }
+      if (realNameKeyword && !item.realName.includes(realNameKeyword.trim())) {
         return false;
-      if (phoneKeyword && !(item.phone ?? "").includes(phoneKeyword.trim()))
+      }
+      if (phoneKeyword && !(item.phone ?? "").includes(phoneKeyword.trim())) {
         return false;
+      }
       if (statusFilter && item.status !== statusFilter) return false;
       return true;
     });
   }, [phoneKeyword, realNameKeyword, statusFilter, usernameKeyword, users]);
+
+  const columns: TableColumnsType<UserListItem> = [
+    {
+      title: "用户名",
+      dataIndex: "username",
+      width: 140,
+      fixed: "left",
+    },
+    {
+      title: "姓名",
+      dataIndex: "realName",
+      width: 120,
+    },
+    {
+      title: "手机号",
+      dataIndex: "phone",
+      width: 140,
+      render: (value?: string) => value ?? "-",
+    },
+    {
+      title: "所属部门",
+      dataIndex: "departmentId",
+      width: 160,
+      render: (value?: number) =>
+        value ? (departmentMap.get(value) ?? "-") : "-",
+    },
+    {
+      title: "岗位",
+      dataIndex: "postId",
+      width: 140,
+      render: (value?: number) => (value ? (postMap.get(value) ?? "-") : "-"),
+    },
+    {
+      title: "角色",
+      dataIndex: "roleIds",
+      width: 220,
+      render: (value: number[]) => {
+        const roleNames = value
+          .map((id) => roleMap.get(id)?.name)
+          .filter(Boolean) as string[];
+        return roleNames.join("、") || "-";
+      },
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => (
+        <StatusTag
+          variant={value === "ACTIVE" ? "success" : "warning"}
+          label={statusLabelMap[value] ?? value}
+        />
+      ),
+    },
+    {
+      title: "最近登录",
+      dataIndex: "lastLoginAt",
+      width: 180,
+      render: (value?: string) => formatLoginAt(value),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 220,
+      fixed: "right",
+      render: (_, row) => {
+        const rowRoleCodes = row.roleIds
+          .map((id) => roleMap.get(id)?.code)
+          .filter(Boolean) as string[];
+        const canEditRow = canAccessUserRow(currentUser, {
+          id: row.id,
+          roleCodes: rowRoleCodes,
+          status: row.status,
+        });
+        const canResetRow = canResetUserPassword(currentUser, {
+          id: row.id,
+          roleCodes: rowRoleCodes,
+        });
+
+        return (
+          <div className="prototype-table-actions">
+            <PermissionControl permission="auth:user:update">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                disabled={!canEditRow}
+                onClick={() =>
+                  canEditRow && setModal({ type: "edit", user: row })
+                }
+              >
+                编辑
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="auth:user:reset-password">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                disabled={!canResetRow}
+                onClick={() =>
+                  canResetRow &&
+                  setModal({ type: "resetPassword", user: row })
+                }
+              >
+                重置密码
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="auth:user:delete">
+              <Button
+                size="small"
+                color="danger"
+                variant="filled"
+                disabled={row.id === currentUser?.id}
+                title={row.id === currentUser?.id ? "不能删除当前登录用户" : ""}
+                onClick={() =>
+                  row.id !== currentUser?.id &&
+                  setModal({ type: "delete", user: row })
+                }
+              >
+                删除
+              </Button>
+            </PermissionControl>
+          </div>
+        );
+      },
+    },
+  ];
 
   const resetFilters = () => {
     setUsernameKeyword("");
     setRealNameKeyword("");
     setPhoneKeyword("");
     setStatusFilter("");
+    setPage(1);
   };
 
   function handleUserSaved(saved: UserListItem) {
@@ -477,77 +621,87 @@ function UserPage() {
       <PageHeader
         title="用户管理"
         actions={
-          <>
+          <Space size={8} wrap>
             <PermissionControl permission="auth:user:export">
-              <Button size="small" icon={<i className="bi bi-download" />}>
+              <Button icon={<i className="bi bi-download" />}>
                 导出
               </Button>
             </PermissionControl>
             <PermissionControl permission="auth:user:create">
               <Button
                 type="primary"
-                size="small"
                 icon={<i className="bi bi-person-plus" />}
                 onClick={() => setModal({ type: "create" })}
               >
                 新增用户
               </Button>
             </PermissionControl>
-          </>
+          </Space>
         }
       />
 
       <div className="prototype-filter-card">
         <div className="row g-3 align-items-end">
-          <div className="col-md-4 col-xl-2">
+          <div className="col-md-6 col-xl-2">
             <label className="prototype-filter-label">用户名</label>
-            <input
-              className="form-control form-control-sm"
+            <Input
               placeholder="请输入用户名"
+              allowClear
               value={usernameKeyword}
-              onChange={(e) => setUsernameKeyword(e.target.value)}
+              onChange={(event) => {
+                setUsernameKeyword(event.target.value);
+                setPage(1);
+              }}
             />
           </div>
-          <div className="col-md-4 col-xl-2">
+          <div className="col-md-6 col-xl-2">
             <label className="prototype-filter-label">姓名</label>
-            <input
-              className="form-control form-control-sm"
+            <Input
               placeholder="请输入姓名"
+              allowClear
               value={realNameKeyword}
-              onChange={(e) => setRealNameKeyword(e.target.value)}
+              onChange={(event) => {
+                setRealNameKeyword(event.target.value);
+                setPage(1);
+              }}
             />
           </div>
-          <div className="col-md-4 col-xl-2">
+          <div className="col-md-6 col-xl-2">
             <label className="prototype-filter-label">手机号</label>
-            <input
-              className="form-control form-control-sm"
+            <Input
               placeholder="请输入手机号"
+              allowClear
               value={phoneKeyword}
-              onChange={(e) => setPhoneKeyword(e.target.value)}
+              onChange={(event) => {
+                setPhoneKeyword(event.target.value);
+                setPage(1);
+              }}
             />
           </div>
-          <div className="col-md-4 col-xl-2">
+          <div className="col-md-6 col-xl-2">
             <label className="prototype-filter-label">状态</label>
             <Select
-              size="small"
-              style={{ width: "100%" }}
               placeholder="全部状态"
               allowClear
               value={statusFilter || undefined}
-              onChange={(val) => setStatusFilter(val ?? "")}
+              onChange={(value) => {
+                setStatusFilter(value ?? "");
+                setPage(1);
+              }}
               options={[
                 { value: "ACTIVE", label: "启用" },
                 { value: "DISABLED", label: "禁用" },
               ]}
             />
           </div>
-          <div className="col-md-4 col-xl-2 d-flex gap-2">
-            <Button type="primary" size="small" className="w-100">
-              <i className="bi bi-search" /> 查询
-            </Button>
-            <Button size="small" className="w-100" onClick={resetFilters}>
-              重置
-            </Button>
+          <div className="col-md-6 col-xl-4">
+            <label className="prototype-filter-label">操作</label>
+            <Space size={8} wrap>
+              <Button type="primary" onClick={() => setPage(1)}>
+                <i className="bi bi-search" /> 查询
+              </Button>
+              <Button onClick={resetFilters}>重置</Button>
+            </Space>
           </div>
         </div>
       </div>
@@ -557,131 +711,24 @@ function UserPage() {
       ) : null}
 
       <div className="prototype-table-card">
-        <div className="table-responsive">
-          <table className="table prototype-table align-middle mb-0">
-            <thead>
-              <tr>
-                <th>用户名</th>
-                <th>姓名</th>
-                <th>手机号</th>
-                <th>所属部门</th>
-                <th>岗位</th>
-                <th>角色</th>
-                <th>状态</th>
-                <th>最近登录</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={9} className="text-center py-4 text-muted">
-                    数据加载中...
-                  </td>
-                </tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="text-center py-4 text-muted">
-                    暂无符合条件的数据
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((row) => {
-                  const roleNames = row.roleIds
-                    .map((id) => roleMap.get(id)?.name)
-                    .filter(Boolean) as string[];
-                  const rowRoleCodes = row.roleIds
-                    .map((id) => roleMap.get(id)?.code)
-                    .filter(Boolean) as string[];
-                  const canEditRow = canAccessUserRow(currentUser, {
-                    id: row.id,
-                    roleCodes: rowRoleCodes,
-                    status: row.status,
-                  });
-                  const canResetRow = canResetUserPassword(currentUser, {
-                    id: row.id,
-                    roleCodes: rowRoleCodes,
-                  });
-
-                  return (
-                    <tr key={row.id}>
-                      <td>{row.username}</td>
-                      <td>{row.realName}</td>
-                      <td>{row.phone ?? "-"}</td>
-                      <td>
-                        {row.departmentId
-                          ? (departmentMap.get(row.departmentId) ?? "-")
-                          : "-"}
-                      </td>
-                      <td>
-                        {row.postId ? (postMap.get(row.postId) ?? "-") : "-"}
-                      </td>
-                      <td>{roleNames.join("、") || "-"}</td>
-                      <td>
-                        <StatusTag
-                          variant={
-                            row.status === "ACTIVE" ? "success" : "warning"
-                          }
-                          label={statusLabelMap[row.status] ?? row.status}
-                        />
-                      </td>
-                      <td>{formatLoginAt(row.lastLoginAt)}</td>
-                      <td>
-                        <div className="d-flex gap-2 flex-wrap">
-                          <PermissionControl permission="auth:user:update">
-                            <Button
-                              size="small"
-                              disabled={!canEditRow}
-                              onClick={() =>
-                                canEditRow &&
-                                setModal({ type: "edit", user: row })
-                              }
-                            >
-                              编辑
-                            </Button>
-                          </PermissionControl>
-                          <PermissionControl permission="auth:user:reset-password">
-                            <Button
-                              size="small"
-                              disabled={!canResetRow}
-                              onClick={() =>
-                                canResetRow &&
-                                setModal({ type: "resetPassword", user: row })
-                              }
-                            >
-                              重置密码
-                            </Button>
-                          </PermissionControl>
-                          <PermissionControl permission="auth:user:delete">
-                            <Button
-                              size="small"
-                              danger
-                              disabled={row.id === currentUser?.id}
-                              title={
-                                row.id === currentUser?.id
-                                  ? "不能删除当前登录用户"
-                                  : ""
-                              }
-                              onClick={() =>
-                                row.id !== currentUser?.id &&
-                                setModal({ type: "delete", user: row })
-                              }
-                            >
-                              删除
-                            </Button>
-                          </PermissionControl>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="prototype-pagination">
-          <span>共 {filteredUsers.length} 条</span>
-        </div>
+        <Table<UserListItem>
+          className="prototype-ant-table"
+          rowKey="id"
+          columns={columns}
+          dataSource={filteredUsers}
+          loading={isLoading}
+          scroll={{ x: 1520 }}
+          pagination={{
+            current: page,
+            pageSize: 10,
+            total: filteredUsers.length,
+            showSizeChanger: false,
+            showTotal: (total, range) =>
+              `第 ${range[0]}-${range[1]} 条，共 ${total} 位用户`,
+            onChange: (nextPage) => setPage(nextPage),
+          }}
+          locale={{ emptyText: "暂无符合条件的数据" }}
+        />
       </div>
 
       {modal.type === "create" && (

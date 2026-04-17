@@ -55,6 +55,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:lead",           "线索管理",   "MENU",   "/crm/leads",          "LeadList",    None,              10),
         ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       None,              20),
         ("auth:department",    "部门管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
+        ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       None,              22),
         ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", None,              30),
         # ── auth:user button children ─────────────────────────────────
         ("auth:user:create",          "新增用户", "BUTTON", None, None, "auth:user", 1),
@@ -66,6 +67,10 @@ def seed_initial_data(db: Session) -> None:
         ("auth:department:create", "新增部门", "BUTTON", None, None, "auth:department", 1),
         ("auth:department:update", "编辑部门", "BUTTON", None, None, "auth:department", 2),
         ("auth:department:delete", "删除部门", "BUTTON", None, None, "auth:department", 3),
+        # ── auth:post button children ─────────────────────────────────
+        ("auth:post:create", "新增岗位", "BUTTON", None, None, "auth:post", 1),
+        ("auth:post:update", "编辑岗位", "BUTTON", None, None, "auth:post", 2),
+        ("auth:post:delete", "删除岗位", "BUTTON", None, None, "auth:post", 3),
         # ── auth:permission button children ───────────────────────────
         ("auth:role:create",              "新增角色", "BUTTON", None, None, "auth:permission", 1),
         ("auth:role:update",              "编辑角色", "BUTTON", None, None, "auth:permission", 2),

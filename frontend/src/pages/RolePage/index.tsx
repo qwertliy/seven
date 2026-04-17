@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Select } from "antd";
+import {
+  Button,
+  Input,
+  Select,
+  Space,
+  Table,
+  type TableColumnsType,
+} from "antd";
 import { fetchRoles, type RoleListItem } from "../../api/auth";
 import PermissionControl from "../../components/auth/PermissionControl";
 import PageHeader from "../../components/PageHeader";
@@ -22,6 +29,7 @@ function RolePage() {
   const [roles, setRoles] = useState<RoleListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     async function loadRoles() {
@@ -50,10 +58,79 @@ function RolePage() {
     });
   }, [codeKeyword, nameKeyword, roles, statusFilter]);
 
+  const columns: TableColumnsType<RoleListItem> = [
+    {
+      title: "角色名称",
+      dataIndex: "name",
+      width: 180,
+    },
+    {
+      title: "角色编码",
+      dataIndex: "code",
+      width: 180,
+      render: (value: string) => <span className="text-muted">{value}</span>,
+    },
+    {
+      title: "数据范围",
+      dataIndex: "dataScope",
+      width: 180,
+      render: (value: string) => dataScopeLabelMap[value] ?? value,
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => (
+        <StatusTag
+          variant={value === "ACTIVE" ? "success" : "warning"}
+          label={value === "ACTIVE" ? "启用" : "禁用"}
+        />
+      ),
+    },
+    {
+      title: "系统角色",
+      dataIndex: "isSystem",
+      width: 120,
+      render: (value: boolean) => (value ? "是" : "否"),
+    },
+    {
+      title: "权限数",
+      dataIndex: "permissionIds",
+      width: 120,
+      render: (value: number[]) => value.length,
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 220,
+      fixed: "right",
+      render: () => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="auth:role:update">
+            <Button size="small" color="default" variant="filled">
+              编辑
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="auth:role:assign-permissions">
+            <Button size="small" color="default" variant="filled">
+              分配权限
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="auth:role:data-scope">
+            <Button size="small" color="default" variant="filled">
+              数据权限
+            </Button>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
+
   const resetFilters = () => {
     setNameKeyword("");
     setCodeKeyword("");
     setStatusFilter("");
+    setPage(1);
   };
 
   return (
@@ -64,7 +141,6 @@ function RolePage() {
           <PermissionControl permission="auth:role:create">
             <Button
               type="primary"
-              size="small"
               icon={<i className="bi bi-plus-lg" />}
             >
               新增角色
@@ -75,46 +151,54 @@ function RolePage() {
 
       <div className="prototype-filter-card">
         <div className="row g-3 align-items-end">
-          <div className="col-md-4 col-xl-3">
+          <div className="col-md-6 col-xl-3">
             <label className="prototype-filter-label">角色名称</label>
-            <input
-              className="form-control form-control-sm"
+            <Input
               placeholder="请输入角色名称"
+              allowClear
               value={nameKeyword}
-              onChange={(e) => setNameKeyword(e.target.value)}
+              onChange={(event) => {
+                setNameKeyword(event.target.value);
+                setPage(1);
+              }}
             />
           </div>
-          <div className="col-md-4 col-xl-3">
+          <div className="col-md-6 col-xl-3">
             <label className="prototype-filter-label">角色编码</label>
-            <input
-              className="form-control form-control-sm"
+            <Input
               placeholder="请输入角色编码"
+              allowClear
               value={codeKeyword}
-              onChange={(e) => setCodeKeyword(e.target.value)}
+              onChange={(event) => {
+                setCodeKeyword(event.target.value);
+                setPage(1);
+              }}
             />
           </div>
-          <div className="col-md-4 col-xl-2">
+          <div className="col-md-6 col-xl-2">
             <label className="prototype-filter-label">状态</label>
             <Select
-              size="small"
-              style={{ width: "100%" }}
               placeholder="全部状态"
               allowClear
               value={statusFilter || undefined}
-              onChange={(val) => setStatusFilter(val ?? "")}
+              onChange={(value) => {
+                setStatusFilter(value ?? "");
+                setPage(1);
+              }}
               options={[
                 { value: "ACTIVE", label: "启用" },
                 { value: "DISABLED", label: "禁用" },
               ]}
             />
           </div>
-          <div className="col-md-4 col-xl-2 d-flex gap-2">
-            <Button type="primary" size="small" className="w-100">
-              <i className="bi bi-search" /> 查询
-            </Button>
-            <Button size="small" className="w-100" onClick={resetFilters}>
-              重置
-            </Button>
+          <div className="col-md-6 col-xl-4">
+            <label className="prototype-filter-label">操作</label>
+            <Space size={8} wrap>
+              <Button type="primary" onClick={() => setPage(1)}>
+                <i className="bi bi-search" /> 查询
+              </Button>
+              <Button onClick={resetFilters}>重置</Button>
+            </Space>
           </div>
         </div>
       </div>
@@ -124,65 +208,24 @@ function RolePage() {
       ) : null}
 
       <div className="prototype-table-card">
-        <div className="table-responsive">
-          <table className="table prototype-table align-middle mb-0">
-            <thead>
-              <tr>
-                <th>角色名称</th>
-                <th>角色编码</th>
-                <th>数据范围</th>
-                <th>状态</th>
-                <th>系统角色</th>
-                <th>权限数</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-4 text-muted">
-                    数据加载中...
-                  </td>
-                </tr>
-              ) : filteredRoles.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-4 text-muted">
-                    暂无符合条件的数据
-                  </td>
-                </tr>
-              ) : (
-                filteredRoles.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.name}</td>
-                    <td>{row.code}</td>
-                    <td>{dataScopeLabelMap[row.dataScope] ?? row.dataScope}</td>
-                    <td>
-                      <StatusTag
-                        variant={row.status === "ACTIVE" ? "success" : "warning"}
-                        label={row.status === "ACTIVE" ? "启用" : "禁用"}
-                      />
-                    </td>
-                    <td>{row.isSystem ? "是" : "否"}</td>
-                    <td>{row.permissionIds.length}</td>
-                    <td>
-                      <div className="d-flex gap-2 flex-wrap">
-                        <PermissionControl permission="auth:role:update">
-                          <Button size="small">编辑</Button>
-                        </PermissionControl>
-                        <PermissionControl permission="auth:role:assign-permissions">
-                          <Button size="small">分配权限</Button>
-                        </PermissionControl>
-                        <PermissionControl permission="auth:role:data-scope">
-                          <Button size="small">数据权限</Button>
-                        </PermissionControl>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Table<RoleListItem>
+          className="prototype-ant-table"
+          rowKey="id"
+          columns={columns}
+          dataSource={filteredRoles}
+          loading={isLoading}
+          scroll={{ x: 1120 }}
+          pagination={{
+            current: page,
+            pageSize: 10,
+            total: filteredRoles.length,
+            showSizeChanger: false,
+            showTotal: (total, range) =>
+              `第 ${range[0]}-${range[1]} 条，共 ${total} 条角色`,
+            onChange: (nextPage) => setPage(nextPage),
+          }}
+          locale={{ emptyText: "暂无符合条件的数据" }}
+        />
       </div>
     </div>
   );

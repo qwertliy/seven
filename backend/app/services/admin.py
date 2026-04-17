@@ -6,6 +6,7 @@ from app.models.auth import (
     DataPermissionRule,
     UnifiedDepartment,
     UnifiedPermission,
+    UnifiedPost,
     UnifiedRole,
     UnifiedRolePermission,
     UnifiedUser,
@@ -17,6 +18,8 @@ from app.schemas.admin_manage import (
     DepartmentUpdateRequest,
     PermissionCreateRequest,
     PermissionUpdateRequest,
+    PostCreateRequest,
+    PostUpdateRequest,
     RoleCreateRequest,
     RoleUpdateRequest,
     UserCreateRequest,
@@ -227,6 +230,7 @@ def create_department(db: Session, payload: DepartmentCreateRequest) -> UnifiedD
         name=payload.name,
         parent_id=payload.parent_id,
         leader=payload.leader,
+        leader_user_id=payload.leader_id,
         phone=payload.phone,
         sort=payload.sort,
         status=payload.status,
@@ -248,6 +252,7 @@ def update_department(db: Session, dept_id: int, payload: DepartmentUpdateReques
     dept.name = payload.name
     dept.parent_id = payload.parent_id
     dept.leader = payload.leader
+    dept.leader_user_id = payload.leader_id
     dept.phone = payload.phone
     dept.sort = payload.sort
     dept.status = payload.status
@@ -274,6 +279,49 @@ def delete_department(db: Session, dept_id: int) -> None:
     dept.is_deleted = True
     dept.updated_by = 1
     db.add(dept)
+    db.commit()
+
+
+def create_post(db: Session, payload: PostCreateRequest) -> UnifiedPost:
+    post = UnifiedPost(
+        code=payload.code,
+        name=payload.name,
+        sort=payload.sort,
+        status=payload.status,
+        remark=payload.remark,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+    return post
+
+
+def update_post(db: Session, post_id: int, payload: PostUpdateRequest) -> UnifiedPost:
+    post = db.query(UnifiedPost).filter(UnifiedPost.id == post_id, UnifiedPost.is_deleted.is_(False)).first()
+    if post is None:
+        raise AppError("POST-NOT_FOUND-001", "岗位不存在", 404)
+
+    post.name = payload.name
+    post.sort = payload.sort
+    post.status = payload.status
+    post.remark = payload.remark
+    post.updated_by = 1
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+    return post
+
+
+def delete_post(db: Session, post_id: int) -> None:
+    post = db.query(UnifiedPost).filter(UnifiedPost.id == post_id, UnifiedPost.is_deleted.is_(False)).first()
+    if post is None:
+        raise AppError("POST-NOT_FOUND-001", "岗位不存在", 404)
+
+    post.is_deleted = True
+    post.updated_by = 1
+    db.add(post)
     db.commit()
 
 
