@@ -71,6 +71,7 @@ class UserCreateRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=6, max_length=128)
     real_name: str = Field(alias="realName", min_length=1, max_length=64)
+    avatar: str | None = None
     phone: str | None = None
     email: str | None = None
     department_id: int | None = Field(default=None, alias="departmentId")
@@ -81,6 +82,7 @@ class UserCreateRequest(BaseModel):
 
 class UserUpdateRequest(BaseModel):
     real_name: str = Field(alias="realName", min_length=1, max_length=64)
+    avatar: str | None = None
     phone: str | None = None
     email: str | None = None
     department_id: int | None = Field(default=None, alias="departmentId")

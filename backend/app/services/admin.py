@@ -129,6 +129,7 @@ def create_user(db: Session, payload: UserCreateRequest) -> UnifiedUser:
         username=payload.username,
         password_hash=hash_password(payload.password),
         real_name=payload.real_name,
+        avatar=_normalize_text(payload.avatar),
         phone=payload.phone,
         email=payload.email,
         department_id=payload.department_id,
@@ -211,6 +212,7 @@ def update_user(db: Session, user_id: int, payload: UserUpdateRequest) -> Unifie
         raise AppError("USER-NOT_FOUND-001", "用户不存在", 404)
 
     user.real_name = payload.real_name
+    user.avatar = _normalize_text(payload.avatar)
     user.phone = payload.phone
     user.email = payload.email
     user.department_id = payload.department_id

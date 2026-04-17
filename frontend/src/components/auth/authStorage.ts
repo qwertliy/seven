@@ -6,6 +6,7 @@ export type AuthUser = {
   id: number;
   username: string;
   realName: string;
+  avatar?: string;
   status: string;
   roleCodes: string[];
   permissionCodes: string[];

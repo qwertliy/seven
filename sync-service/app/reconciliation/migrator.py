@@ -431,7 +431,7 @@ def _upsert_users(source: Connection, target: Connection) -> None:
     rows = _fetchall(
         source,
         """
-        SELECT id, name, zh_name, tel, password, dept_id, post_id, status
+        SELECT id, name, zh_name, tel, password, avatar, dept_id, post_id, status
         FROM system_user
         WHERE deleted = 0
         ORDER BY id
@@ -443,6 +443,7 @@ def _upsert_users(source: Connection, target: Connection) -> None:
             "username": row["name"],
             "password_hash": row["password"],
             "real_name": row["zh_name"] or row["name"],
+            "avatar": row["avatar"],
             "phone": row["tel"],
             "department_id": department_map.get(row["dept_id"]),
             "post_id": post_map.get(row["post_id"]),
@@ -454,11 +455,11 @@ def _upsert_users(source: Connection, target: Connection) -> None:
                 text(
                     """
                     INSERT INTO unified_users (
-                        legacy_id, username, password_hash, real_name, phone, department_id,
+                        legacy_id, username, password_hash, real_name, avatar, phone, department_id,
                         post_id, status, token_version, is_deleted, created_by, updated_by
                     )
                     VALUES (
-                        :legacy_id, :username, :password_hash, :real_name, :phone, :department_id,
+                        :legacy_id, :username, :password_hash, :real_name, :avatar, :phone, :department_id,
                         :post_id, :status, 0, FALSE, 1, 1
                     )
                     """
@@ -474,6 +475,7 @@ def _upsert_users(source: Connection, target: Connection) -> None:
                     SET username = :username,
                         password_hash = :password_hash,
                         real_name = :real_name,
+                        avatar = :avatar,
                         phone = :phone,
                         department_id = :department_id,
                         post_id = :post_id,

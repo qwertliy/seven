@@ -5,13 +5,61 @@ from app.api.admin._helpers import user_role_map
 from app.api.deps import db_dependency, get_current_user, require_permission
 from app.core.request_context import get_request_id
 from app.core.response import success_response
-from app.models.auth import UnifiedUser
+from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser
 from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
 from app.services.admin import create_user, delete_user, reset_user_password, update_user
-from app.services.auth import build_login_payload
 from app.services.data_scope import resolve_data_scope
 
 router = APIRouter()
+
+
+def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
+    role_mapping = user_role_map(db)
+    departments = (
+        db.query(UnifiedDepartment.id, UnifiedDepartment.company_id, UnifiedDepartment.name)
+        .filter(UnifiedDepartment.is_deleted.is_(False))
+        .all()
+    )
+    department_company_map = {item.id: item.company_id for item in departments}
+    company_ids = sorted({company_id for company_id in department_company_map.values()})
+    company_name_map: dict[int, str] = {}
+    if company_ids:
+        company_name_map = {
+            item.id: item.name
+            for item in db.query(UnifiedCompany.id, UnifiedCompany.name)
+            .filter(
+                UnifiedCompany.id.in_(company_ids),
+                UnifiedCompany.is_deleted.is_(False),
+            )
+            .all()
+        }
+    post_name_map = {
+        item.id: item.name
+        for item in db.query(UnifiedPost.id, UnifiedPost.name)
+        .filter(UnifiedPost.is_deleted.is_(False))
+        .all()
+    }
+
+    return [
+        {
+            "id": item.id,
+            "username": item.username,
+            "realName": item.real_name,
+            "avatar": item.avatar,
+            "phone": item.phone,
+            "email": item.email,
+            "companyId": department_company_map.get(item.department_id),
+            "companyName": company_name_map.get(department_company_map.get(item.department_id)),
+            "departmentId": item.department_id,
+            "postId": item.post_id,
+            "postName": post_name_map.get(item.post_id),
+            "status": item.status,
+            "tokenVersion": item.token_version,
+            "lastLoginAt": item.last_login_at,
+            "roleIds": sorted(role_mapping.get(item.id, [])),
+        }
+        for item in users
+    ]
 
 
 @router.get("/users")
@@ -29,25 +77,8 @@ def list_users(
         query = query.filter(UnifiedUser.id == current_user.id)
 
     users = query.order_by(UnifiedUser.id.asc()).all()
-    role_mapping = user_role_map(db)
-
     data = {
-        "items": [
-            {
-                "id": item.id,
-                "username": item.username,
-                "realName": item.real_name,
-                "phone": item.phone,
-                "email": item.email,
-                "departmentId": item.department_id,
-                "postId": item.post_id,
-                "status": item.status,
-                "tokenVersion": item.token_version,
-                "lastLoginAt": item.last_login_at,
-                "roleIds": sorted(role_mapping.get(item.id, [])),
-            }
-            for item in users
-        ],
+        "items": _build_user_payloads(db, users),
         "total": len(users),
     }
     return success_response(data, get_request_id())
@@ -60,7 +91,7 @@ def create_user_route(
     current_user: UnifiedUser = Depends(require_permission("auth:user:create")),
 ):
     user = create_user(db, payload)
-    return success_response(build_login_payload(db, user), get_request_id(), status_code=201)
+    return success_response(_build_user_payloads(db, [user])[0], get_request_id(), status_code=201)
 
 
 @router.put("/users/{user_id}")
@@ -71,7 +102,7 @@ def update_user_route(
     current_user: UnifiedUser = Depends(require_permission("auth:user:update")),
 ):
     user = update_user(db, user_id, payload)
-    return success_response(build_login_payload(db, user), get_request_id())
+    return success_response(_build_user_payloads(db, [user])[0], get_request_id())
 
 
 @router.delete("/users/{user_id}")
@@ -93,4 +124,3 @@ def reset_user_password_route(
 ):
     reset_user_password(db, user_id, payload.new_password)
     return success_response({"reset": True}, get_request_id())
-

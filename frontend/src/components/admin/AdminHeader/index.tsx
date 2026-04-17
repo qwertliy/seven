@@ -64,7 +64,13 @@ function AdminHeader({ title, onToggleSidebar }: AdminHeaderProps) {
           <span className="prototype-notice-badge">3</span>
         </div>
         <div className="prototype-user-summary">
-          <div className="prototype-user-avatar">{avatarText}</div>
+          <div className="prototype-user-avatar">
+            {user?.avatar ? (
+              <img src={user.avatar} alt={user.realName ?? user.username ?? "用户头像"} />
+            ) : (
+              avatarText
+            )}
+          </div>
           <div>
             <div className="prototype-user-name">
               {user?.realName ?? user?.username ?? "未登录"}

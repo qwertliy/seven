@@ -17,3 +17,9 @@
   color: var(--text-color);
   margin: 0;
 }
+
+.user-table-avatar {
+  background: linear-gradient(135deg, #0f766e, #2563eb);
+  color: #fff;
+  font-weight: 600;
+}

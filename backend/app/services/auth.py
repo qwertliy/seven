@@ -27,6 +27,7 @@ def build_login_payload(db: Session, user: UnifiedUser) -> dict:
         "id": user.id,
         "username": user.username,
         "realName": user.real_name,
+        "avatar": user.avatar,
         "status": user.status,
         "roleCodes": sorted(role_codes),
         "permissionCodes": permission_codes,

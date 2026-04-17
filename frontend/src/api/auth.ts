@@ -17,6 +17,7 @@ export type LoginUser = {
   id: number;
   username: string;
   realName: string;
+  avatar?: string;
   status: string;
   roleCodes: string[];
   permissionCodes: string[];
@@ -37,6 +38,7 @@ export type UserFormPayload = {
   username: string;
   password?: string;
   realName: string;
+  avatar?: string;
   phone?: string;
   email?: string;
   departmentId?: number;
@@ -74,10 +76,14 @@ export type UserListItem = {
   id: number;
   username: string;
   realName: string;
+  avatar?: string;
   phone?: string;
   email?: string;
+  companyId?: number;
+  companyName?: string;
   departmentId?: number;
   postId?: number;
+  postName?: string;
   status: string;
   tokenVersion: number;
   lastLoginAt?: string;
@@ -232,7 +238,7 @@ export async function fetchUsers() {
 }
 
 export async function createUser(payload: UserFormPayload) {
-  const response = await apiClient.post<ApiResponse<LoginUser>>(
+  const response = await apiClient.post<ApiResponse<UserListItem>>(
     "/api/admin/users",
     payload,
   );
@@ -243,7 +249,7 @@ export async function updateUser(
   id: number,
   payload: Omit<UserFormPayload, "username" | "password">,
 ) {
-  const response = await apiClient.put<ApiResponse<LoginUser>>(
+  const response = await apiClient.put<ApiResponse<UserListItem>>(
     `/api/admin/users/${id}`,
     payload,
   );

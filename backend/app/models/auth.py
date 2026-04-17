@@ -63,6 +63,7 @@ class UnifiedUser(AuditMixin, Base):
     username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     real_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    avatar: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(32))
     email: Mapped[str | None] = mapped_column(String(128))
     department_id: Mapped[int | None] = mapped_column(ForeignKey("unified_departments.id"))

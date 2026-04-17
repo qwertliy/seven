@@ -24,6 +24,7 @@ class LoginUserInfo(BaseModel):
     id: int
     username: str
     real_name: str = Field(alias="realName")
+    avatar: str | None = None
     status: str
     role_codes: list[str] = Field(alias="roleCodes")
     permission_codes: list[str] = Field(alias="permissionCodes")

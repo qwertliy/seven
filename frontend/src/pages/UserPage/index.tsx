@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Avatar,
   Button,
   Checkbox,
   Form,
@@ -14,12 +15,14 @@ import {
 import {
   createUser,
   deleteUser,
+  fetchCompanies,
   fetchDepartments,
   fetchPosts,
   fetchRoles,
   fetchUsers,
   resetUserPassword,
   updateUser,
+  type CompanyItem,
   type DepartmentItem,
   type PostItem,
   type RoleListItem,
@@ -61,6 +64,7 @@ type UserFormValues = {
   username: string;
   password: string;
   realName: string;
+  avatar: string;
   phone: string;
   email: string;
   departmentId: string | undefined;
@@ -99,6 +103,7 @@ function UserFormModal({
           username: values.username.trim(),
           password: values.password,
           realName: values.realName.trim(),
+          avatar: values.avatar?.trim() || undefined,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
           departmentId: values.departmentId
@@ -113,10 +118,14 @@ function UserFormModal({
           id: created.id,
           username: created.username,
           realName: created.realName,
+          avatar: created.avatar,
           phone: payload.phone,
           email: payload.email,
+          companyId: created.companyId,
+          companyName: created.companyName,
           departmentId: payload.departmentId,
           postId: payload.postId,
+          postName: created.postName,
           status: payload.status,
           tokenVersion: 0,
           roleIds: payload.roleIds,
@@ -124,6 +133,7 @@ function UserFormModal({
       } else {
         const updated = await updateUser(user!.id, {
           realName: values.realName.trim(),
+          avatar: values.avatar?.trim() || undefined,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
           departmentId: values.departmentId
@@ -137,12 +147,16 @@ function UserFormModal({
           id: user!.id,
           username: user!.username,
           realName: updated.realName,
+          avatar: updated.avatar,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
+          companyId: updated.companyId,
+          companyName: updated.companyName,
           departmentId: values.departmentId
             ? Number(values.departmentId)
             : undefined,
           postId: values.postId ? Number(values.postId) : undefined,
+          postName: updated.postName,
           status: values.status,
           tokenVersion: user!.tokenVersion,
           lastLoginAt: user!.lastLoginAt,
@@ -194,6 +208,7 @@ function UserFormModal({
           username: user?.username ?? "",
           password: "",
           realName: user?.realName ?? "",
+          avatar: user?.avatar ?? "",
           phone: user?.phone ?? "",
           email: user?.email ?? "",
           departmentId: user?.departmentId?.toString() ?? undefined,
@@ -248,16 +263,21 @@ function UserFormModal({
             </Form.Item>
           </div>
           <div className="col-6 ps-2">
+            <Form.Item name="avatar" label="头像地址">
+              <Input placeholder="请输入头像 URL" />
+            </Form.Item>
+          </div>
+          <div className="col-6 pe-2">
             <Form.Item name="departmentId" label="所属部门">
               <Select placeholder="不限部门" allowClear options={deptOptions} />
             </Form.Item>
           </div>
-          <div className="col-6 pe-2">
+          <div className="col-6 ps-2">
             <Form.Item name="postId" label="岗位">
               <Select placeholder="不限岗位" allowClear options={postOptions} />
             </Form.Item>
           </div>
-          <div className="col-6 ps-2">
+          <div className="col-6 pe-2">
             <Form.Item name="status" label="状态">
               <Select
                 options={[
@@ -380,8 +400,12 @@ function UserPage() {
   const [usernameKeyword, setUsernameKeyword] = useState("");
   const [realNameKeyword, setRealNameKeyword] = useState("");
   const [phoneKeyword, setPhoneKeyword] = useState("");
+  const [companyFilter, setCompanyFilter] = useState<number | undefined>();
+  const [departmentFilter, setDepartmentFilter] = useState<number | undefined>();
+  const [postFilter, setPostFilter] = useState<number | undefined>();
   const [statusFilter, setStatusFilter] = useState("");
   const [users, setUsers] = useState<UserListItem[]>([]);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [roles, setRoles] = useState<RoleListItem[]>([]);
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [posts, setPosts] = useState<PostItem[]>([]);
@@ -396,14 +420,16 @@ function UserPage() {
       setIsLoading(true);
       setErrorMessage("");
       try {
-        const [userData, roleData, departmentData, postData] =
+        const [userData, companyData, roleData, departmentData, postData] =
           await Promise.all([
             fetchUsers(),
+            fetchCompanies(),
             fetchRoles(),
             fetchDepartments(),
             fetchPosts(),
           ]);
         setUsers(userData.items);
+        setCompanies(companyData);
         setRoles(roleData);
         setDepartments(departmentData);
         setPosts(postData);
@@ -418,16 +444,33 @@ function UserPage() {
     loadData();
   }, []);
 
+  const companyMap = useMemo(
+    () => new Map(companies.map((item) => [item.id, item.name])),
+    [companies],
+  );
   const roleMap = useMemo(
     () => new Map(roles.map((item) => [item.id, item])),
     [roles],
   );
   const departmentMap = useMemo(
-    () => new Map(departments.map((item) => [item.id, item.name])),
+    () => new Map(departments.map((item) => [item.id, item])),
     [departments],
   );
   const postMap = useMemo(
-    () => new Map(posts.map((item) => [item.id, item.name])),
+    () => new Map(posts.map((item) => [item.id, item])),
+    [posts],
+  );
+
+  const departmentOptions = useMemo(
+    () =>
+      departments
+        .filter((item) => !companyFilter || item.companyId === companyFilter)
+        .map((item) => ({ value: item.id, label: item.name })),
+    [companyFilter, departments],
+  );
+
+  const postOptions = useMemo(
+    () => posts.map((item) => ({ value: item.id, label: item.name })),
     [posts],
   );
 
@@ -442,12 +485,40 @@ function UserPage() {
       if (phoneKeyword && !(item.phone ?? "").includes(phoneKeyword.trim())) {
         return false;
       }
+      if (companyFilter && item.companyId !== companyFilter) {
+        return false;
+      }
+      if (departmentFilter && item.departmentId !== departmentFilter) {
+        return false;
+      }
+      if (postFilter && item.postId !== postFilter) {
+        return false;
+      }
       if (statusFilter && item.status !== statusFilter) return false;
       return true;
     });
-  }, [phoneKeyword, realNameKeyword, statusFilter, usernameKeyword, users]);
+  }, [
+    companyFilter,
+    departmentFilter,
+    phoneKeyword,
+    postFilter,
+    realNameKeyword,
+    statusFilter,
+    usernameKeyword,
+    users,
+  ]);
 
   const columns: TableColumnsType<UserListItem> = [
+    {
+      title: "头像",
+      dataIndex: "avatar",
+      width: 88,
+      render: (value: string | undefined, row) => (
+        <Avatar src={value} className="user-table-avatar">
+          {row.realName?.slice(0, 1) ?? row.username?.slice(0, 1) ?? "用"}
+        </Avatar>
+      ),
+    },
     {
       title: "用户名",
       dataIndex: "username",
@@ -466,17 +537,25 @@ function UserPage() {
       render: (value?: string) => value ?? "-",
     },
     {
+      title: "公司",
+      dataIndex: "companyId",
+      width: 160,
+      render: (value?: number, row?: UserListItem) =>
+        row?.companyName ?? (value ? (companyMap.get(value) ?? "-") : "-"),
+    },
+    {
       title: "所属部门",
       dataIndex: "departmentId",
       width: 160,
       render: (value?: number) =>
-        value ? (departmentMap.get(value) ?? "-") : "-",
+        value ? (departmentMap.get(value)?.name ?? "-") : "-",
     },
     {
       title: "岗位",
       dataIndex: "postId",
       width: 140,
-      render: (value?: number) => (value ? (postMap.get(value) ?? "-") : "-"),
+      render: (value?: number, row?: UserListItem) =>
+        row?.postName ?? (value ? (postMap.get(value)?.name ?? "-") : "-"),
     },
     {
       title: "角色",
@@ -579,6 +658,9 @@ function UserPage() {
     setUsernameKeyword("");
     setRealNameKeyword("");
     setPhoneKeyword("");
+    setCompanyFilter(undefined);
+    setDepartmentFilter(undefined);
+    setPostFilter(undefined);
     setStatusFilter("");
     setPage(1);
   };
@@ -694,7 +776,50 @@ function UserPage() {
               ]}
             />
           </div>
-          <div className="col-md-6 col-xl-4">
+          <div className="col-md-6 col-xl-2">
+            <label className="prototype-filter-label">公司</label>
+            <Select
+              placeholder="全部公司"
+              allowClear
+              value={companyFilter}
+              onChange={(value) => {
+                setCompanyFilter(value);
+                setDepartmentFilter(undefined);
+                setPage(1);
+              }}
+              options={companies.map((item) => ({
+                value: item.id,
+                label: item.name,
+              }))}
+            />
+          </div>
+          <div className="col-md-6 col-xl-2">
+            <label className="prototype-filter-label">部门</label>
+            <Select
+              placeholder="全部部门"
+              allowClear
+              value={departmentFilter}
+              onChange={(value) => {
+                setDepartmentFilter(value);
+                setPage(1);
+              }}
+              options={departmentOptions}
+            />
+          </div>
+          <div className="col-md-6 col-xl-2">
+            <label className="prototype-filter-label">岗位</label>
+            <Select
+              placeholder="全部岗位"
+              allowClear
+              value={postFilter}
+              onChange={(value) => {
+                setPostFilter(value);
+                setPage(1);
+              }}
+              options={postOptions}
+            />
+          </div>
+          <div className="col-md-12 col-xl-4">
             <label className="prototype-filter-label">操作</label>
             <Space size={8} wrap>
               <Button type="primary" onClick={() => setPage(1)}>
@@ -717,7 +842,7 @@ function UserPage() {
           columns={columns}
           dataSource={filteredUsers}
           loading={isLoading}
-          scroll={{ x: 1520 }}
+          scroll={{ x: 1820 }}
           pagination={{
             current: page,
             pageSize: 10,

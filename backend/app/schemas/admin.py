@@ -50,6 +50,7 @@ class UserItem(BaseModel):
     id: int
     username: str
     real_name: str = Field(alias="realName")
+    avatar: str | None = None
     phone: str | None = None
     email: str | None = None
     status: str
