@@ -10,7 +10,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "线索列表",
   },
   "/auth/departments": {
-    title: "部门管理",
+    title: "组织管理",
   },
   "/auth/posts": {
     title: "岗位管理",

@@ -4,6 +4,7 @@ from app.core.exceptions import AppError
 from app.core.security import hash_password
 from app.models.auth import (
     DataPermissionRule,
+    UnifiedCompany,
     UnifiedDepartment,
     UnifiedPermission,
     UnifiedPost,
@@ -14,6 +15,8 @@ from app.models.auth import (
 )
 from app.schemas.admin_manage import (
     BatchSetDataPermissionsRequest,
+    CompanyCreateRequest,
+    CompanyUpdateRequest,
     DepartmentCreateRequest,
     DepartmentUpdateRequest,
     PermissionCreateRequest,
@@ -25,6 +28,85 @@ from app.schemas.admin_manage import (
     UserCreateRequest,
     UserUpdateRequest,
 )
+
+
+def _normalize_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _generate_unique_code(db: Session, model: type, prefix: str, start_from: int | None = None) -> str:
+    if start_from is not None:
+        candidate = f"{prefix}_{start_from}"
+        if db.query(model).filter(model.code == candidate).first() is None:
+            return candidate
+
+    next_number = 1
+    while True:
+        candidate = f"{prefix}_{next_number}"
+        if db.query(model).filter(model.code == candidate).first() is None:
+            return candidate
+        next_number += 1
+
+
+def _get_company_or_404(db: Session, company_id: int) -> UnifiedCompany:
+    company = (
+        db.query(UnifiedCompany)
+        .filter(UnifiedCompany.id == company_id, UnifiedCompany.is_deleted.is_(False))
+        .first()
+    )
+    if company is None:
+        raise AppError("COMPANY-NOT_FOUND-001", "公司不存在", 404)
+    return company
+
+
+def _validate_department_parent(
+    db: Session,
+    company_id: int,
+    parent_id: int | None,
+    current_dept_id: int | None = None,
+) -> None:
+    if parent_id is None:
+        return
+
+    parent = (
+        db.query(UnifiedDepartment)
+        .filter(
+            UnifiedDepartment.id == parent_id,
+            UnifiedDepartment.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if parent is None:
+        raise AppError("DEPT-PARENT-NOT_FOUND-001", "上级部门不存在", 404)
+
+    if parent.company_id != company_id:
+        raise AppError("DEPT-PARENT-COMPANY-001", "上级部门必须属于同一公司", 400)
+
+    if current_dept_id is None:
+        return
+
+    if parent.id == current_dept_id:
+        raise AppError("DEPT-PARENT-SELF-001", "上级部门不能是当前部门", 400)
+
+    cursor = parent
+    visited: set[int] = {current_dept_id}
+    while cursor.parent_id is not None:
+        if cursor.parent_id in visited:
+            raise AppError("DEPT-PARENT-CYCLE-001", "部门层级不能形成循环", 400)
+        visited.add(cursor.parent_id)
+        cursor = (
+            db.query(UnifiedDepartment)
+            .filter(
+                UnifiedDepartment.id == cursor.parent_id,
+                UnifiedDepartment.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if cursor is None:
+            break
 
 
 def _replace_user_roles(db: Session, user_id: int, role_ids: list[int]) -> None:
@@ -61,6 +143,66 @@ def create_user(db: Session, payload: UserCreateRequest) -> UnifiedUser:
     db.commit()
     db.refresh(user)
     return user
+
+
+def create_company(db: Session, payload: CompanyCreateRequest) -> UnifiedCompany:
+    company = UnifiedCompany(
+        code=_generate_unique_code(db, UnifiedCompany, "COMPANY"),
+        name=payload.name.strip(),
+        short_name=_normalize_text(payload.short_name),
+        credit_code=_normalize_text(payload.credit_code),
+        legal_person=_normalize_text(payload.legal_person),
+        contact_phone=_normalize_text(payload.contact_phone),
+        address=_normalize_text(payload.address),
+        logo_url=_normalize_text(payload.logo_url),
+        status=payload.status,
+        remark=_normalize_text(payload.remark),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(company)
+    db.commit()
+    db.refresh(company)
+    return company
+
+
+def update_company(db: Session, company_id: int, payload: CompanyUpdateRequest) -> UnifiedCompany:
+    company = _get_company_or_404(db, company_id)
+    company.name = payload.name.strip()
+    company.short_name = _normalize_text(payload.short_name)
+    company.credit_code = _normalize_text(payload.credit_code)
+    company.legal_person = _normalize_text(payload.legal_person)
+    company.contact_phone = _normalize_text(payload.contact_phone)
+    company.address = _normalize_text(payload.address)
+    company.logo_url = _normalize_text(payload.logo_url)
+    company.status = payload.status
+    company.remark = _normalize_text(payload.remark)
+    company.updated_by = 1
+    db.add(company)
+    db.commit()
+    db.refresh(company)
+    return company
+
+
+def delete_company(db: Session, company_id: int) -> None:
+    company = _get_company_or_404(db, company_id)
+
+    has_departments = (
+        db.query(UnifiedDepartment)
+        .filter(
+            UnifiedDepartment.company_id == company_id,
+            UnifiedDepartment.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+    if has_departments:
+        raise AppError("COMPANY-HAS_DEPARTMENTS-001", "请先删除该公司下的部门", 400)
+
+    company.is_deleted = True
+    company.updated_by = 1
+    db.add(company)
+    db.commit()
 
 
 def update_user(db: Session, user_id: int, payload: UserUpdateRequest) -> UnifiedUser:
@@ -222,19 +364,20 @@ def delete_permission(db: Session, permission_id: int) -> None:
 
 
 def create_department(db: Session, payload: DepartmentCreateRequest) -> UnifiedDepartment:
-    if db.query(UnifiedDepartment).filter(UnifiedDepartment.code == payload.code).first() is not None:
-        raise AppError("DEPT-CONFLICT-001", "部门编码已存在", 409)
+    _get_company_or_404(db, payload.company_id)
+    _validate_department_parent(db, payload.company_id, payload.parent_id)
 
     dept = UnifiedDepartment(
-        code=payload.code,
-        name=payload.name,
+        company_id=payload.company_id,
+        code=_generate_unique_code(db, UnifiedDepartment, "DEPT"),
+        name=payload.name.strip(),
         parent_id=payload.parent_id,
-        leader=payload.leader,
+        leader=_normalize_text(payload.leader),
         leader_user_id=payload.leader_id,
-        phone=payload.phone,
+        phone=_normalize_text(payload.phone),
         sort=payload.sort,
         status=payload.status,
-        remark=payload.remark,
+        remark=_normalize_text(payload.remark),
         created_by=1,
         updated_by=1,
     )
@@ -249,14 +392,18 @@ def update_department(db: Session, dept_id: int, payload: DepartmentUpdateReques
     if dept is None:
         raise AppError("DEPT-NOT_FOUND-001", "部门不存在", 404)
 
-    dept.name = payload.name
+    _get_company_or_404(db, payload.company_id)
+    _validate_department_parent(db, payload.company_id, payload.parent_id, current_dept_id=dept_id)
+
+    dept.company_id = payload.company_id
+    dept.name = payload.name.strip()
     dept.parent_id = payload.parent_id
-    dept.leader = payload.leader
+    dept.leader = _normalize_text(payload.leader)
     dept.leader_user_id = payload.leader_id
-    dept.phone = payload.phone
+    dept.phone = _normalize_text(payload.phone)
     dept.sort = payload.sort
     dept.status = payload.status
-    dept.remark = payload.remark
+    dept.remark = _normalize_text(payload.remark)
     dept.updated_by = 1
     db.add(dept)
     db.commit()
@@ -276,6 +423,18 @@ def delete_department(db: Session, dept_id: int) -> None:
     if has_children:
         raise AppError("DEPT-HAS_CHILDREN-001", "请先删除该部门下的子部门", 400)
 
+    has_users = (
+        db.query(UnifiedUser)
+        .filter(
+            UnifiedUser.department_id == dept_id,
+            UnifiedUser.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+    if has_users:
+        raise AppError("DEPT-HAS_USERS-001", "请先移除该部门下的用户", 400)
+
     dept.is_deleted = True
     dept.updated_by = 1
     db.add(dept)
@@ -283,12 +442,18 @@ def delete_department(db: Session, dept_id: int) -> None:
 
 
 def create_post(db: Session, payload: PostCreateRequest) -> UnifiedPost:
+    code = payload.code
+    if code is None:
+        code = _generate_unique_code(db, UnifiedPost, "POST")
+    elif db.query(UnifiedPost).filter(UnifiedPost.code == code).first() is not None:
+        raise AppError("POST-CONFLICT-001", "岗位编码已存在", 409)
+
     post = UnifiedPost(
-        code=payload.code,
-        name=payload.name,
+        code=code,
+        name=payload.name.strip(),
         sort=payload.sort,
         status=payload.status,
-        remark=payload.remark,
+        remark=_normalize_text(payload.remark),
         created_by=1,
         updated_by=1,
     )
@@ -303,10 +468,10 @@ def update_post(db: Session, post_id: int, payload: PostUpdateRequest) -> Unifie
     if post is None:
         raise AppError("POST-NOT_FOUND-001", "岗位不存在", 404)
 
-    post.name = payload.name
+    post.name = payload.name.strip()
     post.sort = payload.sort
     post.status = payload.status
-    post.remark = payload.remark
+    post.remark = _normalize_text(payload.remark)
     post.updated_by = 1
     db.add(post)
     db.commit()
@@ -318,6 +483,18 @@ def delete_post(db: Session, post_id: int) -> None:
     post = db.query(UnifiedPost).filter(UnifiedPost.id == post_id, UnifiedPost.is_deleted.is_(False)).first()
     if post is None:
         raise AppError("POST-NOT_FOUND-001", "岗位不存在", 404)
+
+    has_users = (
+        db.query(UnifiedUser)
+        .filter(
+            UnifiedUser.post_id == post_id,
+            UnifiedUser.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+    if has_users:
+        raise AppError("POST-HAS_USERS-001", "请先移除该岗位下的用户", 400)
 
     post.is_deleted = True
     post.updated_by = 1

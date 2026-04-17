@@ -7,6 +7,8 @@ class DepartmentItem(BaseModel):
     id: int
     code: str
     name: str
+    company_id: int = Field(alias="companyId")
+    parent_id: int | None = Field(default=None, alias="parentId")
     status: str
 
 
@@ -52,3 +54,19 @@ class UserItem(BaseModel):
     email: str | None = None
     status: str
     token_version: int = Field(alias="tokenVersion")
+
+
+class CompanyItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    name: str
+    short_name: str | None = Field(default=None, alias="shortName")
+    credit_code: str | None = Field(default=None, alias="creditCode")
+    legal_person: str | None = Field(default=None, alias="legalPerson")
+    contact_phone: str | None = Field(default=None, alias="contactPhone")
+    address: str | None = None
+    logo_url: str | None = Field(default=None, alias="logoUrl")
+    status: str
+    remark: str | None = None

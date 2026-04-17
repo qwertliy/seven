@@ -6,7 +6,7 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.auth import LoginRequest, RefreshTokenRequest
-from app.services.auth import login, refresh_login
+from app.services.auth import build_login_payload, login, refresh_login
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
@@ -29,3 +29,11 @@ def logout(current_user: UnifiedUser = Depends(get_current_user), db: Session = 
     db.add(current_user)
     db.commit()
     return success_response({"loggedOut": True}, get_request_id())
+
+
+@router.get("/me")
+def get_me(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    return success_response(build_login_payload(db, current_user), get_request_id())

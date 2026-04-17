@@ -123,6 +123,7 @@ export type DepartmentItem = {
   id: number;
   code: string;
   name: string;
+  companyId: number;
   parentId?: number;
   leader?: string;
   leaderId?: number;
@@ -133,8 +134,8 @@ export type DepartmentItem = {
 };
 
 export type DepartmentFormPayload = {
-  code?: string;
   name: string;
+  companyId: number;
   parentId?: number;
   leader?: string;
   leaderId?: number;
@@ -150,6 +151,32 @@ export type DataPermissionRule = {
   module: string;
   scopeType: string;
   scopeValue?: string;
+};
+
+export type CompanyItem = {
+  id: number;
+  code: string;
+  name: string;
+  shortName?: string;
+  creditCode?: string;
+  legalPerson?: string;
+  contactPhone?: string;
+  address?: string;
+  logoUrl?: string;
+  status: string;
+  remark?: string;
+};
+
+export type CompanyFormPayload = {
+  name: string;
+  shortName?: string;
+  creditCode?: string;
+  legalPerson?: string;
+  contactPhone?: string;
+  address?: string;
+  logoUrl?: string;
+  status: string;
+  remark?: string;
 };
 
 export type PostItem = {
@@ -200,13 +227,13 @@ export async function fetchCurrentUser() {
 
 export async function fetchUsers() {
   const response =
-    await apiClient.get<ApiResponse<UserListResponse>>("/api/auth/users");
+    await apiClient.get<ApiResponse<UserListResponse>>("/api/admin/users");
   return response.data.data;
 }
 
 export async function createUser(payload: UserFormPayload) {
   const response = await apiClient.post<ApiResponse<LoginUser>>(
-    "/api/auth/users",
+    "/api/admin/users",
     payload,
   );
   return response.data.data;
@@ -217,7 +244,7 @@ export async function updateUser(
   payload: Omit<UserFormPayload, "username" | "password">,
 ) {
   const response = await apiClient.put<ApiResponse<LoginUser>>(
-    `/api/auth/users/${id}`,
+    `/api/admin/users/${id}`,
     payload,
   );
   return response.data.data;
@@ -225,14 +252,14 @@ export async function updateUser(
 
 export async function deleteUser(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
-    `/api/auth/users/${id}`,
+    `/api/admin/users/${id}`,
   );
   return response.data.data;
 }
 
 export async function resetUserPassword(id: number, newPassword: string) {
   const response = await apiClient.post<ApiResponse<{ reset: boolean }>>(
-    `/api/auth/users/${id}/reset-password`,
+    `/api/admin/users/${id}/reset-password`,
     { newPassword },
   );
   return response.data.data;
@@ -240,13 +267,13 @@ export async function resetUserPassword(id: number, newPassword: string) {
 
 export async function fetchRoles() {
   const response =
-    await apiClient.get<ApiResponse<RoleListItem[]>>("/api/auth/roles");
+    await apiClient.get<ApiResponse<RoleListItem[]>>("/api/admin/roles");
   return response.data.data;
 }
 
 export async function createRole(payload: RoleFormPayload) {
   const response = await apiClient.post<ApiResponse<RoleListItem>>(
-    "/api/auth/roles",
+    "/api/admin/roles",
     payload,
   );
   return response.data.data;
@@ -257,7 +284,7 @@ export async function updateRole(
   payload: Omit<RoleFormPayload, "code" | "isSystem">,
 ) {
   const response = await apiClient.put<ApiResponse<RoleListItem>>(
-    `/api/auth/roles/${id}`,
+    `/api/admin/roles/${id}`,
     payload,
   );
   return response.data.data;
@@ -265,7 +292,7 @@ export async function updateRole(
 
 export async function deleteRole(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
-    `/api/auth/roles/${id}`,
+    `/api/admin/roles/${id}`,
   );
   return response.data.data;
 }
@@ -276,20 +303,20 @@ export async function assignRolePermissions(
 ) {
   const response = await apiClient.put<
     ApiResponse<{ roleId: number; permissionIds: number[] }>
-  >(`/api/auth/roles/${id}/permissions`, { permissionIds });
+  >(`/api/admin/roles/${id}/permissions`, { permissionIds });
   return response.data.data;
 }
 
 export async function fetchPermissions() {
   const response = await apiClient.get<ApiResponse<PermissionListItem[]>>(
-    "/api/auth/permissions",
+    "/api/admin/permissions",
   );
   return response.data.data;
 }
 
 export async function createPermission(payload: PermissionFormPayload) {
   const response = await apiClient.post<ApiResponse<PermissionListItem>>(
-    "/api/auth/permissions",
+    "/api/admin/permissions",
     payload,
   );
   return response.data.data;
@@ -300,7 +327,7 @@ export async function updatePermission(
   payload: Omit<PermissionFormPayload, "code">,
 ) {
   const response = await apiClient.put<ApiResponse<PermissionListItem>>(
-    `/api/auth/permissions/${id}`,
+    `/api/admin/permissions/${id}`,
     payload,
   );
   return response.data.data;
@@ -308,21 +335,21 @@ export async function updatePermission(
 
 export async function deletePermission(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
-    `/api/auth/permissions/${id}`,
+    `/api/admin/permissions/${id}`,
   );
   return response.data.data;
 }
 
 export async function fetchDepartments() {
   const response = await apiClient.get<ApiResponse<DepartmentItem[]>>(
-    "/api/auth/departments",
+    "/api/admin/departments",
   );
   return response.data.data;
 }
 
 export async function createDepartment(payload: DepartmentFormPayload) {
   const response = await apiClient.post<ApiResponse<DepartmentItem>>(
-    "/api/auth/departments",
+    "/api/admin/departments",
     payload,
   );
   return response.data.data;
@@ -330,10 +357,10 @@ export async function createDepartment(payload: DepartmentFormPayload) {
 
 export async function updateDepartment(
   id: number,
-  payload: Omit<DepartmentFormPayload, "code">,
+  payload: DepartmentFormPayload,
 ) {
   const response = await apiClient.put<ApiResponse<DepartmentItem>>(
-    `/api/auth/departments/${id}`,
+    `/api/admin/departments/${id}`,
     payload,
   );
   return response.data.data;
@@ -341,14 +368,43 @@ export async function updateDepartment(
 
 export async function deleteDepartment(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
-    `/api/auth/departments/${id}`,
+    `/api/admin/departments/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCompanies() {
+  const response =
+    await apiClient.get<ApiResponse<CompanyItem[]>>("/api/admin/companies");
+  return response.data.data;
+}
+
+export async function createCompany(payload: CompanyFormPayload) {
+  const response = await apiClient.post<ApiResponse<CompanyItem>>(
+    "/api/admin/companies",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateCompany(id: number, payload: CompanyFormPayload) {
+  const response = await apiClient.put<ApiResponse<CompanyItem>>(
+    `/api/admin/companies/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteCompany(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/companies/${id}`,
   );
   return response.data.data;
 }
 
 export async function fetchRoleDataPermissions(roleId: number) {
   const response = await apiClient.get<ApiResponse<DataPermissionRule[]>>(
-    `/api/auth/roles/${roleId}/data-permissions`,
+    `/api/admin/roles/${roleId}/data-permissions`,
   );
   return response.data.data;
 }
@@ -358,7 +414,7 @@ export async function setRoleDataPermissions(
   rules: Array<{ module: string; scopeType: string; scopeValue?: string }>,
 ) {
   const response = await apiClient.put<ApiResponse<DataPermissionRule[]>>(
-    `/api/auth/roles/${roleId}/data-permissions`,
+    `/api/admin/roles/${roleId}/data-permissions`,
     { rules },
   );
   return response.data.data;
@@ -366,13 +422,13 @@ export async function setRoleDataPermissions(
 
 export async function fetchPosts() {
   const response =
-    await apiClient.get<ApiResponse<PostItem[]>>("/api/auth/posts");
+    await apiClient.get<ApiResponse<PostItem[]>>("/api/admin/posts");
   return response.data.data;
 }
 
 export async function createPost(payload: PostFormPayload) {
   const response = await apiClient.post<ApiResponse<PostItem>>(
-    "/api/auth/posts",
+    "/api/admin/posts",
     payload,
   );
   return response.data.data;
@@ -383,7 +439,7 @@ export async function updatePost(
   payload: Omit<PostFormPayload, "code">,
 ) {
   const response = await apiClient.put<ApiResponse<PostItem>>(
-    `/api/auth/posts/${id}`,
+    `/api/admin/posts/${id}`,
     payload,
   );
   return response.data.data;
@@ -391,7 +447,7 @@ export async function updatePost(
 
 export async function deletePost(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
-    `/api/auth/posts/${id}`,
+    `/api/admin/posts/${id}`,
   );
   return response.data.data;
 }

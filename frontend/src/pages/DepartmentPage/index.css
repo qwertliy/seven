@@ -1,3 +1,107 @@
+.organization-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.organization-company-panel,
+.organization-department-panel {
+  display: flex;
+  min-height: 620px;
+  flex-direction: column;
+}
+
+.organization-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #eef2f7;
+  padding: 18px 20px 14px;
+}
+
+.organization-panel-title {
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.organization-panel-subtitle {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.organization-panel-search,
+.organization-toolbar {
+  padding: 16px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  background: #fcfdff;
+}
+
+.organization-company-list {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 12px 12px;
+}
+
+.organization-company-item {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  margin-bottom: 8px;
+  padding: 12px 14px !important;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.organization-company-item:hover {
+  border-color: #dbe7ff;
+  background: #f8fbff;
+}
+
+.organization-company-item.active {
+  border-color: #bfd6ff;
+  background: linear-gradient(180deg, #f8fbff 0%, #f1f7ff 100%);
+  box-shadow: inset 0 0 0 1px rgba(74, 144, 226, 0.08);
+}
+
+.organization-company-main {
+  min-width: 0;
+}
+
+.organization-company-name {
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.organization-company-meta {
+  overflow: hidden;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organization-company-actions {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid #eef2f7;
+  padding: 16px 20px 20px;
+}
+
+.organization-department-header {
+  align-items: center;
+}
+
 .dept-tree-name {
   display: flex;
   align-items: center;
@@ -29,4 +133,23 @@
   color: #4a90e2;
   font-size: 14px;
   flex-shrink: 0;
+}
+
+@media (max-width: 1100px) {
+  .organization-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .organization-company-panel,
+  .organization-department-panel {
+    min-height: auto;
+  }
+}
+
+@media (max-width: 768px) {
+  .organization-panel-header,
+  .organization-department-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

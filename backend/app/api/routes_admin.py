@@ -1,1 +1,17 @@
-from app.api.admin import router
+from fastapi import APIRouter
+
+from app.api.admin.companies import router as companies_router
+from app.api.admin.departments import router as departments_router
+from app.api.admin.permissions import router as permissions_router
+from app.api.admin.posts import router as posts_router
+from app.api.admin.roles import router as roles_router
+from app.api.admin.users import router as users_router
+
+router = APIRouter(prefix="/api/admin", tags=["Admin"])
+
+router.include_router(users_router)
+router.include_router(roles_router)
+router.include_router(permissions_router)
+router.include_router(companies_router)
+router.include_router(departments_router)
+router.include_router(posts_router)

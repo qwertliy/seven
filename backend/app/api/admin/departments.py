@@ -43,7 +43,12 @@ def list_departments(
     departments = (
         db.query(UnifiedDepartment)
         .filter(UnifiedDepartment.is_deleted.is_(False))
-        .order_by(UnifiedDepartment.sort.asc(), UnifiedDepartment.id.asc())
+        .order_by(
+            UnifiedDepartment.company_id.asc(),
+            UnifiedDepartment.parent_id.asc().nullsfirst(),
+            UnifiedDepartment.sort.asc(),
+            UnifiedDepartment.id.asc(),
+        )
         .all()
     )
     leader_names = {
@@ -69,6 +74,7 @@ def list_departments(
             "id": item.id,
             "code": item.code,
             "name": item.name,
+            "companyId": item.company_id,
             "parentId": item.parent_id,
             "leader": item.leader,
             "leaderId": item.leader_user_id if item.leader_user_id is not None else fallback_leader_ids.get(item.id),
@@ -93,6 +99,7 @@ def create_department_route(
         "id": dept.id,
         "code": dept.code,
         "name": dept.name,
+        "companyId": dept.company_id,
         "parentId": dept.parent_id,
         "leader": dept.leader,
         "leaderId": dept.leader_user_id,
@@ -116,6 +123,7 @@ def update_department_route(
         "id": dept.id,
         "code": dept.code,
         "name": dept.name,
+        "companyId": dept.company_id,
         "parentId": dept.parent_id,
         "leader": dept.leader,
         "leaderId": dept.leader_user_id,

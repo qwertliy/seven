@@ -116,7 +116,7 @@ function RolePage() {
               分配权限
             </Button>
           </PermissionControl>
-          <PermissionControl permission="auth:role:data-scope">
+          <PermissionControl permission="auth:role:set-data-permission">
             <Button size="small" color="default" variant="filled">
               数据权限
             </Button>

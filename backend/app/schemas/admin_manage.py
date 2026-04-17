@@ -19,9 +19,33 @@ class BatchSetDataPermissionsRequest(BaseModel):
     rules: list[SetDataPermissionRequest] = Field(default_factory=list)
 
 
-class DepartmentCreateRequest(BaseModel):
-    code: str = Field(min_length=1, max_length=64)
+class CompanyCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    credit_code: str | None = Field(default=None, alias="creditCode", max_length=32)
+    legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=20)
+    address: str | None = Field(default=None, max_length=255)
+    logo_url: str | None = Field(default=None, alias="logoUrl", max_length=255)
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
+class CompanyUpdateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    credit_code: str | None = Field(default=None, alias="creditCode", max_length=32)
+    legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=20)
+    address: str | None = Field(default=None, max_length=255)
+    logo_url: str | None = Field(default=None, alias="logoUrl", max_length=255)
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
+class DepartmentCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    company_id: int = Field(alias="companyId")
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
     leader_id: int | None = Field(default=None, alias="leaderId")
@@ -33,6 +57,7 @@ class DepartmentCreateRequest(BaseModel):
 
 class DepartmentUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+    company_id: int = Field(alias="companyId")
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
     leader_id: int | None = Field(default=None, alias="leaderId")

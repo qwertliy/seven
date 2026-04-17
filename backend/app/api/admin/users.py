@@ -94,10 +94,3 @@ def reset_user_password_route(
     reset_user_password(db, user_id, payload.new_password)
     return success_response({"reset": True}, get_request_id())
 
-
-@router.get("/me")
-def get_me(
-    db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
-):
-    return success_response(build_login_payload(db, current_user), get_request_id())

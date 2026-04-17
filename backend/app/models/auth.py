@@ -4,10 +4,30 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import AuditMixin, Base, TimestampMixin
 
 
+class UnifiedCompany(AuditMixin, Base):
+    __tablename__ = "unified_companies"
+
+    legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    short_name: Mapped[str | None] = mapped_column(String(64))
+    credit_code: Mapped[str | None] = mapped_column(String(32))
+    legal_person: Mapped[str | None] = mapped_column(String(64))
+    contact_phone: Mapped[str | None] = mapped_column(String(20))
+    address: Mapped[str | None] = mapped_column(String(255))
+    logo_url: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class UnifiedDepartment(AuditMixin, Base):
     __tablename__ = "unified_departments"
 
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("unified_companies.id"), nullable=False)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("unified_departments.id"))
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)

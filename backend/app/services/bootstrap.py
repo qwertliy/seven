@@ -4,6 +4,7 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.models.auth import (
     SystemConfig,
+    UnifiedCompany,
     UnifiedDepartment,
     UnifiedPermission,
     UnifiedRole,
@@ -21,9 +22,23 @@ LEGACY_PERMISSION_CODE_MAPPING = {
 def seed_initial_data(db: Session) -> None:
     settings = get_settings()
 
+    company = db.query(UnifiedCompany).filter(UnifiedCompany.code == "COMPANY_1").first()
+    if company is None:
+        company = UnifiedCompany(
+            code="COMPANY_1",
+            name="默认公司",
+            short_name="默认公司",
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(company)
+        db.flush()
+
     department = db.query(UnifiedDepartment).filter(UnifiedDepartment.code == "ROOT").first()
     if department is None:
         department = UnifiedDepartment(
+            company_id=company.id,
             code="ROOT",
             name="总部",
             status="ACTIVE",
@@ -54,7 +69,7 @@ def seed_initial_data(db: Session) -> None:
         ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
         ("crm:lead",           "线索管理",   "MENU",   "/crm/leads",          "LeadList",    None,              10),
         ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       None,              20),
-        ("auth:department",    "部门管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
+        ("auth:department",    "组织管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
         ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       None,              22),
         ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", None,              30),
         # ── auth:user button children ─────────────────────────────────
