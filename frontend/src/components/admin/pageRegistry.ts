@@ -21,4 +21,10 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/auth/permissions": {
     title: "权限管理",
   },
+  "/education/certificates": {
+    title: "证书管理",
+  },
+  "/education/certificate-basic-config": {
+    title: "证书基础配置",
+  },
 };

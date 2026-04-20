@@ -3,6 +3,8 @@ import RouteGuard from "../components/auth/RouteGuard";
 import AdminLayout from "../layouts/AdminLayout";
 import DashboardPage from "../pages/DashboardPage";
 import DepartmentPage from "../pages/DepartmentPage";
+import CertificateBasicConfigPage from "../pages/CertificateBasicConfigPage";
+import CertificatePage from "../pages/CertificatePage";
 import ForbiddenPage from "../pages/ForbiddenPage";
 import LeadListPage from "../pages/LeadListPage";
 import LoginPage from "../pages/LoginPage";
@@ -60,6 +62,14 @@ function AppRouter() {
             {
               path: "auth/permissions",
               element: <PermissionPage />,
+            },
+            {
+              path: "education/certificates",
+              element: <CertificatePage />,
+            },
+            {
+              path: "education/certificate-basic-config",
+              element: <CertificateBasicConfigPage />,
             },
           ],
         },

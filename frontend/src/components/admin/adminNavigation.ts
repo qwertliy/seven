@@ -139,8 +139,18 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "报名管理", disabled: true },
           { label: "成绩管理", disabled: true },
-          { label: "证书管理", disabled: true },
           { label: "实操考试", disabled: true },
+        ],
+      },
+      {
+        label: "产品管理",
+        icon: "bi-box-seam",
+        children: [
+          { label: "证书管理", path: "/education/certificates" },
+          {
+            label: "基础配置",
+            path: "/education/certificate-basic-config",
+          },
         ],
       },
       {

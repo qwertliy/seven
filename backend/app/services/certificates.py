@@ -1,0 +1,942 @@
+from sqlalchemy import case
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import AppError
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.schemas.certificates import (
+    CertificateCreateRequest,
+    CertificateUpdateRequest,
+    StatusUpdateRequest,
+    WorkDirectionCreateRequest,
+    WorkDirectionUpdateRequest,
+    WorkLevelCreateRequest,
+    WorkLevelUpdateRequest,
+    WorkTypeCreateRequest,
+    WorkTypeUpdateRequest,
+)
+
+
+VALID_STATUSES = {"ACTIVE", "DISABLED"}
+
+
+def _disabled_last_ordering(model: type):
+    return case((model.status == "DISABLED", 1), else_=0).asc()
+
+
+def _normalize_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _normalize_status(value: str) -> str:
+    normalized = value.strip().upper()
+    if normalized not in VALID_STATUSES:
+        raise AppError("CERT-STATUS-INVALID-001", "状态仅支持 ACTIVE 或 DISABLED", 400)
+    return normalized
+
+
+def _status_from_legacy(raw_status: int | None) -> str:
+    return "ACTIVE" if raw_status == 1 else "DISABLED"
+
+
+def _generate_unique_code(
+    db: Session,
+    model: type,
+    prefix: str,
+    current_id: int | None = None,
+) -> str:
+    next_number = 1
+    while True:
+        candidate = f"{prefix}_{next_number}"
+        query = db.query(model).filter(model.code == candidate)
+        if current_id is not None:
+            query = query.filter(model.id != current_id)
+        if query.first() is None:
+            return candidate
+        next_number += 1
+
+
+def _normalize_optional_code(
+    db: Session,
+    model: type,
+    raw_code: str | None,
+    prefix: str,
+    current_id: int | None = None,
+) -> str:
+    normalized = _normalize_text(raw_code)
+    if normalized is None:
+        return _generate_unique_code(db, model, prefix, current_id=current_id)
+    return normalized
+
+
+def _ensure_unique_field(
+    db: Session,
+    model: type,
+    field_name: str,
+    value: str,
+    message: str,
+    current_id: int | None = None,
+) -> None:
+    query = db.query(model).filter(
+        getattr(model, field_name) == value,
+        model.is_deleted.is_(False),
+    )
+    if current_id is not None:
+        query = query.filter(model.id != current_id)
+    if query.first() is not None:
+        raise AppError("CERT-CONFLICT-001", message, 409)
+
+
+def _get_work_type_or_404(db: Session, work_type_id: int) -> WorkType:
+    work_type = (
+        db.query(WorkType)
+        .filter(WorkType.id == work_type_id, WorkType.is_deleted.is_(False))
+        .first()
+    )
+    if work_type is None:
+        raise AppError("WORK-TYPE-NOT_FOUND-001", "工种不存在", 404)
+    return work_type
+
+
+def _get_work_level_or_404(db: Session, work_level_id: int) -> WorkLevel:
+    work_level = (
+        db.query(WorkLevel)
+        .filter(WorkLevel.id == work_level_id, WorkLevel.is_deleted.is_(False))
+        .first()
+    )
+    if work_level is None:
+        raise AppError("WORK-LEVEL-NOT_FOUND-001", "等级不存在", 404)
+    return work_level
+
+
+def _get_work_direction_or_404(db: Session, work_direction_id: int) -> WorkDirection:
+    work_direction = (
+        db.query(WorkDirection)
+        .filter(WorkDirection.id == work_direction_id, WorkDirection.is_deleted.is_(False))
+        .first()
+    )
+    if work_direction is None:
+        raise AppError("WORK-DIRECTION-NOT_FOUND-001", "方向不存在", 404)
+    return work_direction
+
+
+def _get_certificate_or_404(db: Session, certificate_id: int) -> Certificate:
+    certificate = (
+        db.query(Certificate)
+        .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+        .first()
+    )
+    if certificate is None:
+        raise AppError("CERTIFICATE-NOT_FOUND-001", "证书不存在", 404)
+    return certificate
+
+
+def _validate_work_level_scope(
+    db: Session,
+    work_type_id: int,
+    work_level_id: int | None,
+) -> WorkLevel | None:
+    if work_level_id is None:
+        return None
+    work_level = _get_work_level_or_404(db, work_level_id)
+    if work_level.work_type_id != work_type_id:
+        raise AppError("WORK-LEVEL-SCOPE-001", "当前等级不属于所选工种", 400)
+    return work_level
+
+
+def _validate_work_direction_scope(
+    db: Session,
+    work_type_id: int,
+    work_level_id: int | None,
+    work_direction_id: int | None,
+) -> WorkDirection | None:
+    if work_direction_id is None:
+        return None
+    work_direction = _get_work_direction_or_404(db, work_direction_id)
+    if work_direction.work_type_id != work_type_id:
+        raise AppError("WORK-DIRECTION-SCOPE-001", "当前方向不属于所选工种", 400)
+    if work_direction.work_level_id is not None and work_level_id != work_direction.work_level_id:
+        raise AppError("WORK-DIRECTION-SCOPE-002", "当前方向与所选等级不匹配", 400)
+    return work_direction
+
+
+def _ensure_work_direction_name_unique(
+    db: Session,
+    work_type_id: int,
+    work_level_id: int | None,
+    name: str,
+    current_id: int | None = None,
+) -> None:
+    query = db.query(WorkDirection).filter(
+        WorkDirection.work_type_id == work_type_id,
+        WorkDirection.name == name,
+        WorkDirection.is_deleted.is_(False),
+    )
+    if work_level_id is None:
+        query = query.filter(WorkDirection.work_level_id.is_(None))
+    else:
+        query = query.filter(WorkDirection.work_level_id == work_level_id)
+    if current_id is not None:
+        query = query.filter(WorkDirection.id != current_id)
+    if query.first() is not None:
+        raise AppError("WORK-DIRECTION-CONFLICT-001", "同一工种和等级下方向名称已存在", 409)
+
+
+def _ensure_certificate_business_unique(
+    db: Session,
+    certificate_name: str,
+    work_type_id: int,
+    work_level_id: int | None,
+    work_direction_id: int | None,
+    current_id: int | None = None,
+) -> None:
+    query = db.query(Certificate).filter(
+        Certificate.certificate_name == certificate_name,
+        Certificate.work_type_id == work_type_id,
+        Certificate.is_deleted.is_(False),
+    )
+    if work_level_id is None:
+        query = query.filter(Certificate.work_level_id.is_(None))
+    else:
+        query = query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id is None:
+        query = query.filter(Certificate.work_direction_id.is_(None))
+    else:
+        query = query.filter(Certificate.work_direction_id == work_direction_id)
+    if current_id is not None:
+        query = query.filter(Certificate.id != current_id)
+    if query.first() is not None:
+        raise AppError("CERTIFICATE-CONFLICT-001", "相同工种、等级、方向下已存在同名证书", 409)
+
+
+def _validate_renewal_fields(renewal_required: bool, renewal_period: int | None) -> int | None:
+    if not renewal_required:
+        return None
+    if renewal_period is None:
+        raise AppError("CERTIFICATE-RENEWAL-001", "开启续证后必须填写续证周期", 400)
+    return renewal_period
+
+
+def _build_scope_label(
+    certificate_name: str,
+    work_type_name: str | None,
+    work_level_name: str | None,
+    work_direction_name: str | None,
+) -> str:
+    parts = [certificate_name]
+    if work_type_name:
+        parts.append(work_type_name)
+    if work_level_name:
+        parts.append(work_level_name)
+    if work_direction_name:
+        parts.append(work_direction_name)
+    return " / ".join(parts)
+
+
+def serialize_work_type(work_type: WorkType) -> dict:
+    return {
+        "id": work_type.id,
+        "legacyId": work_type.legacy_id,
+        "code": work_type.code,
+        "name": work_type.name,
+        "sort": work_type.sort,
+        "status": work_type.status,
+        "remark": work_type.remark,
+        "updatedAt": work_type.updated_at.isoformat() if work_type.updated_at else None,
+    }
+
+
+def serialize_work_level(work_level: WorkLevel, work_type_name: str | None = None) -> dict:
+    return {
+        "id": work_level.id,
+        "legacyId": work_level.legacy_id,
+        "workTypeId": work_level.work_type_id,
+        "workTypeName": work_type_name,
+        "code": work_level.code,
+        "name": work_level.name,
+        "sort": work_level.sort,
+        "status": work_level.status,
+        "remark": work_level.remark,
+        "updatedAt": work_level.updated_at.isoformat() if work_level.updated_at else None,
+    }
+
+
+def serialize_work_direction(
+    work_direction: WorkDirection,
+    work_type_name: str | None = None,
+    work_level_name: str | None = None,
+) -> dict:
+    return {
+        "id": work_direction.id,
+        "legacyId": work_direction.legacy_id,
+        "workTypeId": work_direction.work_type_id,
+        "workTypeName": work_type_name,
+        "workLevelId": work_direction.work_level_id,
+        "workLevelName": work_level_name,
+        "code": work_direction.code,
+        "name": work_direction.name,
+        "sort": work_direction.sort,
+        "status": work_direction.status,
+        "remark": work_direction.remark,
+        "updatedAt": work_direction.updated_at.isoformat() if work_direction.updated_at else None,
+    }
+
+
+def serialize_certificate(
+    certificate: Certificate,
+    work_type_name: str | None = None,
+    work_level_name: str | None = None,
+    work_direction_name: str | None = None,
+) -> dict:
+    return {
+        "id": certificate.id,
+        "certificateName": certificate.certificate_name,
+        "certificateCode": certificate.certificate_code,
+        "certificateCategory": certificate.certificate_category,
+        "workTypeId": certificate.work_type_id,
+        "workTypeName": work_type_name,
+        "workLevelId": certificate.work_level_id,
+        "workLevelName": work_level_name,
+        "workDirectionId": certificate.work_direction_id,
+        "workDirectionName": work_direction_name,
+        "issuer": certificate.issuer,
+        "validityPeriod": certificate.validity_period,
+        "renewalRequired": certificate.renewal_required,
+        "renewalPeriod": certificate.renewal_period,
+        "status": certificate.status,
+        "description": certificate.description,
+        "remark": certificate.remark,
+        "updatedAt": certificate.updated_at.isoformat() if certificate.updated_at else None,
+    }
+
+
+def serialize_certificate_option(row: tuple[Certificate, str | None, str | None, str | None]) -> dict:
+    certificate, work_type_name, work_level_name, work_direction_name = row
+    return {
+        "id": certificate.id,
+        "certificateName": certificate.certificate_name,
+        "certificateCode": certificate.certificate_code,
+        "workTypeId": certificate.work_type_id,
+        "workLevelId": certificate.work_level_id,
+        "workDirectionId": certificate.work_direction_id,
+        "label": _build_scope_label(
+            certificate.certificate_name,
+            work_type_name,
+            work_level_name,
+            work_direction_name,
+        ),
+    }
+
+
+def build_work_dimension_tree(db: Session) -> list[dict]:
+    """Build a work-type centered dimension tree for certificate forms and filters."""
+    work_types = (
+        db.query(WorkType)
+        .filter(WorkType.is_deleted.is_(False))
+        .order_by(_disabled_last_ordering(WorkType), WorkType.sort.asc(), WorkType.id.asc())
+        .all()
+    )
+    work_levels = (
+        db.query(WorkLevel)
+        .filter(WorkLevel.is_deleted.is_(False))
+        .order_by(
+            _disabled_last_ordering(WorkLevel),
+            WorkLevel.work_type_id.asc(),
+            WorkLevel.sort.asc(),
+            WorkLevel.id.asc(),
+        )
+        .all()
+    )
+    work_directions = (
+        db.query(WorkDirection)
+        .filter(WorkDirection.is_deleted.is_(False))
+        .order_by(
+            _disabled_last_ordering(WorkDirection),
+            WorkDirection.work_type_id.asc(),
+            WorkDirection.work_level_id.asc().nullsfirst(),
+            WorkDirection.sort.asc(),
+            WorkDirection.id.asc(),
+        )
+        .all()
+    )
+
+    levels_by_type: dict[int, list[WorkLevel]] = {}
+    for work_level in work_levels:
+        levels_by_type.setdefault(work_level.work_type_id, []).append(work_level)
+
+    directions_by_type: dict[int, list[WorkDirection]] = {}
+    work_level_name_map = {item.id: item.name for item in work_levels}
+    for work_direction in work_directions:
+        directions_by_type.setdefault(work_direction.work_type_id, []).append(work_direction)
+
+    return [
+        {
+            **serialize_work_type(work_type),
+            "levels": [
+                serialize_work_level(work_level, work_type.name)
+                for work_level in levels_by_type.get(work_type.id, [])
+            ],
+            "directions": [
+                serialize_work_direction(
+                    work_direction,
+                    work_type.name,
+                    work_level_name_map.get(work_direction.work_level_id),
+                )
+                for work_direction in directions_by_type.get(work_type.id, [])
+            ],
+        }
+        for work_type in work_types
+    ]
+
+
+def list_certificate_options(db: Session) -> list[dict]:
+    """Return active certificate options for downstream business forms."""
+    rows = (
+        db.query(
+            Certificate,
+            WorkType.name,
+            WorkLevel.name,
+            WorkDirection.name,
+        )
+        .join(WorkType, Certificate.work_type_id == WorkType.id)
+        .outerjoin(WorkLevel, Certificate.work_level_id == WorkLevel.id)
+        .outerjoin(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
+        .filter(
+            Certificate.is_deleted.is_(False),
+            Certificate.status == "ACTIVE",
+            WorkType.is_deleted.is_(False),
+        )
+        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
+        .all()
+    )
+    return [serialize_certificate_option(row) for row in rows]
+
+
+def create_work_type(db: Session, payload: WorkTypeCreateRequest) -> WorkType:
+    """Create a new work type."""
+    name = payload.name.strip()
+    code = _normalize_optional_code(db, WorkType, payload.code, "WORK_TYPE")
+    _ensure_unique_field(db, WorkType, "name", name, "工种名称已存在")
+    _ensure_unique_field(db, WorkType, "code", code, "工种编码已存在")
+
+    work_type = WorkType(
+        code=code,
+        name=name,
+        sort=payload.sort,
+        status=_normalize_status(payload.status),
+        remark=_normalize_text(payload.remark),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(work_type)
+    db.commit()
+    db.refresh(work_type)
+    return work_type
+
+
+def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequest) -> WorkType:
+    """Update an existing work type."""
+    work_type = _get_work_type_or_404(db, work_type_id)
+    name = payload.name.strip()
+    code = _normalize_optional_code(db, WorkType, payload.code, "WORK_TYPE", current_id=work_type_id)
+    _ensure_unique_field(db, WorkType, "name", name, "工种名称已存在", current_id=work_type_id)
+    _ensure_unique_field(db, WorkType, "code", code, "工种编码已存在", current_id=work_type_id)
+
+    work_type.name = name
+    work_type.code = code
+    work_type.sort = payload.sort
+    work_type.status = _normalize_status(payload.status)
+    work_type.remark = _normalize_text(payload.remark)
+    work_type.updated_by = 1
+    db.add(work_type)
+    db.commit()
+    db.refresh(work_type)
+    return work_type
+
+
+def update_work_type_status(db: Session, work_type_id: int, payload: StatusUpdateRequest) -> WorkType:
+    """Update the status of a work type."""
+    work_type = _get_work_type_or_404(db, work_type_id)
+    work_type.status = _normalize_status(payload.status)
+    work_type.updated_by = 1
+    db.add(work_type)
+    db.commit()
+    db.refresh(work_type)
+    return work_type
+
+
+def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel:
+    """Create a new work level."""
+    _get_work_type_or_404(db, payload.work_type_id)
+    name = payload.name.strip()
+    code = _normalize_optional_code(db, WorkLevel, payload.code, "WORK_LEVEL")
+    _ensure_unique_field(db, WorkLevel, "code", code, "等级编码已存在")
+
+    if (
+        db.query(WorkLevel)
+        .filter(
+            WorkLevel.work_type_id == payload.work_type_id,
+            WorkLevel.name == name,
+            WorkLevel.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    ):
+        raise AppError("WORK-LEVEL-CONFLICT-001", "同一工种下等级名称已存在", 409)
+
+    work_level = WorkLevel(
+        work_type_id=payload.work_type_id,
+        code=code,
+        name=name,
+        sort=payload.sort,
+        status=_normalize_status(payload.status),
+        remark=_normalize_text(payload.remark),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(work_level)
+    db.commit()
+    db.refresh(work_level)
+    return work_level
+
+
+def update_work_level(db: Session, work_level_id: int, payload: WorkLevelUpdateRequest) -> WorkLevel:
+    """Update an existing work level."""
+    work_level = _get_work_level_or_404(db, work_level_id)
+    _get_work_type_or_404(db, payload.work_type_id)
+
+    if work_level.work_type_id != payload.work_type_id:
+        has_direction = (
+            db.query(WorkDirection)
+            .filter(
+                WorkDirection.work_level_id == work_level_id,
+                WorkDirection.is_deleted.is_(False),
+            )
+            .first()
+            is not None
+        )
+        has_certificate = (
+            db.query(Certificate)
+            .filter(
+                Certificate.work_level_id == work_level_id,
+                Certificate.is_deleted.is_(False),
+            )
+            .first()
+            is not None
+        )
+        if has_direction or has_certificate:
+            raise AppError("WORK-LEVEL-SCOPE-002", "该等级已被方向或证书使用，不能调整所属工种", 400)
+
+    name = payload.name.strip()
+    code = _normalize_optional_code(
+        db,
+        WorkLevel,
+        payload.code,
+        "WORK_LEVEL",
+        current_id=work_level_id,
+    )
+    _ensure_unique_field(db, WorkLevel, "code", code, "等级编码已存在", current_id=work_level_id)
+
+    if (
+        db.query(WorkLevel)
+        .filter(
+            WorkLevel.work_type_id == payload.work_type_id,
+            WorkLevel.name == name,
+            WorkLevel.is_deleted.is_(False),
+            WorkLevel.id != work_level_id,
+        )
+        .first()
+        is not None
+    ):
+        raise AppError("WORK-LEVEL-CONFLICT-001", "同一工种下等级名称已存在", 409)
+
+    work_level.work_type_id = payload.work_type_id
+    work_level.code = code
+    work_level.name = name
+    work_level.sort = payload.sort
+    work_level.status = _normalize_status(payload.status)
+    work_level.remark = _normalize_text(payload.remark)
+    work_level.updated_by = 1
+    db.add(work_level)
+    db.commit()
+    db.refresh(work_level)
+    return work_level
+
+
+def update_work_level_status(db: Session, work_level_id: int, payload: StatusUpdateRequest) -> WorkLevel:
+    """Update the status of a work level."""
+    work_level = _get_work_level_or_404(db, work_level_id)
+    work_level.status = _normalize_status(payload.status)
+    work_level.updated_by = 1
+    db.add(work_level)
+    db.commit()
+    db.refresh(work_level)
+    return work_level
+
+
+def create_work_direction(db: Session, payload: WorkDirectionCreateRequest) -> WorkDirection:
+    """Create a new work direction."""
+    _get_work_type_or_404(db, payload.work_type_id)
+    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+
+    name = payload.name.strip()
+    code = _normalize_optional_code(db, WorkDirection, payload.code, "WORK_DIRECTION")
+    _ensure_unique_field(db, WorkDirection, "code", code, "方向编码已存在")
+    _ensure_work_direction_name_unique(db, payload.work_type_id, payload.work_level_id, name)
+
+    work_direction = WorkDirection(
+        work_type_id=payload.work_type_id,
+        work_level_id=payload.work_level_id,
+        code=code,
+        name=name,
+        sort=payload.sort,
+        status=_normalize_status(payload.status),
+        remark=_normalize_text(payload.remark),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(work_direction)
+    db.commit()
+    db.refresh(work_direction)
+    return work_direction
+
+
+def update_work_direction(
+    db: Session,
+    work_direction_id: int,
+    payload: WorkDirectionUpdateRequest,
+) -> WorkDirection:
+    """Update an existing work direction."""
+    work_direction = _get_work_direction_or_404(db, work_direction_id)
+    _get_work_type_or_404(db, payload.work_type_id)
+    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+
+    if (
+        work_direction.work_type_id != payload.work_type_id
+        or work_direction.work_level_id != payload.work_level_id
+    ):
+        has_certificate = (
+            db.query(Certificate)
+            .filter(
+                Certificate.work_direction_id == work_direction_id,
+                Certificate.is_deleted.is_(False),
+            )
+            .first()
+            is not None
+        )
+        if has_certificate:
+            raise AppError("WORK-DIRECTION-SCOPE-003", "该方向已被证书使用，不能调整所属工种或等级", 400)
+
+    name = payload.name.strip()
+    code = _normalize_optional_code(
+        db,
+        WorkDirection,
+        payload.code,
+        "WORK_DIRECTION",
+        current_id=work_direction_id,
+    )
+    _ensure_unique_field(
+        db,
+        WorkDirection,
+        "code",
+        code,
+        "方向编码已存在",
+        current_id=work_direction_id,
+    )
+    _ensure_work_direction_name_unique(
+        db,
+        payload.work_type_id,
+        payload.work_level_id,
+        name,
+        current_id=work_direction_id,
+    )
+
+    work_direction.work_type_id = payload.work_type_id
+    work_direction.work_level_id = payload.work_level_id
+    work_direction.code = code
+    work_direction.name = name
+    work_direction.sort = payload.sort
+    work_direction.status = _normalize_status(payload.status)
+    work_direction.remark = _normalize_text(payload.remark)
+    work_direction.updated_by = 1
+    db.add(work_direction)
+    db.commit()
+    db.refresh(work_direction)
+    return work_direction
+
+
+def update_work_direction_status(
+    db: Session,
+    work_direction_id: int,
+    payload: StatusUpdateRequest,
+) -> WorkDirection:
+    """Update the status of a work direction."""
+    work_direction = _get_work_direction_or_404(db, work_direction_id)
+    work_direction.status = _normalize_status(payload.status)
+    work_direction.updated_by = 1
+    db.add(work_direction)
+    db.commit()
+    db.refresh(work_direction)
+    return work_direction
+
+
+def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certificate:
+    """Create a new certificate."""
+    certificate_name = payload.certificate_name.strip()
+    certificate_code = payload.certificate_code.strip()
+    _get_work_type_or_404(db, payload.work_type_id)
+    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+    _validate_work_direction_scope(
+        db,
+        payload.work_type_id,
+        payload.work_level_id,
+        payload.work_direction_id,
+    )
+    _ensure_unique_field(db, Certificate, "certificate_code", certificate_code, "证书编码已存在")
+    _ensure_certificate_business_unique(
+        db,
+        certificate_name,
+        payload.work_type_id,
+        payload.work_level_id,
+        payload.work_direction_id,
+    )
+
+    certificate = Certificate(
+        certificate_name=certificate_name,
+        certificate_code=certificate_code,
+        certificate_category=_normalize_text(payload.certificate_category),
+        work_type_id=payload.work_type_id,
+        work_level_id=payload.work_level_id,
+        work_direction_id=payload.work_direction_id,
+        issuer=_normalize_text(payload.issuer),
+        validity_period=payload.validity_period,
+        renewal_required=payload.renewal_required,
+        renewal_period=_validate_renewal_fields(
+            payload.renewal_required,
+            payload.renewal_period,
+        ),
+        status=_normalize_status(payload.status),
+        description=_normalize_text(payload.description),
+        remark=_normalize_text(payload.remark),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(certificate)
+    db.commit()
+    db.refresh(certificate)
+    return certificate
+
+
+def update_certificate(
+    db: Session,
+    certificate_id: int,
+    payload: CertificateUpdateRequest,
+) -> Certificate:
+    """Update an existing certificate."""
+    certificate = _get_certificate_or_404(db, certificate_id)
+    certificate_name = payload.certificate_name.strip()
+    certificate_code = payload.certificate_code.strip()
+    _get_work_type_or_404(db, payload.work_type_id)
+    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+    _validate_work_direction_scope(
+        db,
+        payload.work_type_id,
+        payload.work_level_id,
+        payload.work_direction_id,
+    )
+    _ensure_unique_field(
+        db,
+        Certificate,
+        "certificate_code",
+        certificate_code,
+        "证书编码已存在",
+        current_id=certificate_id,
+    )
+    _ensure_certificate_business_unique(
+        db,
+        certificate_name,
+        payload.work_type_id,
+        payload.work_level_id,
+        payload.work_direction_id,
+        current_id=certificate_id,
+    )
+
+    certificate.certificate_name = certificate_name
+    certificate.certificate_code = certificate_code
+    certificate.certificate_category = _normalize_text(payload.certificate_category)
+    certificate.work_type_id = payload.work_type_id
+    certificate.work_level_id = payload.work_level_id
+    certificate.work_direction_id = payload.work_direction_id
+    certificate.issuer = _normalize_text(payload.issuer)
+    certificate.validity_period = payload.validity_period
+    certificate.renewal_required = payload.renewal_required
+    certificate.renewal_period = _validate_renewal_fields(
+        payload.renewal_required,
+        payload.renewal_period,
+    )
+    certificate.status = _normalize_status(payload.status)
+    certificate.description = _normalize_text(payload.description)
+    certificate.remark = _normalize_text(payload.remark)
+    certificate.updated_by = 1
+    db.add(certificate)
+    db.commit()
+    db.refresh(certificate)
+    return certificate
+
+
+def update_certificate_status(
+    db: Session,
+    certificate_id: int,
+    payload: StatusUpdateRequest,
+) -> Certificate:
+    """Update the status of a certificate."""
+    certificate = _get_certificate_or_404(db, certificate_id)
+    certificate.status = _normalize_status(payload.status)
+    certificate.updated_by = 1
+    db.add(certificate)
+    db.commit()
+    db.refresh(certificate)
+    return certificate
+
+
+def list_work_types(
+    db: Session,
+    keyword: str | None = None,
+    status: str | None = None,
+) -> list[WorkType]:
+    """List work types with optional keyword and status filters."""
+    query = db.query(WorkType).filter(WorkType.is_deleted.is_(False))
+    if keyword:
+        query = query.filter(WorkType.name.ilike(f"%{keyword.strip()}%"))
+    if status:
+        query = query.filter(WorkType.status == status.strip().upper())
+    return query.order_by(
+        _disabled_last_ordering(WorkType),
+        WorkType.sort.asc(),
+        WorkType.id.asc(),
+    ).all()
+
+
+def list_work_levels(
+    db: Session,
+    work_type_id: int | None = None,
+    keyword: str | None = None,
+    status: str | None = None,
+) -> list[tuple[WorkLevel, str | None]]:
+    """List work levels with joined work-type names."""
+    query = (
+        db.query(WorkLevel, WorkType.name)
+        .join(WorkType, WorkLevel.work_type_id == WorkType.id)
+        .filter(WorkLevel.is_deleted.is_(False), WorkType.is_deleted.is_(False))
+    )
+    if work_type_id is not None:
+        query = query.filter(WorkLevel.work_type_id == work_type_id)
+    if keyword:
+        query = query.filter(WorkLevel.name.ilike(f"%{keyword.strip()}%"))
+    if status:
+        query = query.filter(WorkLevel.status == status.strip().upper())
+    return query.order_by(
+        _disabled_last_ordering(WorkLevel),
+        WorkType.sort.asc(),
+        WorkLevel.sort.asc(),
+        WorkLevel.id.asc(),
+    ).all()
+
+
+def list_work_directions(
+    db: Session,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    keyword: str | None = None,
+    status: str | None = None,
+) -> list[tuple[WorkDirection, str | None, str | None]]:
+    """List work directions with joined work-type and work-level names."""
+    query = (
+        db.query(WorkDirection, WorkType.name, WorkLevel.name)
+        .join(WorkType, WorkDirection.work_type_id == WorkType.id)
+        .outerjoin(WorkLevel, WorkDirection.work_level_id == WorkLevel.id)
+        .filter(WorkDirection.is_deleted.is_(False), WorkType.is_deleted.is_(False))
+    )
+    if work_type_id is not None:
+        query = query.filter(WorkDirection.work_type_id == work_type_id)
+    if work_level_id is not None:
+        query = query.filter(WorkDirection.work_level_id == work_level_id)
+    if keyword:
+        normalized = keyword.strip()
+        query = query.filter(WorkDirection.name.ilike(f"%{normalized}%"))
+    if status:
+        query = query.filter(WorkDirection.status == status.strip().upper())
+    return query.order_by(
+        _disabled_last_ordering(WorkDirection),
+        WorkType.sort.asc(),
+        WorkLevel.sort.asc().nullsfirst(),
+        WorkDirection.sort.asc(),
+        WorkDirection.id.asc(),
+    ).all()
+
+
+def list_certificates(
+    db: Session,
+    keyword: str | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[tuple[Certificate, str | None, str | None, str | None]], int]:
+    """List certificates with filter conditions and pagination."""
+    query = (
+        db.query(Certificate, WorkType.name, WorkLevel.name, WorkDirection.name)
+        .join(WorkType, Certificate.work_type_id == WorkType.id)
+        .outerjoin(WorkLevel, Certificate.work_level_id == WorkLevel.id)
+        .outerjoin(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
+        .filter(Certificate.is_deleted.is_(False), WorkType.is_deleted.is_(False))
+    )
+    if keyword:
+        normalized = keyword.strip()
+        query = query.filter(
+            (Certificate.certificate_name.ilike(f"%{normalized}%"))
+            | (Certificate.certificate_code.ilike(f"%{normalized}%"))
+        )
+    if work_type_id is not None:
+        query = query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id is not None:
+        query = query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id is not None:
+        query = query.filter(Certificate.work_direction_id == work_direction_id)
+    if status:
+        query = query.filter(Certificate.status == status.strip().upper())
+
+    total = query.count()
+    rows = (
+        query.order_by(
+            _disabled_last_ordering(Certificate),
+            Certificate.updated_at.desc(),
+            Certificate.id.desc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return rows, total
+
+
+def get_certificate_detail(
+    db: Session,
+    certificate_id: int,
+) -> tuple[Certificate, str | None, str | None, str | None]:
+    """Fetch a single certificate detail row with joined scope names."""
+    row = (
+        db.query(Certificate, WorkType.name, WorkLevel.name, WorkDirection.name)
+        .join(WorkType, Certificate.work_type_id == WorkType.id)
+        .outerjoin(WorkLevel, Certificate.work_level_id == WorkLevel.id)
+        .outerjoin(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
+        .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("CERTIFICATE-NOT_FOUND-001", "证书不存在", 404)
+    return row

@@ -110,12 +110,34 @@ const GROUP_COLORS: Array<{ icon: string; color: string }> = [
   { icon: "bi-gear", color: "#64748b" },
 ];
 
+function buildChildrenMap(items: PermissionListItem[]) {
+  const childrenMap = new Map<number | null, PermissionListItem[]>();
+  items.forEach((item) => {
+    const parentId = item.parentId ?? null;
+    const siblings = childrenMap.get(parentId) ?? [];
+    siblings.push(item);
+    childrenMap.set(parentId, siblings);
+  });
+  return childrenMap;
+}
+
+function collectDescendantPermissions(
+  parentId: number,
+  childrenMap: Map<number | null, PermissionListItem[]>,
+): PermissionListItem[] {
+  const children = childrenMap.get(parentId) ?? [];
+  return children.flatMap((child) => [
+    child,
+    ...collectDescendantPermissions(child.id, childrenMap),
+  ]);
+}
+
 function buildPermissionGroups(
   allPermissions: PermissionListItem[],
 ): PermissionGroup[] {
   const menuPermissions = allPermissions.filter((p) => p.type === "MENU");
-  const buttonPermissions = allPermissions.filter((p) => p.type === "BUTTON");
   const topMenus = menuPermissions.filter((p) => p.parentId == null);
+  const childrenMap = buildChildrenMap(allPermissions);
 
   if (topMenus.length === 0) {
     if (allPermissions.length === 0) return [];
@@ -131,17 +153,14 @@ function buildPermissionGroups(
   }
 
   return topMenus.map((menu, idx) => {
-    const childMenus = menuPermissions.filter((p) => p.parentId === menu.id);
-    const directButtons = buttonPermissions.filter(
-      (p) => p.parentId === menu.id,
-    );
+    const descendants = collectDescendantPermissions(menu.id, childrenMap);
     const colorEntry = GROUP_COLORS[idx % GROUP_COLORS.length];
     return {
       groupId: menu.id,
       groupName: menu.name,
       groupIcon: menu.icon ? menu.icon : colorEntry.icon,
       groupColor: colorEntry.color,
-      items: [menu, ...childMenus, ...directButtons],
+      items: [menu, ...descendants],
     };
   });
 }
@@ -301,6 +320,36 @@ function AssignPermissionsModal({
     () => buildPermissionGroups(allPermissions),
     [allPermissions],
   );
+  const ancestorIdsById = useMemo(() => {
+    const permissionMap = new Map(
+      allPermissions.map((item) => [item.id, item]),
+    );
+    const cache = new Map<number, number[]>();
+
+    function collectAncestors(itemId: number): number[] {
+      const cached = cache.get(itemId);
+      if (cached) {
+        return cached;
+      }
+
+      const item = permissionMap.get(itemId);
+      if (!item?.parentId) {
+        cache.set(itemId, []);
+        return [];
+      }
+
+      const parentAncestors = collectAncestors(item.parentId);
+      const ancestors = [...parentAncestors, item.parentId];
+      cache.set(itemId, ancestors);
+      return ancestors;
+    }
+
+    allPermissions.forEach((item) => {
+      collectAncestors(item.id);
+    });
+
+    return cache;
+  }, [allPermissions]);
 
   function toggleItem(id: number, parentIds: number[]) {
     setSelected((prev) => {
@@ -423,7 +472,8 @@ function AssignPermissionsModal({
             <div className="perm-assign-items">
               {group.items.map((item) => {
                 const isMenu = menuIdSet.has(item.id);
-                const parentIds = item.parentId ? [item.parentId] : [];
+                const parentIds = ancestorIdsById.get(item.id) ?? [];
+                const depth = parentIds.length;
                 return (
                   <div
                     key={item.id}
@@ -432,7 +482,10 @@ function AssignPermissionsModal({
                   >
                     <span
                       className={`prototype-permission-item${selected.has(item.id) ? " checked" : ""}${isMenu ? " perm-item-menu" : " perm-item-btn"}`}
-                      style={{ cursor: "pointer" }}
+                      style={{
+                        cursor: "pointer",
+                        paddingLeft: `${12}px`,
+                      }}
                     >
                       <i
                         className={`bi ${isMenu ? "bi-layout-sidebar" : "bi-cursor"}`}

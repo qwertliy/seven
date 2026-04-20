@@ -13,8 +13,10 @@ from app.models.auth import (
     UnifiedUserRole,
 )
 from app.models.business import Contract, Customer, EnterpriseCustomer, Lead
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 
 __all__ = [
+    "Certificate",
     "Contract",
     "Customer",
     "DataPermissionRule",
@@ -31,4 +33,7 @@ __all__ = [
     "UnifiedRolePermission",
     "UnifiedUser",
     "UnifiedUserRole",
+    "WorkDirection",
+    "WorkLevel",
+    "WorkType",
 ]

@@ -5,7 +5,7 @@
 
 ## 自动文档生成
 
-每次完成代码修改后，在 migration-docs/summaries/YYYY-MM-DD/ 目录下生成总结文档，包含：
+我每次说整理记录本次修改后，就在 migration-docs/summaries/YYYY-MM-DD/ 目录下生成总结文档，包含：
 
 1. 本次修改的功能点
 2. 涉及的文件列表

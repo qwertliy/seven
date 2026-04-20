@@ -1,0 +1,247 @@
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.auth import UnifiedUser
+from app.models.certificate import WorkDirection, WorkLevel, WorkType
+from app.schemas.certificates import (
+    StatusUpdateRequest,
+    WorkDirectionCreateRequest,
+    WorkDirectionUpdateRequest,
+    WorkLevelCreateRequest,
+    WorkLevelUpdateRequest,
+    WorkTypeCreateRequest,
+    WorkTypeUpdateRequest,
+)
+from app.services.certificates import (
+    build_work_dimension_tree,
+    create_work_direction,
+    create_work_level,
+    create_work_type,
+    list_work_directions as list_work_directions_service,
+    list_work_levels as list_work_levels_service,
+    list_work_types as list_work_types_service,
+    serialize_work_direction,
+    serialize_work_level,
+    serialize_work_type,
+    update_work_direction,
+    update_work_direction_status,
+    update_work_level,
+    update_work_level_status,
+    update_work_type,
+    update_work_type_status,
+)
+
+router = APIRouter()
+
+
+@router.get("/work-types")
+def list_work_types_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List work types for certificate basic configuration."""
+    items = list_work_types_service(db, keyword=keyword, status=status)
+    return success_response([serialize_work_type(item) for item in items], get_request_id())
+
+
+@router.post("/work-types")
+def create_work_type_route(
+    payload: WorkTypeCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-type:create")),
+):
+    """Create a work type record."""
+    item = create_work_type(db, payload)
+    return success_response(serialize_work_type(item), get_request_id(), status_code=201)
+
+
+@router.put("/work-types/{work_type_id}")
+def update_work_type_route(
+    work_type_id: int,
+    payload: WorkTypeUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-type:update")),
+):
+    """Update a work type record."""
+    item = update_work_type(db, work_type_id, payload)
+    return success_response(serialize_work_type(item), get_request_id())
+
+
+@router.put("/work-types/{work_type_id}/status")
+def update_work_type_status_route(
+    work_type_id: int,
+    payload: StatusUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-type:update")),
+):
+    """Update the status of a work type."""
+    item = update_work_type_status(db, work_type_id, payload)
+    return success_response(serialize_work_type(item), get_request_id())
+
+
+@router.get("/work-levels")
+def list_work_levels_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List work levels with optional type and status filters."""
+    rows = list_work_levels_service(
+        db,
+        work_type_id=work_type_id,
+        keyword=keyword,
+        status=status,
+    )
+    data = [serialize_work_level(work_level, work_type_name) for work_level, work_type_name in rows]
+    return success_response(data, get_request_id())
+
+
+@router.post("/work-levels")
+def create_work_level_route(
+    payload: WorkLevelCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-level:create")),
+):
+    """Create a work level record."""
+    item = create_work_level(db, payload)
+    work_type = db.query(WorkType.name).filter(WorkType.id == item.work_type_id).first()
+    return success_response(
+        serialize_work_level(item, work_type[0] if work_type else None),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/work-levels/{work_level_id}")
+def update_work_level_route(
+    work_level_id: int,
+    payload: WorkLevelUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-level:update")),
+):
+    """Update a work level record."""
+    item = update_work_level(db, work_level_id, payload)
+    work_type = db.query(WorkType.name).filter(WorkType.id == item.work_type_id).first()
+    return success_response(serialize_work_level(item, work_type[0] if work_type else None), get_request_id())
+
+
+@router.put("/work-levels/{work_level_id}/status")
+def update_work_level_status_route(
+    work_level_id: int,
+    payload: StatusUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-level:update")),
+):
+    """Update the status of a work level."""
+    item = update_work_level_status(db, work_level_id, payload)
+    work_type = db.query(WorkType.name).filter(WorkType.id == item.work_type_id).first()
+    return success_response(serialize_work_level(item, work_type[0] if work_type else None), get_request_id())
+
+
+@router.get("/work-directions")
+def list_work_directions_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List work directions with optional scope filters."""
+    rows = list_work_directions_service(
+        db,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        keyword=keyword,
+        status=status,
+    )
+    data = [
+        serialize_work_direction(work_direction, work_type_name, work_level_name)
+        for work_direction, work_type_name, work_level_name in rows
+    ]
+    return success_response(data, get_request_id())
+
+
+@router.post("/work-directions")
+def create_work_direction_route(
+    payload: WorkDirectionCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-direction:create")),
+):
+    """Create a work direction record."""
+    item = create_work_direction(db, payload)
+    row = (
+        db.query(WorkType.name, WorkLevel.name)
+        .outerjoin(WorkLevel, WorkLevel.id == item.work_level_id)
+        .filter(WorkType.id == item.work_type_id)
+        .first()
+    )
+    work_type_name = row[0] if row else None
+    work_level_name = row[1] if row else None
+    return success_response(
+        serialize_work_direction(item, work_type_name, work_level_name),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/work-directions/{work_direction_id}")
+def update_work_direction_route(
+    work_direction_id: int,
+    payload: WorkDirectionUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-direction:update")),
+):
+    """Update a work direction record."""
+    item = update_work_direction(db, work_direction_id, payload)
+    row = (
+        db.query(WorkType.name, WorkLevel.name)
+        .outerjoin(WorkLevel, WorkLevel.id == item.work_level_id)
+        .filter(WorkType.id == item.work_type_id)
+        .first()
+    )
+    work_type_name = row[0] if row else None
+    work_level_name = row[1] if row else None
+    return success_response(
+        serialize_work_direction(item, work_type_name, work_level_name),
+        get_request_id(),
+    )
+
+
+@router.put("/work-directions/{work_direction_id}/status")
+def update_work_direction_status_route(
+    work_direction_id: int,
+    payload: StatusUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("work-direction:update")),
+):
+    """Update the status of a work direction."""
+    item = update_work_direction_status(db, work_direction_id, payload)
+    row = (
+        db.query(WorkType.name, WorkLevel.name)
+        .outerjoin(WorkLevel, WorkLevel.id == item.work_level_id)
+        .filter(WorkType.id == item.work_type_id)
+        .first()
+    )
+    work_type_name = row[0] if row else None
+    work_level_name = row[1] if row else None
+    return success_response(
+        serialize_work_direction(item, work_type_name, work_level_name),
+        get_request_id(),
+    )
+
+
+@router.get("/work-dimension-tree")
+def get_work_dimension_tree(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """Return the work dimension tree for certificate forms."""
+    return success_response(build_work_dimension_tree(db), get_request_id())

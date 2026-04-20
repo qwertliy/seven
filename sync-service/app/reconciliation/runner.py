@@ -1,3 +1,4 @@
+from app.reconciliation.certificate_migrator import sync_certificate_dimensions
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
 
 
@@ -28,3 +29,8 @@ def print_source_summary() -> None:
 def run_auth_sync() -> None:
     run_auth_migration()
     print("Auth migration completed.")
+
+
+def run_certificate_dimension_sync() -> None:
+    sync_certificate_dimensions()
+    print("Certificate dimension sync completed.")

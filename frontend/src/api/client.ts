@@ -14,6 +14,37 @@ export const apiClient = axios.create({
   timeout: Number(import.meta.env.VITE_REQUEST_TIMEOUT ?? 30000),
 });
 
+function buildApiError(error: unknown) {
+  if (!axios.isAxiosError(error)) {
+    return error instanceof Error ? error : new Error("请求失败，请稍后重试");
+  }
+
+  const responseData = error.response?.data as
+    | {
+        message?: string;
+        code?: string;
+        details?: unknown;
+      }
+    | undefined;
+  const normalizedError = new Error(
+    responseData?.message || error.message || "请求失败，请稍后重试",
+  ) as Error & {
+    code?: string;
+    details?: unknown;
+    status?: number;
+    response?: typeof error.response;
+    cause?: unknown;
+  };
+
+  normalizedError.code = responseData?.code;
+  normalizedError.details = responseData?.details;
+  normalizedError.status = error.response?.status;
+  normalizedError.response = error.response;
+  normalizedError.cause = error;
+
+  return normalizedError;
+}
+
 let refreshRequest: Promise<{
   accessToken: string;
   refreshToken: string;
@@ -93,6 +124,6 @@ apiClient.interceptors.response.use(
       window.location.href = "/login";
     }
 
-    return Promise.reject(error);
+    return Promise.reject(buildApiError(error));
   },
 );

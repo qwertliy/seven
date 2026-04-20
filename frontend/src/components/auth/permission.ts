@@ -54,6 +54,14 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "auth:permission");
   }
 
+  if (normalizedPath.startsWith("/education/certificates")) {
+    return hasPermission(user, "certificate:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/certificate-basic-config")) {
+    return hasPermission(user, "certificate-basic-config:menu");
+  }
+
   return true;
 }
 
