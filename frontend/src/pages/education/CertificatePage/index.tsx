@@ -5,7 +5,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Select,
   Space,
   Switch,
   Table,
@@ -27,6 +26,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
+import Select from "@/components/Select";
 
 type FilterValues = {
   keyword: string;
@@ -346,7 +346,7 @@ function CertificateFormModal({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <Form.Item name="status" label="状态">
-              <Select options={statusOptions} />
+              <Select searchMode="off" options={statusOptions} />
             </Form.Item>
           </div>
           <div>
@@ -663,6 +663,7 @@ function CertificatePage() {
           <div className="xl:col-span-1">
             <label className="prototype-filter-label">状态</label>
             <Select
+              searchMode="off"
               allowClear
               placeholder="全部"
               value={draftFilters.status}

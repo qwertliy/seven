@@ -2,7 +2,6 @@ import { type Key, useMemo, useState } from "react";
 import {
   Button,
   Input,
-  Select,
   Space,
   Table,
   Tabs,
@@ -12,6 +11,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
+import Select from "@/components/Select";
 
 type LeadRecord = {
   id: string;

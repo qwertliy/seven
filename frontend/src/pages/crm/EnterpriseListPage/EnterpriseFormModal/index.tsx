@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal, Select } from "antd";
+import { Form, Input, InputNumber, Modal } from "antd";
+import Select from "@/components/Select";
 import type {
   EnterpriseFormPayload,
   EnterpriseItem,
@@ -118,6 +119,7 @@ function EnterpriseFormModal({
           </Form.Item>
           <Form.Item label="客户等级" name="customerLevel">
             <Select
+              searchMode="off"
               allowClear
               options={["A", "B", "C", "D", "VIP"].map((item) => ({
                 label: item,
@@ -152,6 +154,7 @@ function EnterpriseFormModal({
           </Form.Item>
           <Form.Item label="状态" name="status">
             <Select
+              searchMode="off"
               options={[
                 { label: "合作中", value: "ACTIVE" },
                 { label: "已停用", value: "INACTIVE" },

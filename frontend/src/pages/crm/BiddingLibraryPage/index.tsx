@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Select, Table, message, type TableColumnsType } from "antd";
+import { Button, Input, Table, message, type TableColumnsType } from "antd";
 import {
   createBiddingLibrary,
   fetchBiddingLibrary,
@@ -15,6 +15,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
 import BiddingLibraryFormModal from "./BiddingLibraryFormModal";
+import Select from "@/components/Select";
 
 function BiddingLibraryPage() {
   const [messageApi, contextHolder] = message.useMessage();

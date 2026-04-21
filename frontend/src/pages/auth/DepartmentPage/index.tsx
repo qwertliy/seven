@@ -6,7 +6,6 @@ import {
   InputNumber,
   List,
   Modal,
-  Select,
   Space,
   Table,
   message,
@@ -33,6 +32,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
+import Select from "@/components/Select";
 
 type DeptNode = DepartmentItem & { children: DeptNode[] };
 
@@ -176,6 +176,7 @@ function CompanyFormModal({
           <div className="col-6 ps-2">
             <Form.Item name="status" label="状态">
               <Select
+                searchMode="off"
                 options={[
                   { value: "ACTIVE", label: "启用" },
                   { value: "DISABLED", label: "禁用" },
@@ -312,12 +313,6 @@ function DepartmentFormModal({
               <Select
                 placeholder="请选择负责人"
                 allowClear
-                showSearch
-                filterOption={(input, option) =>
-                  (option?.label ?? "")
-                    .toLowerCase()
-                    .includes(input.toLowerCase())
-                }
                 options={userOptions}
               />
             </Form.Item>
@@ -337,6 +332,7 @@ function DepartmentFormModal({
           <div className="col-3 ps-2">
             <Form.Item name="status" label="状态">
               <Select
+                searchMode="off"
                 options={[
                   { value: "ACTIVE", label: "启用" },
                   { value: "DISABLED", label: "禁用" },

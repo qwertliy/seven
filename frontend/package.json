@@ -19,6 +19,7 @@
     "axios": "^1.15.0",
     "bootstrap": "^5.3.8",
     "bootstrap-icons": "^1.13.1",
+    "pinyin-pro": "^3.28.1",
     "postcss": "^8.5.10",
     "radix-ui": "^1.4.3",
     "react": "^19.2.0",

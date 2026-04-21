@@ -5,7 +5,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Select,
   Space,
   Table,
   message,
@@ -22,6 +21,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
+import Select from "@/components/Select";
 
 type PostModalState =
   | { type: "none" }
@@ -128,6 +128,7 @@ function PostFormModal({
           <div className="col-6 ps-2">
             <Form.Item name="status" label="状态">
               <Select
+                searchMode="off"
                 options={[
                   { value: "ACTIVE", label: "启用" },
                   { value: "DISABLED", label: "禁用" },
@@ -323,6 +324,7 @@ function PostPage() {
           <div className="xl:col-span-2">
             <label className="prototype-filter-label">状态</label>
             <Select
+              searchMode="off"
               placeholder="全部状态"
               allowClear
               value={statusFilter || undefined}

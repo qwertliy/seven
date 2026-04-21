@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Select, Table, message, type TableColumnsType } from "antd";
+import { Button, Input, Table, message, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import {
   createOpportunity,
@@ -23,6 +23,7 @@ import {
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
 import OpportunityFormModal from "./OpportunityFormModal";
+import Select from "@/components/Select";
 
 const stageDotClassMap: Record<string, string> = {
   all: "bg-slate-500",
@@ -380,6 +381,7 @@ function OpportunityListPage() {
           <div>
             <label className="prototype-filter-label">预计金额</label>
             <Select
+              searchMode="off"
               options={amountRangeOptions}
               placeholder="全部金额"
               value={amountRange}
@@ -399,6 +401,7 @@ function OpportunityListPage() {
           <div>
             <label className="prototype-filter-label">招投标</label>
             <Select
+              searchMode="off"
               allowClear
               options={[
                 { label: "需要", value: true },

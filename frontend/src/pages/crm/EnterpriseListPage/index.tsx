@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Select, Table, message, type TableColumnsType } from "antd";
+import { Button, Input, Table, message, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import {
   createEnterprise,
@@ -16,6 +16,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
 import EnterpriseFormModal from "./EnterpriseFormModal";
+import Select from "@/components/Select";
 
 function EnterpriseListPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -246,6 +247,7 @@ function EnterpriseListPage() {
           <div>
             <label className="prototype-filter-label">状态</label>
             <Select
+              searchMode="off"
               allowClear
               options={[
                 { label: "ACTIVE", value: "ACTIVE" },

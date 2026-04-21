@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal, Select } from "antd";
+import { Form, Input, InputNumber, Modal } from "antd";
+import Select from "@/components/Select";
 import type {
   OpportunityBiddingFormPayload,
   OpportunityBiddingItem,
@@ -75,6 +76,7 @@ function BiddingFormModal({
           </Form.Item>
           <Form.Item label="项目类型" name="biddingType">
             <Select
+              searchMode="off"
               allowClear
               options={[
                 { label: "公开招标", value: "公开招标" },
@@ -95,6 +97,7 @@ function BiddingFormModal({
           </Form.Item>
           <Form.Item label="状态" name="status">
             <Select
+              searchMode="off"
               options={[
                 { label: "准备中", value: "PENDING" },
                 { label: "已投标", value: "SUBMITTED" },

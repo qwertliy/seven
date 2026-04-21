@@ -5,7 +5,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Select,
   Space,
   Table,
   message,
@@ -39,6 +38,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/pages/auth/PermissionPage/index.css";
 import "@/styles/common.css";
+import Select from "@/components/Select";
 
 type ActiveTab = "types" | "levels" | "directions";
 
@@ -214,7 +214,7 @@ function TypeFormModal({
           </div>
         </div>
         <Form.Item name="status" label="状态">
-          <Select options={statusOptions} />
+          <Select searchMode="off" options={statusOptions} />
         </Form.Item>
         <Form.Item name="remark" label="备注">
           <Input.TextArea rows={2} placeholder="选填" />
@@ -330,7 +330,7 @@ function LevelFormModal({
           </div>
         </div>
         <Form.Item name="status" label="状态">
-          <Select options={statusOptions} />
+          <Select searchMode="off" options={statusOptions} />
         </Form.Item>
         <Form.Item name="remark" label="备注">
           <Input.TextArea rows={2} placeholder="选填" />
@@ -502,7 +502,7 @@ function DirectionFormModal({
           </div>
         </div>
         <Form.Item name="status" label="状态">
-          <Select options={statusOptions} />
+          <Select searchMode="off" options={statusOptions} />
         </Form.Item>
         <Form.Item name="remark" label="备注">
           <Input.TextArea rows={2} placeholder="选填" />
@@ -913,6 +913,7 @@ function CertificateBasicConfigPage() {
               <div className="xl:col-span-1">
                 <label className="prototype-filter-label">状态</label>
                 <Select
+                  searchMode="off"
                   allowClear
                   placeholder="全部"
                   value={levelDraft.status}
@@ -1013,6 +1014,7 @@ function CertificateBasicConfigPage() {
               <div className="xl:col-span-1">
                 <label className="prototype-filter-label">状态</label>
                 <Select
+                  searchMode="off"
                   allowClear
                   placeholder="全部"
                   value={directionDraft.status}

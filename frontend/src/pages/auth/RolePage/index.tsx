@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Input,
-  Select,
   Space,
   Table,
   type TableColumnsType,
@@ -13,6 +12,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
+import Select from "@/components/Select";
 
 const dataScopeLabelMap: Record<string, string> = {
   ALL: "全部数据",
@@ -179,6 +179,7 @@ function RolePage() {
           <div className="col-md-6 col-xl-2">
             <label className="prototype-filter-label">状态</label>
             <Select
+              searchMode="off"
               placeholder="全部状态"
               allowClear
               value={statusFilter || undefined}

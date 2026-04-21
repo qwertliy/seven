@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Checkbox, Form, Input, Modal, Select, message } from "antd";
+import { Button, Checkbox, Form, Input, Modal, message } from "antd";
 import {
   assignRolePermissions,
   createRole,
@@ -18,6 +18,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
+import Select from "@/components/Select";
 
 type PermissionGroup = {
   groupId: number;
@@ -282,10 +283,11 @@ function RoleFormModal({
           label="默认数据范围"
           extra="作为兜底数据范围，各模块可单独覆盖配置"
         >
-          <Select options={DATA_SCOPE_OPTIONS} />
+          <Select searchMode="off" options={DATA_SCOPE_OPTIONS} />
         </Form.Item>
         <Form.Item name="status" label="状态">
           <Select
+            searchMode="off"
             options={[
               { value: "ACTIVE", label: "启用" },
               { value: "DISABLED", label: "禁用" },
@@ -646,6 +648,7 @@ function DataPermissionModal({
                 </div>
                 <div className="perm-data-module-scope">
                   <Select
+                    searchMode="off"
                     size="small"
                     style={{ minWidth: 140 }}
                     value={currentScope || role.dataScope}
@@ -909,6 +912,7 @@ function DataPermissionsTab({
                     </div>
                     <div className="perm-data-module-scope">
                       <Select
+                        searchMode="off"
                         size="small"
                         style={{ minWidth: 140 }}
                         value={effectiveScope}

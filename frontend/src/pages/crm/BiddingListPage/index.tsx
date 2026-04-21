@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, DatePicker, Input, Select, Table, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Input,  Table, message, type TableColumnsType } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { Link } from "react-router-dom";
 import {
@@ -20,6 +20,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
 import BiddingFormModal from "../OpportunityDetailPage/BiddingFormModal";
+import Select from "@/components/Select";
 
 function getBiddingTone(status: string) {
   if (status === "WON") {
@@ -274,6 +275,7 @@ function BiddingListPage() {
           <div>
             <label className="prototype-filter-label">投标状态</label>
             <Select
+              searchMode="off"
               allowClear
               placeholder="全部状态"
               value={status}
@@ -291,6 +293,7 @@ function BiddingListPage() {
           <div>
             <label className="prototype-filter-label">项目类型</label>
             <Select
+              searchMode="off"
               allowClear
               placeholder="全部类型"
               value={biddingType}

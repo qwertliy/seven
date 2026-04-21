@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal, Select } from "antd";
+import { Form, Input, InputNumber, Modal } from "antd";
+import Select from "@/components/Select";
 import type {
   OptionItem,
   ProjectFormPayload,

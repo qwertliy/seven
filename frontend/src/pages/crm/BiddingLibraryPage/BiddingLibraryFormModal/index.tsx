@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal, Select } from "antd";
+import { Form, Input, InputNumber, Modal } from "antd";
 import type { BiddingLibraryFormPayload, BiddingLibraryItem, OptionItem } from "@/api/crm";
+import Select from "@/components/Select";
 
 type BiddingLibraryFormModalProps = {
   open: boolean;
@@ -82,6 +83,7 @@ function BiddingLibraryFormModal({
             rules={[{ required: true, message: "请输入项目类型" }]}
           >
             <Select
+              searchMode="off"
               options={[
                 { label: "消防培训", value: "消防培训" },
                 { label: "维保", value: "维保" },
@@ -93,6 +95,7 @@ function BiddingLibraryFormModal({
           </Form.Item>
           <Form.Item label="招标周期" name="biddingCycle">
             <Select
+              searchMode="off"
               options={[
                 { label: "每年", value: "yearly" },
                 { label: "每半年", value: "biyearly" },

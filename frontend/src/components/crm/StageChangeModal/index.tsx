@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Form, Input, Modal, Select, Switch } from "antd";
+import { Form, Input, Modal,  Switch } from "antd";
 import type { StageChangePayload, StageOption } from "../../../api/crm";
+import Select from "@/components/Select";
 
 type StageChangeModalProps = {
   open: boolean;

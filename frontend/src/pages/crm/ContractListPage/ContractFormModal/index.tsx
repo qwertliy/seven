@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal, Select, Switch } from "antd";
+import { Form, Input, InputNumber, Modal,  Switch } from "antd";
 import type { ContractFormPayload, ContractItem, OptionItem, ProjectItem } from "@/api/crm";
+import Select from "@/components/Select";
 
 type ContractFormModalProps = {
   open: boolean;
@@ -94,6 +95,7 @@ function ContractFormModal({
             rules={[{ required: true, message: "请选择合同类型" }]}
           >
             <Select
+              searchMode="off"
               options={[
                 { label: "培训合同", value: "培训合同" },
                 { label: "服务合同", value: "服务合同" },
@@ -132,6 +134,7 @@ function ContractFormModal({
           </Form.Item>
           <Form.Item label="签署方式" name="signMethod">
             <Select
+              searchMode="off"
               allowClear
               options={[
                 { label: "电子签", value: "电子签" },
@@ -142,6 +145,7 @@ function ContractFormModal({
           </Form.Item>
           <Form.Item label="合同状态" name="status">
             <Select
+              searchMode="off"
               options={[
                 { label: "草稿", value: "DRAFT" },
                 { label: "待审批", value: "PENDING_REVIEW" },

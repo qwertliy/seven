@@ -6,7 +6,6 @@ import {
   Form,
   Input,
   Modal,
-  Select,
   Space,
   Table,
   message,
@@ -39,6 +38,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
+import Select from "@/components/Select";
 
 const statusLabelMap: Record<string, string> = {
   ACTIVE: "启用",
@@ -280,6 +280,7 @@ function UserFormModal({
           <div className="col-6 pe-2">
             <Form.Item name="status" label="状态">
               <Select
+                searchMode="off"
                 options={[
                   { value: "ACTIVE", label: "启用" },
                   { value: "DISABLED", label: "禁用" },
@@ -762,6 +763,7 @@ function UserPage() {
           <div className="xl:col-span-1">
             <label className="prototype-filter-label">状态</label>
             <Select
+              searchMode="off"
               placeholder="全部状态"
               allowClear
               value={statusFilter || undefined}
