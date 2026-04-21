@@ -27,7 +27,7 @@ def resolve_data_scope(db: Session, user: UnifiedUser, module: str) -> dict:
     role_ids = [row.role_id for row in db.query(UnifiedUserRole).filter(UnifiedUserRole.user_id == user.id).all()]
     roles = db.query(UnifiedRole).filter(UnifiedRole.id.in_(role_ids), UnifiedRole.is_deleted.is_(False)).all() if role_ids else []
 
-    SCOPE_RANK = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4}
+    SCOPE_RANK = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4, "NONE": 5}
 
     best_scope_type = "SELF"
     best_scope_value: str | None = None
@@ -58,5 +58,8 @@ def resolve_data_scope(db: Session, user: UnifiedUser, module: str) -> dict:
     if best_scope_type == "CUSTOM":
         dept_ids = [int(x) for x in best_scope_value.split(",") if x.strip().isdigit()] if best_scope_value else []
         return {"type": "CUSTOM", "deptIds": dept_ids}
+
+    if best_scope_type == "NONE":
+        return {"type": "NONE"}
 
     return {"type": "SELF", "userId": user.id}

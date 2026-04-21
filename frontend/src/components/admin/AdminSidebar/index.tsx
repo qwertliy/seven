@@ -14,7 +14,14 @@ type AdminSidebarProps = {
 };
 
 function hasActiveChild(item: NavigationItem, pathname: string) {
-  return Boolean(item.children?.some((child) => child.path === pathname));
+  return Boolean(
+    item.children?.some((child) =>
+      Boolean(
+        child.path &&
+          (child.path === pathname || pathname.startsWith(`${child.path}/`)),
+      ),
+    ),
+  );
 }
 
 function findChildrenTooltip(item: NavigationItem) {

@@ -1,17 +1,27 @@
 import { Navigate, useRoutes } from "react-router-dom";
-import RouteGuard from "../components/auth/RouteGuard";
-import AdminLayout from "../layouts/AdminLayout";
-import DashboardPage from "../pages/DashboardPage";
-import DepartmentPage from "../pages/DepartmentPage";
-import CertificateBasicConfigPage from "../pages/CertificateBasicConfigPage";
-import CertificatePage from "../pages/CertificatePage";
-import ForbiddenPage from "../pages/ForbiddenPage";
-import LeadListPage from "../pages/LeadListPage";
-import LoginPage from "../pages/LoginPage";
-import NotFoundPage from "../pages/NotFoundPage";
-import PermissionPage from "../pages/PermissionPage";
-import PostPage from "../pages/PostPage";
-import UserPage from "../pages/UserPage";
+import RouteGuard from "@/components/auth/RouteGuard";
+import AdminLayout from "@/layouts/AdminLayout";
+import DepartmentPage from "@/pages/auth/DepartmentPage";
+import LoginPage from "@/pages/auth/LoginPage";
+import PermissionPage from "@/pages/auth/PermissionPage";
+import PostPage from "@/pages/auth/PostPage";
+import UserPage from "@/pages/auth/UserPage";
+import EnterpriseDetailPage from "@/pages/crm/EnterpriseDetailPage";
+import EnterpriseListPage from "@/pages/crm/EnterpriseListPage";
+import BiddingDetailPage from "@/pages/crm/BiddingDetailPage";
+import BiddingLibraryPage from "@/pages/crm/BiddingLibraryPage";
+import BiddingListPage from "@/pages/crm/BiddingListPage";
+import ContractListPage from "@/pages/crm/ContractListPage";
+import LeadListPage from "@/pages/crm/LeadListPage";
+import OpportunityDetailPage from "@/pages/crm/OpportunityDetailPage";
+import OpportunityListPage from "@/pages/crm/OpportunityListPage";
+import ProjectDetailPage from "@/pages/crm/ProjectDetailPage";
+import ProjectListPage from "@/pages/crm/ProjectListPage";
+import DashboardPage from "@/pages/dashboard/DashboardPage";
+import CertificateBasicConfigPage from "@/pages/education/CertificateBasicConfigPage";
+import CertificatePage from "@/pages/education/CertificatePage";
+import ForbiddenPage from "@/pages/exception/ForbiddenPage";
+import NotFoundPage from "@/pages/exception/NotFoundPage";
 
 function AppRouter() {
   return useRoutes([
@@ -46,6 +56,46 @@ function AppRouter() {
             {
               path: "crm/leads",
               element: <LeadListPage />,
+            },
+            {
+              path: "crm/enterprises",
+              element: <EnterpriseListPage />,
+            },
+            {
+              path: "crm/enterprises/:id",
+              element: <EnterpriseDetailPage />,
+            },
+            {
+              path: "crm/opportunities",
+              element: <OpportunityListPage />,
+            },
+            {
+              path: "crm/opportunities/:id",
+              element: <OpportunityDetailPage />,
+            },
+            {
+              path: "crm/projects",
+              element: <ProjectListPage />,
+            },
+            {
+              path: "crm/projects/:id",
+              element: <ProjectDetailPage />,
+            },
+            {
+              path: "crm/biddings",
+              element: <BiddingListPage />,
+            },
+            {
+              path: "crm/biddings/:id",
+              element: <BiddingDetailPage />,
+            },
+            {
+              path: "crm/bidding-library",
+              element: <BiddingLibraryPage />,
+            },
+            {
+              path: "crm/contracts",
+              element: <ContractListPage />,
             },
             {
               path: "auth/departments",

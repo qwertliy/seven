@@ -1,0 +1,87 @@
+import { useEffect, useState } from "react";
+import { Form, Input, Modal, Select, Switch } from "antd";
+import type { StageChangePayload, StageOption } from "../../../api/crm";
+
+type StageChangeModalProps = {
+  open: boolean;
+  currentStage: string;
+  stages: StageOption[];
+  loading?: boolean;
+  showLostFields?: boolean;
+  onCancel: () => void;
+  onSubmit: (payload: StageChangePayload) => Promise<void>;
+};
+
+function StageChangeModal({
+  open,
+  currentStage,
+  stages,
+  loading = false,
+  showLostFields = false,
+  onCancel,
+  onSubmit,
+}: StageChangeModalProps) {
+  const [form] = Form.useForm<StageChangePayload>();
+  const [targetStage, setTargetStage] = useState<string>();
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    form.setFieldsValue({ toStage: undefined, reactivatable: false });
+    setTargetStage(undefined);
+  }, [form, open]);
+
+  return (
+    <Modal
+      destroyOnHidden
+      open={open}
+      title="推进阶段"
+      confirmLoading={loading}
+      onCancel={onCancel}
+      onOk={async () => {
+        const values = await form.validateFields();
+        await onSubmit(values);
+      }}
+    >
+      <Form form={form} layout="vertical">
+        <Form.Item label="当前阶段">
+          <Input disabled value={currentStage} />
+        </Form.Item>
+        <Form.Item
+          label="目标阶段"
+          name="toStage"
+          rules={[{ required: true, message: "请选择目标阶段" }]}
+        >
+          <Select
+            options={stages.map((item) => ({ label: item.label, value: item.code }))}
+            placeholder="请选择目标阶段"
+            onChange={setTargetStage}
+          />
+        </Form.Item>
+        <Form.Item label="变更说明" name="changeReason">
+          <Input.TextArea rows={3} placeholder="请输入阶段推进说明" />
+        </Form.Item>
+        {showLostFields && targetStage === "lost" ? (
+          <>
+            <Form.Item label="输单原因" name="lostReason">
+              <Input.TextArea rows={3} placeholder="请输入输单原因" />
+            </Form.Item>
+            <Form.Item label="竞争对手" name="competitorName">
+              <Input placeholder="请输入竞争对手名称" />
+            </Form.Item>
+            <Form.Item
+              label="可再次激活"
+              name="reactivatable"
+              valuePropName="checked"
+            >
+              <Switch checkedChildren="是" unCheckedChildren="否" />
+            </Form.Item>
+          </>
+        ) : null}
+      </Form>
+    </Modal>
+  );
+}
+
+export default StageChangeModal;

@@ -16,7 +16,11 @@ function createInitialExpandedMenus(activePath: string) {
       }
       const key = `${section.title}-${item.label}`;
       expandedState[key] = item.children.some(
-        (child) => child.path === activePath,
+        (child) =>
+          Boolean(
+            child.path &&
+              (child.path === activePath || activePath.startsWith(`${child.path}/`)),
+          ),
       );
     });
   });
@@ -36,7 +40,14 @@ function buildExpandedMenus(
         return;
       }
       const key = `${section.title}-${item.label}`;
-      if (item.children.some((child) => child.path === activePath)) {
+      if (
+        item.children.some((child) =>
+          Boolean(
+            child.path &&
+              (child.path === activePath || activePath.startsWith(`${child.path}/`)),
+          ),
+        )
+      ) {
         nextState[key] = true;
       }
     });
@@ -54,7 +65,14 @@ function AdminLayout() {
   );
 
   const currentTitle = useMemo(() => {
-    return adminPageMeta[pathname]?.title ?? "后台管理";
+    if (adminPageMeta[pathname]?.title) {
+      return adminPageMeta[pathname].title;
+    }
+
+    const matchedEntry = Object.entries(adminPageMeta).find(([path]) => {
+      return pathname.startsWith(`${path}/`);
+    });
+    return matchedEntry?.[1].title ?? "后台管理";
   }, [pathname]);
 
   const syncedExpandedMenus = useMemo(() => {

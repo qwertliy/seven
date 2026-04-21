@@ -1,0 +1,847 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Avatar,
+  Button,
+  Card,
+  Empty,
+  List,
+  Space,
+  Table,
+  message,
+  type TableColumnsType,
+} from "antd";
+import { Link, useParams } from "react-router-dom";
+import {
+  changeOpportunityStage,
+  createEnterpriseContact,
+  createOpportunityBidding,
+  createOpportunityContact,
+  createOpportunityFollowRecord,
+  fetchContactOptions,
+  fetchCrmMetaOptions,
+  fetchEnterpriseOptions,
+  fetchOpportunityDetail,
+  updateOpportunity,
+  updateOpportunityBidding,
+  updateOpportunityContact,
+  type EnterpriseContactFormPayload,
+  type EnterpriseContactItem,
+  type FollowRecordItem,
+  type OpportunityFormPayload,
+  type OpportunityBiddingFormPayload,
+  type OpportunityBiddingItem,
+  type OpportunityContactFormPayload,
+  type OpportunityContactItem,
+  type OpportunityDetailResponse,
+  type OptionItem,
+  type ProjectItem,
+  type StageOption,
+} from "@/api/crm";
+import PermissionControl from "@/components/auth/PermissionControl";
+import FollowRecordModal from "@/components/crm/FollowRecordModal";
+import MetricCard from "@/components/crm/MetricCard";
+import StageChangeModal from "@/components/crm/StageChangeModal";
+import StageTag from "@/components/crm/StageTag";
+import {
+  formatCurrency,
+  formatDateTime,
+  getCrmStageLabel,
+  getNameAvatarText,
+  getOpportunityStageTone,
+} from "@/components/crm/crmShared";
+import PageHeader from "@/components/PageHeader";
+import "@/styles/common.css";
+import OpportunityFormModal from "../OpportunityListPage/OpportunityFormModal";
+import ContactFormModal from "../EnterpriseDetailPage/ContactFormModal";
+import BiddingFormModal from "./BiddingFormModal";
+import OpportunityContactModal from "./OpportunityContactModal";
+
+const stageDotClassMap: Record<string, string> = {
+  all: "bg-slate-500",
+  initial_contact: "bg-slate-500",
+  requirement_analysis: "bg-blue-500",
+  proposal_quote: "bg-amber-500",
+  bidding: "bg-amber-500",
+  commercial_negotiation: "bg-violet-500",
+  won: "bg-emerald-500",
+  lost: "bg-rose-500",
+};
+
+/**
+ * Return compact summary for one opportunity contact row.
+ */
+function buildOpportunityContactSummary(item: OpportunityContactItem) {
+  return (
+    [item.position, item.department, item.phone].filter(Boolean).join(" · ") ||
+    "未补充基础信息"
+  );
+}
+
+/**
+ * Return compact business label for one follow record.
+ */
+function getFollowRecordBizLabel(bizType: string) {
+  return bizType === "project" ? "项目跟进" : "商机跟进";
+}
+
+/**
+ * Normalize old stage-change copy to localized labels on the page.
+ */
+function formatFollowRecordContent(item: FollowRecordItem) {
+  if (
+    item.recordType === "stage_change" &&
+    item.fromStage &&
+    item.toStage &&
+    item.content.includes(item.fromStage) &&
+    item.content.includes(item.toStage)
+  ) {
+    return `阶段由 ${getCrmStageLabel(item.fromStage, "opportunity")} 变更为 ${getCrmStageLabel(
+      item.toStage,
+      "opportunity",
+    )}`;
+  }
+  return item.content;
+}
+
+/**
+ * Filter opportunity stages by bidding visibility.
+ */
+function filterOpportunityStages(stages: StageOption[], needBidding: boolean) {
+  return stages.filter((item) => needBidding || item.code !== "bidding");
+}
+
+function OpportunityDetailPage() {
+  const { id } = useParams();
+  const opportunityId = Number(id);
+  const [messageApi, contextHolder] = message.useMessage();
+  const [loading, setLoading] = useState(false);
+  const [followSaving, setFollowSaving] = useState(false);
+  const [stageSaving, setStageSaving] = useState(false);
+  const [contactSaving, setContactSaving] = useState(false);
+  const [biddingSaving, setBiddingSaving] = useState(false);
+  const [enterpriseContactSaving, setEnterpriseContactSaving] = useState(false);
+  const [opportunitySaving, setOpportunitySaving] = useState(false);
+  const [detail, setDetail] = useState<OpportunityDetailResponse | null>(null);
+  const [contactOptions, setContactOptions] = useState<EnterpriseContactItem[]>(
+    [],
+  );
+  const [users, setUsers] = useState<OptionItem[]>([]);
+  const [enterprises, setEnterprises] = useState<OptionItem[]>([]);
+  const [opportunityStages, setOpportunityStages] = useState<StageOption[]>([]);
+  const [selectedStage, setSelectedStage] = useState<string>();
+  const [followModalOpen, setFollowModalOpen] = useState(false);
+  const [stageModalOpen, setStageModalOpen] = useState(false);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [enterpriseContactModalOpen, setEnterpriseContactModalOpen] =
+    useState(false);
+  const [opportunityEditOpen, setOpportunityEditOpen] = useState(false);
+  const [contactEditing, setContactEditing] =
+    useState<OpportunityContactItem | null>(null);
+  const [biddingModalOpen, setBiddingModalOpen] = useState(false);
+  const [biddingEditing, setBiddingEditing] =
+    useState<OpportunityBiddingItem | null>(null);
+
+  const loadData = async () => {
+    if (!opportunityId) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const [meta, enterpriseOptions, response] = await Promise.all([
+        fetchCrmMetaOptions(),
+        fetchEnterpriseOptions(),
+        fetchOpportunityDetail(opportunityId),
+      ]);
+      setOpportunityStages(meta.opportunityStages);
+      setUsers(meta.users);
+      setEnterprises(enterpriseOptions);
+      setDetail(response);
+      setSelectedStage(
+        !response.opportunity.needBidding &&
+          response.opportunity.stage === "bidding"
+          ? "all"
+          : response.opportunity.stage,
+      );
+      const contacts = await fetchContactOptions(response.enterprise.id);
+      setContactOptions(contacts);
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "加载商机详情失败",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [opportunityId]);
+
+  const followRecords = useMemo(() => {
+    if (!detail) {
+      return [];
+    }
+    if (!selectedStage || selectedStage === "all") {
+      return detail.followRecords;
+    }
+    return detail.followRecords.filter(
+      (item) => item.stageCode === selectedStage,
+    );
+  }, [detail, selectedStage]);
+
+  const visibleOpportunityStages = useMemo(() => {
+    if (!detail) {
+      return [];
+    }
+    return filterOpportunityStages(
+      opportunityStages,
+      detail.opportunity.needBidding,
+    );
+  }, [detail, opportunityStages]);
+
+  const followStageTabs = useMemo(() => {
+    if (!detail) {
+      return [];
+    }
+    const filteredSummary = detail.followSummary.filter(
+      (item) => detail.opportunity.needBidding || item.stageCode !== "bidding",
+    );
+    const totalCount = filteredSummary.reduce(
+      (sum, item) => sum + item.count,
+      0,
+    );
+    return [
+      { stageCode: "all", label: "全部", count: totalCount },
+      ...filteredSummary,
+    ];
+  }, [detail]);
+
+  const projectColumns: TableColumnsType<ProjectItem> = [
+    {
+      title: "项目名称",
+      dataIndex: "projectName",
+      render: (_, record) => (
+        <Link className="prototype-link" to={`/crm/projects/${record.id}`}>
+          {record.projectName}
+        </Link>
+      ),
+    },
+    {
+      title: "项目阶段",
+      dataIndex: "projectStageLabel",
+    },
+    {
+      title: "预计金额",
+      dataIndex: "estimatedAmount",
+      render: (value?: number) => formatCurrency(value),
+    },
+  ];
+
+  const submitFollowRecord = async (payload: {
+    followWay?: string;
+    content: string;
+    nextAction?: string;
+    nextFollowTime?: string;
+  }) => {
+    setFollowSaving(true);
+    try {
+      await createOpportunityFollowRecord(opportunityId, payload);
+      messageApi.success("跟进已记录");
+      setFollowModalOpen(false);
+      void loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "跟进保存失败");
+    } finally {
+      setFollowSaving(false);
+    }
+  };
+
+  const submitStageChange = async (payload: {
+    toStage: string;
+    changeReason?: string;
+    lostReason?: string;
+    competitorName?: string;
+    reactivatable?: boolean;
+  }) => {
+    setStageSaving(true);
+    try {
+      await changeOpportunityStage(opportunityId, payload);
+      messageApi.success("商机阶段已更新");
+      setStageModalOpen(false);
+      void loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "阶段推进失败");
+    } finally {
+      setStageSaving(false);
+    }
+  };
+
+  const submitContact = async (payload: OpportunityContactFormPayload) => {
+    setContactSaving(true);
+    try {
+      if (contactEditing) {
+        await updateOpportunityContact(contactEditing.id, payload);
+        messageApi.success("关键人/内线已更新");
+      } else {
+        await createOpportunityContact(opportunityId, payload);
+        messageApi.success("关键人/内线已新增");
+      }
+      setContactModalOpen(false);
+      setContactEditing(null);
+      void loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setContactSaving(false);
+    }
+  };
+
+  const submitEnterpriseContact = async (
+    payload:
+      | EnterpriseContactFormPayload
+      | Omit<EnterpriseContactFormPayload, "enterpriseId">,
+  ) => {
+    if (!detail) {
+      return;
+    }
+    setEnterpriseContactSaving(true);
+    try {
+      await createEnterpriseContact(payload as EnterpriseContactFormPayload);
+      messageApi.success("企业联系人已新增");
+      setEnterpriseContactModalOpen(false);
+      setContactModalOpen(true);
+      const refreshedContacts = await fetchContactOptions(detail.enterprise.id);
+      setContactOptions(refreshedContacts);
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "企业联系人保存失败",
+      );
+    } finally {
+      setEnterpriseContactSaving(false);
+    }
+  };
+
+  const submitOpportunity = async (payload: OpportunityFormPayload) => {
+    if (!detail) {
+      return;
+    }
+    setOpportunitySaving(true);
+    try {
+      await updateOpportunity(detail.opportunity.id, payload);
+      messageApi.success("商机信息已更新");
+      setOpportunityEditOpen(false);
+      void loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "商机更新失败");
+    } finally {
+      setOpportunitySaving(false);
+    }
+  };
+
+  const submitBidding = async (payload: OpportunityBiddingFormPayload) => {
+    setBiddingSaving(true);
+    try {
+      if (biddingEditing) {
+        await updateOpportunityBidding(biddingEditing.id, payload);
+        messageApi.success("招投标已更新");
+      } else {
+        await createOpportunityBidding(opportunityId, payload);
+        messageApi.success("招投标已新增");
+      }
+      setBiddingModalOpen(false);
+      setBiddingEditing(null);
+      void loadData();
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "招投标保存失败",
+      );
+    } finally {
+      setBiddingSaving(false);
+    }
+  };
+
+  if (!detail) {
+    return (
+      <div className="prototype-page-shell">
+        {contextHolder}
+        <Card loading={loading} />
+      </div>
+    );
+  }
+
+  const { opportunity, enterprise, contacts, biddings, relatedProjects } =
+    detail;
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader
+        title="商机详情"
+        actions={
+          <Space>
+            <Link to="/crm/opportunities">
+              <Button>返回列表</Button>
+            </Link>
+            <PermissionControl permission="crm:opportunity:update">
+              <Button onClick={() => setOpportunityEditOpen(true)}>
+                编辑商机
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:opportunity:change-stage">
+              <Button type="primary" onClick={() => setStageModalOpen(true)}>
+                推进阶段
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:follow:create">
+              <Button onClick={() => setFollowModalOpen(true)}>新增跟进</Button>
+            </PermissionControl>
+          </Space>
+        }
+      />
+
+      <div className="mb-4 rounded-lg bg-[linear-gradient(135deg,#1e3a5f_0%,#2d5a87_100%)] p-6 text-white shadow-sm">
+        <div className="text-sm text-blue-100">商机主档</div>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <h2 className="text-[28px] font-semibold">
+            {opportunity.opportunityName}
+          </h2>
+          <StageTag
+            label={opportunity.stageLabel || opportunity.stage}
+            tone={getOpportunityStageTone(opportunity.stage)}
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <span className="inline-flex rounded-full bg-white/20 px-3 py-1 text-xs">
+            {enterprise.enterpriseName}
+          </span>
+          <span className="inline-flex rounded-full bg-white/20 px-3 py-1 text-xs">
+            {opportunity.opportunityType || "未设置类型"}
+          </span>
+          <span className="inline-flex rounded-full bg-white/20 px-3 py-1 text-xs">
+            {opportunity.certificateType || "未设置方向"}
+          </span>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-8 text-sm text-slate-100">
+          <span>负责人：{opportunity.ownerName || "-"}</span>
+          <span>预计金额：{formatCurrency(opportunity.estimatedAmount)}</span>
+          <span>当前报价：{formatCurrency(opportunity.quoteAmount)}</span>
+          <span>预计成交：{opportunity.expectedCloseDate || "-"}</span>
+        </div>
+      </div>
+
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          value={formatCurrency(opportunity.estimatedAmount)}
+          label="预计金额"
+        />
+        <MetricCard
+          value={formatCurrency(opportunity.quoteAmount)}
+          label="当前报价"
+          accent="text-blue-600"
+        />
+        <MetricCard
+          value={`${opportunity.probability ?? 0}%`}
+          label="成交概率"
+          accent="text-amber-600"
+        />
+        <MetricCard
+          value={`${contacts.length}`}
+          label="关键人/内线"
+          accent="text-emerald-600"
+        />
+      </div>
+
+      <div className="mb-4 e">
+        <div className="rounded-[12px] border border-slate-200 bg-white p-4">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-400">当前阶段</span>
+            <span className="text-lg font-semibold text-slate-900">
+              {opportunity.stageLabel || opportunity.stage}
+            </span>
+            <StageTag
+              label={opportunity.stageLabel || opportunity.stage}
+              tone={getOpportunityStageTone(opportunity.stage)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-3 md:flex-nowrap">
+            {visibleOpportunityStages.map((item, index) => {
+              const currentIndex = visibleOpportunityStages.findIndex(
+                (stageItem) => stageItem.code === opportunity.stage,
+              );
+              const isDone = currentIndex > index;
+              const isCurrent = item.code === opportunity.stage;
+              const statusLabel = isCurrent
+                ? "当前阶段"
+                : isDone
+                  ? "已完成"
+                  : "待推进";
+              return (
+                <div
+                  key={item.code}
+                  className={`min-w-[calc(50%-6px)] flex-1 rounded-[12px] border px-4 py-3 md:min-w-0 ${
+                    isCurrent
+                      ? "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]"
+                      : isDone
+                        ? "border-emerald-100 bg-emerald-50/70"
+                        : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span
+                      className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                        isCurrent
+                          ? "bg-blue-600 text-white"
+                          : isDone
+                            ? "bg-emerald-500 text-white"
+                            : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {index + 1}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${
+                        isCurrent
+                          ? "bg-blue-100 text-blue-700"
+                          : isDone
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <div className="mt-3 truncate text-sm font-semibold text-slate-900 md:text-[13px]">
+                    {item.label}
+                  </div>
+                  <div className="mt-1 text-xs leading-5 text-slate-500">
+                    {isCurrent
+                      ? "当前正在推进的阶段"
+                      : isDone
+                        ? "该阶段已完成"
+                        : "后续可推进到该阶段"}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+        <div className="space-y-4">
+          <Card title="阶段跟进" className="rounded-lg">
+            <div className="crm-project-stage-tabs mb-4">
+              {followStageTabs.map((item) => (
+                <button
+                  key={item.stageCode}
+                  type="button"
+                  className={`crm-project-stage-tab ${selectedStage === item.stageCode ? "active" : ""}`}
+                  onClick={() => setSelectedStage(item.stageCode)}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${stageDotClassMap[item.stageCode] || "bg-blue-500"}`}
+                  />
+                  <span>{item.label}</span>
+                  <span className="crm-project-stage-count">{item.count}</span>
+                </button>
+              ))}
+            </div>
+            {followRecords.length === 0 ? (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="当前阶段暂无跟进"
+              />
+            ) : (
+              <List
+                dataSource={followRecords}
+                renderItem={(item: FollowRecordItem) => (
+                  <List.Item className="!items-start !px-0 !py-3">
+                    <div className="flex w-full gap-3 rounded-[10px] border border-slate-100 bg-slate-50/80 px-3 py-3">
+                      <Avatar
+                        size={36}
+                        src={item.creatorAvatar}
+                        className="shrink-0 bg-slate-900 text-[13px] font-semibold text-white"
+                      >
+                        {getNameAvatarText(item.creatorName)}
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-slate-900">
+                              {item.creatorName || "系统"}
+                            </span>
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-500 ring-1 ring-slate-200">
+                              {getFollowRecordBizLabel(item.bizType)}
+                            </span>
+                            {item.stageCode ? (
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] text-blue-600 ring-1 ring-blue-100">
+                                {getCrmStageLabel(
+                                  item.stageCode,
+                                  "opportunity",
+                                )}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="text-[11px] text-slate-400">
+                            {formatDateTime(item.createdAt)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 text-[13px] leading-6 text-slate-700">
+                          {formatFollowRecordContent(item)}
+                        </div>
+                        {item.nextAction ? (
+                          <div className="mt-2 rounded-lg bg-white px-2.5 py-2 text-xs text-slate-500 ring-1 ring-slate-200">
+                            下一步：{item.nextAction}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </List.Item>
+                )}
+              />
+            )}
+          </Card>
+
+          <Card
+            title="关联项目"
+            extra={<Link to="/crm/projects">前往项目列表</Link>}
+            className="rounded-lg"
+          >
+            <Table<ProjectItem>
+              rowKey="id"
+              columns={projectColumns}
+              dataSource={relatedProjects}
+              pagination={false}
+              locale={{ emptyText: "暂无关联项目" }}
+            />
+          </Card>
+        </div>
+
+        <div className="space-y-4">
+          <Card
+            title="关键人/内线"
+            extra={
+              <PermissionControl permission="crm:opportunity:update">
+                <Button
+                  type="primary"
+                  onClick={() => {
+                    setContactEditing(null);
+                    setContactModalOpen(true);
+                  }}
+                >
+                  新增
+                </Button>
+              </PermissionControl>
+            }
+            className="rounded-lg"
+          >
+            {contacts.length === 0 ? (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="暂无关键人/内线"
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {contacts.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`rounded-[10px] border px-3 py-2.5 ${
+                      item.isInsideSource
+                        ? "border-emerald-100 bg-emerald-50/60"
+                        : item.isKeyPerson
+                          ? "border-blue-100 bg-blue-50/60"
+                          : "border-slate-200 bg-slate-50/80"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                        {getNameAvatarText(item.contactName)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-semibold leading-5 text-slate-900">
+                                {item.contactName}
+                              </span>
+                              {item.isKeyPerson ? (
+                                <span className="rounded-[4px] bg-blue-50 px-1.5 py-0.5 text-[10px] leading-4 text-blue-600">
+                                  关键人
+                                </span>
+                              ) : null}
+                              {item.isInsideSource ? (
+                                <span className="rounded-[4px] bg-emerald-50 px-1.5 py-0.5 text-[10px] leading-4 text-emerald-600">
+                                  内线
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-0.5 text-[12px] leading-5 text-slate-500">
+                              {buildOpportunityContactSummary(item)}
+                            </div>
+                          </div>
+                          <PermissionControl permission="crm:opportunity:update">
+                            <Button
+                              size="small"
+                              color="default"
+                              variant="filled"
+                              className="shrink-0"
+                              onClick={() => {
+                                setContactEditing(item);
+                                setContactModalOpen(true);
+                              }}
+                            >
+                              编辑
+                            </Button>
+                          </PermissionControl>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5 text-[12px] leading-5 text-slate-500">
+                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
+                            角色：{item.roleType || "-"}
+                          </span>
+                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
+                            影响力：{item.influenceLevel || "-"}
+                          </span>
+                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
+                            态度：{item.attitude || "-"}
+                          </span>
+                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
+                            关系：{item.relationshipLevel || "-"}
+                          </span>
+                        </div>
+                        {item.intelligenceNote ? (
+                          <div className="mt-2 rounded-lg bg-white px-2.5 py-2 text-[12px] leading-5 text-slate-500 ring-1 ring-slate-200">
+                            情报：{item.intelligenceNote}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {opportunity.needBidding ? (
+            <Card
+              title="招投标"
+              extra={
+                <PermissionControl permission="crm:opportunity:update">
+                  <Button
+                    type="primary"
+                    onClick={() => {
+                      setBiddingEditing(null);
+                      setBiddingModalOpen(true);
+                    }}
+                  >
+                    新增
+                  </Button>
+                </PermissionControl>
+              }
+              className="rounded-lg"
+            >
+              {biddings.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无招投标记录"
+                />
+              ) : (
+                <List
+                  dataSource={biddings}
+                  renderItem={(item) => (
+                    <List.Item
+                      actions={[
+                        <PermissionControl
+                          key="edit"
+                          permission="crm:opportunity:update"
+                        >
+                          <Button
+                            type="link"
+                            onClick={() => {
+                              setBiddingEditing(item);
+                              setBiddingModalOpen(true);
+                            }}
+                          >
+                            编辑
+                          </Button>
+                        </PermissionControl>,
+                      ]}
+                    >
+                      <List.Item.Meta
+                        title={item.biddingName}
+                        description={`状态：${item.status} / 截止：${item.bidDeadline || "-"} / 金额：${formatCurrency(item.bidAmount)}`}
+                      />
+                    </List.Item>
+                  )}
+                />
+              )}
+            </Card>
+          ) : null}
+        </div>
+      </div>
+
+      <FollowRecordModal
+        open={followModalOpen}
+        loading={followSaving}
+        onCancel={() => setFollowModalOpen(false)}
+        onSubmit={submitFollowRecord}
+      />
+
+      <StageChangeModal
+        open={stageModalOpen}
+        currentStage={opportunity.stageLabel || opportunity.stage}
+        stages={visibleOpportunityStages}
+        showLostFields
+        loading={stageSaving}
+        onCancel={() => setStageModalOpen(false)}
+        onSubmit={submitStageChange}
+      />
+
+      <OpportunityContactModal
+        open={contactModalOpen}
+        contacts={contactOptions}
+        canCreateEnterpriseContact={!contactEditing}
+        initialValues={contactEditing}
+        loading={contactSaving}
+        onCancel={() => {
+          setContactModalOpen(false);
+          setContactEditing(null);
+        }}
+        onCreateEnterpriseContact={() => setEnterpriseContactModalOpen(true)}
+        onSubmit={submitContact}
+      />
+
+      <ContactFormModal
+        open={enterpriseContactModalOpen}
+        enterpriseId={enterprise.id}
+        loading={enterpriseContactSaving}
+        onCancel={() => setEnterpriseContactModalOpen(false)}
+        onSubmit={submitEnterpriseContact}
+      />
+
+      <OpportunityFormModal
+        open={opportunityEditOpen}
+        initialValues={opportunity}
+        enterprises={enterprises}
+        users={users}
+        loading={opportunitySaving}
+        onCancel={() => setOpportunityEditOpen(false)}
+        onSubmit={submitOpportunity}
+      />
+
+      {opportunity.needBidding ? (
+        <BiddingFormModal
+          open={biddingModalOpen}
+          initialValues={biddingEditing}
+          loading={biddingSaving}
+          onCancel={() => {
+            setBiddingModalOpen(false);
+            setBiddingEditing(null);
+          }}
+          onSubmit={submitBidding}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export default OpportunityDetailPage;

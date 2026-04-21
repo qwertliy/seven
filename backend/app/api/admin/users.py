@@ -73,6 +73,8 @@ def list_users(
     if scope["type"] == "DEPT" or scope["type"] == "DEPT_AND_CHILD" or scope["type"] == "CUSTOM":
         dept_ids = scope.get("deptIds", [])
         query = query.filter(UnifiedUser.department_id.in_(dept_ids) if dept_ids else UnifiedUser.id.is_(None))
+    elif scope["type"] == "NONE":
+        query = query.filter(UnifiedUser.id.is_(None))
     elif scope["type"] == "SELF":
         query = query.filter(UnifiedUser.id == current_user.id)
 

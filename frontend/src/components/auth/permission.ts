@@ -38,6 +38,30 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "crm:lead");
   }
 
+  if (normalizedPath.startsWith("/crm/enterprises")) {
+    return hasPermission(user, "crm:enterprise");
+  }
+
+  if (normalizedPath.startsWith("/crm/opportunities")) {
+    return hasPermission(user, "crm:opportunity");
+  }
+
+  if (normalizedPath.startsWith("/crm/projects")) {
+    return hasPermission(user, "crm:project");
+  }
+
+  if (normalizedPath.startsWith("/crm/biddings")) {
+    return hasPermission(user, "crm:bidding");
+  }
+
+  if (normalizedPath.startsWith("/crm/bidding-library")) {
+    return hasPermission(user, "crm:bidding-library");
+  }
+
+  if (normalizedPath.startsWith("/crm/contracts")) {
+    return hasPermission(user, "crm:contract");
+  }
+
   if (normalizedPath.startsWith("/auth/departments")) {
     return hasPermission(user, "auth:department");
   }

@@ -12,16 +12,37 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
-from app.models.business import Contract, Customer, EnterpriseCustomer, Lead
+from app.models.business import (
+    BiddingLibrary,
+    Contract,
+    Customer,
+    EnterpriseContact,
+    EnterpriseCustomer,
+    FollowRecord,
+    Lead,
+    Opportunity,
+    OpportunityBidding,
+    OpportunityContact,
+    OpportunityProjectRelation,
+    Project,
+)
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 
 __all__ = [
     "Certificate",
+    "BiddingLibrary",
     "Contract",
     "Customer",
+    "EnterpriseContact",
     "DataPermissionRule",
     "EnterpriseCustomer",
+    "FollowRecord",
     "Lead",
+    "Opportunity",
+    "OpportunityBidding",
+    "OpportunityContact",
+    "OpportunityProjectRelation",
+    "Project",
     "SystemConfig",
     "SystemDict",
     "SystemLog",

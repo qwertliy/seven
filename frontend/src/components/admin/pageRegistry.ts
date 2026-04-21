@@ -9,6 +9,27 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/leads": {
     title: "线索列表",
   },
+  "/crm/enterprises": {
+    title: "企业档案",
+  },
+  "/crm/opportunities": {
+    title: "商机管理",
+  },
+  "/crm/projects": {
+    title: "项目管理",
+  },
+  "/crm/biddings": {
+    title: "招投标管理",
+  },
+  "/crm/biddings/:id": {
+    title: "招投标详情",
+  },
+  "/crm/bidding-library": {
+    title: "招标库管理",
+  },
+  "/crm/contracts": {
+    title: "合同管理",
+  },
   "/auth/departments": {
     title: "组织管理",
   },

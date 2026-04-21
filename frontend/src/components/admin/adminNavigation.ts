@@ -58,12 +58,12 @@ export const navigationSections: NavigationSection[] = [
         label: "B端企业",
         icon: "bi-building",
         children: [
-          { label: "企业档案", disabled: true },
-          { label: "项目管理", disabled: true },
-          { label: "商机管理", disabled: true },
-          { label: "招投标", disabled: true },
-          { label: "招标库", disabled: true },
-          { label: "企业合同", disabled: true },
+          { label: "企业档案", path: "/crm/enterprises" },
+          { label: "项目管理", path: "/crm/projects" },
+          { label: "商机管理", path: "/crm/opportunities" },
+          { label: "招投标", path: "/crm/biddings" },
+          { label: "招标库", path: "/crm/bidding-library" },
+          { label: "企业合同", path: "/crm/contracts" },
         ],
       },
       {

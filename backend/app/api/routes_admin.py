@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.admin.certificates import router as certificates_router
 from app.api.admin.companies import router as companies_router
+from app.api.admin.crm import router as crm_router
 from app.api.admin.departments import router as departments_router
 from app.api.admin.permissions import router as permissions_router
 from app.api.admin.posts import router as posts_router
@@ -15,6 +16,7 @@ router.include_router(users_router)
 router.include_router(roles_router)
 router.include_router(permissions_router)
 router.include_router(companies_router)
+router.include_router(crm_router)
 router.include_router(departments_router)
 router.include_router(posts_router)
 router.include_router(work_dimensions_router)

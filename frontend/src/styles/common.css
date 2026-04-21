@@ -1,5 +1,5 @@
 .prototype-page-shell {
-  min-height: calc(100vh - 96px);
+  min-height: calc(100vh - 116px);
 }
 
 .prototype-filter-card {
@@ -60,6 +60,80 @@
 
 .prototype-ant-table .ant-table-placeholder .ant-table-cell {
   padding: 32px 16px;
+}
+
+.crm-project-stage-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 16px;
+  min-height: 48px;
+  border-radius: 8px;
+  background: #fff;
+  padding: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  align-items: center;
+}
+
+.crm-project-stage-tab {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 8px 14px;
+  color: #666;
+  font-size: 13px;
+  transition: all 0.2s ease;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.crm-project-stage-tab:hover {
+  background: #f0f5ff;
+  color: #4a90e2;
+}
+
+.crm-project-stage-tab.active {
+  background: #4a90e2;
+  color: #fff;
+  font-weight: 500;
+}
+
+.crm-project-stage-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+
+.crm-project-stage-tab.active .crm-project-stage-count {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.crm-project-stage-tab:not(.active) .crm-project-stage-count {
+  background: #f0f0f0;
+  color: #999;
+}
+
+.crm-service-tag {
+  margin-inline-end: 0 !important;
+  border: none !important;
+  border-radius: 4px !important;
+  background: #f0f5ff !important;
+  color: #4a90e2 !important;
+  padding: 2px 8px !important;
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+}
+
+.crm-project-table .ant-table-pagination.ant-pagination {
+  padding: 0 12px;
 }
 
 .prototype-table thead th {
@@ -168,6 +242,10 @@
   background: #f9fafb;
   color: #4b5563;
   box-shadow: none;
+}
+
+#root .ant-card {
+  margin: revert-layer;
 }
 
 @media (max-width: 992px) {
