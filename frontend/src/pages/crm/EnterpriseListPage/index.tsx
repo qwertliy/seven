@@ -141,9 +141,8 @@ function EnterpriseListPage() {
     },
     {
       title: "累计金额",
-      dataIndex: "totalContractValue",
       width: 140,
-      render: (value?: number) => formatCurrency(value),
+      render: (_, record) => formatCurrency(record.metrics?.totalContractValue),
     },
     {
       title: "负责人",

@@ -10,22 +10,13 @@ class EnterpriseCreateRequest(BaseModel):
     )
     industry: str | None = Field(default=None, max_length=100)
     company_size: str | None = Field(default=None, alias="companySize", max_length=50)
-    annual_revenue: float | None = Field(default=None, alias="annualRevenue", ge=0)
     province: str | None = Field(default=None, max_length=50)
     city: str | None = Field(default=None, max_length=50)
     address: str | None = Field(default=None, max_length=500)
-    website: str | None = Field(default=None, max_length=200)
     customer_level: str | None = Field(default=None, alias="customerLevel", max_length=20)
-    lifecycle_stage: str | None = Field(default=None, alias="lifecycleStage", max_length=50)
     contact_name: str | None = Field(default=None, alias="contactName", max_length=64)
     contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
     owner_id: int | None = Field(default=None, alias="ownerId")
-    customer_value_score: float | None = Field(default=None, alias="customerValueScore", ge=0)
-    potential_value_score: float | None = Field(default=None, alias="potentialValueScore", ge=0)
-    active_contracts: int = Field(default=0, alias="activeContracts", ge=0)
-    total_contract_value: float = Field(default=0, alias="totalContractValue", ge=0)
-    active_projects: int = Field(default=0, alias="activeProjects", ge=0)
-    total_trainees: int = Field(default=0, alias="totalTrainees", ge=0)
     status: str = "ACTIVE"
     remark: str | None = None
 

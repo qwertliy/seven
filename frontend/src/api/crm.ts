@@ -30,29 +30,26 @@ export type EnterpriseItem = {
   unifiedSocialCreditCode?: string;
   industry?: string;
   companySize?: string;
-  annualRevenue?: number;
   province?: string;
   city?: string;
   address?: string;
-  website?: string;
   customerLevel?: string;
-  lifecycleStage?: string;
   contactName?: string;
   contactPhone?: string;
   ownerId?: number;
   ownerName?: string;
   primaryContactId?: number;
-  customerValueScore?: number;
-  potentialValueScore?: number;
-  activeContracts: number;
-  totalContractValue: number;
-  activeProjects: number;
-  totalTrainees: number;
   status: string;
   remark?: string;
   updatedAt?: string;
   opportunityCount?: number;
   projectCount?: number;
+  metrics?: {
+    activeContractCount: number;
+    totalContractValue: number;
+    activeProjectCount: number;
+    totalTraineeCount: number;
+  };
 };
 
 export type EnterpriseContactItem = {
@@ -356,6 +353,9 @@ export type EnterpriseDetailResponse = {
     projectCount: number;
     wonOpportunityCount: number;
     activeProjectCount: number;
+    activeContractCount: number;
+    totalContractValue: number;
+    totalTraineeCount: number;
   };
 };
 
@@ -382,22 +382,13 @@ export type EnterpriseFormPayload = {
   unifiedSocialCreditCode?: string;
   industry?: string;
   companySize?: string;
-  annualRevenue?: number;
   province?: string;
   city?: string;
   address?: string;
-  website?: string;
   customerLevel?: string;
-  lifecycleStage?: string;
   contactName?: string;
   contactPhone?: string;
   ownerId?: number;
-  customerValueScore?: number;
-  potentialValueScore?: number;
-  activeContracts: number;
-  totalContractValue: number;
-  activeProjects: number;
-  totalTrainees: number;
   status: string;
   remark?: string;
 };

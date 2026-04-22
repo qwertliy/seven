@@ -68,16 +68,6 @@ const stageDotClassMap: Record<string, string> = {
 };
 
 /**
- * Return compact summary for one opportunity contact row.
- */
-function buildOpportunityContactSummary(item: OpportunityContactItem) {
-  return (
-    [item.position, item.department, item.phone].filter(Boolean).join(" · ") ||
-    "未补充基础信息"
-  );
-}
-
-/**
  * Return compact business label for one follow record.
  */
 function getFollowRecordBizLabel(bizType: string) {
@@ -641,27 +631,27 @@ function OpportunityDetailPage() {
                 description="暂无关键人/内线"
               />
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-1.5">
                 {contacts.map((item) => (
                   <div
                     key={item.id}
-                    className={`rounded-[10px] border px-3 py-2.5 ${
+                    className={`rounded-[10px] border px-3 py-2 ${
                       item.isInsideSource
-                        ? "border-emerald-100 bg-emerald-50/60"
+                        ? "border-emerald-100 bg-emerald-50/40"
                         : item.isKeyPerson
-                          ? "border-blue-100 bg-blue-50/60"
-                          : "border-slate-200 bg-slate-50/80"
+                          ? "border-blue-100 bg-blue-50/40"
+                          : "border-slate-200 bg-white"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                    <div className="flex items-start gap-2.5">
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white">
                         {getNameAvatarText(item.contactName)}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-semibold leading-5 text-slate-900">
+                              <span className="text-[14px] font-semibold leading-5 text-slate-900">
                                 {item.contactName}
                               </span>
                               {item.isKeyPerson ? (
@@ -674,9 +664,21 @@ function OpportunityDetailPage() {
                                   内线
                                 </span>
                               ) : null}
-                            </div>
-                            <div className="mt-0.5 text-[12px] leading-5 text-slate-500">
-                              {buildOpportunityContactSummary(item)}
+                              {item.department ? (
+                                <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5 text-[10px] leading-4 text-slate-600">
+                                  {item.department}
+                                </span>
+                              ) : null}
+                              {item.position ? (
+                                <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5 text-[10px] leading-4 text-slate-600">
+                                  {item.position}
+                                </span>
+                              ) : null}
+                              {item.roleType ? (
+                                <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5 text-[10px] leading-4 text-slate-600">
+                                  {item.roleType}
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                           <PermissionControl permission="crm:opportunity:update">
@@ -694,22 +696,15 @@ function OpportunityDetailPage() {
                             </Button>
                           </PermissionControl>
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5 text-[12px] leading-5 text-slate-500">
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            角色：{item.roleType || "-"}
-                          </span>
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            影响力：{item.influenceLevel || "-"}
-                          </span>
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            态度：{item.attitude || "-"}
-                          </span>
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            关系：{item.relationshipLevel || "-"}
-                          </span>
+                        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] leading-5 text-slate-500">
+                          <span>电话：{item.phone || "-"}</span>
+                          <span>邮箱：{item.email || "-"}</span>
+                          <span>影响力：{item.influenceLevel || "-"}</span>
+                          <span>态度：{item.attitude || "-"}</span>
+                          <span>关系：{item.relationshipLevel || "-"}</span>
                         </div>
                         {item.intelligenceNote ? (
-                          <div className="mt-2 rounded-lg bg-white px-2.5 py-2 text-[12px] leading-5 text-slate-500 ring-1 ring-slate-200">
+                          <div className="mt-1.5 text-[12px] leading-5 text-slate-400">
                             情报：{item.intelligenceNote}
                           </div>
                         ) : null}

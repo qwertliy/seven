@@ -360,32 +360,70 @@ def _stage_option_label(options: list[dict[str, str]], code: str | None) -> str 
     return _stage_label(options, code)
 
 
-def _sync_enterprise_contract_metrics(db: Session, enterprise_id: int) -> None:
-    """Refresh one enterprise contract counters."""
-    enterprise = _get_enterprise_or_404(db, enterprise_id)
-    active_contracts = (
+def _get_enterprise_metric_map(db: Session, enterprise_ids: list[int]) -> dict[int, dict[str, float | int]]:
+    """Return enterprise contract and project metrics keyed by enterprise id."""
+    if not enterprise_ids:
+        return {}
+
+    active_contract_rows = (
         db.query(func.count(Contract.id))
+        .with_entities(Contract.enterprise_id, func.count(Contract.id))
         .filter(
-            Contract.enterprise_id == enterprise_id,
+            Contract.enterprise_id.in_(enterprise_ids),
             Contract.is_deleted.is_(False),
             Contract.status.in_(["ACTIVE", "APPROVED", "PENDING_REVIEW"]),
         )
-        .scalar()
-        or 0
+        .group_by(Contract.enterprise_id)
+        .all()
     )
-    total_contract_value = (
-        db.query(func.coalesce(func.sum(Contract.amount), 0))
+    total_contract_rows = (
+        db.query(Contract.enterprise_id, func.coalesce(func.sum(Contract.amount), 0))
         .filter(
-            Contract.enterprise_id == enterprise_id,
+            Contract.enterprise_id.in_(enterprise_ids),
             Contract.is_deleted.is_(False),
             Contract.status != "VOID",
         )
-        .scalar()
-        or 0
+        .group_by(Contract.enterprise_id)
+        .all()
     )
-    enterprise.active_contracts = int(active_contracts)
-    enterprise.total_contract_value = float(total_contract_value)
-    db.add(enterprise)
+    active_project_rows = (
+        db.query(Project.enterprise_id, func.count(Project.id))
+        .filter(
+            Project.enterprise_id.in_(enterprise_ids),
+            Project.is_deleted.is_(False),
+            Project.project_stage.notin_(["project_closure", "terminated"]),
+        )
+        .group_by(Project.enterprise_id)
+        .all()
+    )
+    total_trainee_rows = (
+        db.query(Project.enterprise_id, func.coalesce(func.sum(Project.actual_people), 0))
+        .filter(
+            Project.enterprise_id.in_(enterprise_ids),
+            Project.is_deleted.is_(False),
+        )
+        .group_by(Project.enterprise_id)
+        .all()
+    )
+
+    metric_map: dict[int, dict[str, float | int]] = {
+        enterprise_id: {
+            "activeContractCount": 0,
+            "totalContractValue": 0,
+            "activeProjectCount": 0,
+            "totalTraineeCount": 0,
+        }
+        for enterprise_id in enterprise_ids
+    }
+    for enterprise_id, count in active_contract_rows:
+        metric_map[int(enterprise_id)]["activeContractCount"] = int(count or 0)
+    for enterprise_id, amount in total_contract_rows:
+        metric_map[int(enterprise_id)]["totalContractValue"] = _as_float(amount) or 0
+    for enterprise_id, count in active_project_rows:
+        metric_map[int(enterprise_id)]["activeProjectCount"] = int(count or 0)
+    for enterprise_id, count in total_trainee_rows:
+        metric_map[int(enterprise_id)]["totalTraineeCount"] = int(count or 0)
+    return metric_map
 
 
 def _upsert_stage_change_record(
@@ -431,21 +469,6 @@ def _sync_enterprise_primary_contact(db: Session, enterprise_id: int) -> None:
     enterprise.primary_contact_id = primary_contact.id
     enterprise.contact_name = primary_contact.name
     enterprise.contact_phone = primary_contact.phone
-
-
-def _sync_enterprise_project_metrics(db: Session, enterprise_id: int) -> None:
-    enterprise = _get_enterprise_or_404(db, enterprise_id)
-    active_projects = (
-        db.query(func.count(Project.id))
-        .filter(
-            Project.enterprise_id == enterprise_id,
-            Project.is_deleted.is_(False),
-            Project.project_stage.notin_(["project_closure", "terminated"]),
-        )
-        .scalar()
-        or 0
-    )
-    enterprise.active_projects = int(active_projects)
 
 
 def _validate_opportunity_stage_transition(opportunity: Opportunity, to_stage: str) -> None:
@@ -516,24 +539,15 @@ def serialize_enterprise(item: EnterpriseCustomer, owner_name: str | None = None
         "unifiedSocialCreditCode": item.unified_social_credit_code,
         "industry": item.industry,
         "companySize": item.company_size,
-        "annualRevenue": _as_float(item.annual_revenue),
         "province": item.province,
         "city": item.city,
         "address": item.address,
-        "website": item.website,
         "customerLevel": item.customer_level,
-        "lifecycleStage": item.lifecycle_stage,
         "contactName": item.contact_name,
         "contactPhone": item.contact_phone,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "primaryContactId": item.primary_contact_id,
-        "customerValueScore": _as_float(item.customer_value_score),
-        "potentialValueScore": _as_float(item.potential_value_score),
-        "activeContracts": item.active_contracts,
-        "totalContractValue": _as_float(item.total_contract_value) or 0,
-        "activeProjects": item.active_projects,
-        "totalTrainees": item.total_trainees,
         "status": item.status,
         "remark": item.remark,
         "updatedAt": _serialize_timestamp(item.updated_at),
@@ -1317,15 +1331,21 @@ def list_enterprises(
             .all()
         )
     }
+    metric_map = _get_enterprise_metric_map(db, enterprise_ids)
+    total_contract_value = (
+        db.query(func.coalesce(func.sum(Contract.amount), 0))
+        .filter(
+            Contract.is_deleted.is_(False),
+            Contract.status != "VOID",
+        )
+        .scalar()
+    )
 
     stats = {
         "total": summary_query.count(),
         "activeCount": summary_query.filter(EnterpriseCustomer.status == "ACTIVE").count(),
         "highValueCount": summary_query.filter(EnterpriseCustomer.customer_level.in_(["A", "VIP"])).count(),
-        "totalContractValue": _as_float(
-            summary_query.with_entities(func.coalesce(func.sum(EnterpriseCustomer.total_contract_value), 0)).scalar()
-        )
-        or 0,
+        "totalContractValue": _as_float(total_contract_value) or 0,
     }
 
     items = []
@@ -1333,6 +1353,15 @@ def list_enterprises(
         payload = serialize_enterprise(row, owner_map.get(row.owner_id, {}).get("name"))
         payload["opportunityCount"] = int(opportunity_counts.get(row.id, 0))
         payload["projectCount"] = int(project_counts.get(row.id, 0))
+        payload["metrics"] = metric_map.get(
+            row.id,
+            {
+                "activeContractCount": 0,
+                "totalContractValue": 0,
+                "activeProjectCount": 0,
+                "totalTraineeCount": 0,
+            },
+        )
         items.append(payload)
     return items, total, stats
 
@@ -1346,22 +1375,13 @@ def create_enterprise(db: Session, payload: EnterpriseCreateRequest, current_use
         unified_social_credit_code=_normalize_text(payload.unified_social_credit_code),
         industry=_normalize_text(payload.industry),
         company_size=_normalize_text(payload.company_size),
-        annual_revenue=payload.annual_revenue,
         province=_normalize_text(payload.province),
         city=_normalize_text(payload.city),
         address=_normalize_text(payload.address),
-        website=_normalize_text(payload.website),
         customer_level=_normalize_text(payload.customer_level),
-        lifecycle_stage=_normalize_text(payload.lifecycle_stage),
         contact_name=_normalize_text(payload.contact_name),
         contact_phone=_normalize_text(payload.contact_phone),
         owner_id=payload.owner_id,
-        customer_value_score=payload.customer_value_score,
-        potential_value_score=payload.potential_value_score,
-        active_contracts=payload.active_contracts,
-        total_contract_value=payload.total_contract_value,
-        active_projects=payload.active_projects,
-        total_trainees=payload.total_trainees,
         status=payload.status,
         remark=_normalize_text(payload.remark),
         created_by=current_user.id,
@@ -1394,22 +1414,13 @@ def update_enterprise(
     item.unified_social_credit_code = _normalize_text(payload.unified_social_credit_code)
     item.industry = _normalize_text(payload.industry)
     item.company_size = _normalize_text(payload.company_size)
-    item.annual_revenue = payload.annual_revenue
     item.province = _normalize_text(payload.province)
     item.city = _normalize_text(payload.city)
     item.address = _normalize_text(payload.address)
-    item.website = _normalize_text(payload.website)
     item.customer_level = _normalize_text(payload.customer_level)
-    item.lifecycle_stage = _normalize_text(payload.lifecycle_stage)
     item.contact_name = _normalize_text(payload.contact_name)
     item.contact_phone = _normalize_text(payload.contact_phone)
     item.owner_id = payload.owner_id
-    item.customer_value_score = payload.customer_value_score
-    item.potential_value_score = payload.potential_value_score
-    item.active_contracts = payload.active_contracts
-    item.total_contract_value = payload.total_contract_value
-    item.active_projects = payload.active_projects
-    item.total_trainees = payload.total_trainees
     item.status = payload.status
     item.remark = _normalize_text(payload.remark)
     item.updated_by = current_user.id
@@ -1472,10 +1483,22 @@ def get_enterprise_detail(db: Session, enterprise_id: int, current_user: Unified
             .order_by(FollowRecord.created_at.desc(), FollowRecord.id.desc())
             .limit(10)
             .all()
-        )
+    )
     follow_creator_map = _get_user_profile_map(db, {record.created_by for record in follow_records})
+    metric_map = _get_enterprise_metric_map(db, [enterprise_id])
+    metrics = metric_map.get(
+        enterprise_id,
+        {
+            "activeContractCount": 0,
+            "totalContractValue": 0,
+            "activeProjectCount": 0,
+            "totalTraineeCount": 0,
+        },
+    )
+    enterprise_payload = serialize_enterprise(item, owner_map.get(item.owner_id, {}).get("name"))
+    enterprise_payload["metrics"] = metrics
     return {
-        "enterprise": serialize_enterprise(item, owner_map.get(item.owner_id, {}).get("name")),
+        "enterprise": enterprise_payload,
         "contacts": [serialize_enterprise_contact(contact) for contact in contacts],
         "opportunities": [
             serialize_opportunity(row, item.enterprise_name, owner_map.get(row.owner_id, {}).get("name"))
@@ -1498,6 +1521,9 @@ def get_enterprise_detail(db: Session, enterprise_id: int, current_user: Unified
             "projectCount": len(projects),
             "wonOpportunityCount": sum(1 for row in opportunities if row.stage == "won"),
             "activeProjectCount": sum(1 for row in projects if row.project_stage not in {"project_closure", "terminated"}),
+            "activeContractCount": int(metrics["activeContractCount"]),
+            "totalContractValue": _as_float(metrics["totalContractValue"]) or 0,
+            "totalTraineeCount": int(metrics["totalTraineeCount"]),
         },
     }
 
@@ -2175,8 +2201,6 @@ def create_contract(
     )
     db.add(item)
     db.flush()
-    if item.enterprise_id:
-        _sync_enterprise_contract_metrics(db, item.enterprise_id)
     db.commit()
     db.refresh(item)
     return item
@@ -2226,7 +2250,6 @@ def update_contract(
     )
     if exists is not None:
         raise AppError("CRM-CONTRACT-CONFLICT-002", "合同编号已存在", 409)
-    previous_enterprise_id = item.enterprise_id
     item.contract_no = payload.contract_no.strip()
     item.contract_name = payload.contract_name.strip()
     item.contract_type = payload.contract_type.strip()
@@ -2247,12 +2270,6 @@ def update_contract(
     item.updated_by = current_user.id
     db.add(item)
     db.flush()
-    if previous_enterprise_id:
-        _sync_enterprise_contract_metrics(db, previous_enterprise_id)
-    if item.enterprise_id and item.enterprise_id != previous_enterprise_id:
-        _sync_enterprise_contract_metrics(db, item.enterprise_id)
-    elif item.enterprise_id:
-        _sync_enterprise_contract_metrics(db, item.enterprise_id)
     db.commit()
     db.refresh(item)
     return item
@@ -2425,7 +2442,6 @@ def create_project(db: Session, payload: ProjectCreateRequest, current_user: Uni
     db.add(item)
     db.flush()
     _replace_project_relations(db, item.id, payload.opportunity_ids, current_user)
-    _sync_enterprise_project_metrics(db, payload.enterprise_id)
     db.commit()
     db.refresh(item)
     return item
@@ -2463,7 +2479,6 @@ def update_project(
     )
     if code_exists is not None:
         raise AppError("CRM-PROJECT-CODE-002", "项目编号已存在", 409)
-    original_enterprise_id = item.enterprise_id
     item.project_name = payload.project_name.strip()
     item.project_code = project_code
     item.enterprise_id = payload.enterprise_id
@@ -2492,8 +2507,6 @@ def update_project(
     item.updated_by = current_user.id
     db.add(item)
     _replace_project_relations(db, item.id, payload.opportunity_ids, current_user)
-    _sync_enterprise_project_metrics(db, original_enterprise_id)
-    _sync_enterprise_project_metrics(db, payload.enterprise_id)
     db.commit()
     db.refresh(item)
     return item
@@ -2598,7 +2611,6 @@ def change_project_stage(
         change_reason=_normalize_text(payload.change_reason),
         current_user=current_user,
     )
-    _sync_enterprise_project_metrics(db, item.enterprise_id)
     db.commit()
     db.refresh(item)
     return item

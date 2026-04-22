@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Avatar, Button, Card, Empty, List, Space, message } from "antd";
+import { Avatar, Button, Card, Empty, Space, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import {
   createEnterpriseContact,
@@ -12,6 +12,8 @@ import {
   type EnterpriseDetailResponse,
   type EnterpriseFormPayload,
   type OptionItem,
+  type OpportunityItem,
+  type ProjectItem,
 } from "@/api/crm";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
@@ -60,17 +62,39 @@ function buildFlowStepState(
 }
 
 /**
- * Return compact summary text for one enterprise contact.
- */
-function buildContactSummary(item: EnterpriseContactItem) {
-  return [item.position, item.department].filter(Boolean).join(" · ") || "未设置岗位信息";
-}
-
-/**
  * Return compact business label for one follow record row.
  */
 function getFollowRecordBizLabel(bizType: string) {
   return bizType === "project" ? "项目跟进" : "商机跟进";
+}
+
+/**
+ * Return related business name and detail link for one enterprise follow record.
+ */
+function getFollowRecordBizMeta(
+  bizType: string,
+  bizId: number,
+  opportunityMap: Map<number, OpportunityItem>,
+  projectMap: Map<number, ProjectItem>,
+) {
+  if (bizType === "project") {
+    const project = projectMap.get(bizId);
+    return project
+      ? {
+          label: "项目名称",
+          name: project.projectName,
+          to: `/crm/projects/${project.id}`,
+        }
+      : null;
+  }
+  const opportunity = opportunityMap.get(bizId);
+  return opportunity
+    ? {
+        label: "商机名称",
+        name: opportunity.opportunityName,
+        to: `/crm/opportunities/${opportunity.id}`,
+      }
+    : null;
 }
 
 function EnterpriseDetailPage() {
@@ -153,6 +177,18 @@ function EnterpriseDetailPage() {
     () => sortedContacts.filter((item) => item.isPrimary),
     [sortedContacts],
   );
+  const opportunityMap = useMemo(
+    () => new Map((detail?.opportunities ?? []).map((item) => [item.id, item])),
+    [detail?.opportunities],
+  );
+  const projectMap = useMemo(
+    () => new Map((detail?.projects ?? []).map((item) => [item.id, item])),
+    [detail?.projects],
+  );
+  const recentFollowItems = useMemo(
+    () => (detail?.recentFollowRecords ?? []).slice(0, 8),
+    [detail?.recentFollowRecords],
+  );
 
   if (!detail) {
     return (
@@ -163,8 +199,7 @@ function EnterpriseDetailPage() {
     );
   }
 
-  const { enterprise, contacts, opportunities, projects, recentFollowRecords, summary } =
-    detail;
+  const { enterprise, contacts, opportunities, projects, summary } = detail;
 
   return (
     <div className="prototype-page-shell">
@@ -423,59 +458,94 @@ function EnterpriseDetailPage() {
             </div>
           </Card>
 
-          <Card className="rounded-[8px]" title="最近跟进">
-            {recentFollowRecords.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无跟进记录" />
+          <section className="rounded-[8px] bg-white px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[18px] font-semibold text-slate-900">最近跟进</div>
+                <div className="mt-1 text-[12px] text-slate-400">
+                  突出展示最近 8 条有效跟进内容
+                </div>
+              </div>
+              <div className="text-[12px] text-slate-400">共展示 {recentFollowItems.length} 条</div>
+            </div>
+
+            {recentFollowItems.length === 0 ? (
+              <div className="pt-4">
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无跟进记录" />
+              </div>
             ) : (
-              <List
-                dataSource={recentFollowRecords}
-                renderItem={(item) => (
-                  <List.Item className="!items-start !px-0 !py-3">
-                    <div className="flex w-full gap-3 rounded-[10px] border border-slate-100 bg-slate-50/80 px-3 py-3">
-                      <Avatar
-                        size={36}
-                        src={item.creatorAvatar}
-                        className="shrink-0 bg-slate-900 text-[13px] font-semibold text-white"
+              <div className="mt-4 space-y-4">
+                {recentFollowItems.map((item, index) => {
+                  const bizMeta = getFollowRecordBizMeta(
+                    item.bizType,
+                    item.bizId,
+                    opportunityMap,
+                    projectMap,
+                  );
+                  const followSummary = item.nextAction
+                    ? `${item.content} · 下一步：${item.nextAction}`
+                    : item.content;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`pb-4 ${
+                        index < recentFollowItems.length - 1
+                          ? "border-b border-dashed border-slate-200"
+                          : ""
+                      }`}
+                    >
+                      <div
+                        className="truncate text-[14px] leading-6 text-slate-900"
+                        title={followSummary}
                       >
-                        {getNameAvatarText(item.creatorName)}
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-slate-900">
-                              {item.creatorName || "系统"}
-                            </span>
-                            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-500 ring-1 ring-slate-200">
-                              {getFollowRecordBizLabel(item.bizType)}
-                            </span>
-                            {item.stageCode ? (
-                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] text-blue-600 ring-1 ring-blue-100">
-                                {getCrmStageLabel(
-                                  item.stageCode,
-                                  item.bizType === "project" ? "project" : "opportunity",
-                                )}
-                              </span>
-                            ) : null}
-                          </div>
-                          <span className="text-[11px] text-slate-400">
-                            {formatDateTime(item.createdAt)}
-                          </span>
+                        {followSummary}
+                      </div>
+
+                      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-5 text-slate-400 md:flex-nowrap">
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Avatar
+                            size={18}
+                            src={item.creatorAvatar}
+                            className="bg-slate-300 text-[10px] font-semibold text-white"
+                          >
+                            {getNameAvatarText(item.creatorName)}
+                          </Avatar>
+                          <span>{item.creatorName || "系统"}</span>
                         </div>
-                        <div className="mt-1.5 text-[13px] leading-6 text-slate-700">
-                          {item.content}
-                        </div>
-                        {item.nextAction ? (
-                          <div className="mt-2 rounded-[8px] bg-white px-2.5 py-2 text-xs text-slate-500 ring-1 ring-slate-200">
-                            下一步：{item.nextAction}
-                          </div>
+                        <span className="shrink-0">{formatDateTime(item.createdAt)}</span>
+                        <span className="shrink-0">·</span>
+                        <span className="shrink-0">{getFollowRecordBizLabel(item.bizType)}</span>
+                        {item.stageCode ? (
+                          <>
+                            <span className="shrink-0">·</span>
+                            <span className="shrink-0">
+                              {getCrmStageLabel(
+                                item.stageCode,
+                                item.bizType === "project" ? "project" : "opportunity",
+                              )}
+                            </span>
+                          </>
+                        ) : null}
+                        {bizMeta ? (
+                          <>
+                            <span className="shrink-0">·</span>
+                            <Link
+                              className="min-w-0 truncate text-[#1d4ed8] transition-colors hover:text-[#1e40af]"
+                              title={bizMeta.name}
+                              to={bizMeta.to}
+                            >
+                              {bizMeta.name}
+                            </Link>
+                          </>
                         ) : null}
                       </div>
                     </div>
-                  </List.Item>
-                )}
-              />
+                  );
+                })}
+              </div>
             )}
-          </Card>
+          </section>
         </div>
 
         <div className="space-y-4">
@@ -500,19 +570,19 @@ function EnterpriseDetailPage() {
             {contacts.length === 0 ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无联系人" />
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-1.5">
                 {contacts.map((item) => (
                   <div
                     key={item.id}
-                    className={`rounded-[10px] border px-3 py-2.5 ${
+                    className={`rounded-[10px] border px-3 py-2 ${
                       item.isPrimary
-                        ? "border-rose-100 bg-rose-50/60"
-                        : "border-slate-200 bg-slate-50/80"
+                        ? "border-rose-100 bg-rose-50/40"
+                        : "border-slate-200 bg-white"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-2.5">
                       <div
-                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white ${
                           item.isPrimary ? "bg-rose-500" : "bg-blue-500"
                         }`}
                       >
@@ -522,7 +592,7 @@ function EnterpriseDetailPage() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-semibold leading-5 text-slate-900">
+                              <span className="text-[14px] font-semibold leading-5 text-slate-900">
                                 {item.name}
                               </span>
                               {item.isPrimary ? (
@@ -530,14 +600,21 @@ function EnterpriseDetailPage() {
                                   主要联系人
                                 </span>
                               ) : null}
+                              {item.department ? (
+                                <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5 text-[10px] leading-4 text-slate-600">
+                                  {item.department}
+                                </span>
+                              ) : null}
+                              {item.position ? (
+                                <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5 text-[10px] leading-4 text-slate-600">
+                                  {item.position}
+                                </span>
+                              ) : null}
                               {item.communicationPreference ? (
                                 <span className="rounded-[4px] bg-blue-50 px-1.5 py-0.5 text-[10px] leading-4 text-blue-600">
                                   {item.communicationPreference}
                                 </span>
                               ) : null}
-                            </div>
-                            <div className="mt-0.5 text-[12px] leading-5 text-slate-500">
-                              {buildContactSummary(item)}
                             </div>
                           </div>
                           <PermissionControl permission="crm:enterprise:update">
@@ -555,22 +632,14 @@ function EnterpriseDetailPage() {
                             </Button>
                           </PermissionControl>
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5 text-[12px] leading-5 text-slate-500">
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            电话：{item.phone || "-"}
-                          </span>
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            邮箱：{item.email || "-"}
-                          </span>
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            微信：{item.wechat || "-"}
-                          </span>
-                          <span className="rounded-[6px] bg-white px-2 py-1 ring-1 ring-slate-200">
-                            频次：{item.contactFrequency ?? 0}
-                          </span>
+                        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] leading-5 text-slate-500">
+                          <span>电话：{item.phone || "-"}</span>
+                          <span>邮箱：{item.email || "-"}</span>
+                          <span>微信：{item.wechat || "-"}</span>
+                          <span>频次：{item.contactFrequency ?? 0}</span>
                         </div>
                         {item.remark ? (
-                          <div className="mt-2 rounded-[8px] bg-white px-2.5 py-2 text-[12px] leading-5 text-slate-500 ring-1 ring-slate-200">
+                          <div className="mt-1.5 text-[12px] leading-5 text-slate-400">
                             备注：{item.remark}
                           </div>
                         ) : null}
@@ -623,10 +692,6 @@ function EnterpriseDetailPage() {
                 <div className="mt-1 text-slate-800">{enterprise.customerLevel || "-"}</div>
               </div>
               <div>
-                <div className="text-slate-400">生命周期</div>
-                <div className="mt-1 text-slate-800">{enterprise.lifecycleStage || "-"}</div>
-              </div>
-              <div>
                 <div className="text-slate-400">地址</div>
                 <div className="mt-1 text-slate-800">{enterprise.address || "-"}</div>
               </div>
@@ -642,16 +707,16 @@ function EnterpriseDetailPage() {
               <div>
                 <div className="text-slate-400">累计合作金额</div>
                 <div className="mt-1 font-semibold text-emerald-600">
-                  {formatCurrency(enterprise.totalContractValue)}
+                  {formatCurrency(summary.totalContractValue)}
                 </div>
               </div>
               <div>
-                <div className="text-slate-400">累计培训人数</div>
-                <div className="mt-1 text-slate-800">{enterprise.totalTrainees || 0}人</div>
+                <div className="text-slate-400">有效合同数</div>
+                <div className="mt-1 text-slate-800">{summary.activeContractCount}</div>
               </div>
               <div>
                 <div className="text-slate-400">活跃项目</div>
-                <div className="mt-1 text-slate-800">{enterprise.activeProjects || 0}</div>
+                <div className="mt-1 text-slate-800">{summary.activeProjectCount}</div>
               </div>
               <div>
                 <div className="text-slate-400">负责人</div>

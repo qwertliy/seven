@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal } from "antd";
+import { Form, Input, Modal } from "antd";
 import Select from "@/components/Select";
 import type {
   EnterpriseFormPayload,
@@ -38,30 +38,17 @@ function EnterpriseFormModal({
             unifiedSocialCreditCode: initialValues.unifiedSocialCreditCode,
             industry: initialValues.industry,
             companySize: initialValues.companySize,
-            annualRevenue: initialValues.annualRevenue,
             province: initialValues.province,
             city: initialValues.city,
             address: initialValues.address,
-            website: initialValues.website,
             customerLevel: initialValues.customerLevel,
-            lifecycleStage: initialValues.lifecycleStage,
             contactName: initialValues.contactName,
             contactPhone: initialValues.contactPhone,
             ownerId: initialValues.ownerId,
-            customerValueScore: initialValues.customerValueScore,
-            potentialValueScore: initialValues.potentialValueScore,
-            activeContracts: initialValues.activeContracts,
-            totalContractValue: initialValues.totalContractValue,
-            activeProjects: initialValues.activeProjects,
-            totalTrainees: initialValues.totalTrainees,
             status: initialValues.status,
             remark: initialValues.remark,
           }
         : {
-            activeContracts: 0,
-            totalContractValue: 0,
-            activeProjects: 0,
-            totalTrainees: 0,
             status: "ACTIVE",
           },
     );
@@ -128,30 +115,6 @@ function EnterpriseFormModal({
               placeholder="请选择客户等级"
             />
           </Form.Item>
-          <Form.Item label="生命周期阶段" name="lifecycleStage">
-            <Input placeholder="例如 意向/合作/沉默" />
-          </Form.Item>
-          <Form.Item label="官网" name="website">
-            <Input placeholder="请输入官网地址" />
-          </Form.Item>
-          <Form.Item label="价值评分" name="customerValueScore">
-            <InputNumber className="w-full" min={0} max={100} />
-          </Form.Item>
-          <Form.Item label="潜力评分" name="potentialValueScore">
-            <InputNumber className="w-full" min={0} max={100} />
-          </Form.Item>
-          <Form.Item label="有效合同数" name="activeContracts">
-            <InputNumber className="w-full" min={0} />
-          </Form.Item>
-          <Form.Item label="合同总金额" name="totalContractValue">
-            <InputNumber className="w-full" min={0} />
-          </Form.Item>
-          <Form.Item label="执行中项目数" name="activeProjects">
-            <InputNumber className="w-full" min={0} />
-          </Form.Item>
-          <Form.Item label="累计培训人数" name="totalTrainees">
-            <InputNumber className="w-full" min={0} />
-          </Form.Item>
           <Form.Item label="状态" name="status">
             <Select
               searchMode="off"
@@ -160,9 +123,6 @@ function EnterpriseFormModal({
                 { label: "已停用", value: "INACTIVE" },
               ]}
             />
-          </Form.Item>
-          <Form.Item label="年营业额" name="annualRevenue">
-            <InputNumber className="w-full" min={0} />
           </Form.Item>
         </div>
         <Form.Item label="详细地址" name="address">
