@@ -3,17 +3,21 @@ from sqlalchemy.orm import Session
 
 from app.api.admin._helpers import user_role_map
 from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.config import get_settings
 from app.core.request_context import get_request_id
 from app.core.response import success_response
+from app.models.approval import UserFeishuBinding
 from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser
 from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
 from app.services.admin import create_user, delete_user, reset_user_password, update_user
 from app.services.data_scope import resolve_data_scope
+from app.services.feishu_contacts import sync_feishu_users_to_local
 
 router = APIRouter()
 
 
 def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
+    settings = get_settings()
     role_mapping = user_role_map(db)
     departments = (
         db.query(UnifiedDepartment.id, UnifiedDepartment.company_id, UnifiedDepartment.name)
@@ -39,6 +43,19 @@ def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
         .filter(UnifiedPost.is_deleted.is_(False))
         .all()
     }
+    user_ids = [item.id for item in users]
+    binding_map: dict[int, UserFeishuBinding] = {}
+    if user_ids:
+        binding_map = {
+            item.user_id: item
+            for item in db.query(UserFeishuBinding)
+            .filter(
+                UserFeishuBinding.user_id.in_(user_ids),
+                UserFeishuBinding.tenant_key == settings.feishu_tenant_key,
+                UserFeishuBinding.is_deleted.is_(False),
+            )
+            .all()
+        }
 
     return [
         {
@@ -57,6 +74,10 @@ def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
             "tokenVersion": item.token_version,
             "lastLoginAt": item.last_login_at,
             "roleIds": sorted(role_mapping.get(item.id, [])),
+            "feishuOpenId": binding_map.get(item.id).feishu_open_id if binding_map.get(item.id) else None,
+            "feishuUserId": binding_map.get(item.id).feishu_user_id if binding_map.get(item.id) else None,
+            "feishuBindingStatus": binding_map.get(item.id).status if binding_map.get(item.id) else "UNBOUND",
+            "feishuLastSyncedAt": binding_map.get(item.id).last_synced_at if binding_map.get(item.id) else None,
         }
         for item in users
     ]
@@ -94,6 +115,16 @@ def create_user_route(
 ):
     user = create_user(db, payload)
     return success_response(_build_user_payloads(db, [user])[0], get_request_id(), status_code=201)
+
+
+@router.post("/users/feishu/sync")
+def sync_feishu_users_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:user:sync-feishu")),
+):
+    """Sync Feishu contact users into local users and binding records."""
+    result = sync_feishu_users_to_local(db, operator_id=current_user.id)
+    return success_response(result, get_request_id())
 
 
 @router.put("/users/{user_id}")

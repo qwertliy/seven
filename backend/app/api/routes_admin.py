@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.admin.approvals import router as approvals_router
 from app.api.admin.certificates import router as certificates_router
 from app.api.admin.companies import router as companies_router
 from app.api.admin.crm import router as crm_router
@@ -15,6 +16,7 @@ router = APIRouter(prefix="/api/admin", tags=["Admin"])
 router.include_router(users_router)
 router.include_router(roles_router)
 router.include_router(permissions_router)
+router.include_router(approvals_router)
 router.include_router(companies_router)
 router.include_router(crm_router)
 router.include_router(departments_router)

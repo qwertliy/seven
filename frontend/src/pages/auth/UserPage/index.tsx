@@ -20,6 +20,7 @@ import {
   fetchRoles,
   fetchUsers,
   resetUserPassword,
+  syncFeishuUsers,
   updateUser,
   type CompanyItem,
   type DepartmentItem,
@@ -39,26 +40,12 @@ import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
 import Select from "@/components/Select";
+import { formatDateTime } from "@/utils/date";
 
 const statusLabelMap: Record<string, string> = {
   ACTIVE: "启用",
   DISABLED: "禁用",
 };
-
-function formatLoginAt(raw?: string) {
-  if (!raw) return "-";
-  try {
-    return new Date(raw).toLocaleString("zh-CN", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return raw;
-  }
-}
 
 type UserFormValues = {
   username: string;
@@ -416,6 +403,7 @@ function UserPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [modal, setModal] = useState<UserModalState>({ type: "none" });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSyncingFeishu, setIsSyncingFeishu] = useState(false);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -583,10 +571,30 @@ function UserPage() {
       ),
     },
     {
+      title: "飞书绑定",
+      dataIndex: "feishuBindingStatus",
+      width: 140,
+      render: (value?: string, row?: UserListItem) => {
+        const bound = Boolean(row?.feishuOpenId || row?.feishuUserId);
+        return (
+          <StatusTag
+            variant={bound ? "success" : "info"}
+            label={bound ? "已绑定" : value === "ACTIVE" ? "已绑定" : "未绑定"}
+          />
+        );
+      },
+    },
+    {
       title: "最近登录",
       dataIndex: "lastLoginAt",
       width: 180,
-      render: (value?: string) => formatLoginAt(value),
+      render: (value?: string) => formatDateTime(value),
+    },
+    {
+      title: "飞书同步时间",
+      dataIndex: "feishuLastSyncedAt",
+      width: 180,
+      render: (value?: string) => formatDateTime(value),
     },
     {
       title: "操作",
@@ -699,6 +707,23 @@ function UserPage() {
     }
   }
 
+  async function handleSyncFeishu() {
+    setIsSyncingFeishu(true);
+    setErrorMessage("");
+    try {
+      const result = await syncFeishuUsers();
+      const userData = await fetchUsers();
+      setUsers(userData.items);
+      messageApi.success(
+        `飞书同步完成，共 ${result.total} 人；新增 ${result.createdUsers} 人，补绑 ${result.createdBindings + result.updatedBindings} 条`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "飞书同步失败");
+    } finally {
+      setIsSyncingFeishu(false);
+    }
+  }
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -706,6 +731,15 @@ function UserPage() {
         title="用户管理"
         actions={
           <Space size={8} wrap>
+            <PermissionControl permission="auth:user:sync-feishu">
+              <Button
+                loading={isSyncingFeishu}
+                icon={<i className="bi bi-cloud-download" />}
+                onClick={handleSyncFeishu}
+              >
+                同步飞书用户
+              </Button>
+            </PermissionControl>
             <PermissionControl permission="auth:user:export">
               <Button icon={<i className="bi bi-download" />}>导出</Button>
             </PermissionControl>
@@ -843,7 +877,7 @@ function UserPage() {
           columns={columns}
           dataSource={filteredUsers}
           loading={isLoading}
-          scroll={{ x: 1820 }}
+          scroll={{ x: 2140 }}
           pagination={{
             current: page,
             pageSize: 10,

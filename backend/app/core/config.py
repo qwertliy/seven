@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     app_host: str = Field(default="0.0.0.0", alias="APP_HOST")
     app_port: int = Field(default=8000, alias="APP_PORT")
     app_log_level: str = Field(default="INFO", alias="APP_LOG_LEVEL")
-    app_cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173", alias="APP_CORS_ORIGINS")
+    app_cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:5173", alias="APP_CORS_ORIGINS")
     api_prefix: str = Field(default="/api/v2", alias="API_PREFIX")
     auth_api_prefix: str = Field(default="/api/auth", alias="AUTH_API_PREFIX")
     request_id_header: str = Field(default="X-Request-Id", alias="REQUEST_ID_HEADER")
@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     admin_init_real_name: str = Field(default="系统管理员", alias="ADMIN_INIT_REAL_NAME")
     default_role_code: str = Field(default="SUPER_ADMIN", alias="DEFAULT_ROLE_CODE")
     default_role_name: str = Field(default="超级管理员", alias="DEFAULT_ROLE_NAME")
+    feishu_app_id: str | None = Field(default=None, alias="FEISHU_APP_ID")
+    feishu_app_secret: str | None = Field(default=None, alias="FEISHU_APP_SECRET")
+    feishu_base_url: str = Field(default="https://open.feishu.cn", alias="FEISHU_BASE_URL")
+    feishu_tenant_key: str = Field(default="default", alias="FEISHU_TENANT_KEY")
+    feishu_callback_encrypt_key: str | None = Field(default=None, alias="FEISHU_CALLBACK_ENCRYPT_KEY")
+    feishu_callback_verify_token: str | None = Field(default=None, alias="FEISHU_CALLBACK_VERIFY_TOKEN")
+    feishu_approval_callback_url: str | None = Field(default=None, alias="FEISHU_APPROVAL_CALLBACK_URL")
+    approval_detail_base_url: str | None = Field(default=None, alias="APPROVAL_DETAIL_BASE_URL")
 
     @property
     def cors_origins(self) -> list[str]:

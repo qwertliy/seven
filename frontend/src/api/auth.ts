@@ -88,6 +88,10 @@ export type UserListItem = {
   tokenVersion: number;
   lastLoginAt?: string;
   roleIds: number[];
+  feishuOpenId?: string;
+  feishuUserId?: string;
+  feishuBindingStatus?: string;
+  feishuLastSyncedAt?: string;
 };
 
 export type UserListResponse = {
@@ -241,6 +245,33 @@ export async function createUser(payload: UserFormPayload) {
   const response = await apiClient.post<ApiResponse<UserListItem>>(
     "/api/admin/users",
     payload,
+  );
+  return response.data.data;
+}
+
+export type FeishuUserSyncResult = {
+  total: number;
+  createdUsers: number;
+  updatedUsers: number;
+  createdBindings: number;
+  updatedBindings: number;
+  matchedByBinding: number;
+  matchedByPhone: number;
+  matchedByName: number;
+  skippedUsers: number;
+  items: Array<{
+    userId: number;
+    username: string;
+    realName: string;
+    matchType: string;
+    feishuOpenId?: string;
+    feishuUserId?: string;
+  }>;
+};
+
+export async function syncFeishuUsers() {
+  const response = await apiClient.post<ApiResponse<FeishuUserSyncResult>>(
+    "/api/admin/users/feishu/sync",
   );
   return response.data.data;
 }

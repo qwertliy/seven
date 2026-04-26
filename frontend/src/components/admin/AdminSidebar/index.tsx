@@ -8,6 +8,7 @@ type AdminSidebarProps = {
   expandedMenus: Record<string, boolean>;
   isSidebarCollapsed: boolean;
   isMobileSidebarOpen: boolean;
+  todoBadgeCount?: number;
   onToggleMenu: (sectionTitle: string, itemLabel: string) => void;
   onToggleSidebar: () => void;
   onNavigate: () => void;
@@ -29,6 +30,13 @@ function findChildrenTooltip(item: NavigationItem) {
     ?.filter((child) => child.label)
     .map((child) => child.label)
     .join(" / ");
+}
+
+function resolveItemBadge(item: NavigationItem, todoBadgeCount?: number) {
+  if (item.path === "/approval/todo" && todoBadgeCount && todoBadgeCount > 0) {
+    return String(todoBadgeCount);
+  }
+  return item.badge;
 }
 
 function filterNavigationItem(
@@ -65,6 +73,7 @@ function AdminSidebar({
   expandedMenus,
   isSidebarCollapsed,
   isMobileSidebarOpen,
+  todoBadgeCount,
   onToggleMenu,
   onToggleSidebar,
   onNavigate,
@@ -112,6 +121,7 @@ function AdminSidebar({
               const isExpanded = expandedMenus[menuKey];
               const isActive =
                 item.path === pathname || hasActiveChild(item, pathname);
+              const itemBadge = resolveItemBadge(item, todoBadgeCount);
               const tooltip = isSidebarCollapsed ? item.label : undefined;
               const childrenTooltip = isSidebarCollapsed
                 ? findChildrenTooltip(item)
@@ -138,8 +148,8 @@ function AdminSidebar({
                           {item.label}
                         </span>
                       </span>
-                      {item.badge ? (
-                        <span className="prototype-badge">{item.badge}</span>
+                      {itemBadge ? (
+                        <span className="prototype-badge">{itemBadge}</span>
                       ) : null}
                     </button>
                     <div
@@ -148,6 +158,7 @@ function AdminSidebar({
                       {item.children.map((child) => {
                         const childActive = child.path === pathname;
                         const childClassName = `prototype-nav-item prototype-submenu-item ${childActive ? "active" : ""} ${child.disabled ? "disabled" : ""}`;
+                        const childBadge = resolveItemBadge(child, todoBadgeCount);
 
                         if (child.disabled || !child.path) {
                           return (
@@ -156,10 +167,15 @@ function AdminSidebar({
                               type="button"
                               className={childClassName}
                             >
-                              <span className="prototype-submenu-dot" />
-                              <span className="prototype-nav-item-label">
-                                {child.label}
+                              <span className="prototype-nav-item-main">
+                                <span className="prototype-submenu-dot" />
+                                <span className="prototype-nav-item-label">
+                                  {child.label}
+                                </span>
                               </span>
+                              {childBadge ? (
+                                <span className="prototype-badge">{childBadge}</span>
+                              ) : null}
                             </button>
                           );
                         }
@@ -171,10 +187,15 @@ function AdminSidebar({
                             className={childClassName}
                             onClick={onNavigate}
                           >
-                            <span className="prototype-submenu-dot" />
-                            <span className="prototype-nav-item-label">
-                              {child.label}
+                            <span className="prototype-nav-item-main">
+                              <span className="prototype-submenu-dot" />
+                              <span className="prototype-nav-item-label">
+                                {child.label}
+                              </span>
                             </span>
+                            {childBadge ? (
+                              <span className="prototype-badge">{childBadge}</span>
+                            ) : null}
                           </Link>
                         );
                       })}
@@ -203,8 +224,8 @@ function AdminSidebar({
                           {item.label}
                         </span>
                       </span>
-                      {item.badge ? (
-                        <span className="prototype-badge">{item.badge}</span>
+                      {itemBadge ? (
+                        <span className="prototype-badge">{itemBadge}</span>
                       ) : null}
                     </button>
                   </div>
@@ -229,8 +250,8 @@ function AdminSidebar({
                         {item.label}
                       </span>
                     </span>
-                    {item.badge ? (
-                      <span className="prototype-badge">{item.badge}</span>
+                    {itemBadge ? (
+                      <span className="prototype-badge">{itemBadge}</span>
                     ) : null}
                   </Link>
                 </div>

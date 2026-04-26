@@ -249,6 +249,24 @@ export type ContractItem = {
   ownerId?: number;
   ownerName?: string;
   attachments: Array<Record<string, unknown>>;
+  approvalSummary?: {
+    hasApproval: boolean;
+    instance?: {
+      id: number;
+      instanceNo: string;
+      status: string;
+      currentNodeName?: string;
+    } | null;
+    canSubmit?: boolean;
+    canEdit?: boolean;
+    historyCount?: number;
+    latestTask?: {
+      id: number;
+      status: string;
+      assigneeName?: string;
+      nodeName?: string;
+    } | null;
+  };
   remark?: string;
   createdAt?: string;
   updatedAt?: string;

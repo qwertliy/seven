@@ -1,0 +1,159 @@
+import { useEffect, useState } from "react";
+import { Button, Input, Table, message, type TableColumnsType } from "antd";
+import {
+  fetchApprovalInstances,
+  fetchApprovalInstanceStats,
+  type ApprovalInstanceItem,
+} from "@/api/approval";
+import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import MetricCard from "@/components/crm/MetricCard";
+import PageHeader from "@/components/PageHeader";
+import Select from "@/components/Select";
+import { formatDateTime } from "@/utils/date";
+
+/**
+ * Render approval instance list page.
+ */
+function ApprovalInstanceListPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [loading, setLoading] = useState(false);
+  const [items, setItems] = useState<ApprovalInstanceItem[]>([]);
+  const [stats, setStats] = useState({
+    total: 0,
+    runningCount: 0,
+    approvedCount: 0,
+    rejectedCount: 0,
+    canceledCount: 0,
+  });
+  const [keyword, setKeyword] = useState("");
+  const [bizType, setBizType] = useState<string>();
+  const [status, setStatus] = useState<string>();
+
+  async function loadData() {
+    setLoading(true);
+    try {
+      const [response, statsResponse] = await Promise.all([
+        fetchApprovalInstances({
+          keyword: keyword || undefined,
+          bizType,
+          status,
+          page: 1,
+          pageSize: 100,
+        }),
+        fetchApprovalInstanceStats(),
+      ]);
+      setItems(response.items);
+      setStats(statsResponse);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载审批实例失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const columns: TableColumnsType<ApprovalInstanceItem> = [
+    { title: "审批标题", dataIndex: "title", width: 280 },
+    { title: "业务类型", dataIndex: "bizTypeLabel", width: 140, render: (_, record) => record.bizTypeLabel || record.bizType || "-" },
+    { title: "业务编号", dataIndex: "bizCode", width: 160, render: (value?: string) => value || "-" },
+    { title: "发起人", dataIndex: "applicantName", width: 120, render: (value?: string) => value || "-" },
+    { title: "当前节点", dataIndex: "currentNodeName", width: 160, render: (value?: string) => value || "-" },
+    { title: "待办数", dataIndex: "todoCount", width: 100, render: (value?: number) => value || 0 },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => <ApprovalStatusTag status={value} />,
+    },
+    { title: "提交时间", dataIndex: "submittedAt", width: 220, render: (value?: string) => formatDateTime(value) },
+  ];
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader title="审批实例" />
+
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
+        <MetricCard value={`${stats.total}`} label="审批总数" valueClassName="text-[18px] font-bold" />
+        <MetricCard value={`${stats.runningCount}`} label="审批中" valueClassName="text-[18px] font-bold text-amber-600" />
+        <MetricCard value={`${stats.approvedCount}`} label="已通过" valueClassName="text-[18px] font-bold text-emerald-600" />
+        <MetricCard value={`${stats.rejectedCount}`} label="已驳回" valueClassName="text-[18px] font-bold text-rose-600" />
+        <MetricCard value={`${stats.canceledCount}`} label="已撤回" valueClassName="text-[18px] font-bold text-slate-600" />
+      </div>
+
+      <div className="prototype-filter-card">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <label className="prototype-filter-label">关键词</label>
+            <Input
+              allowClear
+              placeholder="审批标题 / 业务编号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">业务类型</label>
+            <Select
+              allowClear
+              searchMode="off"
+              value={bizType}
+              onChange={setBizType}
+              options={[
+                { label: "合同审批", value: "crm_contract" },
+                { label: "费用审批", value: "finance_expense" },
+              ]}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">审批状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { label: "审批中", value: "RUNNING" },
+                { label: "已通过", value: "APPROVED" },
+                { label: "已驳回", value: "REJECTED" },
+                { label: "已撤回", value: "CANCELED" },
+              ]}
+            />
+          </div>
+          <div className="flex items-end gap-3">
+            <Button type="primary" onClick={() => void loadData()}>
+              查询
+            </Button>
+            <Button
+              onClick={() => {
+                setKeyword("");
+                setBizType(undefined);
+                setStatus(undefined);
+                void loadData();
+              }}
+            >
+              重置
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="prototype-table-card">
+        <Table<ApprovalInstanceItem>
+          rowKey="id"
+          className="prototype-ant-table"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={false}
+          scroll={{ x: 1280 }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default ApprovalInstanceListPage;

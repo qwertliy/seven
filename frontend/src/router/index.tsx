@@ -6,6 +6,12 @@ import LoginPage from "@/pages/auth/LoginPage";
 import PermissionPage from "@/pages/auth/PermissionPage";
 import PostPage from "@/pages/auth/PostPage";
 import UserPage from "@/pages/auth/UserPage";
+import ApprovalCcPage from "@/pages/approval/ApprovalCcPage";
+import ApprovalDefinitionListPage from "@/pages/approval/ApprovalDefinitionListPage";
+import ApprovalDesignerPage from "@/pages/approval/ApprovalDesignerPage";
+import ApprovalDonePage from "@/pages/approval/ApprovalDonePage";
+import ApprovalInstanceListPage from "@/pages/approval/ApprovalInstanceListPage";
+import ApprovalTodoPage from "@/pages/approval/ApprovalTodoPage";
 import EnterpriseDetailPage from "@/pages/crm/EnterpriseDetailPage";
 import EnterpriseListPage from "@/pages/crm/EnterpriseListPage";
 import BiddingDetailPage from "@/pages/crm/BiddingDetailPage";
@@ -112,6 +118,30 @@ function AppRouter() {
             {
               path: "auth/permissions",
               element: <PermissionPage />,
+            },
+            {
+              path: "approval/definitions",
+              element: <ApprovalDefinitionListPage />,
+            },
+            {
+              path: "approval/definitions/:id/designer",
+              element: <ApprovalDesignerPage />,
+            },
+            {
+              path: "approval/instances",
+              element: <ApprovalInstanceListPage />,
+            },
+            {
+              path: "approval/todo",
+              element: <ApprovalTodoPage />,
+            },
+            {
+              path: "approval/done",
+              element: <ApprovalDonePage />,
+            },
+            {
+              path: "approval/cc",
+              element: <ApprovalCcPage />,
             },
             {
               path: "education/certificates",

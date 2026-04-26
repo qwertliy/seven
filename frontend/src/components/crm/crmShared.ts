@@ -1,4 +1,7 @@
 import type { StageOption } from "../../api/crm";
+import { formatDateTime } from "@/utils/date";
+
+export { formatDateTime };
 
 export const DEFAULT_OPPORTUNITY_STAGE_SUMMARY = [
   { stageCode: "all", label: "全部", count: 0 },
@@ -103,24 +106,6 @@ export function getProjectStageTone(stage: string) {
     return "neutral" as const;
   }
   return "info" as const;
-}
-
-export function formatDateTime(value?: string | null) {
-  if (!value) {
-    return "-";
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value.replace("T", " ").replace("Z", "");
-  }
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(parsed);
 }
 
 export function getEnterpriseStatusLabel(status?: string | null) {

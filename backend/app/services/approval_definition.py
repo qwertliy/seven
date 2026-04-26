@@ -1,0 +1,191 @@
+from sqlalchemy.orm import Session
+
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalTrigger
+
+
+def seed_builtin_approval_definitions(db: Session) -> None:
+    """Seed one default contract approval definition for local bootstrap."""
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.code == "CONTRACT_APPROVAL",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if definition is None:
+        definition = ApprovalDefinition(
+            code="CONTRACT_APPROVAL",
+            name="合同审批",
+            biz_type="crm_contract",
+            category="crm",
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(definition)
+        db.flush()
+
+    existing_versions = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition.id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinitionVersion.version_no.desc(), ApprovalDefinitionVersion.id.desc())
+        .all()
+    )
+    version = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition.id,
+            ApprovalDefinitionVersion.version_no == 1,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .first()
+    )
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CONTRACT_APPROVAL",
+            "version": 1,
+            "bizType": "crm_contract",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始", "x": 80, "y": 120},
+            {
+                "key": "approve_manager",
+                "type": "approval",
+                "name": "直属上级审批",
+                "x": 260,
+                "y": 120,
+                "approvalMode": "ANY_ONE",
+                "assigneeRule": {"type": "DIRECT_MANAGER"},
+                "actions": {"allowTransfer": True, "allowReject": True},
+            },
+            {
+                "key": "condition_amount",
+                "type": "condition",
+                "name": "金额判断",
+                "x": 470,
+                "y": 120,
+                "branches": [
+                    {
+                        "branchKey": "branch_gt_50000",
+                        "name": "金额大于5万",
+                        "conditionGroup": {
+                            "logic": "AND",
+                            "items": [{"field": "amount", "operator": "GT", "value": 50000}],
+                        },
+                        "targetNodeKey": "approve_general_manager",
+                    },
+                    {
+                        "branchKey": "branch_default",
+                        "name": "默认分支",
+                        "isDefault": True,
+                        "targetNodeKey": "cc_finance",
+                    },
+                ],
+            },
+            {
+                "key": "approve_general_manager",
+                "type": "approval",
+                "name": "总经理审批",
+                "x": 700,
+                "y": 40,
+                "approvalMode": "ANY_ONE",
+                "assigneeRule": {"type": "ROLE", "roleCodes": ["SUPER_ADMIN"]},
+                "actions": {"allowTransfer": True, "allowReject": True},
+            },
+            {
+                "key": "cc_finance",
+                "type": "cc",
+                "name": "抄送管理员",
+                "x": 700,
+                "y": 220,
+                "ccRule": {"type": "ROLE", "roleCodes": ["SUPER_ADMIN"]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束", "x": 910, "y": 120},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_manager"},
+            {"source": "approve_manager", "target": "condition_amount"},
+            {"source": "approve_general_manager", "target": "cc_finance"},
+            {"source": "cc_finance", "target": "end_1"},
+        ],
+        "variables": [
+            {"field": "amount", "label": "合同金额", "type": "number", "required": True},
+            {"field": "contractType", "label": "合同类型", "type": "string", "required": True},
+            {
+                "field": "applicantDepartmentId",
+                "label": "提交部门ID",
+                "type": "number",
+                "required": False,
+            },
+        ],
+        "settings": {
+            "allowCancelByApplicant": True,
+            "rejectToApplicantOnly": True,
+        },
+    }
+    is_first_bootstrap = not existing_versions
+    if version is None:
+        version = ApprovalDefinitionVersion(
+            definition_id=definition.id,
+            version_no=1,
+            status="PUBLISHED" if is_first_bootstrap else "DISABLED",
+            dsl_json=dsl_json,
+            variables_schema=dsl_json["variables"],
+            published_at="2026-04-22T00:00:00+00:00" if is_first_bootstrap else None,
+            published_by=1 if is_first_bootstrap else None,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(version)
+        db.flush()
+    elif is_first_bootstrap:
+        version.status = "PUBLISHED"
+        version.dsl_json = dsl_json
+        version.variables_schema = dsl_json["variables"]
+        version.updated_by = 1
+        db.add(version)
+
+    if is_first_bootstrap:
+        definition.current_version_id = version.id
+        definition.status = "ACTIVE"
+        definition.updated_by = 1
+        db.add(definition)
+
+    trigger = (
+        db.query(ApprovalTrigger)
+        .filter(
+            ApprovalTrigger.definition_id == definition.id,
+            ApprovalTrigger.trigger_type == "ON_CREATE",
+            ApprovalTrigger.is_deleted.is_(False),
+        )
+        .order_by(ApprovalTrigger.id.asc())
+        .first()
+    )
+    default_condition = {
+        "logic": "AND",
+        "items": [
+            {"field": "amount", "operator": "GT", "value": 0},
+        ],
+    }
+    if trigger is None:
+        trigger = ApprovalTrigger(
+            definition_id=definition.id,
+            trigger_type="ON_CREATE",
+            condition_group=default_condition,
+            enabled=True,
+            sort=1,
+            remark="默认创建后自动提交合同审批",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(trigger)
+    else:
+        trigger.condition_group = default_condition
+        trigger.enabled = True
+        trigger.sort = 1
+        trigger.updated_by = 1
+        db.add(trigger)

@@ -1,0 +1,122 @@
+import { useEffect, useState } from "react";
+import { Button, Input, Modal, Table, message, type TableColumnsType } from "antd";
+import {
+  notifyApprovalTodoBadgeRefresh,
+  approveApprovalTask,
+  fetchApprovalTodoTasks,
+  rejectApprovalTask,
+  type ApprovalTaskItem,
+} from "@/api/approval";
+import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import PageHeader from "@/components/PageHeader";
+import { formatDateTime } from "@/utils/date";
+
+/**
+ * Render my approval todo page.
+ */
+function ApprovalTodoPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [loading, setLoading] = useState(false);
+  const [items, setItems] = useState<ApprovalTaskItem[]>([]);
+
+  async function loadData() {
+    setLoading(true);
+    try {
+      setItems(await fetchApprovalTodoTasks());
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载待办失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const columns: TableColumnsType<ApprovalTaskItem> = [
+    { title: "审批标题", dataIndex: ["instance", "title"], width: 260, render: (_, record) => record.instance?.title || "-" },
+    { title: "节点", dataIndex: "nodeName", width: 180 },
+    { title: "业务类型", dataIndex: ["instance", "bizTypeLabel"], width: 140, render: (_, record) => record.instance?.bizTypeLabel || record.instance?.bizType || "-" },
+    { title: "业务编号", dataIndex: ["instance", "bizCode"], width: 160, render: (_, record) => record.instance?.bizCode || "-" },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => <ApprovalStatusTag status={value} />,
+    },
+    { title: "创建时间", dataIndex: "createdAt", width: 220, render: (value?: string) => formatDateTime(value) },
+    {
+      title: "操作",
+      key: "actions",
+      width: 220,
+      render: (_, record) => (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            type="primary"
+            onClick={() => {
+              void (async () => {
+                await approveApprovalTask(record.id, "系统内快速审批通过");
+                messageApi.success("审批已通过");
+                notifyApprovalTodoBadgeRefresh();
+                await loadData();
+              })().catch((error: unknown) => {
+                messageApi.error(error instanceof Error ? error.message : "审批失败");
+              });
+            }}
+          >
+            通过
+          </Button>
+          <Button
+            size="small"
+            danger
+            onClick={() => {
+              let comment = "";
+              Modal.confirm({
+                title: "驳回审批",
+                content: (
+                  <Input.TextArea
+                    rows={4}
+                    placeholder="请输入驳回原因"
+                    onChange={(event) => {
+                      comment = event.target.value;
+                    }}
+                  />
+                ),
+                onOk: async () => {
+                  await rejectApprovalTask(record.id, comment);
+                  messageApi.success("审批已驳回");
+                  notifyApprovalTodoBadgeRefresh();
+                  await loadData();
+                },
+              });
+            }}
+          >
+            驳回
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader title="我的待办" />
+      <div className="prototype-table-card">
+        <Table<ApprovalTaskItem>
+          rowKey="id"
+          className="prototype-ant-table"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={false}
+          scroll={{ x: 1160 }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default ApprovalTodoPage;

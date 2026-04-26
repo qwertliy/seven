@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import hash_password
+from app.services.approval_definition import seed_builtin_approval_definitions
 from app.models.auth import (
     SystemConfig,
     UnifiedCompany,
@@ -123,6 +124,52 @@ def seed_initial_data(db: Session) -> None:
             "crm:b-enterprise",
             21,
         ),
+        ("approval:center",     "审批中心",   "MENU",   None,                  None,          None,              35),
+        (
+            "approval:definition",
+            "审批定义",
+            "MENU",
+            "/approval/definitions",
+            "ApprovalDefinitions",
+            "approval:center",
+            36,
+        ),
+        (
+            "approval:instance",
+            "审批实例",
+            "MENU",
+            "/approval/instances",
+            "ApprovalInstances",
+            "approval:center",
+            37,
+        ),
+        (
+            "approval:todo",
+            "我的待办",
+            "MENU",
+            "/approval/todo",
+            "ApprovalTodo",
+            "approval:center",
+            38,
+        ),
+        (
+            "approval:done",
+            "我的已办",
+            "MENU",
+            "/approval/done",
+            "ApprovalDone",
+            "approval:center",
+            39,
+        ),
+        (
+            "approval:cc",
+            "抄送我的",
+            "MENU",
+            "/approval/cc",
+            "ApprovalCc",
+            "approval:center",
+            40,
+        ),
         ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       None,              20),
         ("auth:department",    "组织管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
         ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       None,              22),
@@ -152,6 +199,7 @@ def seed_initial_data(db: Session) -> None:
         ("auth:user:delete",          "删除用户", "BUTTON", None, None, "auth:user", 3),
         ("auth:user:export",          "导出用户", "BUTTON", None, None, "auth:user", 4),
         ("auth:user:reset-password",  "重置密码", "BUTTON", None, None, "auth:user", 5),
+        ("auth:user:sync-feishu",     "同步飞书用户", "BUTTON", None, None, "auth:user", 6),
         # ── auth:department button children ───────────────────────────
         ("auth:department:create", "新增部门", "BUTTON", None, None, "auth:department", 1),
         ("auth:department:update", "编辑部门", "BUTTON", None, None, "auth:department", 2),
@@ -209,7 +257,17 @@ def seed_initial_data(db: Session) -> None:
         ("crm:contract:update", "编辑合同", "BUTTON", None, None, "crm:contract", 2),
         ("crm:contract:review", "审批合同", "BUTTON", None, None, "crm:contract", 3),
         ("crm:contract:download", "下载合同", "BUTTON", None, None, "crm:contract", 4),
+        ("crm:contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:contract", 5),
+        ("crm:contract:withdraw-approval", "撤回审批", "BUTTON", None, None, "crm:contract", 6),
         ("crm:follow:create", "新增跟进", "BUTTON", None, None, "crm:b-enterprise", 10),
+        ("approval:definition:create", "新增审批定义", "BUTTON", None, None, "approval:definition", 1),
+        ("approval:definition:update", "编辑审批定义", "BUTTON", None, None, "approval:definition", 2),
+        ("approval:definition:publish", "发布审批定义", "BUTTON", None, None, "approval:definition", 3),
+        ("approval:task", "查看审批任务", "BUTTON", None, None, "approval:instance", 1),
+        ("approval:task:approve", "审批通过", "BUTTON", None, None, "approval:instance", 2),
+        ("approval:task:reject", "审批驳回", "BUTTON", None, None, "approval:instance", 3),
+        ("approval:task:transfer", "审批转交", "BUTTON", None, None, "approval:instance", 4),
+        ("approval:instance:cancel", "撤回审批实例", "BUTTON", None, None, "approval:instance", 5),
         # ── certificate button children ───────────────────────────────
         ("certificate:create", "新增证书", "BUTTON", None, None, "certificate:menu", 1),
         ("certificate:update", "编辑证书", "BUTTON", None, None, "certificate:menu", 2),
@@ -389,4 +447,5 @@ def seed_initial_data(db: Session) -> None:
             )
         )
 
+    seed_builtin_approval_definitions(db)
     db.commit()

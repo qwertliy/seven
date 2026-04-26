@@ -1,3 +1,14 @@
+from app.models.approval import (
+    ApprovalActionLog,
+    ApprovalCcRecord,
+    ApprovalDefinition,
+    ApprovalDefinitionVersion,
+    ApprovalInstance,
+    ApprovalSyncLog,
+    ApprovalTask,
+    ApprovalTrigger,
+    UserFeishuBinding,
+)
 from app.models.auth import (
     DataPermissionRule,
     SystemConfig,
@@ -29,6 +40,14 @@ from app.models.business import (
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 
 __all__ = [
+    "ApprovalActionLog",
+    "ApprovalCcRecord",
+    "ApprovalDefinition",
+    "ApprovalDefinitionVersion",
+    "ApprovalInstance",
+    "ApprovalSyncLog",
+    "ApprovalTask",
+    "ApprovalTrigger",
     "Certificate",
     "BiddingLibrary",
     "Contract",
@@ -54,6 +73,7 @@ __all__ = [
     "UnifiedRolePermission",
     "UnifiedUser",
     "UnifiedUserRole",
+    "UserFeishuBinding",
     "WorkDirection",
     "WorkLevel",
     "WorkType",

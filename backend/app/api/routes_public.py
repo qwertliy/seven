@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+from html import escape
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import HTMLResponse, ORJSONResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency
+from app.core.request_context import get_request_id
+from app.core.response import error_payload, success_response
+from app.core.exceptions import AppError
+from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
+from app.services.feishu_approval import find_local_user_by_feishu_identity
+from app.services.feishu_approval_view import (
+    create_feishu_task_action_token,
+    decode_feishu_detail_token,
+    decode_feishu_task_action_token,
+    render_feishu_detail_html,
+)
+
+router = APIRouter(prefix="/api/public", tags=["Public"])
+
+
+class FeishuPublicApprovalActionRequest(BaseModel):
+    """Validate one public Feishu approval action request."""
+
+    token: str
+    action: str
+    comment: str | None = None
+
+
+def _render_error_html(message: str, status_code: int) -> HTMLResponse:
+    """Render one simple public-facing error page."""
+    safe_message = escape(message or "页面暂时无法打开")
+    html = f"""<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>审批详情</title>
+    <style>
+      body {{
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(180deg, #eff6ff, #f8fafc);
+        font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+        color: #0f172a;
+      }}
+      .panel {{
+        width: min(92vw, 420px);
+        padding: 28px 24px;
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.96);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+      }}
+      .title {{
+        margin: 0 0 10px;
+        font-size: 22px;
+        font-weight: 700;
+      }}
+      .desc {{
+        margin: 0;
+        color: #64748b;
+        line-height: 1.7;
+      }}
+    </style>
+  </head>
+  <body>
+    <section class="panel">
+      <h1 class="title">审批详情不可用</h1>
+      <p class="desc">{safe_message}</p>
+    </section>
+  </body>
+</html>"""
+    return HTMLResponse(content=html, status_code=status_code)
+
+
+@router.get("/approval/feishu/detail")
+def get_feishu_approval_detail_page(
+    token: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+):
+    """Render one public mobile approval detail page for Feishu webview."""
+    try:
+        if not token:
+            return _render_error_html("请从飞书审批待办或消息卡片中打开当前单据。", 400)
+        token_payload = decode_feishu_detail_token(token)
+        instance_id = token_payload["instanceId"]
+        feishu_user_id = token_payload.get("feishuUserId")
+        detail = get_approval_instance_detail(db, instance_id)
+        current_action = None
+        if feishu_user_id:
+            operator = find_local_user_by_feishu_identity(db, feishu_user_id)
+            if operator is not None:
+                tasks = detail.get("tasks") if isinstance(detail.get("tasks"), list) else []
+                pending_task = next(
+                    (
+                        task
+                        for task in tasks
+                        if task.get("status") == "PENDING" and task.get("assigneeId") == operator.id
+                    ),
+                    None,
+                )
+                if pending_task and pending_task.get("id"):
+                    current_action = {
+                        "taskId": pending_task["id"],
+                        "nodeName": pending_task.get("nodeName"),
+                        "actionToken": create_feishu_task_action_token(
+                            instance_id=instance_id,
+                            task_id=int(pending_task["id"]),
+                            feishu_user_id=feishu_user_id,
+                        ),
+                    }
+        detail["currentAction"] = current_action
+        return HTMLResponse(content=render_feishu_detail_html(detail), status_code=200)
+    except AppError as exc:
+        return _render_error_html(exc.message, exc.status_code)
+
+
+@router.post("/approval/feishu/action")
+def submit_feishu_public_approval_action(
+    payload: FeishuPublicApprovalActionRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Handle one approve/reject action from the Feishu public detail page."""
+    try:
+        token_payload = decode_feishu_task_action_token(payload.token)
+        operator = find_local_user_by_feishu_identity(db, token_payload["feishuUserId"])
+        if operator is None:
+            raise AppError("FEISHU-APPROVAL-012", "当前飞书账号未绑定系统用户，无法审批", 403)
+        action = (payload.action or "").strip().upper()
+        comment = (payload.comment or "").strip() or None
+        if action == "APPROVE":
+            task = approve_task(db, task_id=token_payload["taskId"], comment=comment, operator=operator)
+        elif action == "REJECT":
+            task = reject_task(db, task_id=token_payload["taskId"], comment=comment, operator=operator)
+        else:
+            raise AppError("FEISHU-APPROVAL-013", "不支持的审批操作", 400)
+        return success_response(
+            {
+                "taskId": task.id,
+                "status": task.status,
+                "actedAt": task.acted_at,
+            },
+            get_request_id(),
+        )
+    except AppError as exc:
+        return ORJSONResponse(
+            status_code=exc.status_code,
+            content=error_payload(exc.code, exc.message, get_request_id(), exc.details),
+        )

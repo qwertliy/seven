@@ -19,6 +19,7 @@ from app.models.business import (
     OpportunityProjectRelation,
     Project,
 )
+from app.models.approval import ApprovalInstance
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
     BiddingLibraryUpdateRequest,
@@ -41,6 +42,7 @@ from app.schemas.crm import (
     ProjectUpdateRequest,
 )
 from app.services.data_scope import resolve_data_scope
+from app.services.approval_engine import trigger_contract_auto_submit
 
 
 OPPORTUNITY_STAGE_OPTIONS = [
@@ -684,6 +686,7 @@ def serialize_contract(
     enterprise_name: str | None = None,
     project_name: str | None = None,
     owner_name: str | None = None,
+    approval_summary: dict | None = None,
 ) -> dict:
     """Serialize contract records for API responses."""
     return {
@@ -708,10 +711,69 @@ def serialize_contract(
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "attachments": _normalize_list(item.attachments),
+        "approvalSummary": approval_summary,
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
+
+
+def _get_contract_latest_approval_summary(db: Session, contract_ids: list[int]) -> dict[int, dict]:
+    """Build latest approval summaries for contract list rows."""
+    if not contract_ids:
+        return {}
+    instance_rows = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == "crm_contract",
+            ApprovalInstance.biz_id.in_(contract_ids),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.biz_id.asc(), ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+    summary_map: dict[int, dict] = {}
+    for instance in instance_rows:
+        if instance.biz_id in summary_map:
+            continue
+        summary_map[instance.biz_id] = {
+            "hasApproval": True,
+            "instance": {
+                "id": instance.id,
+                "instanceNo": instance.instance_no,
+                "status": instance.status,
+                "currentNodeName": instance.current_node_name,
+            },
+            "canSubmit": instance.status in {"REJECTED", "CANCELED"},
+            "canEdit": instance.status != "RUNNING",
+            "historyCount": 0,
+        }
+    for contract_id in contract_ids:
+        summary_map.setdefault(
+            contract_id,
+            {
+                "hasApproval": False,
+                "instance": None,
+                "canSubmit": True,
+                "canEdit": True,
+                "historyCount": 0,
+            },
+        )
+    count_rows = (
+        db.query(ApprovalInstance.biz_id)
+        .filter(
+            ApprovalInstance.biz_type == "crm_contract",
+            ApprovalInstance.biz_id.in_(contract_ids),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .all()
+    )
+    history_count_map: dict[int, int] = {}
+    for (biz_id,) in count_rows:
+        history_count_map[biz_id] = history_count_map.get(biz_id, 0) + 1
+    for contract_id, summary in summary_map.items():
+        summary["historyCount"] = history_count_map.get(contract_id, 0)
+    return summary_map
 
 
 def serialize_bidding_library(
@@ -931,12 +993,14 @@ def list_contracts(
         .all()
     }
     owner_map = _get_user_profile_map(db, {item.owner_id for item in rows if item.owner_id})
+    approval_summary_map = _get_contract_latest_approval_summary(db, [item.id for item in rows])
     items = [
         serialize_contract(
             row,
             enterprise_map.get(row.enterprise_id),
             project_map.get(row.project_id),
             owner_map.get(row.owner_id, {}).get("name"),
+            approval_summary_map.get(row.id),
         )
         for row in rows
     ]
@@ -2202,6 +2266,7 @@ def create_contract(
     db.add(item)
     db.flush()
     db.commit()
+    trigger_contract_auto_submit(db, contract_id=item.id, operator=current_user)
     db.refresh(item)
     return item
 
@@ -2214,6 +2279,18 @@ def update_contract(
 ) -> Contract:
     """Update one contract record."""
     item = _get_contract_or_404(db, contract_id)
+    latest_instance = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == "crm_contract",
+            ApprovalInstance.biz_id == item.id,
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .first()
+    )
+    if latest_instance is not None and latest_instance.status == "RUNNING":
+        raise AppError("CRM-CONTRACT-APPROVAL-001", "合同审批中不可编辑", 409)
     _assert_record_access(
         db=db,
         current_user=current_user,

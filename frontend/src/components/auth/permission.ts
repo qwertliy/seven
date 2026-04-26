@@ -78,6 +78,26 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "auth:permission");
   }
 
+  if (normalizedPath.startsWith("/approval/definitions")) {
+    return hasPermission(user, "approval:definition");
+  }
+
+  if (normalizedPath.startsWith("/approval/instances")) {
+    return hasPermission(user, "approval:instance");
+  }
+
+  if (normalizedPath.startsWith("/approval/todo")) {
+    return hasPermission(user, "approval:todo");
+  }
+
+  if (normalizedPath.startsWith("/approval/done")) {
+    return hasPermission(user, "approval:done");
+  }
+
+  if (normalizedPath.startsWith("/approval/cc")) {
+    return hasPermission(user, "approval:cc");
+  }
+
   if (normalizedPath.startsWith("/education/certificates")) {
     return hasPermission(user, "certificate:menu");
   }

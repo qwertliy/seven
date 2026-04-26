@@ -77,6 +77,16 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
+    title: "审批中心",
+    items: [
+      { label: "审批定义", icon: "bi-diagram-3", path: "/approval/definitions" },
+      { label: "审批实例", icon: "bi-list-check", path: "/approval/instances" },
+      { label: "我的待办", icon: "bi-hourglass-split", path: "/approval/todo" },
+      { label: "我的已办", icon: "bi-check2-square", path: "/approval/done" },
+      { label: "抄送我的", icon: "bi-envelope-paper", path: "/approval/cc" },
+    ],
+  },
+  {
     title: "课程管理",
     items: [
       {

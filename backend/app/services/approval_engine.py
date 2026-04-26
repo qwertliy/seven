@@ -1,0 +1,2458 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import AppError
+from app.models.approval import (
+    ApprovalActionLog,
+    ApprovalCcRecord,
+    ApprovalDefinition,
+    ApprovalDefinitionVersion,
+    ApprovalInstance,
+    ApprovalSyncLog,
+    ApprovalTask,
+    ApprovalTrigger,
+)
+from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.business import Contract, EnterpriseCustomer, Project
+from app.services.feishu_approval import (
+    find_feishu_user_id,
+    find_local_user_by_feishu_identity,
+    is_feishu_approval_enabled,
+    sync_feishu_approval_definition,
+    sync_feishu_approval_instance,
+    sync_feishu_approval_task_action,
+    update_feishu_approval_instance_status,
+)
+
+
+APPROVAL_DEFINITION_STATUSES = {"DRAFT", "ACTIVE", "INACTIVE"}
+APPROVAL_VERSION_STATUSES = {"DRAFT", "PUBLISHED", "DISABLED"}
+APPROVAL_INSTANCE_STATUSES = {"RUNNING", "APPROVED", "REJECTED", "CANCELED", "TERMINATED", "SYNC_FAILED"}
+APPROVAL_TASK_STATUSES = {"PENDING", "APPROVED", "REJECTED", "TRANSFERRED", "CANCELED", "SKIPPED"}
+APPROVAL_TRIGGER_TYPES = {"MANUAL", "ON_CREATE", "ON_UPDATE", "ON_STATUS_CHANGE", "ON_ACTION"}
+APPROVAL_ACTIONS = {
+    "SUBMIT",
+    "AUTO_SUBMIT",
+    "APPROVE",
+    "REJECT",
+    "TRANSFER",
+    "CANCEL",
+    "SYNC_FEISHU",
+    "SYNC_FEISHU_FAILED",
+}
+
+APPROVAL_BIZ_TYPE_LABELS = {
+    "crm_contract": "合同审批",
+    "finance_expense": "费用审批",
+}
+
+
+def _now_iso() -> str:
+    """Return the current UTC timestamp string."""
+    return datetime.now(UTC).isoformat()
+
+
+def _normalize_text(value: str | None) -> str | None:
+    """Trim text and convert blanks into None."""
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _get_approval_biz_type_label(biz_type: str | None) -> str:
+    """Return one human-readable label for approval business type."""
+    normalized = str(biz_type or "").strip()
+    return APPROVAL_BIZ_TYPE_LABELS.get(normalized, normalized or "-")
+
+
+def _validate_condition_item(item: dict[str, Any], path: str) -> None:
+    """Validate one condition item."""
+    field = item.get("field")
+    operator = item.get("operator")
+    if not field or not isinstance(field, str):
+        raise AppError("APPROVAL-DSL-ITEM-001", f"{path} 缺少合法 field", 400)
+    if operator not in {
+        "EQ",
+        "NE",
+        "GT",
+        "GTE",
+        "LT",
+        "LTE",
+        "IN",
+        "NOT_IN",
+        "CONTAINS",
+        "NOT_CONTAINS",
+        "IS_TRUE",
+        "IS_FALSE",
+    }:
+        raise AppError("APPROVAL-DSL-ITEM-002", f"{path} operator 不合法", 400)
+
+
+def _validate_condition_group(group: dict[str, Any], path: str) -> None:
+    """Validate one condition group recursively."""
+    logic = group.get("logic")
+    items = group.get("items", [])
+    if logic not in {"AND", "OR"}:
+        raise AppError("APPROVAL-DSL-COND-001", f"{path} logic 不合法", 400)
+    if not isinstance(items, list) or not items:
+        raise AppError("APPROVAL-DSL-COND-002", f"{path} items 不可为空", 400)
+    for index, item in enumerate(items):
+        item_path = f"{path}.items[{index}]"
+        if "logic" in item:
+            _validate_condition_group(item, item_path)
+            continue
+        _validate_condition_item(item, item_path)
+
+
+def validate_approval_dsl(dsl_json: dict[str, Any]) -> None:
+    """Validate one approval DSL payload before saving or publishing."""
+    if not isinstance(dsl_json, dict):
+        raise AppError("APPROVAL-DSL-001", "流程 DSL 必须为对象", 400)
+    nodes = dsl_json.get("nodes", [])
+    edges = dsl_json.get("edges", [])
+    if not isinstance(nodes, list) or not nodes:
+        raise AppError("APPROVAL-DSL-002", "流程节点不可为空", 400)
+    if not isinstance(edges, list):
+        raise AppError("APPROVAL-DSL-003", "流程连线格式不正确", 400)
+
+    node_keys: set[str] = set()
+    start_count = 0
+    end_count = 0
+    for index, node in enumerate(nodes):
+        node_type = node.get("type")
+        node_key = node.get("key")
+        if not node_key or not isinstance(node_key, str):
+            raise AppError("APPROVAL-DSL-004", f"nodes[{index}] 缺少 key", 400)
+        if node_key in node_keys:
+            raise AppError("APPROVAL-DSL-005", f"节点 key 重复: {node_key}", 400)
+        node_keys.add(node_key)
+        if node_type not in {"start", "approval", "condition", "parallel", "cc", "end"}:
+            raise AppError("APPROVAL-DSL-006", f"节点类型不支持: {node_type}", 400)
+        if node_type == "start":
+            start_count += 1
+        if node_type == "end":
+            end_count += 1
+        if node_type == "approval":
+            assignee_rule = node.get("assigneeRule")
+            if not isinstance(assignee_rule, dict) or assignee_rule.get("type") is None:
+                raise AppError("APPROVAL-DSL-007", f"审批节点 {node_key} 缺少审批人规则", 400)
+        if node_type == "condition":
+            branches = node.get("branches", [])
+            if not isinstance(branches, list) or not branches:
+                raise AppError("APPROVAL-DSL-008", f"条件节点 {node_key} 缺少分支", 400)
+            has_default = False
+            for branch_index, branch in enumerate(branches):
+                target_node_key = branch.get("targetNodeKey")
+                if not target_node_key or not isinstance(target_node_key, str):
+                    raise AppError(
+                        "APPROVAL-DSL-009",
+                        f"条件节点 {node_key} 分支 {branch_index} 缺少目标节点",
+                        400,
+                    )
+                if branch.get("isDefault"):
+                    has_default = True
+                elif isinstance(branch.get("conditionGroup"), dict):
+                    _validate_condition_group(
+                        branch["conditionGroup"],
+                        f"nodes[{index}].branches[{branch_index}].conditionGroup",
+                    )
+            if not has_default:
+                raise AppError("APPROVAL-DSL-010", f"条件节点 {node_key} 必须存在默认分支", 400)
+
+    if start_count != 1:
+        raise AppError("APPROVAL-DSL-011", "流程必须且只能有一个开始节点", 400)
+    if end_count < 1:
+        raise AppError("APPROVAL-DSL-012", "流程至少需要一个结束节点", 400)
+
+    for index, edge in enumerate(edges):
+        source = edge.get("source")
+        target = edge.get("target")
+        if source not in node_keys or target not in node_keys:
+            raise AppError("APPROVAL-DSL-013", f"edges[{index}] 存在无效节点引用", 400)
+
+
+def _evaluate_condition_item(item: dict[str, Any], variables: dict[str, Any]) -> bool:
+    """Evaluate one condition item against runtime variables."""
+    field = item.get("field")
+    operator = item.get("operator")
+    current = variables.get(field)
+    expected = item.get("value")
+    if operator == "EQ":
+        return current == expected
+    if operator == "NE":
+        return current != expected
+    if operator == "GT":
+        return current is not None and current > expected
+    if operator == "GTE":
+        return current is not None and current >= expected
+    if operator == "LT":
+        return current is not None and current < expected
+    if operator == "LTE":
+        return current is not None and current <= expected
+    if operator == "IN":
+        return current in (expected or [])
+    if operator == "NOT_IN":
+        return current not in (expected or [])
+    if operator == "CONTAINS":
+        if isinstance(current, list):
+            return expected in current
+        if isinstance(current, str):
+            return str(expected) in current
+        return False
+    if operator == "NOT_CONTAINS":
+        if isinstance(current, list):
+            return expected not in current
+        if isinstance(current, str):
+            return str(expected) not in current
+        return True
+    if operator == "IS_TRUE":
+        return bool(current) is True
+    if operator == "IS_FALSE":
+        return bool(current) is False
+    return False
+
+
+def _evaluate_condition_group(group: dict[str, Any], variables: dict[str, Any]) -> bool:
+    """Evaluate nested condition groups."""
+    logic = group.get("logic", "AND")
+    results: list[bool] = []
+    for item in group.get("items", []):
+        if "logic" in item:
+            results.append(_evaluate_condition_group(item, variables))
+            continue
+        results.append(_evaluate_condition_item(item, variables))
+    if logic == "OR":
+        return any(results)
+    return all(results)
+
+
+def _generate_instance_no(db: Session) -> str:
+    """Generate one readable approval instance number."""
+    prefix = datetime.now(UTC).strftime("AP%Y%m%d")
+    count = db.query(ApprovalInstance.id).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).count()
+    return f"{prefix}{count + 1:04d}"
+
+
+def _get_latest_biz_approval_instance(
+    db: Session,
+    *,
+    biz_type: str,
+    biz_id: int,
+) -> ApprovalInstance | None:
+    """Return the latest approval instance for one business record."""
+    return (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == biz_type,
+            ApprovalInstance.biz_id == biz_id,
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .first()
+    )
+
+
+def _node_map(dsl_json: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Index nodes by key."""
+    return {node["key"]: node for node in dsl_json.get("nodes", [])}
+
+
+def _edge_targets(dsl_json: dict[str, Any], source_key: str) -> list[str]:
+    """Return next node keys by source key."""
+    return [edge["target"] for edge in dsl_json.get("edges", []) if edge.get("source") == source_key]
+
+
+def _get_start_node(dsl_json: dict[str, Any]) -> dict[str, Any]:
+    """Return the unique start node."""
+    for node in dsl_json.get("nodes", []):
+        if node.get("type") == "start":
+            return node
+    raise AppError("APPROVAL-DSL-014", "未找到开始节点", 400)
+
+
+def _resolve_role_user_ids(db: Session, role_codes: list[str]) -> list[int]:
+    """Resolve active users by role codes."""
+    if not role_codes:
+        return []
+    role_ids = [
+        row[0]
+        for row in db.query(UnifiedRole.id)
+        .filter(
+            UnifiedRole.code.in_(role_codes),
+            UnifiedRole.is_deleted.is_(False),
+            UnifiedRole.status == "ACTIVE",
+        )
+        .all()
+    ]
+    if not role_ids:
+        return []
+    rows = (
+        db.query(UnifiedUserRole.user_id)
+        .join(UnifiedUser, UnifiedUser.id == UnifiedUserRole.user_id)
+        .filter(
+            UnifiedUserRole.role_id.in_(role_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    )
+    return sorted({row[0] for row in rows})
+
+
+def _find_direct_manager_user_id(db: Session, applicant: UnifiedUser) -> int | None:
+    """Resolve a practical direct-manager fallback using department leader."""
+    if applicant.department_id is None:
+        return None
+    department = (
+        db.query(UnifiedDepartment)
+        .filter(
+            UnifiedDepartment.id == applicant.department_id,
+            UnifiedDepartment.is_deleted.is_(False),
+            UnifiedDepartment.status == "ACTIVE",
+        )
+        .first()
+    )
+    if department is None:
+        return None
+    return department.leader_user_id
+
+
+def _resolve_assignee_user_ids(
+    db: Session,
+    assignee_rule: dict[str, Any],
+    applicant: UnifiedUser,
+) -> list[int]:
+    """Resolve concrete user ids from one assignee rule."""
+    rule_type = assignee_rule.get("type")
+    if rule_type == "USER":
+        user_ids = assignee_rule.get("userIds", [])
+        return [user_id for user_id in user_ids if isinstance(user_id, int)]
+    if rule_type == "ROLE":
+        return _resolve_role_user_ids(db, assignee_rule.get("roleCodes", []))
+    if rule_type == "DIRECT_MANAGER":
+        manager_user_id = _find_direct_manager_user_id(db, applicant)
+        return [manager_user_id] if manager_user_id is not None else []
+    if rule_type == "DEPT_LEADER":
+        manager_user_id = _find_direct_manager_user_id(db, applicant)
+        return [manager_user_id] if manager_user_id is not None else []
+    return []
+
+
+def _create_action_log(
+    db: Session,
+    instance_id: int,
+    action: str,
+    operator_id: int | None,
+    operator_name: str | None,
+    from_status: str | None,
+    to_status: str | None,
+    comment: str | None = None,
+    task_id: int | None = None,
+    extra_json: dict[str, Any] | None = None,
+) -> ApprovalActionLog:
+    """Append one action log row."""
+    if action not in APPROVAL_ACTIONS:
+        raise AppError("APPROVAL-ACTION-001", "审批动作不合法", 400)
+    item = ApprovalActionLog(
+        instance_id=instance_id,
+        task_id=task_id,
+        action=action,
+        operator_id=operator_id,
+        operator_name=operator_name,
+        from_status=from_status,
+        to_status=to_status,
+        comment=_normalize_text(comment),
+        extra_json=extra_json,
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _create_sync_log(
+    db: Session,
+    instance_id: int | None,
+    direction: str,
+    event_type: str,
+    request_payload: dict[str, Any] | None,
+    response_payload: dict[str, Any] | None,
+    status: str,
+    external_request_id: str | None = None,
+) -> ApprovalSyncLog:
+    """Persist one sync interaction log."""
+    item = ApprovalSyncLog(
+        instance_id=instance_id,
+        direction=direction,
+        event_type=event_type,
+        request_payload=request_payload,
+        response_payload=response_payload,
+        status=status,
+        external_request_id=external_request_id,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _build_feishu_definition_form_items(version: ApprovalDefinitionVersion) -> list[dict[str, Any]]:
+    """Build Feishu external approval form items from one published version."""
+    dsl_json = version.dsl_json or {}
+    variables_schema = version.variables_schema if isinstance(version.variables_schema, list) else []
+    form_items: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for field in variables_schema:
+        field_key = str(field.get("key") or field.get("id") or "").strip()
+        if not field_key or field_key in seen_ids:
+            continue
+        seen_ids.add(field_key)
+        label = str(field.get("label") or field.get("name") or field_key)
+        field_type = str(field.get("type") or "text").lower()
+        if field_type in {"number", "amount", "currency"}:
+            item_type = "number"
+        elif field_type in {"date", "datetime"}:
+            item_type = "date"
+        elif field_type in {"textarea", "richtext"}:
+            item_type = "textarea"
+        else:
+            item_type = "input"
+        form_items.append(
+            {
+                "id": field_key,
+                "name": label,
+                "type": item_type,
+                "required": bool(field.get("required")),
+            }
+        )
+
+    snapshot_defaults = [
+        ("contractNo", "合同编号"),
+        ("contractName", "合同名称"),
+        ("amount", "合同金额"),
+        ("contractType", "合同类型"),
+        ("applicantName", "提交人"),
+        ("remark", "备注"),
+    ]
+    for field_key, label in snapshot_defaults:
+        if field_key in seen_ids:
+            continue
+        form_items.append({"id": field_key, "name": label, "type": "input", "required": False})
+
+    if not form_items:
+        meta = dsl_json.get("meta") if isinstance(dsl_json, dict) else {}
+        definition_code = meta.get("definitionCode") if isinstance(meta, dict) else version.definition_id
+        form_items.append({"id": "title", "name": f"{definition_code} 审批内容", "type": "input", "required": False})
+    return form_items
+
+
+def _get_instance_pending_tasks(db: Session, instance_id: int) -> list[ApprovalTask]:
+    """Return current pending approval tasks for one instance."""
+    return (
+        db.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == instance_id,
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .order_by(ApprovalTask.sequence_no.asc(), ApprovalTask.id.asc())
+        .all()
+    )
+
+
+def _serialize_trigger(item: ApprovalTrigger) -> dict[str, Any]:
+    """Serialize one trigger entity."""
+    return {
+        "id": item.id,
+        "definitionId": item.definition_id,
+        "triggerType": item.trigger_type,
+        "triggerAction": item.trigger_action,
+        "triggerStatusFrom": item.trigger_status_from,
+        "triggerStatusTo": item.trigger_status_to,
+        "conditionGroup": item.condition_group,
+        "enabled": item.enabled,
+        "sort": item.sort,
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def serialize_approval_definition(item: ApprovalDefinition, current_version: ApprovalDefinitionVersion | None) -> dict[str, Any]:
+    """Serialize one approval definition."""
+    return {
+        "id": item.id,
+        "code": item.code,
+        "name": item.name,
+        "bizType": item.biz_type,
+        "bizTypeLabel": _get_approval_biz_type_label(item.biz_type),
+        "category": item.category,
+        "status": item.status,
+        "currentVersionId": item.current_version_id,
+        "currentVersionNo": current_version.version_no if current_version else None,
+        "feishuApprovalCode": item.feishu_approval_code,
+        "description": item.description,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def serialize_approval_definition_version(item: ApprovalDefinitionVersion) -> dict[str, Any]:
+    """Serialize one approval definition version."""
+    return {
+        "id": item.id,
+        "definitionId": item.definition_id,
+        "versionNo": item.version_no,
+        "status": item.status,
+        "dslJson": item.dsl_json,
+        "variablesSchema": item.variables_schema,
+        "publishedAt": item.published_at,
+        "publishedBy": item.published_by,
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None) -> dict[str, Any]:
+    """Serialize one approval task."""
+    return {
+        "id": item.id,
+        "instanceId": item.instance_id,
+        "nodeKey": item.node_key,
+        "nodeName": item.node_name,
+        "assigneeType": item.assignee_type,
+        "assigneeId": item.assignee_id,
+        "assigneeName": assignee_name,
+        "status": item.status,
+        "sequenceNo": item.sequence_no,
+        "transferFromUserId": item.transfer_from_user_id,
+        "actionComment": item.action_comment,
+        "actedAt": item.acted_at,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def serialize_approval_instance(
+    item: ApprovalInstance,
+    applicant_name: str | None = None,
+    todo_count: int | None = None,
+) -> dict[str, Any]:
+    """Serialize one approval instance."""
+    return {
+        "id": item.id,
+        "instanceNo": item.instance_no,
+        "definitionId": item.definition_id,
+        "versionId": item.version_id,
+        "bizType": item.biz_type,
+        "bizTypeLabel": _get_approval_biz_type_label(item.biz_type),
+        "bizId": item.biz_id,
+        "bizCode": item.biz_code,
+        "title": item.title,
+        "status": item.status,
+        "currentNodeKey": item.current_node_key,
+        "currentNodeName": item.current_node_name,
+        "applicantId": item.applicant_id,
+        "applicantName": applicant_name,
+        "submitSource": item.submit_source,
+        "snapshotJson": item.snapshot_json,
+        "variablesJson": item.variables_json,
+        "latestAction": item.latest_action,
+        "latestActionAt": item.latest_action_at,
+        "submittedAt": item.submitted_at,
+        "finishedAt": item.finished_at,
+        "feishuApprovalCode": item.feishu_approval_code,
+        "feishuInstanceCode": item.feishu_instance_code,
+        "feishuInstanceLink": item.feishu_instance_link,
+        "todoCount": todo_count,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _get_definition_or_404(db: Session, definition_id: int) -> ApprovalDefinition:
+    """Fetch one approval definition by id."""
+    item = (
+        db.query(ApprovalDefinition)
+        .filter(ApprovalDefinition.id == definition_id, ApprovalDefinition.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("APPROVAL-DEF-404", "审批定义不存在", 404)
+    return item
+
+
+def _get_version_or_404(db: Session, version_id: int) -> ApprovalDefinitionVersion:
+    """Fetch one approval version by id."""
+    item = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(ApprovalDefinitionVersion.id == version_id, ApprovalDefinitionVersion.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("APPROVAL-VERSION-404", "审批版本不存在", 404)
+    return item
+
+
+def _get_trigger_or_404(db: Session, trigger_id: int) -> ApprovalTrigger:
+    """Fetch one approval trigger by id."""
+    item = (
+        db.query(ApprovalTrigger)
+        .filter(ApprovalTrigger.id == trigger_id, ApprovalTrigger.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("APPROVAL-TRIGGER-404", "审批触发器不存在", 404)
+    return item
+
+
+def _get_instance_or_404(db: Session, instance_id: int) -> ApprovalInstance:
+    """Fetch one approval instance by id."""
+    item = (
+        db.query(ApprovalInstance)
+        .filter(ApprovalInstance.id == instance_id, ApprovalInstance.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("APPROVAL-INSTANCE-404", "审批实例不存在", 404)
+    return item
+
+
+def _get_task_or_404(db: Session, task_id: int) -> ApprovalTask:
+    """Fetch one approval task by id."""
+    item = (
+        db.query(ApprovalTask)
+        .filter(ApprovalTask.id == task_id, ApprovalTask.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("APPROVAL-TASK-404", "审批任务不存在", 404)
+    return item
+
+
+def create_approval_definition(
+    db: Session,
+    *,
+    code: str,
+    name: str,
+    biz_type: str,
+    category: str,
+    description: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinition:
+    """Create one approval definition."""
+    normalized_code = code.strip().upper()
+    existing = (
+        db.query(ApprovalDefinition)
+        .filter(ApprovalDefinition.code == normalized_code, ApprovalDefinition.is_deleted.is_(False))
+        .first()
+    )
+    if existing is not None:
+        raise AppError("APPROVAL-DEF-001", "审批定义编码已存在", 409)
+    item = ApprovalDefinition(
+        code=normalized_code,
+        name=name.strip(),
+        biz_type=biz_type.strip(),
+        category=category.strip(),
+        status="DRAFT",
+        description=_normalize_text(description),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(item)
+    db.flush()
+    initial_dsl = {
+        "meta": {
+            "definitionCode": normalized_code,
+            "version": 1,
+            "bizType": biz_type.strip(),
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始", "x": 120, "y": 140},
+            {"key": "end_1", "type": "end", "name": "结束", "x": 620, "y": 140},
+        ],
+        "edges": [],
+        "variables": [],
+        "settings": {
+            "allowCancelByApplicant": True,
+            "rejectToApplicantOnly": True,
+        },
+    }
+    version = ApprovalDefinitionVersion(
+        definition_id=item.id,
+        version_no=1,
+        status="DRAFT",
+        dsl_json=initial_dsl,
+        variables_schema=[],
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(version)
+    db.flush()
+    item.current_version_id = version.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_approval_definition(
+    db: Session,
+    definition_id: int,
+    *,
+    name: str,
+    category: str,
+    status: str,
+    description: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinition:
+    """Update one approval definition."""
+    if status not in APPROVAL_DEFINITION_STATUSES:
+        raise AppError("APPROVAL-DEF-002", "审批定义状态不合法", 400)
+    item = _get_definition_or_404(db, definition_id)
+    item.name = name.strip()
+    item.category = category.strip()
+    item.status = status
+    item.description = _normalize_text(description)
+    item.updated_by = operator.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def list_approval_definitions(
+    db: Session,
+    *,
+    keyword: str | None,
+    biz_type: str | None,
+    status: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """List approval definitions."""
+    query = db.query(ApprovalDefinition).filter(ApprovalDefinition.is_deleted.is_(False))
+    if keyword:
+        query = query.filter(
+            (ApprovalDefinition.code.ilike(f"%{keyword}%")) | (ApprovalDefinition.name.ilike(f"%{keyword}%"))
+        )
+    if biz_type:
+        query = query.filter(ApprovalDefinition.biz_type == biz_type)
+    if status:
+        query = query.filter(ApprovalDefinition.status == status)
+    total = query.count()
+    rows = (
+        query.order_by(ApprovalDefinition.created_at.desc(), ApprovalDefinition.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    current_version_ids = [row.current_version_id for row in rows if row.current_version_id]
+    version_map = {
+        row.id: row
+        for row in db.query(ApprovalDefinitionVersion)
+        .filter(ApprovalDefinitionVersion.id.in_(current_version_ids or [-1]))
+        .all()
+    }
+    return [serialize_approval_definition(item, version_map.get(item.current_version_id)) for item in rows], total
+
+
+def get_approval_definition_detail(db: Session, definition_id: int) -> dict[str, Any]:
+    """Return one approval definition detail."""
+    item = _get_definition_or_404(db, definition_id)
+    current_version = None
+    if item.current_version_id:
+        current_version = _get_version_or_404(db, item.current_version_id)
+    draft_version = get_or_create_definition_draft_version(db, definition_id, operator_id=item.updated_by)
+    triggers = (
+        db.query(ApprovalTrigger)
+        .filter(
+            ApprovalTrigger.definition_id == definition_id,
+            ApprovalTrigger.is_deleted.is_(False),
+        )
+        .order_by(ApprovalTrigger.sort.asc(), ApprovalTrigger.id.asc())
+        .all()
+    )
+    return {
+        "definition": serialize_approval_definition(item, current_version),
+        "currentVersion": serialize_approval_definition_version(current_version) if current_version else None,
+        "draftVersion": serialize_approval_definition_version(draft_version),
+        "triggers": [_serialize_trigger(trigger) for trigger in triggers],
+    }
+
+
+def list_approval_definition_versions(db: Session, definition_id: int) -> list[dict[str, Any]]:
+    """List one definition's versions."""
+    _get_definition_or_404(db, definition_id)
+    rows = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinitionVersion.version_no.desc(), ApprovalDefinitionVersion.id.desc())
+        .all()
+    )
+    return [serialize_approval_definition_version(item) for item in rows]
+
+
+def create_approval_definition_version(
+    db: Session,
+    definition_id: int,
+    *,
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinitionVersion:
+    """Create one new draft version from the current version."""
+    definition = _get_definition_or_404(db, definition_id)
+    last_version = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinitionVersion.version_no.desc())
+        .first()
+    )
+    next_version_no = (last_version.version_no if last_version else 0) + 1
+    dsl_json = last_version.dsl_json if last_version else {
+        "meta": {"definitionCode": definition.code, "version": next_version_no, "bizType": definition.biz_type},
+        "nodes": [{"key": "start_1", "type": "start", "name": "开始"}, {"key": "end_1", "type": "end", "name": "结束"}],
+        "edges": [],
+        "variables": [],
+        "settings": {"allowCancelByApplicant": True, "rejectToApplicantOnly": True},
+    }
+    version = ApprovalDefinitionVersion(
+        definition_id=definition_id,
+        version_no=next_version_no,
+        status="DRAFT",
+        dsl_json=dsl_json,
+        variables_schema=last_version.variables_schema if last_version else [],
+        remark=_normalize_text(remark),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(version)
+    db.commit()
+    db.refresh(version)
+    return version
+
+
+def get_or_create_definition_draft_version(
+    db: Session,
+    definition_id: int,
+    *,
+    operator_id: int | None,
+) -> ApprovalDefinitionVersion:
+    """Get one editable draft version, or create it from the latest published/current version."""
+    draft = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+            ApprovalDefinitionVersion.status == "DRAFT",
+        )
+        .order_by(ApprovalDefinitionVersion.version_no.desc(), ApprovalDefinitionVersion.id.desc())
+        .first()
+    )
+    if draft is not None:
+        return draft
+
+    definition = _get_definition_or_404(db, definition_id)
+    last_version = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinitionVersion.version_no.desc(), ApprovalDefinitionVersion.id.desc())
+        .first()
+    )
+    next_version_no = (last_version.version_no if last_version else 0) + 1
+    source_version = None
+    if definition.current_version_id:
+        source_version = _get_version_or_404(db, definition.current_version_id)
+    elif last_version is not None:
+        source_version = last_version
+
+    dsl_json = source_version.dsl_json if source_version else {
+        "meta": {"definitionCode": definition.code, "version": next_version_no, "bizType": definition.biz_type},
+        "nodes": [{"key": "start_1", "type": "start", "name": "开始"}, {"key": "end_1", "type": "end", "name": "结束"}],
+        "edges": [],
+        "variables": [],
+        "settings": {"allowCancelByApplicant": True, "rejectToApplicantOnly": True},
+    }
+    version = ApprovalDefinitionVersion(
+        definition_id=definition_id,
+        version_no=next_version_no,
+        status="DRAFT",
+        dsl_json=dsl_json,
+        variables_schema=source_version.variables_schema if source_version else [],
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    db.add(version)
+    db.commit()
+    db.refresh(version)
+    return version
+
+
+def save_approval_definition_version(
+    db: Session,
+    version_id: int,
+    *,
+    dsl_json: dict[str, Any],
+    variables_schema: list[dict[str, Any]],
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinitionVersion:
+    """Save one draft approval version."""
+    validate_approval_dsl(dsl_json)
+    item = _get_version_or_404(db, version_id)
+    if item.status == "PUBLISHED":
+        raise AppError("APPROVAL-VERSION-001", "已发布版本不可直接修改", 400)
+    item.dsl_json = dsl_json
+    item.variables_schema = variables_schema
+    item.remark = _normalize_text(remark)
+    item.updated_by = operator.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def save_approval_definition_draft(
+    db: Session,
+    definition_id: int,
+    *,
+    dsl_json: dict[str, Any],
+    variables_schema: list[dict[str, Any]],
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinitionVersion:
+    """Save one definition's editable draft version."""
+    draft = get_or_create_definition_draft_version(db, definition_id, operator_id=operator.id)
+    return save_approval_definition_version(
+        db,
+        draft.id,
+        dsl_json=dsl_json,
+        variables_schema=variables_schema,
+        remark=remark,
+        operator=operator,
+    )
+
+
+def publish_approval_definition_version(
+    db: Session,
+    version_id: int,
+    *,
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinitionVersion:
+    """Publish one approval version and make it current."""
+    item = _get_version_or_404(db, version_id)
+    validate_approval_dsl(item.dsl_json)
+    definition = _get_definition_or_404(db, item.definition_id)
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            None,
+            direction="OUTBOUND",
+            event_type="FEISHU_APPROVAL_DEFINITION_SYNC",
+            request_payload={
+                "definitionId": definition.id,
+                "versionId": item.id,
+                "definitionCode": definition.code,
+            },
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            feishu_result = sync_feishu_approval_definition(
+                db,
+                definition=definition,
+                process_name=definition.name,
+                form_items=_build_feishu_definition_form_items(item),
+            )
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            db.add(sync_log)
+            db.commit()
+            raise
+    (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == item.definition_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+            ApprovalDefinitionVersion.id != version_id,
+            ApprovalDefinitionVersion.status == "PUBLISHED",
+        )
+        .update({"status": "DISABLED", "updated_by": operator.id}, synchronize_session=False)
+    )
+    item.status = "PUBLISHED"
+    item.published_at = _now_iso()
+    item.published_by = operator.id
+    item.remark = _normalize_text(remark) or item.remark
+    item.updated_by = operator.id
+    definition.current_version_id = item.id
+    definition.status = "ACTIVE"
+    definition.updated_by = operator.id
+    db.add(item)
+    db.add(definition)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def publish_approval_definition_draft(
+    db: Session,
+    definition_id: int,
+    *,
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalDefinitionVersion:
+    """Publish the current editable draft and immediately prepare the next draft."""
+    draft = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.definition_id == definition_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+            ApprovalDefinitionVersion.status == "DRAFT",
+        )
+        .order_by(ApprovalDefinitionVersion.version_no.desc(), ApprovalDefinitionVersion.id.desc())
+        .first()
+    )
+    if draft is None:
+        draft = get_or_create_definition_draft_version(db, definition_id, operator_id=operator.id)
+    published = publish_approval_definition_version(
+        db,
+        draft.id,
+        remark=remark,
+        operator=operator,
+    )
+    get_or_create_definition_draft_version(db, definition_id, operator_id=operator.id)
+    return published
+
+
+def disable_approval_definition_version(
+    db: Session,
+    version_id: int,
+    *,
+    operator: UnifiedUser,
+) -> ApprovalDefinitionVersion:
+    """Disable one approval version."""
+    item = _get_version_or_404(db, version_id)
+    item.status = "DISABLED"
+    item.updated_by = operator.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def list_approval_triggers(db: Session, definition_id: int) -> list[dict[str, Any]]:
+    """List triggers by definition."""
+    _get_definition_or_404(db, definition_id)
+    rows = (
+        db.query(ApprovalTrigger)
+        .filter(ApprovalTrigger.definition_id == definition_id, ApprovalTrigger.is_deleted.is_(False))
+        .order_by(ApprovalTrigger.sort.asc(), ApprovalTrigger.id.asc())
+        .all()
+    )
+    return [_serialize_trigger(item) for item in rows]
+
+
+def create_approval_trigger(
+    db: Session,
+    definition_id: int,
+    *,
+    trigger_type: str,
+    trigger_action: str | None,
+    trigger_status_from: str | None,
+    trigger_status_to: str | None,
+    condition_group: dict[str, Any] | None,
+    enabled: bool,
+    sort: int,
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalTrigger:
+    """Create one approval trigger."""
+    if trigger_type not in APPROVAL_TRIGGER_TYPES:
+        raise AppError("APPROVAL-TRIGGER-001", "审批触发器类型不合法", 400)
+    _get_definition_or_404(db, definition_id)
+    if condition_group is not None:
+        _validate_condition_group(condition_group, "conditionGroup")
+    item = ApprovalTrigger(
+        definition_id=definition_id,
+        trigger_type=trigger_type,
+        trigger_action=_normalize_text(trigger_action),
+        trigger_status_from=_normalize_text(trigger_status_from),
+        trigger_status_to=_normalize_text(trigger_status_to),
+        condition_group=condition_group,
+        enabled=enabled,
+        sort=sort,
+        remark=_normalize_text(remark),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_approval_trigger(
+    db: Session,
+    trigger_id: int,
+    *,
+    trigger_type: str,
+    trigger_action: str | None,
+    trigger_status_from: str | None,
+    trigger_status_to: str | None,
+    condition_group: dict[str, Any] | None,
+    enabled: bool,
+    sort: int,
+    remark: str | None,
+    operator: UnifiedUser,
+) -> ApprovalTrigger:
+    """Update one approval trigger."""
+    if trigger_type not in APPROVAL_TRIGGER_TYPES:
+        raise AppError("APPROVAL-TRIGGER-002", "审批触发器类型不合法", 400)
+    if condition_group is not None:
+        _validate_condition_group(condition_group, "conditionGroup")
+    item = _get_trigger_or_404(db, trigger_id)
+    item.trigger_type = trigger_type
+    item.trigger_action = _normalize_text(trigger_action)
+    item.trigger_status_from = _normalize_text(trigger_status_from)
+    item.trigger_status_to = _normalize_text(trigger_status_to)
+    item.condition_group = condition_group
+    item.enabled = enabled
+    item.sort = sort
+    item.remark = _normalize_text(remark)
+    item.updated_by = operator.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_approval_trigger(db: Session, trigger_id: int, *, operator: UnifiedUser) -> None:
+    """Soft delete one approval trigger."""
+    item = _get_trigger_or_404(db, trigger_id)
+    item.is_deleted = True
+    item.updated_by = operator.id
+    db.add(item)
+    db.commit()
+
+
+def _build_contract_snapshot(db: Session, item: Contract, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one contract approval snapshot."""
+    enterprise_name = None
+    if item.enterprise_id is not None:
+        enterprise = (
+            db.query(EnterpriseCustomer.enterprise_name)
+            .filter(
+                EnterpriseCustomer.id == item.enterprise_id,
+                EnterpriseCustomer.is_deleted.is_(False),
+            )
+            .first()
+        )
+        enterprise_name = enterprise[0] if enterprise else None
+
+    project_name = None
+    if item.project_id is not None:
+        project = (
+            db.query(Project.project_name)
+            .filter(
+                Project.id == item.project_id,
+                Project.is_deleted.is_(False),
+            )
+            .first()
+        )
+        project_name = project[0] if project else None
+
+    owner_name = None
+    if item.owner_id is not None:
+        owner = (
+            db.query(UnifiedUser.real_name)
+            .filter(
+                UnifiedUser.id == item.owner_id,
+                UnifiedUser.is_deleted.is_(False),
+            )
+            .first()
+        )
+        owner_name = owner[0] if owner else None
+
+    attachment_count = len(item.attachments or []) if isinstance(item.attachments, list) else None
+    return {
+        "contractNo": item.contract_no,
+        "contractName": item.contract_name,
+        "contractType": item.contract_type,
+        "enterpriseName": enterprise_name,
+        "projectName": project_name,
+        "amount": float(item.amount) if item.amount is not None else None,
+        "currency": item.currency,
+        "signMethod": item.sign_method,
+        "signDate": item.sign_date,
+        "startDate": item.start_date,
+        "endDate": item.end_date,
+        "ownerName": owner_name,
+        "attachmentCount": attachment_count,
+        "remark": item.remark,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _build_contract_variables(item: Contract, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one contract variable payload."""
+    return {
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "contractType": item.contract_type,
+        "enterpriseId": item.enterprise_id,
+        "projectId": item.project_id,
+        "ownerId": item.owner_id,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+    }
+
+
+def _build_contract_title(item: Contract) -> str:
+    """Build one contract approval title."""
+    suffix = item.contract_name or "-"
+    return f"合同审批 - {item.contract_no} - {suffix}"
+
+
+def _sync_contract_approval_state(
+    db: Session,
+    contract: Contract,
+    *,
+    approval_status: str,
+    operator_id: int | None,
+) -> None:
+    """Persist contract approval state using current compatible business fields."""
+    contract.updated_by = operator_id
+    if approval_status == "PENDING_REVIEW":
+        contract.status = "PENDING_REVIEW"
+    elif approval_status == "APPROVED":
+        contract.status = "APPROVED"
+    elif approval_status in {"REJECTED", "CANCELED"}:
+        contract.status = "DRAFT"
+    db.add(contract)
+
+
+def _create_cc_records(
+    db: Session,
+    *,
+    instance_id: int,
+    cc_rule: dict[str, Any] | None,
+    applicant: UnifiedUser,
+    operator_id: int | None,
+) -> int:
+    """Create CC records from one cc rule while avoiding duplicate active rows."""
+    if not isinstance(cc_rule, dict):
+        return 0
+    created_count = 0
+    for user_id in _resolve_assignee_user_ids(db, cc_rule, applicant):
+        exists = (
+            db.query(ApprovalCcRecord.id)
+            .filter(
+                ApprovalCcRecord.instance_id == instance_id,
+                ApprovalCcRecord.user_id == user_id,
+                ApprovalCcRecord.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if exists is not None:
+            continue
+        db.add(
+            ApprovalCcRecord(
+                instance_id=instance_id,
+                user_id=user_id,
+                status="UNREAD",
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+        )
+        created_count += 1
+    return created_count
+
+
+def _next_runtime_steps(
+    *,
+    db: Session,
+    instance: ApprovalInstance,
+    version: ApprovalDefinitionVersion,
+    current_node_key: str,
+    applicant: UnifiedUser,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Advance runtime after one node has completed."""
+    dsl_json = version.dsl_json
+    nodes = _node_map(dsl_json)
+    next_keys = _edge_targets(dsl_json, current_node_key)
+    while next_keys:
+        next_node = nodes.get(next_keys[0])
+        if next_node is None:
+            raise AppError("APPROVAL-RUNTIME-001", "流程节点配置异常", 500)
+        next_type = next_node.get("type")
+        if next_type == "end":
+            _create_cc_records(
+                db,
+                instance_id=instance.id,
+                cc_rule=next_node.get("ccRule"),
+                applicant=applicant,
+                operator_id=operator.id,
+            )
+            instance.status = "APPROVED"
+            instance.current_node_key = next_node["key"]
+            instance.current_node_name = next_node.get("name")
+            instance.latest_action = "APPROVE"
+            instance.latest_action_at = _now_iso()
+            instance.finished_at = instance.latest_action_at
+            db.add(instance)
+            return {"finished": True, "nextNode": next_node}
+        if next_type == "cc":
+            _create_cc_records(
+                db,
+                instance_id=instance.id,
+                cc_rule=next_node.get("ccRule"),
+                applicant=applicant,
+                operator_id=operator.id,
+            )
+            next_keys = _edge_targets(dsl_json, next_node["key"])
+            continue
+        if next_type == "condition":
+            selected_target = None
+            for branch in next_node.get("branches", []):
+                if branch.get("isDefault"):
+                    if selected_target is None:
+                        selected_target = branch.get("targetNodeKey")
+                    continue
+                if _evaluate_condition_group(branch.get("conditionGroup", {}), instance.variables_json):
+                    selected_target = branch.get("targetNodeKey")
+                    break
+            if selected_target is None:
+                raise AppError("APPROVAL-RUNTIME-002", "条件节点未命中任何分支", 400)
+            next_keys = [selected_target]
+            continue
+        if next_type == "parallel":
+            branch_targets = _edge_targets(dsl_json, next_node["key"])
+            if not branch_targets:
+                raise AppError("APPROVAL-RUNTIME-003", "并行节点缺少下游分支", 400)
+            instance.current_node_key = next_node["key"]
+            instance.current_node_name = next_node.get("name")
+            db.add(instance)
+            for sequence_no, branch_key in enumerate(branch_targets, start=1):
+                branch_node = nodes.get(branch_key)
+                if branch_node is None or branch_node.get("type") != "approval":
+                    raise AppError("APPROVAL-RUNTIME-004", "并行分支仅支持审批节点", 400)
+                assignee_ids = _resolve_assignee_user_ids(db, branch_node.get("assigneeRule", {}), applicant)
+                if not assignee_ids:
+                    raise AppError("APPROVAL-RUNTIME-005", f"节点 {branch_node['name']} 未解析到审批人", 400)
+                for assignee_id in assignee_ids:
+                    db.add(
+                        ApprovalTask(
+                            instance_id=instance.id,
+                            node_key=branch_node["key"],
+                            node_name=branch_node["name"],
+                            assignee_type=branch_node.get("assigneeRule", {}).get("type", "USER"),
+                            assignee_id=assignee_id,
+                            status="PENDING",
+                            sequence_no=sequence_no,
+                            created_by=operator.id,
+                            updated_by=operator.id,
+                        )
+                    )
+            return {"finished": False, "nextNode": next_node}
+        if next_type == "approval":
+            assignee_ids = _resolve_assignee_user_ids(db, next_node.get("assigneeRule", {}), applicant)
+            if not assignee_ids:
+                raise AppError("APPROVAL-RUNTIME-006", f"节点 {next_node['name']} 未解析到审批人", 400)
+            instance.current_node_key = next_node["key"]
+            instance.current_node_name = next_node.get("name")
+            db.add(instance)
+            for assignee_id in assignee_ids:
+                db.add(
+                    ApprovalTask(
+                        instance_id=instance.id,
+                        node_key=next_node["key"],
+                        node_name=next_node["name"],
+                        assignee_type=next_node.get("assigneeRule", {}).get("type", "USER"),
+                        assignee_id=assignee_id,
+                        status="PENDING",
+                        sequence_no=1,
+                        created_by=operator.id,
+                        updated_by=operator.id,
+                    )
+                )
+            return {"finished": False, "nextNode": next_node}
+        raise AppError("APPROVAL-RUNTIME-007", "当前节点类型不支持继续流转", 400)
+    raise AppError("APPROVAL-RUNTIME-008", "流程不存在有效下游节点", 400)
+
+
+def submit_contract_for_approval(
+    db: Session,
+    *,
+    contract_id: int,
+    operator: UnifiedUser,
+    submit_source: str,
+    comment: str | None = None,
+    trigger_type: str | None = None,
+) -> ApprovalInstance:
+    """Create a contract approval instance and first task."""
+    contract = (
+        db.query(Contract)
+        .filter(Contract.id == contract_id, Contract.is_deleted.is_(False))
+        .first()
+    )
+    if contract is None:
+        raise AppError("APPROVAL-CONTRACT-404", "合同不存在", 404)
+    latest_instance = _get_latest_biz_approval_instance(
+        db,
+        biz_type="crm_contract",
+        biz_id=contract.id,
+    )
+    if latest_instance is not None and latest_instance.status == "RUNNING":
+        raise AppError("APPROVAL-CONTRACT-001", "该合同已有审批进行中", 409)
+    if latest_instance is not None and latest_instance.status == "APPROVED":
+        raise AppError("APPROVAL-CONTRACT-003", "该合同审批已通过，不允许再次发起审批", 409)
+
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "crm_contract",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("APPROVAL-CONTRACT-002", "未找到启用中的合同审批定义", 400)
+    version = _get_version_or_404(db, definition.current_version_id)
+    validate_approval_dsl(version.dsl_json)
+    applicant = operator
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type="crm_contract",
+        biz_id=contract.id,
+        biz_code=contract.contract_no,
+        title=_build_contract_title(contract),
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source=submit_source,
+        snapshot_json=_build_contract_snapshot(db, contract, applicant),
+        variables_json=_build_contract_variables(contract, applicant),
+        latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(instance)
+    db.flush()
+
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=operator,
+    )
+
+    _create_action_log(
+        db,
+        instance.id,
+        "AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        operator.id,
+        operator.real_name,
+        None,
+        "RUNNING",
+        comment,
+        extra_json={"triggerType": trigger_type, "submitSource": submit_source},
+    )
+    _sync_contract_approval_state(
+        db,
+        contract,
+        approval_status="PENDING_REVIEW",
+        operator_id=operator.id,
+    )
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            instance.id,
+            direction="OUTBOUND",
+            event_type="FEISHU_INSTANCE_CREATE",
+            request_payload={"instanceId": instance.id, "runtimeFinished": runtime["finished"]},
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            pending_tasks = _get_instance_pending_tasks(db, instance.id)
+            feishu_result = sync_feishu_approval_instance(
+                db,
+                instance=instance,
+                applicant=applicant,
+                tasks=pending_tasks,
+            )
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+            db.commit()
+            db.refresh(instance)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            instance.status = "SYNC_FAILED"
+            instance.updated_by = operator.id
+            db.add(sync_log)
+            db.add(instance)
+            db.commit()
+            raise
+    return instance
+
+
+def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
+    """Apply final business state after contract approval finishes."""
+    contract = (
+        db.query(Contract)
+        .filter(Contract.id == instance.biz_id, Contract.is_deleted.is_(False))
+        .first()
+    )
+    if contract is None:
+        return
+    _sync_contract_approval_state(
+        db,
+        contract,
+        approval_status=target_status,
+        operator_id=operator.id,
+    )
+    if target_status == "APPROVED":
+        contract.status = "APPROVED"
+    db.add(contract)
+
+
+def list_approval_instances(
+    db: Session,
+    *,
+    biz_type: str | None,
+    status: str | None,
+    applicant_id: int | None,
+    keyword: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """List approval instances."""
+    query = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted.is_(False))
+    if biz_type:
+        query = query.filter(ApprovalInstance.biz_type == biz_type)
+    if status:
+        query = query.filter(ApprovalInstance.status == status)
+    if applicant_id:
+        query = query.filter(ApprovalInstance.applicant_id == applicant_id)
+    if keyword:
+        query = query.filter(
+            (ApprovalInstance.title.ilike(f"%{keyword}%")) | (ApprovalInstance.biz_code.ilike(f"%{keyword}%"))
+        )
+    total = query.count()
+    rows = (
+        query.order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    applicant_map = {
+        row.id: row.real_name
+        for row in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    }
+    todo_counts: dict[int, int] = {}
+    pending_rows = (
+        db.query(ApprovalTask.instance_id, ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id.in_([item.id for item in rows] or [-1]),
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for task_instance_id, _task_id in pending_rows:
+        todo_counts[task_instance_id] = todo_counts.get(task_instance_id, 0) + 1
+    items = [
+        serialize_approval_instance(
+            item,
+            applicant_name=applicant_map.get(item.applicant_id),
+            todo_count=todo_counts.get(item.id, 0),
+        )
+        for item in rows
+    ]
+    return items, total
+
+
+def get_approval_instance_stats(db: Session) -> dict[str, int]:
+    """Return summary counts for approval instance statuses."""
+    query = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted.is_(False))
+    return {
+        "total": query.count(),
+        "runningCount": query.filter(ApprovalInstance.status == "RUNNING").count(),
+        "approvedCount": query.filter(ApprovalInstance.status == "APPROVED").count(),
+        "rejectedCount": query.filter(ApprovalInstance.status == "REJECTED").count(),
+        "canceledCount": query.filter(ApprovalInstance.status == "CANCELED").count(),
+    }
+
+
+def get_approval_instance_detail(db: Session, instance_id: int) -> dict[str, Any]:
+    """Return approval instance detail with tasks, logs and cc."""
+    instance = _get_instance_or_404(db, instance_id)
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    tasks = (
+        db.query(ApprovalTask)
+        .filter(ApprovalTask.instance_id == instance_id, ApprovalTask.is_deleted.is_(False))
+        .order_by(ApprovalTask.sequence_no.asc(), ApprovalTask.id.asc())
+        .all()
+    )
+    task_assignee_map = {
+        row.id: row.real_name
+        for row in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_([task.assignee_id for task in tasks if task.assignee_id] or [-1]))
+        .all()
+    }
+    logs = (
+        db.query(ApprovalActionLog)
+        .filter(ApprovalActionLog.instance_id == instance_id, ApprovalActionLog.is_deleted.is_(False))
+        .order_by(ApprovalActionLog.created_at.asc(), ApprovalActionLog.id.asc())
+        .all()
+    )
+    ccs = (
+        db.query(ApprovalCcRecord)
+        .filter(ApprovalCcRecord.instance_id == instance_id, ApprovalCcRecord.is_deleted.is_(False))
+        .order_by(ApprovalCcRecord.id.asc())
+        .all()
+    )
+    cc_user_map = {
+        row.id: row.real_name
+        for row in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_([cc.user_id for cc in ccs] or [-1]))
+        .all()
+    }
+    return {
+        "instance": serialize_approval_instance(instance, applicant_name=applicant.real_name if applicant else None),
+        "tasks": [serialize_approval_task(task, task_assignee_map.get(task.assignee_id)) for task in tasks],
+        "logs": [
+            {
+                "id": log.id,
+                "action": log.action,
+                "operatorId": log.operator_id,
+                "operatorName": log.operator_name,
+                "fromStatus": log.from_status,
+                "toStatus": log.to_status,
+                "comment": log.comment,
+                "extraJson": log.extra_json,
+                "createdAt": log.created_at.isoformat() if log.created_at else None,
+            }
+            for log in logs
+        ],
+        "ccRecords": [
+            {
+                "id": cc.id,
+                "userId": cc.user_id,
+                "userName": cc_user_map.get(cc.user_id),
+                "status": cc.status,
+                "readAt": cc.read_at,
+            }
+            for cc in ccs
+        ],
+    }
+
+
+def list_my_approval_tasks(
+    db: Session,
+    *,
+    current_user: UnifiedUser,
+    status: str,
+) -> list[dict[str, Any]]:
+    """List todo or done approval tasks for the current user."""
+    query = (
+        db.query(ApprovalTask, ApprovalInstance)
+        .join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
+        .filter(
+            ApprovalTask.is_deleted.is_(False),
+            ApprovalInstance.is_deleted.is_(False),
+            ApprovalTask.assignee_id == current_user.id,
+        )
+    )
+    if status == "TODO":
+        query = query.filter(ApprovalTask.status == "PENDING")
+    else:
+        query = query.filter(ApprovalTask.status != "PENDING")
+    rows = query.order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc()).all()
+    return [
+        {
+            **serialize_approval_task(task, current_user.real_name),
+            "instance": serialize_approval_instance(instance),
+        }
+        for task, instance in rows
+    ]
+
+
+def count_my_pending_approval_tasks(db: Session, *, current_user: UnifiedUser) -> int:
+    """Return the pending approval task count for the current user."""
+    return (
+        db.query(ApprovalTask.id)
+        .join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
+        .filter(
+            ApprovalTask.is_deleted.is_(False),
+            ApprovalInstance.is_deleted.is_(False),
+            ApprovalTask.assignee_id == current_user.id,
+            ApprovalTask.status == "PENDING",
+        )
+        .count()
+    )
+
+
+def mark_cc_record_read(
+    db: Session,
+    *,
+    cc_record_id: int,
+    current_user: UnifiedUser,
+) -> ApprovalCcRecord:
+    """Mark one cc record as read for the current user."""
+    item = (
+        db.query(ApprovalCcRecord)
+        .filter(
+            ApprovalCcRecord.id == cc_record_id,
+            ApprovalCcRecord.user_id == current_user.id,
+            ApprovalCcRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if item is None:
+        raise AppError("APPROVAL-CC-404", "抄送记录不存在", 404)
+    if item.status != "READ":
+        item.status = "READ"
+        item.read_at = _now_iso()
+        item.updated_by = current_user.id
+        db.add(item)
+        db.commit()
+        db.refresh(item)
+    return item
+
+
+def mark_all_cc_records_read(db: Session, *, current_user: UnifiedUser) -> int:
+    """Mark all unread cc records as read for the current user."""
+    rows = (
+        db.query(ApprovalCcRecord)
+        .filter(
+            ApprovalCcRecord.user_id == current_user.id,
+            ApprovalCcRecord.status != "READ",
+            ApprovalCcRecord.is_deleted.is_(False),
+        )
+        .all()
+    )
+    if not rows:
+        return 0
+    now = _now_iso()
+    for item in rows:
+        item.status = "READ"
+        item.read_at = now
+        item.updated_by = current_user.id
+        db.add(item)
+    db.commit()
+    return len(rows)
+
+
+def list_cc_records(db: Session, *, current_user: UnifiedUser) -> list[dict[str, Any]]:
+    """List approval cc records for the current user."""
+    rows = (
+        db.query(ApprovalCcRecord, ApprovalInstance)
+        .join(ApprovalInstance, ApprovalInstance.id == ApprovalCcRecord.instance_id)
+        .filter(
+            ApprovalCcRecord.is_deleted.is_(False),
+            ApprovalInstance.is_deleted.is_(False),
+            ApprovalCcRecord.user_id == current_user.id,
+        )
+        .order_by(ApprovalCcRecord.created_at.desc(), ApprovalCcRecord.id.desc())
+        .all()
+    )
+    return [
+        {
+            "id": cc.id,
+            "status": cc.status,
+            "readAt": cc.read_at,
+            "instance": serialize_approval_instance(instance),
+        }
+        for cc, instance in rows
+    ]
+
+
+def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict[str, Any]:
+    """Return the latest approval summary for one business record."""
+    instance = _get_latest_biz_approval_instance(db, biz_type=biz_type, biz_id=biz_id)
+    if instance is None:
+        return {
+            "hasApproval": False,
+            "instance": None,
+            "latestTask": None,
+        }
+    latest_task = (
+        db.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == instance.id,
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .order_by(ApprovalTask.updated_at.desc(), ApprovalTask.id.desc())
+        .first()
+    )
+    assignee_name = None
+    if latest_task and latest_task.assignee_id:
+        assignee = db.query(UnifiedUser).filter(UnifiedUser.id == latest_task.assignee_id).first()
+        assignee_name = assignee.real_name if assignee else None
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    return {
+        "hasApproval": True,
+        "instance": serialize_approval_instance(instance, applicant_name=applicant.real_name if applicant else None),
+        "latestTask": serialize_approval_task(latest_task, assignee_name) if latest_task else None,
+    }
+
+
+def list_biz_approval_history(db: Session, *, biz_type: str, biz_id: int) -> list[dict[str, Any]]:
+    """List approval instances for one business record ordered from latest to earliest."""
+    rows = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == biz_type,
+            ApprovalInstance.biz_id == biz_id,
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+    applicant_map = {
+        row.id: row.real_name
+        for row in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    }
+    return [
+        serialize_approval_instance(item, applicant_name=applicant_map.get(item.applicant_id))
+        for item in rows
+    ]
+
+
+def get_biz_approval_timeline(
+    db: Session,
+    *,
+    biz_type: str,
+    biz_id: int,
+    instance_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Return approval timeline logs for one business record's latest or specified instance."""
+    target_instance = None
+    if instance_id is not None:
+        target_instance = (
+            db.query(ApprovalInstance)
+            .filter(
+                ApprovalInstance.id == instance_id,
+                ApprovalInstance.biz_type == biz_type,
+                ApprovalInstance.biz_id == biz_id,
+                ApprovalInstance.is_deleted.is_(False),
+            )
+            .first()
+        )
+    else:
+        target_instance = _get_latest_biz_approval_instance(db, biz_type=biz_type, biz_id=biz_id)
+    if target_instance is None:
+        return []
+
+    rows = (
+        db.query(ApprovalActionLog, ApprovalInstance)
+        .join(ApprovalInstance, ApprovalInstance.id == ApprovalActionLog.instance_id)
+        .filter(
+            ApprovalInstance.id == target_instance.id,
+            ApprovalInstance.is_deleted.is_(False),
+            ApprovalActionLog.is_deleted.is_(False),
+        )
+        .order_by(ApprovalActionLog.created_at.asc(), ApprovalActionLog.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": log.id,
+            "instanceId": instance.id,
+            "instanceNo": instance.instance_no,
+            "action": log.action,
+            "operatorId": log.operator_id,
+            "operatorName": log.operator_name,
+            "fromStatus": log.from_status,
+            "toStatus": log.to_status,
+            "comment": log.comment,
+            "extraJson": log.extra_json,
+            "createdAt": log.created_at.isoformat() if log.created_at else None,
+        }
+        for log, instance in rows
+    ]
+
+
+def approve_task(
+    db: Session,
+    *,
+    task_id: int,
+    comment: str | None,
+    operator: UnifiedUser,
+) -> ApprovalTask:
+    """Approve one pending approval task."""
+    task = _get_task_or_404(db, task_id)
+    if task.assignee_id != operator.id:
+        raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
+    if task.status != "PENDING":
+        raise AppError("APPROVAL-TASK-002", "当前任务不可审批", 400)
+    instance = _get_instance_or_404(db, task.instance_id)
+    if instance.status != "RUNNING":
+        raise AppError("APPROVAL-TASK-003", "审批实例已结束", 400)
+    version = _get_version_or_404(db, instance.version_id)
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    if applicant is None:
+        raise AppError("APPROVAL-TASK-004", "审批发起人不存在", 400)
+
+    task.status = "APPROVED"
+    task.action_comment = _normalize_text(comment)
+    task.acted_at = _now_iso()
+    task.updated_by = operator.id
+    db.add(task)
+
+    (
+        db.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == instance.id,
+            ApprovalTask.node_key == task.node_key,
+            ApprovalTask.id != task.id,
+            ApprovalTask.status == "PENDING",
+        )
+        .update({"status": "SKIPPED", "updated_by": operator.id}, synchronize_session=False)
+    )
+
+    _create_action_log(
+        db,
+        instance.id,
+        "APPROVE",
+        operator.id,
+        operator.real_name,
+        "RUNNING",
+        "RUNNING",
+        comment,
+        task_id=task.id,
+    )
+
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=task.node_key,
+        applicant=applicant,
+        operator=operator,
+    )
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    db.add(instance)
+    db.commit()
+    db.refresh(task)
+    if is_feishu_approval_enabled():
+        try:
+            sync_feishu_approval_task_action(
+                db,
+                instance=instance,
+                task=task,
+                action_type="APPROVE",
+                operator_user_id=operator.id,
+                comment=comment,
+            )
+            if instance.status == "APPROVED":
+                update_feishu_approval_instance_status(
+                    db,
+                    instance=instance,
+                    status="APPROVED",
+                    comment=comment,
+                )
+        except Exception:
+            pass
+    return task
+
+
+def reject_task(
+    db: Session,
+    *,
+    task_id: int,
+    comment: str | None,
+    operator: UnifiedUser,
+) -> ApprovalTask:
+    """Reject one pending approval task."""
+    task = _get_task_or_404(db, task_id)
+    if task.assignee_id != operator.id:
+        raise AppError("APPROVAL-TASK-005", "当前任务不属于你", 403)
+    if task.status != "PENDING":
+        raise AppError("APPROVAL-TASK-006", "当前任务不可驳回", 400)
+    instance = _get_instance_or_404(db, task.instance_id)
+    if instance.status != "RUNNING":
+        raise AppError("APPROVAL-TASK-007", "审批实例已结束", 400)
+    task.status = "REJECTED"
+    task.action_comment = _normalize_text(comment)
+    task.acted_at = _now_iso()
+    task.updated_by = operator.id
+    instance.status = "REJECTED"
+    instance.latest_action = "REJECT"
+    instance.latest_action_at = _now_iso()
+    instance.finished_at = instance.latest_action_at
+    db.add(task)
+    db.add(instance)
+    (
+        db.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == instance.id,
+            ApprovalTask.id != task.id,
+            ApprovalTask.status == "PENDING",
+        )
+        .update({"status": "CANCELED", "updated_by": operator.id}, synchronize_session=False)
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "REJECT",
+        operator.id,
+        operator.real_name,
+        "RUNNING",
+        "REJECTED",
+        comment,
+        task_id=task.id,
+    )
+    _finish_contract_instance(db, instance, "REJECTED", operator)
+    db.commit()
+    db.refresh(task)
+    if is_feishu_approval_enabled():
+        try:
+            sync_feishu_approval_task_action(
+                db,
+                instance=instance,
+                task=task,
+                action_type="REJECT",
+                operator_user_id=operator.id,
+                comment=comment,
+            )
+            update_feishu_approval_instance_status(
+                db,
+                instance=instance,
+                status="REJECTED",
+                comment=comment,
+            )
+        except Exception:
+            pass
+    return task
+
+
+def transfer_task(
+    db: Session,
+    *,
+    task_id: int,
+    target_user_id: int,
+    comment: str | None,
+    operator: UnifiedUser,
+) -> ApprovalTask:
+    """Transfer one pending task to another user."""
+    task = _get_task_or_404(db, task_id)
+    if task.assignee_id != operator.id:
+        raise AppError("APPROVAL-TASK-008", "当前任务不属于你", 403)
+    if task.status != "PENDING":
+        raise AppError("APPROVAL-TASK-009", "当前任务不可转交", 400)
+    target_user = (
+        db.query(UnifiedUser)
+        .filter(UnifiedUser.id == target_user_id, UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+        .first()
+    )
+    if target_user is None:
+        raise AppError("APPROVAL-TASK-010", "目标审批人不存在", 404)
+    task.status = "TRANSFERRED"
+    task.action_comment = _normalize_text(comment)
+    task.acted_at = _now_iso()
+    task.updated_by = operator.id
+    db.add(task)
+    new_task = ApprovalTask(
+        instance_id=task.instance_id,
+        node_key=task.node_key,
+        node_name=task.node_name,
+        assignee_type="USER",
+        assignee_id=target_user_id,
+        status="PENDING",
+        sequence_no=task.sequence_no,
+        transfer_from_user_id=operator.id,
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(new_task)
+    db.flush()
+    _create_action_log(
+        db,
+        task.instance_id,
+        "TRANSFER",
+        operator.id,
+        operator.real_name,
+        "RUNNING",
+        "RUNNING",
+        comment,
+        task_id=task.id,
+        extra_json={"targetUserId": target_user_id, "targetUserName": target_user.real_name},
+    )
+    db.commit()
+    db.refresh(new_task)
+    if is_feishu_approval_enabled():
+        try:
+            sync_feishu_approval_task_action(
+                db,
+                instance=_get_instance_or_404(db, task.instance_id),
+                task=task,
+                action_type="TRANSFER",
+                operator_user_id=operator.id,
+                comment=comment,
+            )
+        except Exception:
+            pass
+    return new_task
+
+
+def cancel_approval_instance(
+    db: Session,
+    *,
+    instance_id: int,
+    comment: str | None,
+    operator: UnifiedUser,
+    force: bool = False,
+) -> ApprovalInstance:
+    """Cancel one running approval instance."""
+    instance = _get_instance_or_404(db, instance_id)
+    if instance.status != "RUNNING":
+        raise AppError("APPROVAL-INSTANCE-001", "当前审批实例不可撤回", 400)
+    pending_task_count = (
+        db.query(ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id == instance.id,
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .count()
+    )
+    if not force and instance.applicant_id != operator.id:
+        raise AppError("APPROVAL-INSTANCE-002", "仅发起人可撤回当前审批", 403)
+    if not force and pending_task_count == 0:
+        raise AppError("APPROVAL-INSTANCE-003", "当前审批已被处理，不能普通撤回", 400)
+
+    instance.status = "CANCELED"
+    instance.latest_action = "CANCEL"
+    instance.latest_action_at = _now_iso()
+    instance.finished_at = instance.latest_action_at
+    instance.updated_by = operator.id
+    db.add(instance)
+    (
+        db.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == instance.id,
+            ApprovalTask.status == "PENDING",
+        )
+        .update({"status": "CANCELED", "updated_by": operator.id}, synchronize_session=False)
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "CANCEL",
+        operator.id,
+        operator.real_name,
+        "RUNNING",
+        "CANCELED",
+        comment,
+    )
+    if instance.biz_type == "crm_contract":
+        contract = (
+            db.query(Contract)
+            .filter(Contract.id == instance.biz_id, Contract.is_deleted.is_(False))
+            .first()
+        )
+        if contract is not None:
+            _sync_contract_approval_state(
+                db,
+                contract,
+                approval_status="CANCELED",
+                operator_id=operator.id,
+            )
+    db.commit()
+    db.refresh(instance)
+    if is_feishu_approval_enabled():
+        try:
+            update_feishu_approval_instance_status(
+                db,
+                instance=instance,
+                status="CANCELED",
+                comment=comment,
+            )
+        except Exception:
+            pass
+    return instance
+
+
+def handle_feishu_approval_callback(
+    db: Session,
+    *,
+    event_id: str | None,
+    event_type: str | None,
+    instance_code: str | None,
+    action: str | None,
+    operator_user_id: str | None,
+    comment: str | None,
+    payload: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Accept a normalized Feishu callback and map it into system actions."""
+    if payload and isinstance(payload, dict):
+        challenge = payload.get("challenge")
+        if challenge:
+            return {"challenge": challenge}
+        event = payload.get("event") if isinstance(payload.get("event"), dict) else {}
+        action_detail = event.get("action") if isinstance(event.get("action"), dict) else {}
+        header = payload.get("header") if isinstance(payload.get("header"), dict) else {}
+        task_key = str(
+            payload.get("task_id")
+            or payload.get("taskId")
+            or payload.get("action_context")
+            or event.get("task_id")
+            or event.get("taskId")
+            or action_detail.get("task_id")
+            or action_detail.get("taskId")
+            or action_detail.get("action_context")
+            or ""
+        ).strip() or None
+        if not event_id:
+            event_id = str(
+                payload.get("uuid")
+                or payload.get("event_id")
+                or header.get("event_id")
+                or event.get("uuid")
+                or event.get("event_id")
+                or ""
+            ).strip()
+        if not event_type:
+            event_type = str(
+                payload.get("event_type")
+                or payload.get("type")
+                or payload.get("action_type")
+                or header.get("event_type")
+                or event.get("type")
+                or event.get("event_type")
+                or ""
+            ).strip()
+        if not instance_code:
+            instance_code = str(
+                event.get("instance_code")
+                or event.get("instance_id")
+                or action_detail.get("instance_code")
+                or action_detail.get("instance_id")
+                or payload.get("instance_code")
+                or payload.get("instance_id")
+                or ""
+            ).strip()
+        if not action:
+            action = str(
+                action_detail.get("action_type")
+                or payload.get("action")
+                or payload.get("action_type")
+                or event.get("action_type")
+                or ""
+            ).strip()
+        if not operator_user_id:
+            operator_info = action_detail.get("operator") if isinstance(action_detail.get("operator"), dict) else {}
+            operator_user_id = str(
+                operator_info.get("user_id")
+                or operator_info.get("open_id")
+                or payload.get("operator_user_id")
+                or payload.get("operatorUserId")
+                or payload.get("user_id")
+                or payload.get("userId")
+                or payload.get("open_id")
+                or payload.get("openId")
+                or ""
+            ).strip()
+        if not comment:
+            comment = str(
+                action_detail.get("comment")
+                or payload.get("comment")
+                or payload.get("reason")
+                or payload.get("action_reason")
+                or ""
+            ).strip() or None
+        if not event_id:
+            event_id = ":".join(
+                [
+                    value
+                    for value in [
+                        instance_code or "",
+                        task_key or "",
+                        action or "",
+                        operator_user_id or "",
+                    ]
+                    if value
+                ]
+            )
+
+    existing = (
+        db.query(ApprovalSyncLog)
+        .filter(
+            ApprovalSyncLog.external_request_id == (event_id or ""),
+            ApprovalSyncLog.direction == "INBOUND",
+            ApprovalSyncLog.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if existing is not None:
+        return {"duplicated": True}
+
+    instance = None
+    if instance_code:
+        instance = (
+            db.query(ApprovalInstance)
+            .filter(
+                ApprovalInstance.feishu_instance_code == instance_code,
+                ApprovalInstance.is_deleted.is_(False),
+            )
+            .first()
+    )
+    operator = None
+    if operator_user_id:
+        operator = find_local_user_by_feishu_identity(db, operator_user_id)
+
+    _create_sync_log(
+        db,
+        instance.id if instance else None,
+        direction="INBOUND",
+        event_type=event_type or "UNKNOWN",
+        request_payload=payload,
+        response_payload={"action": action, "operatorUserId": operator_user_id},
+        status="SUCCESS",
+        external_request_id=event_id,
+    )
+    if instance and operator and action:
+        pending_task = None
+        if task_key and task_key.isdigit():
+            pending_task = (
+                db.query(ApprovalTask)
+                .filter(
+                    ApprovalTask.id == int(task_key),
+                    ApprovalTask.instance_id == instance.id,
+                    ApprovalTask.status == "PENDING",
+                    ApprovalTask.is_deleted.is_(False),
+                )
+                .first()
+            )
+        if pending_task is None:
+            pending_task = (
+                db.query(ApprovalTask)
+                .filter(
+                    ApprovalTask.instance_id == instance.id,
+                    ApprovalTask.assignee_id == operator.id,
+                    ApprovalTask.status == "PENDING",
+                    ApprovalTask.is_deleted.is_(False),
+                )
+                .order_by(ApprovalTask.sequence_no.asc(), ApprovalTask.id.asc())
+                .first()
+            )
+        normalized_action = action.upper()
+        if pending_task and normalized_action in {"APPROVE", "PASS", "AGREE"}:
+            approve_task(
+                db,
+                task_id=pending_task.id,
+                comment=comment or "飞书审批通过",
+                operator=operator,
+            )
+        elif pending_task and normalized_action in {"REJECT", "REFUSE"}:
+            reject_task(
+                db,
+                task_id=pending_task.id,
+                comment=comment or "飞书审批驳回",
+                operator=operator,
+            )
+    db.commit()
+    return {
+        "received": True,
+        "instanceId": instance.id if instance else None,
+        "operatorId": operator.id if operator else None,
+    }
+
+
+def trigger_contract_auto_submit(
+    db: Session,
+    *,
+    contract_id: int,
+    operator: UnifiedUser,
+) -> ApprovalInstance | None:
+    """Evaluate contract triggers and auto-submit when matched."""
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "crm_contract",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None:
+        return None
+    triggers = (
+        db.query(ApprovalTrigger)
+        .filter(
+            ApprovalTrigger.definition_id == definition.id,
+            ApprovalTrigger.is_deleted.is_(False),
+            ApprovalTrigger.enabled.is_(True),
+            ApprovalTrigger.trigger_type == "ON_CREATE",
+        )
+        .order_by(ApprovalTrigger.sort.asc(), ApprovalTrigger.id.asc())
+        .all()
+    )
+    if not triggers:
+        return None
+    contract = (
+        db.query(Contract)
+        .filter(Contract.id == contract_id, Contract.is_deleted.is_(False))
+        .first()
+    )
+    if contract is None:
+        return None
+    variables = _build_contract_variables(contract, operator)
+    for trigger in triggers:
+        if trigger.condition_group and not _evaluate_condition_group(trigger.condition_group, variables):
+            continue
+        return submit_contract_for_approval(
+            db,
+            contract_id=contract_id,
+            operator=operator,
+            submit_source="AUTO",
+            comment="系统自动提交审批",
+            trigger_type=trigger.trigger_type,
+        )
+    return None

@@ -42,6 +42,24 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/auth/permissions": {
     title: "权限管理",
   },
+  "/approval/definitions": {
+    title: "审批定义",
+  },
+  "/approval/definitions/:id/designer": {
+    title: "审批流程设计",
+  },
+  "/approval/instances": {
+    title: "审批实例",
+  },
+  "/approval/todo": {
+    title: "我的待办",
+  },
+  "/approval/done": {
+    title: "我的已办",
+  },
+  "/approval/cc": {
+    title: "抄送我的",
+  },
   "/education/certificates": {
     title: "证书管理",
   },

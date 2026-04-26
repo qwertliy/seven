@@ -1,9 +1,13 @@
 import { Outlet, useLocation } from "react-router-dom";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AdminHeader from "../../components/admin/AdminHeader";
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import { navigationSections } from "../../components/admin/adminNavigation";
 import { adminPageMeta } from "../../components/admin/pageRegistry";
+import {
+  APPROVAL_TODO_BADGE_REFRESH_EVENT,
+  fetchApprovalTodoCount,
+} from "../../api/approval";
 import "./index.css";
 
 function createInitialExpandedMenus(activePath: string) {
@@ -60,9 +64,50 @@ function AdminLayout() {
   const { pathname } = useLocation();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [todoBadgeCount, setTodoBadgeCount] = useState(0);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     createInitialExpandedMenus(pathname),
   );
+
+  useEffect(() => {
+    let active = true;
+
+    const syncTodoBadgeCount = () => {
+      void fetchApprovalTodoCount()
+        .then((response) => {
+          if (active) {
+            setTodoBadgeCount(response.count || 0);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setTodoBadgeCount(0);
+          }
+        });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncTodoBadgeCount();
+      }
+    };
+
+    syncTodoBadgeCount();
+    window.addEventListener("focus", syncTodoBadgeCount);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncTodoBadgeCount);
+
+    return () => {
+      active = false;
+      window.removeEventListener("focus", syncTodoBadgeCount);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncTodoBadgeCount);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    setExpandedMenus((previous) => buildExpandedMenus(pathname, previous));
+  }, [pathname]);
 
   const currentTitle = useMemo(() => {
     if (adminPageMeta[pathname]?.title) {
@@ -74,10 +119,6 @@ function AdminLayout() {
     });
     return matchedEntry?.[1].title ?? "后台管理";
   }, [pathname]);
-
-  const syncedExpandedMenus = useMemo(() => {
-    return buildExpandedMenus(pathname, expandedMenus);
-  }, [expandedMenus, pathname]);
 
   const toggleMenu = (sectionTitle: string, itemLabel: string) => {
     const key = `${sectionTitle}-${itemLabel}`;
@@ -109,9 +150,10 @@ function AdminLayout() {
         onClick={closeMobileSidebar}
       />
       <AdminSidebar
-        expandedMenus={syncedExpandedMenus}
+        expandedMenus={expandedMenus}
         isSidebarCollapsed={isSidebarCollapsed}
         isMobileSidebarOpen={isMobileSidebarOpen}
+        todoBadgeCount={todoBadgeCount}
         onToggleMenu={toggleMenu}
         onToggleSidebar={toggleSidebar}
         onNavigate={closeMobileSidebar}

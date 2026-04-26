@@ -148,8 +148,6 @@ function ContractFormModal({
               searchMode="off"
               options={[
                 { label: "草稿", value: "DRAFT" },
-                { label: "待审批", value: "PENDING_REVIEW" },
-                { label: "已审批", value: "APPROVED" },
                 { label: "生效中", value: "ACTIVE" },
                 { label: "已完成", value: "COMPLETED" },
                 { label: "已归档", value: "ARCHIVED" },
