@@ -5,6 +5,7 @@ import {
   fetchApprovalInstanceStats,
   type ApprovalInstanceItem,
 } from "@/api/approval";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
@@ -28,6 +29,8 @@ function ApprovalInstanceListPage() {
   const [keyword, setKeyword] = useState("");
   const [bizType, setBizType] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const [detailInstanceId, setDetailInstanceId] = useState<number>();
+  const [detailOpen, setDetailOpen] = useState(false);
 
   async function loadData() {
     setLoading(true);
@@ -69,6 +72,22 @@ function ApprovalInstanceListPage() {
       render: (value: string) => <ApprovalStatusTag status={value} />,
     },
     { title: "提交时间", dataIndex: "submittedAt", width: 220, render: (value?: string) => formatDateTime(value) },
+    {
+      title: "操作",
+      key: "actions",
+      width: 100,
+      render: (_, record) => (
+        <Button
+          size="small"
+          onClick={() => {
+            setDetailInstanceId(record.id);
+            setDetailOpen(true);
+          }}
+        >
+          详情
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -152,6 +171,14 @@ function ApprovalInstanceListPage() {
           scroll={{ x: 1280 }}
         />
       </div>
+      <ApprovalDetailDrawer
+        open={detailOpen}
+        instanceId={detailInstanceId}
+        onClose={() => {
+          setDetailOpen(false);
+          setDetailInstanceId(undefined);
+        }}
+      />
     </div>
   );
 }

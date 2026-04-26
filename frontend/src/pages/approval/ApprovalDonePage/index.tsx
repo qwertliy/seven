@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Table, message, type TableColumnsType } from "antd";
+import { Button, Table, message, type TableColumnsType } from "antd";
 import { fetchApprovalDoneTasks, type ApprovalTaskItem } from "@/api/approval";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PageHeader from "@/components/PageHeader";
 import { formatDateTime } from "@/utils/date";
@@ -12,6 +13,8 @@ function ApprovalDonePage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ApprovalTaskItem[]>([]);
+  const [detailInstanceId, setDetailInstanceId] = useState<number>();
+  const [detailOpen, setDetailOpen] = useState(false);
 
   async function loadData() {
     setLoading(true);
@@ -35,6 +38,25 @@ function ApprovalDonePage() {
     { title: "处理结果", dataIndex: "status", width: 120, render: (value: string) => <ApprovalStatusTag status={value} /> },
     { title: "审批意见", dataIndex: "actionComment", render: (value?: string) => value || "-" },
     { title: "处理时间", dataIndex: "actedAt", width: 220, render: (value?: string) => formatDateTime(value) },
+    {
+      title: "操作",
+      key: "actions",
+      width: 100,
+      render: (_, record) => (
+        <Button
+          size="small"
+          onClick={() => {
+            if (!record.instance?.id) {
+              return;
+            }
+            setDetailInstanceId(record.instance.id);
+            setDetailOpen(true);
+          }}
+        >
+          详情
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -49,9 +71,17 @@ function ApprovalDonePage() {
           dataSource={items}
           loading={loading}
           pagination={false}
-          scroll={{ x: 1220 }}
+          scroll={{ x: 1320 }}
         />
       </div>
+      <ApprovalDetailDrawer
+        open={detailOpen}
+        instanceId={detailInstanceId}
+        onClose={() => {
+          setDetailOpen(false);
+          setDetailInstanceId(undefined);
+        }}
+      />
     </div>
   );
 }

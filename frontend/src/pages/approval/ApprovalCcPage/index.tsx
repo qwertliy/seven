@@ -6,6 +6,7 @@ import {
   markAllApprovalCcTasksRead,
   markApprovalCcTaskRead,
 } from "@/api/approval";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PageHeader from "@/components/PageHeader";
 import { formatDateTime } from "@/utils/date";
@@ -17,6 +18,8 @@ function ApprovalCcPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ApprovalCcItem[]>([]);
+  const [detailInstanceId, setDetailInstanceId] = useState<number>();
+  const [detailOpen, setDetailOpen] = useState(false);
 
   async function loadData() {
     setLoading(true);
@@ -24,7 +27,7 @@ function ApprovalCcPage() {
       setItems((await fetchApprovalCcTasks()) as ApprovalCcItem[]);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载抄送失败");
-      } finally {
+    } finally {
       setLoading(false);
     }
   }
@@ -63,15 +66,30 @@ function ApprovalCcPage() {
     {
       title: "操作",
       key: "actions",
-      width: 120,
-      render: (_, record) =>
-        record.status === "READ" ? (
-          <span className="text-sm text-slate-400">已读</span>
-        ) : (
-          <Button size="small" onClick={() => void handleMarkRead(record.id)}>
-            设为已读
+      width: 200,
+      render: (_, record) => (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            onClick={() => {
+              if (!record.instance?.id) {
+                return;
+              }
+              setDetailInstanceId(record.instance.id);
+              setDetailOpen(true);
+            }}
+          >
+            详情
           </Button>
-        ),
+          {record.status === "READ" ? (
+            <span className="text-sm leading-8 text-slate-400">已读</span>
+          ) : (
+            <Button size="small" onClick={() => void handleMarkRead(record.id)}>
+              设为已读
+            </Button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -97,6 +115,14 @@ function ApprovalCcPage() {
           scroll={{ x: 1200 }}
         />
       </div>
+      <ApprovalDetailDrawer
+        open={detailOpen}
+        instanceId={detailInstanceId}
+        onClose={() => {
+          setDetailOpen(false);
+          setDetailInstanceId(undefined);
+        }}
+      />
     </div>
   );
 }

@@ -1,0 +1,263 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Drawer, message } from "antd";
+import { Link } from "react-router-dom";
+import {
+  fetchApprovalInstanceDetail,
+  fetchBizApprovalHistory,
+  type ApprovalCcItem,
+  type ApprovalHistoryItem,
+  type ApprovalInstanceItem,
+  type ApprovalTaskItem,
+  type ApprovalTimelineItem,
+} from "@/api/approval";
+import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
+import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import { formatDateTime } from "@/utils/date";
+
+type ApprovalDetailDrawerProps = {
+  open: boolean;
+  instanceId?: number;
+  onClose: () => void;
+};
+
+type ApprovalDetailData = {
+  instance: ApprovalInstanceItem;
+  tasks: ApprovalTaskItem[];
+  logs: ApprovalTimelineItem[];
+  ccRecords: ApprovalCcItem[];
+};
+
+/**
+ * Render one shared approval detail drawer with approval data and timeline.
+ */
+function ApprovalDetailDrawer({
+  open,
+  instanceId,
+  onClose,
+}: ApprovalDetailDrawerProps) {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [loading, setLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
+  const [historyItems, setHistoryItems] = useState<ApprovalHistoryItem[]>([]);
+
+  useEffect(() => {
+    if (!open || !instanceId) {
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    void fetchApprovalInstanceDetail(instanceId)
+      .then((response) => {
+        if (active) {
+          setDetail(response as ApprovalDetailData);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setDetail(null);
+          messageApi.error(error instanceof Error ? error.message : "加载审批详情失败");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [instanceId, messageApi, open]);
+
+  useEffect(() => {
+    if (!open || !detail?.instance.bizType || !detail.instance.bizId) {
+      return;
+    }
+    let active = true;
+    setHistoryLoading(true);
+    void fetchBizApprovalHistory(detail.instance.bizType, detail.instance.bizId)
+      .then((response) => {
+        if (active) {
+          setHistoryItems(response);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setHistoryItems([]);
+          messageApi.error(error instanceof Error ? error.message : "加载审批历史失败");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setHistoryLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [detail?.instance.bizId, detail?.instance.bizType, messageApi, open]);
+
+  const instance = detail?.instance;
+  const snapshotItems = useMemo(
+    () => buildApprovalSnapshotDisplayItems(instance),
+    [instance],
+  );
+  const latestHistoryCount = historyItems.length;
+  const historyLink = useMemo(() => {
+    if (!instance?.bizType) {
+      return "/approval/instances";
+    }
+    const params = new URLSearchParams({ bizType: instance.bizType });
+    if (instance.bizCode) {
+      params.set("keyword", instance.bizCode);
+    }
+    return `/approval/instances?${params.toString()}`;
+  }, [instance?.bizCode, instance?.bizType]);
+
+  return (
+    <>
+      {contextHolder}
+      <Drawer
+        open={open}
+        width={760}
+        title="审批详情"
+        onClose={onClose}
+        destroyOnHidden
+      >
+        {loading || !detail || !instance ? (
+          <div className="text-sm text-slate-500">正在加载审批详情...</div>
+        ) : (
+          <div className="space-y-7">
+            <section className="rounded-3xl border border-slate-200 bg-slate-50/80 px-5 py-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[18px] font-semibold leading-7 text-slate-900">
+                    {instance.title}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-500">
+                    <span>审批编号：{instance.instanceNo}</span>
+                    <span>业务类型：{instance.bizTypeLabel || instance.bizType || "-"}</span>
+                    <span>业务编号：{instance.bizCode || "-"}</span>
+                  </div>
+                </div>
+                <ApprovalStatusTag status={instance.status} />
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 text-sm md:grid-cols-2">
+                <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
+                  <span className="text-slate-400">发起人</span>
+                  <span className="text-right text-slate-700">{instance.applicantName || "-"}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
+                  <span className="text-slate-400">当前节点</span>
+                  <span className="text-right text-slate-700">{instance.currentNodeName || "-"}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
+                  <span className="text-slate-400">提交时间</span>
+                  <span className="text-right text-slate-700">{formatDateTime(instance.submittedAt)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
+                  <span className="text-slate-400">完成时间</span>
+                  <span className="text-right text-slate-700">{formatDateTime(instance.finishedAt)}</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm font-semibold text-slate-900">审批数据</div>
+                <div className="text-xs text-slate-400">
+                  {snapshotItems.length > 0 ? `共 ${snapshotItems.length} 项` : "暂无数据"}
+                </div>
+              </div>
+              {snapshotItems.length > 0 ? (
+                <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+                  {snapshotItems.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-start gap-3 border-b border-slate-100 py-2 text-sm"
+                    >
+                      <div className="w-24 shrink-0 pt-0.5 text-slate-400">{item.label}</div>
+                      <div className="min-w-0 flex-1 break-all leading-6 text-slate-700">
+                        {item.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
+                  暂无审批数据
+                </div>
+              )}
+            </section>
+
+            <section className="space-y-3">
+              <div className="text-sm font-semibold text-slate-900">审批节点</div>
+              <div className="space-y-2">
+                {detail.tasks.length > 0 ? (
+                  detail.tasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="flex items-center justify-between gap-4 border-b border-slate-100 py-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800">{task.nodeName}</div>
+                        <div className="mt-1 text-slate-500">
+                          审批人：{task.assigneeName || "-"}
+                        </div>
+                      </div>
+                      <ApprovalStatusTag status={task.status} />
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
+                    暂无审批节点
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <div className="text-sm font-semibold text-slate-900">抄送记录</div>
+              <div className="space-y-2">
+                {detail.ccRecords.length > 0 ? (
+                  detail.ccRecords.map((record) => (
+                    <div
+                      key={record.id}
+                      className="flex items-center justify-between gap-4 border-b border-slate-100 py-3 text-sm"
+                    >
+                      <div className="text-slate-700">{record.userName || "-"}</div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-slate-500">{formatDateTime(record.readAt)}</span>
+                        <ApprovalStatusTag status={record.status} />
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
+                    暂无抄送记录
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm font-semibold text-slate-900">审批轨迹</div>
+                <div className="flex items-center gap-3 text-xs text-slate-400">
+                  {historyLoading ? <span>正在加载历史...</span> : <span>历史共 {latestHistoryCount} 次</span>}
+                  <Link to={historyLink} className="text-sky-600 transition hover:text-sky-500">
+                    查看审批历史
+                  </Link>
+                </div>
+              </div>
+              <ApprovalTimeline items={detail.logs} />
+            </section>
+          </div>
+        )}
+      </Drawer>
+    </>
+  );
+}
+
+export default ApprovalDetailDrawer;

@@ -75,6 +75,8 @@ export type ApprovalCcItem = {
   id: number;
   status: string;
   readAt?: string;
+  userId?: number;
+  userName?: string;
   instance?: ApprovalInstanceItem;
 };
 
@@ -362,7 +364,7 @@ export async function fetchApprovalInstanceDetail(instanceId: number) {
     instance: ApprovalInstanceItem;
     tasks: ApprovalTaskItem[];
     logs: ApprovalTimelineItem[];
-    ccRecords: Array<Record<string, unknown>>;
+    ccRecords: ApprovalCcItem[];
   }>>(`/api/admin/approval/instances/${instanceId}`);
   return response.data.data;
 }

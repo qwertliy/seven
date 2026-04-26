@@ -7,6 +7,7 @@ import {
   rejectApprovalTask,
   type ApprovalTaskItem,
 } from "@/api/approval";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PageHeader from "@/components/PageHeader";
 import { formatDateTime } from "@/utils/date";
@@ -18,6 +19,8 @@ function ApprovalTodoPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ApprovalTaskItem[]>([]);
+  const [detailInstanceId, setDetailInstanceId] = useState<number>();
+  const [detailOpen, setDetailOpen] = useState(false);
 
   async function loadData() {
     setLoading(true);
@@ -49,9 +52,21 @@ function ApprovalTodoPage() {
     {
       title: "操作",
       key: "actions",
-      width: 220,
+      width: 300,
       render: (_, record) => (
         <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            onClick={() => {
+              if (!record.instance?.id) {
+                return;
+              }
+              setDetailInstanceId(record.instance.id);
+              setDetailOpen(true);
+            }}
+          >
+            详情
+          </Button>
           <Button
             size="small"
             type="primary"
@@ -115,6 +130,14 @@ function ApprovalTodoPage() {
           scroll={{ x: 1160 }}
         />
       </div>
+      <ApprovalDetailDrawer
+        open={detailOpen}
+        instanceId={detailInstanceId}
+        onClose={() => {
+          setDetailOpen(false);
+          setDetailInstanceId(undefined);
+        }}
+      />
     </div>
   );
 }
