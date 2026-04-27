@@ -120,6 +120,16 @@ class OpportunityBiddingCreateRequest(BaseModel):
     bid_amount: float | None = Field(default=None, alias="bidAmount", ge=0)
     status: str = "PENDING"
     result: str | None = Field(default=None, max_length=50)
+    tender_requirements: str | None = Field(default=None, alias="tenderRequirements")
+    bidding_documents: list[dict] = Field(default_factory=list, alias="biddingDocuments")
+    competitors: list[dict] = Field(default_factory=list)
+    lost_review: dict | None = Field(default=None, alias="lostReview")
+    is_periodic: bool = Field(default=False, alias="isPeriodic")
+    next_expected_bidding_date: str | None = Field(
+        default=None,
+        alias="nextExpectedBiddingDate",
+        max_length=32,
+    )
     remark: str | None = None
 
 
@@ -212,3 +222,20 @@ class BiddingLibraryCreateRequest(BaseModel):
 
 class BiddingLibraryUpdateRequest(BiddingLibraryCreateRequest):
     pass
+
+
+class BiddingLibraryFromBiddingRequest(BaseModel):
+    bidding_cycle: str | None = Field(default=None, alias="biddingCycle", max_length=50)
+    historical_bidding_months: list[int] = Field(
+        default_factory=list,
+        alias="historicalBiddingMonths",
+    )
+    last_winner: str | None = Field(default=None, alias="lastWinner", max_length=200)
+    estimated_amount_range: str | None = Field(
+        default=None,
+        alias="estimatedAmountRange",
+        max_length=100,
+    )
+    reminder_days_advance: int = Field(default=30, alias="reminderDaysAdvance", ge=0)
+    reminder_recipients: list[int] = Field(default_factory=list, alias="reminderRecipients")
+    remark: str | None = None

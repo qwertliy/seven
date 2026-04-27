@@ -1,0 +1,212 @@
+import { Avatar, Button, Progress, Tag, Upload, message } from "antd";
+import type { UploadProps } from "antd";
+import { useState } from "react";
+import { uploadFileToQiniu, type FileAsset } from "@/api/storage";
+import useAuth from "@/components/auth/useAuth";
+import FilePreviewModal from "@/components/FilePreviewModal";
+
+type FileUploaderProps = {
+  value?: FileAsset[];
+  bizType: string;
+  maxCount?: number;
+  disabled?: boolean;
+  buttonText?: string;
+  showFileList?: boolean;
+  visibility?: "PUBLIC" | "PRIVATE";
+  previewBizType?: string;
+  previewBizId?: number;
+  onChange?: (files: FileAsset[]) => void;
+};
+
+function formatFileSize(size?: number) {
+  if (!size) {
+    return "-";
+  }
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function getFileExtension(file?: FileAsset | null) {
+  const source = file?.name || file?.key || "";
+  const match = source.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
+  return match?.[1]?.toLowerCase() || "";
+}
+
+function getFileMeta(file: FileAsset) {
+  const extension = getFileExtension(file);
+  if (extension === "pdf" || file.type === "application/pdf") {
+    return { label: "PDF", icon: "bi-file-earmark-pdf", tone: "bg-rose-50 text-rose-600" };
+  }
+  if (["xls", "xlsx", "csv"].includes(extension)) {
+    return { label: "表格", icon: "bi-file-earmark-spreadsheet", tone: "bg-emerald-50 text-emerald-600" };
+  }
+  if (["doc", "docx"].includes(extension)) {
+    return { label: "Word", icon: "bi-file-earmark-word", tone: "bg-blue-50 text-blue-600" };
+  }
+  if (["ppt", "pptx"].includes(extension)) {
+    return { label: "PPT", icon: "bi-file-earmark-ppt", tone: "bg-orange-50 text-orange-600" };
+  }
+  return { label: extension ? extension.toUpperCase() : "文件", icon: "bi-file-earmark-text", tone: "bg-slate-100 text-slate-600" };
+}
+
+function formatUploadedAt(value?: string) {
+  if (!value) {
+    return "上传时间未知";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "上传时间未知";
+  }
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Upload files through the shared Qiniu storage flow.
+ */
+function FileUploader({
+  value = [],
+  bizType,
+  maxCount = 10,
+  disabled = false,
+  buttonText = "上传文件",
+  showFileList = true,
+  visibility = "PRIVATE",
+  previewBizType,
+  previewBizId,
+  onChange,
+}: FileUploaderProps) {
+  const { user } = useAuth();
+  const [messageApi, contextHolder] = message.useMessage();
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
+
+  const uploadProps: UploadProps = {
+    multiple: maxCount > 1,
+    showUploadList: false,
+    disabled: disabled || uploading || value.length >= maxCount,
+    customRequest: async ({ file, onSuccess, onError }) => {
+      if (!(file instanceof File)) {
+        onError?.(new Error("文件格式不正确"));
+        return;
+      }
+      setUploading(true);
+      setProgress(25);
+      try {
+        const asset = await uploadFileToQiniu(
+          file,
+          bizType,
+          visibility,
+          user
+            ? {
+                id: user.id,
+                name: user.realName || user.username,
+                avatar: user.avatar,
+              }
+            : undefined,
+        );
+        setProgress(100);
+        onChange?.([...value, asset]);
+        onSuccess?.(asset);
+        messageApi.success("文件已上传");
+      } catch (error) {
+        onError?.(error instanceof Error ? error : new Error("文件上传失败"));
+        messageApi.error(error instanceof Error ? error.message : "文件上传失败");
+      } finally {
+        setTimeout(() => setProgress(0), 300);
+        setUploading(false);
+      }
+    },
+  };
+
+  const removeFile = (target: FileAsset) => {
+    onChange?.(value.filter((item) => item.key !== target.key));
+  };
+
+  return (
+    <div className="space-y-3">
+      {contextHolder}
+      <Upload {...uploadProps}>
+        <Button disabled={uploadProps.disabled} icon={<i className="bi bi-cloud-arrow-up" />}>
+          {buttonText}
+        </Button>
+      </Upload>
+      {progress > 0 ? <Progress percent={progress} size="small" /> : null}
+      {showFileList ? (
+        <div className="space-y-2">
+          {value.map((file) => {
+            const canPreview = file.visibility === "PUBLIC" || Boolean(previewBizType && previewBizId);
+            const fileMeta = getFileMeta(file);
+            const uploaderName = file.uploadedBy?.name || "未知上传人";
+            return (
+              <div
+                key={file.key || file.url}
+                className="flex flex-col gap-3 rounded-[8px] border border-slate-200 bg-slate-50 px-3 py-3 md:flex-row md:items-center"
+              >
+                <button
+                  type="button"
+                  disabled={!canPreview}
+                  className="flex min-w-0 flex-1 items-start gap-3 text-left disabled:cursor-default"
+                  onClick={() => (canPreview ? setPreviewFile(file) : undefined)}
+                >
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] text-lg ${fileMeta.tone}`}
+                  >
+                    <i className={`bi ${fileMeta.icon}`} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium text-slate-800 hover:text-blue-600">
+                        {file.name}
+                      </span>
+                      <Tag>{fileMeta.label}</Tag>
+                    </span>
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {formatFileSize(file.size)} · {formatUploadedAt(file.uploadedAt)}
+                    </span>
+                  </span>
+                </button>
+                <div className="flex items-center gap-2 md:min-w-[150px]">
+                  <Avatar size={28} src={file.uploadedBy?.avatar}>
+                    {uploaderName.slice(0, 1)}
+                  </Avatar>
+                  <span className="truncate text-xs text-slate-500">{uploaderName}</span>
+                </div>
+                {canPreview ? (
+                  <Button size="small" type="link" onClick={() => setPreviewFile(file)}>
+                    查看
+                  </Button>
+                ) : null}
+                <Button
+                  danger
+                  size="small"
+                  type="text"
+                  disabled={disabled}
+                  onClick={() => removeFile(file)}
+                >
+                  删除
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <FilePreviewModal
+        open={Boolean(previewFile)}
+        file={previewFile}
+        bizType={previewBizType}
+        bizId={previewBizId}
+        onClose={() => setPreviewFile(null)}
+      />
+    </div>
+  );
+}
+
+export default FileUploader;

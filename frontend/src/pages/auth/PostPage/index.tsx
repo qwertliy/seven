@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
+  Col,
   Form,
   Input,
   InputNumber,
   Modal,
+  Row,
   Space,
   Table,
   message,
@@ -97,9 +99,9 @@ function PostFormModal({
           remark: post?.remark ?? "",
         }}
       >
-        <div className="row g-0">
+        <Row gutter={16}>
           {mode === "create" && (
-            <div className="col-6 pe-2">
+            <Col xs={24} md={12}>
               <Form.Item
                 name="code"
                 label="岗位编码"
@@ -107,9 +109,9 @@ function PostFormModal({
               >
                 <Input placeholder="如：RECRUIT_ADVISOR" />
               </Form.Item>
-            </div>
+            </Col>
           )}
-          <div className={mode === "create" ? "col-6 ps-2" : "col-12"}>
+          <Col xs={24} md={mode === "create" ? 12 : 24}>
             <Form.Item
               name="name"
               label="岗位名称"
@@ -117,15 +119,13 @@ function PostFormModal({
             >
               <Input placeholder="请输入岗位名称" />
             </Form.Item>
-          </div>
-        </div>
-        <div className="row g-0">
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="sort" label="排序">
               <InputNumber style={{ width: "100%" }} min={0} />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="status" label="状态">
               <Select
                 searchMode="off"
@@ -135,8 +135,8 @@ function PostFormModal({
                 ]}
               />
             </Form.Item>
-          </div>
-        </div>
+          </Col>
+        </Row>
         <Form.Item name="remark" label="备注">
           <Input.TextArea rows={3} placeholder="岗位职责或使用说明（选填）" />
         </Form.Item>

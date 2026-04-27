@@ -9,7 +9,7 @@ import {
   type TableColumnsType,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   createProject,
   fetchCrmMetaOptions,
@@ -18,6 +18,7 @@ import {
   fetchProjects,
   updateProject,
   type OptionItem,
+  type OpportunityItem,
   type ProjectFormPayload,
   type ProjectItem,
 } from "@/api/crm";
@@ -79,6 +80,7 @@ function exportProjectsToCsv(items: ProjectItem[]) {
 }
 
 function ProjectListPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -86,6 +88,7 @@ function ProjectListPage() {
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [enterprises, setEnterprises] = useState<OptionItem[]>([]);
   const [opportunities, setOpportunities] = useState<OptionItem[]>([]);
+  const [wonOpportunityItems, setWonOpportunityItems] = useState<OpportunityItem[]>([]);
   const [stats, setStats] = useState({
     total: 0,
     deliveryCount: 0,
@@ -108,6 +111,7 @@ function ProjectListPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ProjectItem | null>(null);
+  const [prefillPayload, setPrefillPayload] = useState<Partial<ProjectFormPayload>>();
 
   const loadData = async () => {
     setLoading(true);
@@ -135,6 +139,7 @@ function ProjectListPage() {
           name: `${item.opportunityName} / ${item.enterpriseName || "未命名企业"}`,
         })),
       );
+      setWonOpportunityItems(opportunityResponse.items);
       setItems(response.items);
       setStats(response.stats);
       setStageSummary(response.stageSummary);
@@ -156,6 +161,37 @@ function ProjectListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, activeStage, queryKey]);
+
+  useEffect(() => {
+    const opportunityId = searchParams.get("opportunityId");
+    if (!opportunityId || wonOpportunityItems.length === 0) {
+      return;
+    }
+    const opportunity = wonOpportunityItems.find((item) => item.id === Number(opportunityId));
+    if (!opportunity) {
+      return;
+    }
+    setPrefillPayload({
+      projectName: `${opportunity.opportunityName}交付项目`,
+      enterpriseId: opportunity.enterpriseId,
+      ownerId: opportunity.ownerId,
+      projectType: opportunity.opportunityType || "培训项目",
+      estimatedAmount: opportunity.estimatedAmount,
+      actualAmount: opportunity.quoteAmount || opportunity.estimatedAmount,
+      serviceTypes: opportunity.certificateType ? [opportunity.certificateType] : [],
+      estimatedPeople: opportunity.estimatedPeople,
+      actualPeople: opportunity.estimatedPeople,
+      progressPercentage: 0,
+      teamMembers: [opportunity.ownerId],
+      opportunityIds: [opportunity.id],
+      milestones: [],
+      deliverables: [],
+      description: `由商机「${opportunity.opportunityName}」赢单后创建`,
+    });
+    setEditingItem(null);
+    setModalOpen(true);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams, wonOpportunityItems]);
 
   const columns: TableColumnsType<ProjectItem> = [
     {
@@ -287,6 +323,7 @@ function ProjectListPage() {
       }
       setModalOpen(false);
       setEditingItem(null);
+      setPrefillPayload(undefined);
       setQueryKey((previous) => previous + 1);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "项目保存失败");
@@ -338,6 +375,7 @@ function ProjectListPage() {
                 icon={<i className="bi bi-plus-lg" />}
                 onClick={() => {
                   setEditingItem(null);
+                  setPrefillPayload(undefined);
                   setModalOpen(true);
                 }}
               >
@@ -506,8 +544,10 @@ function ProjectListPage() {
         onCancel={() => {
           setModalOpen(false);
           setEditingItem(null);
+          setPrefillPayload(undefined);
         }}
         onSubmit={submitForm}
+        initialPayload={prefillPayload}
       />
     </div>
   );

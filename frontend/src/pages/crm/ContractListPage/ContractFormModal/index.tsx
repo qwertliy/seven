@@ -6,6 +6,7 @@ import Select from "@/components/Select";
 type ContractFormModalProps = {
   open: boolean;
   initialValues?: ContractItem | null;
+  initialPayload?: Partial<ContractFormPayload>;
   enterprises: OptionItem[];
   projects: ProjectItem[];
   users: OptionItem[];
@@ -17,6 +18,7 @@ type ContractFormModalProps = {
 function ContractFormModal({
   open,
   initialValues,
+  initialPayload,
   enterprises,
   projects,
   users,
@@ -56,9 +58,10 @@ function ContractFormModal({
             status: "DRAFT",
             autoRenew: false,
             attachments: [],
+            ...initialPayload,
           },
     );
-  }, [form, initialValues, open]);
+  }, [form, initialPayload, initialValues, open]);
 
   return (
     <Modal

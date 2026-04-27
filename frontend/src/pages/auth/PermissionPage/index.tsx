@@ -243,7 +243,7 @@ function RoleFormModal({
       onCancel={onClose}
       width={480}
       footer={
-        <div className="d-flex gap-2 justify-content-end">
+        <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
           <Button type="primary" loading={isSaving} onClick={handleSubmit}>
             确认保存
@@ -438,7 +438,7 @@ function AssignPermissionsModal({
       onCancel={onClose}
       width={680}
       footer={
-        <div className="d-flex gap-2 justify-content-end">
+        <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
           <Button type="primary" loading={isSaving} onClick={handleSave}>
             确认保存
@@ -595,7 +595,7 @@ function DataPermissionModal({
       onCancel={onClose}
       width={680}
       footer={
-        <div className="d-flex gap-2 justify-content-end">
+        <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
           <Button
             type="primary"
@@ -695,7 +695,7 @@ function DeleteConfirmModal({
       onCancel={onClose}
       width={400}
       footer={
-        <div className="d-flex gap-2 justify-content-end">
+        <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
           <Button
             danger

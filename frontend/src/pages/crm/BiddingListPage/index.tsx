@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, DatePicker, Input,  Table, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Input, Table, message, type TableColumnsType } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { Link } from "react-router-dom";
 import {
@@ -70,7 +70,7 @@ function BiddingListPage() {
     try {
       const [meta, opportunityResponse, response] = await Promise.all([
         fetchCrmMetaOptions(),
-        fetchOpportunities({ needBidding: true, page: 1, pageSize: 100 }),
+        fetchOpportunities({ page: 1, pageSize: 100 }),
         fetchBiddings({
           keyword: keyword || undefined,
           status,
@@ -185,9 +185,13 @@ function BiddingListPage() {
             </Button>
           </Link>
           {record.status === "WON" ? (
-            <Button size="small" color="default" variant="filled">
-              签合同
-            </Button>
+            <Link
+              to={`/crm/contracts?enterpriseId=${record.enterpriseId || ""}&amount=${record.bidAmount || record.budgetAmount || ""}&name=${encodeURIComponent(record.biddingName)}&ownerId=${record.ownerId || ""}`}
+            >
+              <Button size="small" color="default" variant="filled">
+                签合同
+              </Button>
+            </Link>
           ) : null}
           {record.status === "ABANDONED" ? (
             <Button size="small" color="default" variant="filled">
@@ -204,7 +208,8 @@ function BiddingListPage() {
     [users],
   );
   const submitForm = async (payload: OpportunityBiddingFormPayload) => {
-    if (!selectedOpportunityId) {
+    const targetOpportunityId = editingItem?.opportunityId || selectedOpportunityId;
+    if (!targetOpportunityId) {
       messageApi.error("请选择关联商机后再保存");
       return;
     }
@@ -214,7 +219,7 @@ function BiddingListPage() {
         await updateOpportunityBidding(editingItem.id, payload);
         messageApi.success("招投标已更新");
       } else {
-        await createOpportunityBidding(selectedOpportunityId, payload);
+        await createOpportunityBidding(targetOpportunityId, payload);
         messageApi.success("招投标已创建");
       }
       setModalOpen(false);
@@ -242,7 +247,7 @@ function BiddingListPage() {
                 icon={<i className="bi bi-plus-lg" />}
                 onClick={() => {
                   setEditingItem(null);
-                  setSelectedOpportunityId(opportunities[0]?.id);
+                  setSelectedOpportunityId(undefined);
                   setModalOpen(true);
                 }}
               >
@@ -376,6 +381,9 @@ function BiddingListPage() {
       <BiddingFormModal
         open={modalOpen}
         initialValues={editingItem}
+        opportunities={opportunities}
+        selectedOpportunityId={selectedOpportunityId}
+        onOpportunityChange={setSelectedOpportunityId}
         loading={submitting}
         onCancel={() => {
           setModalOpen(false);

@@ -1,11 +1,13 @@
 import { type Key, useEffect, useMemo, useState } from "react";
 import {
   Button,
+  Col,
   Form,
   Input,
   InputNumber,
   List,
   Modal,
+  Row,
   Space,
   Table,
   message,
@@ -139,8 +141,8 @@ function CompanyFormModal({
           remark: company?.remark ?? "",
         }}
       >
-        <div className="row g-0">
-          <div className="col-6 pe-2">
+        <Row gutter={16}>
+          <Col xs={24} md={12}>
             <Form.Item
               name="name"
               label="公司名称"
@@ -148,32 +150,28 @@ function CompanyFormModal({
             >
               <Input placeholder="请输入公司名称" />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="shortName" label="公司简称">
               <Input placeholder="请输入公司简称" />
             </Form.Item>
-          </div>
-        </div>
-        <div className="row g-0">
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="creditCode" label="统一社会信用代码">
               <Input placeholder="请输入统一社会信用代码" />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="legalPerson" label="法人代表">
               <Input placeholder="请输入法人代表" />
             </Form.Item>
-          </div>
-        </div>
-        <div className="row g-0">
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="contactPhone" label="联系电话">
               <Input placeholder="请输入联系电话" />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="status" label="状态">
               <Select
                 searchMode="off"
@@ -183,8 +181,8 @@ function CompanyFormModal({
                 ]}
               />
             </Form.Item>
-          </div>
-        </div>
+          </Col>
+        </Row>
         <Form.Item name="address" label="公司地址">
           <Input placeholder="请输入公司地址" />
         </Form.Item>
@@ -298,8 +296,8 @@ function DepartmentFormModal({
         >
           <Input placeholder="请输入部门名称" />
         </Form.Item>
-        <div className="row g-0">
-          <div className="col-6 pe-2">
+        <Row gutter={16}>
+          <Col xs={24} md={12}>
             <Form.Item name="parentId" label="上级部门">
               <Select
                 placeholder="无（一级部门）"
@@ -307,8 +305,8 @@ function DepartmentFormModal({
                 options={parentOptions}
               />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="leaderId" label="部门负责人">
               <Select
                 placeholder="请选择负责人"
@@ -316,20 +314,18 @@ function DepartmentFormModal({
                 options={userOptions}
               />
             </Form.Item>
-          </div>
-        </div>
-        <div className="row g-0">
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="phone" label="联系电话">
               <Input placeholder="请输入联系电话" />
             </Form.Item>
-          </div>
-          <div className="col-3 ps-2 pe-2">
+          </Col>
+          <Col xs={24} md={6}>
             <Form.Item name="sort" label="排序">
               <InputNumber style={{ width: "100%" }} min={0} />
             </Form.Item>
-          </div>
-          <div className="col-3 ps-2">
+          </Col>
+          <Col xs={24} md={6}>
             <Form.Item name="status" label="状态">
               <Select
                 searchMode="off"
@@ -339,8 +335,8 @@ function DepartmentFormModal({
                 ]}
               />
             </Form.Item>
-          </div>
-        </div>
+          </Col>
+        </Row>
         <Form.Item name="remark" label="备注">
           <Input.TextArea rows={2} placeholder="备注（选填）" />
         </Form.Item>
@@ -423,7 +419,9 @@ function DepartmentPage() {
     }
   }, [companies, filteredCompanies, selectedCompanyId]);
 
-  const selectedCompany = companies.find((item) => item.id === selectedCompanyId);
+  const selectedCompany = companies.find(
+    (item) => item.id === selectedCompanyId,
+  );
 
   const companyDepartments = useMemo(() => {
     const keyword = deptKeyword.trim().toLowerCase();
@@ -440,7 +438,10 @@ function DepartmentPage() {
     });
   }, [departments, deptKeyword, selectedCompanyId]);
 
-  const tree = useMemo(() => buildTree(companyDepartments), [companyDepartments]);
+  const tree = useMemo(
+    () => buildTree(companyDepartments),
+    [companyDepartments],
+  );
 
   useEffect(() => {
     setExpandedRowKeys(companyDepartments.map((item) => item.id));
@@ -745,7 +746,9 @@ function DepartmentPage() {
             </div>
             <Space size={8} wrap>
               <Button
-                onClick={() => setExpandedRowKeys(companyDepartments.map((item) => item.id))}
+                onClick={() =>
+                  setExpandedRowKeys(companyDepartments.map((item) => item.id))
+                }
                 disabled={!selectedCompanyId}
               >
                 展开全部
@@ -807,7 +810,9 @@ function DepartmentPage() {
       {(companyModal.type === "create" || companyModal.type === "edit") && (
         <CompanyFormModal
           mode={companyModal.type}
-          company={companyModal.type === "edit" ? companyModal.company : undefined}
+          company={
+            companyModal.type === "edit" ? companyModal.company : undefined
+          }
           onClose={() => setCompanyModal({ type: "none" })}
           onSaved={handleCompanySaved}
         />
@@ -849,7 +854,9 @@ function DepartmentPage() {
         width={420}
         footer={
           <div className="d-flex gap-2 justify-content-end">
-            <Button onClick={() => setCompanyModal({ type: "none" })}>取消</Button>
+            <Button onClick={() => setCompanyModal({ type: "none" })}>
+              取消
+            </Button>
             <Button
               danger
               type="primary"
@@ -876,7 +883,9 @@ function DepartmentPage() {
         width={420}
         footer={
           <div className="d-flex gap-2 justify-content-end">
-            <Button onClick={() => setDepartmentModal({ type: "none" })}>取消</Button>
+            <Button onClick={() => setDepartmentModal({ type: "none" })}>
+              取消
+            </Button>
             <Button
               danger
               type="primary"

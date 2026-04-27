@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { FileAsset } from "./storage";
 
 type ApiResponse<T> = {
   code: string;
@@ -152,7 +153,7 @@ export type FollowRecordItem = {
   content: string;
   nextAction?: string;
   nextFollowTime?: string;
-  attachments: Array<Record<string, unknown>>;
+  attachments: FileAsset[];
   fromStage?: string;
   toStage?: string;
   createdBy: number;
@@ -193,17 +194,29 @@ export type OpportunityBiddingItem = {
   status: string;
   statusLabel?: string;
   result?: string;
+  tenderRequirements?: string;
+  biddingDocuments: FileAsset[];
+  competitors: Array<Record<string, unknown>>;
+  lostReview?: Record<string, unknown>;
+  isPeriodic: boolean;
+  nextExpectedBiddingDate?: string;
+  syncedLibraryId?: number;
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
 };
 
 export type BiddingListItem = OpportunityBiddingItem & {
+  enterpriseId?: number;
   opportunityName?: string;
   enterpriseName?: string;
   ownerId?: number;
   ownerName?: string;
+  projectId?: number;
+  projectName?: string;
   projectCode?: string;
+  contractId?: number;
+  contractNo?: string;
 };
 
 export type BiddingLibraryItem = {
@@ -248,7 +261,7 @@ export type ContractItem = {
   autoRenew: boolean;
   ownerId?: number;
   ownerName?: string;
-  attachments: Array<Record<string, unknown>>;
+  attachments: FileAsset[];
   approvalSummary?: {
     hasApproval: boolean;
     instance?: {
@@ -455,7 +468,7 @@ export type FollowRecordPayload = {
   content: string;
   nextAction?: string;
   nextFollowTime?: string;
-  attachments?: Array<Record<string, unknown>>;
+  attachments?: FileAsset[];
 };
 
 export type OpportunityContactFormPayload = {
@@ -479,6 +492,12 @@ export type OpportunityBiddingFormPayload = {
   bidAmount?: number;
   status: string;
   result?: string;
+  tenderRequirements?: string;
+  biddingDocuments: FileAsset[];
+  competitors: Array<Record<string, unknown>>;
+  lostReview?: Record<string, unknown>;
+  isPeriodic: boolean;
+  nextExpectedBiddingDate?: string;
   remark?: string;
 };
 
@@ -498,7 +517,7 @@ export type ContractFormPayload = {
   endDate?: string;
   autoRenew: boolean;
   ownerId?: number;
-  attachments?: Array<Record<string, unknown>>;
+  attachments?: FileAsset[];
   remark?: string;
 };
 
@@ -514,6 +533,25 @@ export type BiddingLibraryFormPayload = {
   reminderRecipients: number[];
   relatedBids: number[];
   remark?: string;
+};
+
+export type BiddingLibraryFromBiddingPayload = {
+  biddingCycle?: string;
+  historicalBiddingMonths: number[];
+  lastWinner?: string;
+  estimatedAmountRange?: string;
+  reminderDaysAdvance: number;
+  reminderRecipients: number[];
+  remark?: string;
+};
+
+export type BiddingDetailResponse = {
+  bidding: BiddingListItem;
+  opportunity: OpportunityItem;
+  enterprise: EnterpriseItem;
+  relatedProjects: ProjectItem[];
+  relatedContracts: ContractItem[];
+  libraryItem?: BiddingLibraryItem | null;
 };
 
 export type ProjectFormPayload = {
@@ -727,6 +765,13 @@ export async function updateOpportunityBidding(
   return response.data.data;
 }
 
+export async function fetchBiddingDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<BiddingDetailResponse>>(
+    `/api/admin/crm/biddings/${id}`,
+  );
+  return response.data.data;
+}
+
 export async function fetchBiddings(params?: {
   keyword?: string;
   status?: string;
@@ -760,6 +805,17 @@ export async function fetchBiddingLibrary(params?: {
 export async function createBiddingLibrary(payload: BiddingLibraryFormPayload) {
   const response = await apiClient.post<ApiResponse<BiddingLibraryItem>>(
     "/api/admin/crm/bidding-library",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function syncBiddingToLibrary(
+  id: number,
+  payload: BiddingLibraryFromBiddingPayload,
+) {
+  const response = await apiClient.post<ApiResponse<BiddingLibraryItem>>(
+    `/api/admin/crm/biddings/${id}/sync-library`,
     payload,
   );
   return response.data.data;

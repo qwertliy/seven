@@ -10,6 +10,7 @@ import type {
 type ProjectFormModalProps = {
   open: boolean;
   initialValues?: ProjectItem | null;
+  initialPayload?: Partial<ProjectFormPayload>;
   enterprises: OptionItem[];
   opportunities: OptionItem[];
   users: OptionItem[];
@@ -21,6 +22,7 @@ type ProjectFormModalProps = {
 function ProjectFormModal({
   open,
   initialValues,
+  initialPayload,
   enterprises,
   opportunities,
   users,
@@ -71,9 +73,10 @@ function ProjectFormModal({
             milestones: [],
             deliverables: [],
             progressPercentage: 0,
+            ...initialPayload,
           },
     );
-  }, [form, initialValues, open]);
+  }, [form, initialPayload, initialValues, open]);
 
   return (
     <Modal

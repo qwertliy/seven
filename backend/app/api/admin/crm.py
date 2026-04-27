@@ -8,6 +8,7 @@ from app.models.auth import UnifiedUser
 from app.models.business import EnterpriseContact
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
+    BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
     ContractCreateRequest,
     ContractUpdateRequest,
@@ -29,6 +30,7 @@ from app.schemas.crm import (
 )
 from app.services.crm import (
     create_bidding_library,
+    create_bidding_library_from_bidding,
     create_contract,
     create_enterprise,
     create_enterprise_contact,
@@ -39,6 +41,7 @@ from app.services.crm import (
     create_project,
     create_project_follow_record,
     get_enterprise_detail,
+    get_bidding_detail,
     get_opportunity_detail,
     get_project_detail,
     list_contact_options,
@@ -342,6 +345,16 @@ def update_opportunity_bidding_route(
     return success_response(serialize_opportunity_bidding(item), get_request_id())
 
 
+@router.get("/crm/biddings/{bidding_id}")
+def get_bidding_detail_route(
+    bidding_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:bidding")),
+):
+    """Fetch one bidding detail payload."""
+    return success_response(get_bidding_detail(db, bidding_id, current_user), get_request_id())
+
+
 @router.get("/crm/biddings")
 def list_biddings_route(
     keyword: str | None = Query(default=None),
@@ -370,6 +383,18 @@ def list_biddings_route(
         {"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats},
         get_request_id(),
     )
+
+
+@router.post("/crm/biddings/{bidding_id}/sync-library")
+def sync_bidding_to_library_route(
+    bidding_id: int,
+    payload: BiddingLibraryFromBiddingRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:bidding-library:create")),
+):
+    """Create or update a bidding library record from one bidding."""
+    item = create_bidding_library_from_bidding(db, bidding_id, payload, current_user)
+    return success_response(serialize_bidding_library(item), get_request_id(), status_code=201)
 
 
 @router.get("/crm/bidding-library")

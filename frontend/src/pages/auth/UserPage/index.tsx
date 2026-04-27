@@ -3,9 +3,11 @@ import {
   Avatar,
   Button,
   Checkbox,
+  Col,
   Form,
   Input,
   Modal,
+  Row,
   Space,
   Table,
   message,
@@ -204,9 +206,9 @@ function UserFormModal({
           roleIds: user?.roleIds ?? [],
         }}
       >
-        <div className="row g-0">
+        <Row gutter={16}>
           {mode === "create" && (
-            <div className="col-6 pe-2">
+            <Col xs={24} md={12}>
               <Form.Item
                 name="username"
                 label="用户名"
@@ -214,10 +216,10 @@ function UserFormModal({
               >
                 <Input placeholder="请输入用户名" />
               </Form.Item>
-            </div>
+            </Col>
           )}
           {mode === "create" && (
-            <div className="col-6 ps-2">
+            <Col xs={24} md={12}>
               <Form.Item
                 name="password"
                 label="初始密码"
@@ -228,9 +230,9 @@ function UserFormModal({
               >
                 <Input.Password placeholder="至少6位" />
               </Form.Item>
-            </div>
+            </Col>
           )}
-          <div className="col-6 pe-2">
+          <Col xs={24} md={12}>
             <Form.Item
               name="realName"
               label="姓名"
@@ -238,33 +240,33 @@ function UserFormModal({
             >
               <Input placeholder="请输入真实姓名" />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="phone" label="手机号">
               <Input placeholder="请输入手机号" />
             </Form.Item>
-          </div>
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="email" label="邮箱">
               <Input placeholder="请输入邮箱" />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="avatar" label="头像地址">
               <Input placeholder="请输入头像 URL" />
             </Form.Item>
-          </div>
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="departmentId" label="所属部门">
               <Select placeholder="不限部门" allowClear options={deptOptions} />
             </Form.Item>
-          </div>
-          <div className="col-6 ps-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="postId" label="岗位">
               <Select placeholder="不限岗位" allowClear options={postOptions} />
             </Form.Item>
-          </div>
-          <div className="col-6 pe-2">
+          </Col>
+          <Col xs={24} md={12}>
             <Form.Item name="status" label="状态">
               <Select
                 searchMode="off"
@@ -274,17 +276,15 @@ function UserFormModal({
                 ]}
               />
             </Form.Item>
-          </div>
-        </div>
+          </Col>
+        </Row>
         <Form.Item name="roleIds" label="角色">
           <Checkbox.Group>
-            <div className="user-role-checkboxes">
-              {roles.map((r) => (
-                <Checkbox key={r.id} value={r.id}>
-                  {r.name}
-                </Checkbox>
-              ))}
-            </div>
+            {roles.map((r) => (
+              <Checkbox key={r.id} value={r.id}>
+                {r.name}
+              </Checkbox>
+            ))}
           </Checkbox.Group>
         </Form.Item>
       </Form>

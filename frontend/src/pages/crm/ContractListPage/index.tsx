@@ -9,6 +9,7 @@ import {
   type TableColumnsType,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
+import { useSearchParams } from "react-router-dom";
 import { submitBizApproval } from "@/api/approval";
 import {
   createContract,
@@ -54,6 +55,7 @@ function buildContractPeriod(item: ContractItem) {
 }
 
 function ContractListPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -79,6 +81,7 @@ function ContractListPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ContractItem | null>(null);
+  const [prefillPayload, setPrefillPayload] = useState<Partial<ContractFormPayload>>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailInstanceId, setDetailInstanceId] = useState<number>();
 
@@ -119,6 +122,33 @@ function ContractListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey]);
+
+  useEffect(() => {
+    const enterpriseParam = searchParams.get("enterpriseId");
+    const amountParam = searchParams.get("amount");
+    const nameParam = searchParams.get("name");
+    if (!enterpriseParam && !nameParam) {
+      return;
+    }
+    const now = new Date();
+    const contractNo = `HT${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+    setPrefillPayload({
+      contractNo,
+      contractName: nameParam ? `${nameParam}合同` : "",
+      contractType: "培训合同",
+      enterpriseId: enterpriseParam ? Number(enterpriseParam) : undefined,
+      amount: amountParam ? Number(amountParam) : undefined,
+      paidAmount: 0,
+      currency: "CNY",
+      status: "DRAFT",
+      ownerId: searchParams.get("ownerId") ? Number(searchParams.get("ownerId")) : undefined,
+      autoRenew: false,
+      attachments: [],
+    });
+    setEditingItem(null);
+    setModalOpen(true);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const columns: TableColumnsType<ContractItem> = [
     {
@@ -316,6 +346,7 @@ function ContractListPage() {
       }
       setModalOpen(false);
       setEditingItem(null);
+      setPrefillPayload(undefined);
       setQueryKey((previous) => previous + 1);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "合同保存失败");
@@ -338,6 +369,7 @@ function ContractListPage() {
                 icon={<i className="bi bi-plus-lg" />}
                 onClick={() => {
                   setEditingItem(null);
+                  setPrefillPayload(undefined);
                   setModalOpen(true);
                 }}
               >
@@ -520,8 +552,10 @@ function ContractListPage() {
         onCancel={() => {
           setModalOpen(false);
           setEditingItem(null);
+          setPrefillPayload(undefined);
         }}
         onSubmit={submitForm}
+        initialPayload={prefillPayload}
       />
     </div>
   );

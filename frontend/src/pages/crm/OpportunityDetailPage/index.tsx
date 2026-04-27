@@ -594,7 +594,20 @@ function OpportunityDetailPage() {
 
           <Card
             title="关联项目"
-            extra={<Link to="/crm/projects">前往项目列表</Link>}
+            extra={
+              <div className="flex flex-wrap items-center gap-2">
+                {opportunity.stage === "won" ? (
+                  <PermissionControl permission="crm:project:create">
+                    <Link to={`/crm/projects?opportunityId=${opportunity.id}`}>
+                      <Button size="small" type="primary">
+                        创建项目
+                      </Button>
+                    </Link>
+                  </PermissionControl>
+                ) : null}
+                <Link to="/crm/projects">前往项目列表</Link>
+              </div>
+            }
             className="rounded-lg"
           >
             <Table<ProjectItem>

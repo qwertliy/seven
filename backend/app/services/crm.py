@@ -22,6 +22,7 @@ from app.models.business import (
 from app.models.approval import ApprovalInstance
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
+    BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
     ContractCreateRequest,
     ContractUpdateRequest,
@@ -321,6 +322,14 @@ def _get_contract_or_404(db: Session, contract_id: int) -> Contract:
     return item
 
 
+def _get_bidding_or_404(db: Session, bidding_id: int) -> OpportunityBidding:
+    """Return one bidding record or raise a business error."""
+    item = db.query(OpportunityBidding).filter(OpportunityBidding.id == bidding_id).first()
+    if item is None:
+        raise AppError("CRM-BIDDING-NOT_FOUND-001", "招投标记录不存在", 404)
+    return item
+
+
 def _get_bidding_library_or_404(db: Session, bidding_library_id: int) -> BiddingLibrary:
     item = (
         db.query(BiddingLibrary)
@@ -479,6 +488,12 @@ def _validate_opportunity_stage_transition(opportunity: Opportunity, to_stage: s
         raise AppError("CRM-OPPORTUNITY-STAGE-001", "当前商机阶段不允许直接推进到目标阶段", 400)
     if to_stage == "bidding" and not opportunity.need_bidding:
         raise AppError("CRM-OPPORTUNITY-STAGE-002", "当前商机未开启招投标，不可推进到招投标阶段", 400)
+    if opportunity.stage == "bidding" and to_stage == "commercial_negotiation":
+        has_submitted_bid = bool(
+            getattr(opportunity, "_has_submitted_bid", False)
+        )
+        if not has_submitted_bid:
+            raise AppError("CRM-OPPORTUNITY-STAGE-003", "招投标阶段需先提交投标或记录中标结果", 400)
 
 
 def _validate_project_stage_transition(project: Project, to_stage: str) -> None:
@@ -675,6 +690,13 @@ def serialize_opportunity_bidding(item: OpportunityBidding) -> dict:
         "status": item.status,
         "statusLabel": _stage_option_label(BIDDING_STATUS_OPTIONS, item.status) or item.status,
         "result": item.result,
+        "tenderRequirements": item.tender_requirements,
+        "biddingDocuments": _normalize_list(item.bidding_documents),
+        "competitors": _normalize_list(item.competitors),
+        "lostReview": item.lost_review or None,
+        "isPeriodic": item.is_periodic,
+        "nextExpectedBiddingDate": item.next_expected_bidding_date,
+        "syncedLibraryId": item.synced_library_id,
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
@@ -804,6 +826,87 @@ def serialize_bidding_library(
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
+
+
+def _serialize_bidding_context(
+    db: Session,
+    bidding: OpportunityBidding,
+) -> dict:
+    """Serialize one bidding with opportunity, enterprise, owner and project context."""
+    opportunity = (
+        db.query(Opportunity)
+        .filter(Opportunity.id == bidding.opportunity_id, Opportunity.is_deleted.is_(False))
+        .first()
+    )
+    payload = serialize_opportunity_bidding(bidding)
+    if opportunity is None:
+        payload.update(
+            {
+                "opportunityName": None,
+                "enterpriseId": None,
+                "enterpriseName": None,
+                "ownerId": None,
+                "ownerName": None,
+                "projectId": None,
+                "projectName": None,
+                "projectCode": None,
+                "contractId": None,
+                "contractNo": None,
+            }
+        )
+        return payload
+
+    enterprise = _get_enterprise_or_404(db, opportunity.enterprise_id)
+    owner_map = _get_user_profile_map(db, {opportunity.owner_id})
+    relation = (
+        db.query(OpportunityProjectRelation, Project)
+        .join(Project, Project.id == OpportunityProjectRelation.project_id)
+        .filter(
+            OpportunityProjectRelation.opportunity_id == opportunity.id,
+            Project.is_deleted.is_(False),
+        )
+        .order_by(Project.updated_at.desc(), Project.id.desc())
+        .first()
+    )
+    project = relation[1] if relation else None
+    contract = None
+    if project is not None:
+        contract = (
+            db.query(Contract)
+            .filter(
+                Contract.project_id == project.id,
+                Contract.is_deleted.is_(False),
+                Contract.status != "VOID",
+            )
+            .order_by(Contract.updated_at.desc(), Contract.id.desc())
+            .first()
+        )
+    if contract is None:
+        contract = (
+            db.query(Contract)
+            .filter(
+                Contract.enterprise_id == enterprise.id,
+                Contract.is_deleted.is_(False),
+                Contract.status != "VOID",
+            )
+            .order_by(Contract.updated_at.desc(), Contract.id.desc())
+            .first()
+        )
+    payload.update(
+        {
+            "opportunityName": opportunity.opportunity_name,
+            "enterpriseId": enterprise.id,
+            "enterpriseName": enterprise.enterprise_name,
+            "ownerId": opportunity.owner_id,
+            "ownerName": owner_map.get(opportunity.owner_id, {}).get("name"),
+            "projectId": project.id if project else None,
+            "projectName": project.project_name if project else None,
+            "projectCode": project.project_code if project else None,
+            "contractId": contract.id if contract else None,
+            "contractNo": contract.contract_no if contract else None,
+        }
+    )
+    return payload
 
 
 def serialize_project(item: Project, enterprise_name: str | None = None, owner_name: str | None = None) -> dict:
@@ -1107,13 +1210,10 @@ def list_biddings(
         opportunity = opportunity_map.get(row.opportunity_id)
         payload = serialize_opportunity_bidding(row)
         payload["opportunityName"] = opportunity.opportunity_name if opportunity else None
-        payload["enterpriseName"] = (
-            enterprise_map.get(opportunity.enterprise_id) if opportunity else None
-        )
+        payload["enterpriseId"] = opportunity.enterprise_id if opportunity else None
+        payload["enterpriseName"] = enterprise_map.get(opportunity.enterprise_id) if opportunity else None
         payload["ownerId"] = opportunity.owner_id if opportunity else None
-        payload["ownerName"] = (
-            owner_map.get(opportunity.owner_id, {}).get("name") if opportunity else None
-        )
+        payload["ownerName"] = owner_map.get(opportunity.owner_id, {}).get("name") if opportunity else None
         items.append(payload)
 
     counts_map = {
@@ -1237,6 +1337,155 @@ def list_bidding_library(
         "focusThisMonthCount": len(reminder_items),
     }
     return items, total, stats, reminder_items
+
+
+def get_bidding_detail(db: Session, bidding_id: int, current_user: UnifiedUser) -> dict:
+    """Return one bidding detail with related opportunity and downstream records."""
+    item = _get_bidding_or_404(db, bidding_id)
+    opportunity = _get_opportunity_or_404(db, item.opportunity_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["bidding"],
+        owner_id=opportunity.owner_id,
+        fallback_user_id=opportunity.created_by,
+    )
+    enterprise = _get_enterprise_or_404(db, opportunity.enterprise_id)
+    related_projects = (
+        db.query(Project)
+        .join(OpportunityProjectRelation, OpportunityProjectRelation.project_id == Project.id)
+        .filter(
+            OpportunityProjectRelation.opportunity_id == opportunity.id,
+            Project.is_deleted.is_(False),
+        )
+        .order_by(Project.updated_at.desc(), Project.id.desc())
+        .all()
+    )
+    related_contracts_query = db.query(Contract).filter(
+        Contract.is_deleted.is_(False),
+        Contract.status != "VOID",
+        Contract.enterprise_id == enterprise.id,
+    )
+    if related_projects:
+        project_ids = [project.id for project in related_projects]
+        related_contracts_query = related_contracts_query.filter(
+            or_(Contract.project_id.in_(project_ids), Contract.project_id.is_(None))
+        )
+    related_contracts = related_contracts_query.order_by(Contract.updated_at.desc(), Contract.id.desc()).all()
+    library_item = None
+    if item.synced_library_id:
+        library_item = (
+            db.query(BiddingLibrary)
+            .filter(BiddingLibrary.id == item.synced_library_id, BiddingLibrary.is_deleted.is_(False))
+            .first()
+        )
+    if library_item is None:
+        library_item = (
+            db.query(BiddingLibrary)
+            .filter(
+                BiddingLibrary.enterprise_id == enterprise.id,
+                BiddingLibrary.project_type == (item.bidding_type or opportunity.opportunity_type or ""),
+                BiddingLibrary.is_deleted.is_(False),
+            )
+            .order_by(BiddingLibrary.updated_at.desc(), BiddingLibrary.id.desc())
+            .first()
+        )
+    return {
+        "bidding": _serialize_bidding_context(db, item),
+        "opportunity": serialize_opportunity(item=opportunity, enterprise_name=enterprise.enterprise_name),
+        "enterprise": serialize_enterprise(enterprise),
+        "relatedProjects": [serialize_project(project, enterprise.enterprise_name) for project in related_projects],
+        "relatedContracts": [serialize_contract(contract, enterprise.enterprise_name) for contract in related_contracts],
+        "libraryItem": serialize_bidding_library(library_item, enterprise.enterprise_name) if library_item else None,
+    }
+
+
+def assert_bidding_file_access(db: Session, bidding_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one bidding attachment key."""
+    item = _get_bidding_or_404(db, bidding_id)
+    opportunity = _get_opportunity_or_404(db, item.opportunity_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["bidding"],
+        owner_id=opportunity.owner_id,
+        fallback_user_id=opportunity.created_by,
+    )
+    document_keys = {
+        str(document.get("key") or "")
+        for document in _normalize_list(item.bidding_documents)
+        if isinstance(document, dict)
+    }
+    if key not in document_keys:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
+def create_bidding_library_from_bidding(
+    db: Session,
+    bidding_id: int,
+    payload: BiddingLibraryFromBiddingRequest,
+    current_user: UnifiedUser,
+) -> BiddingLibrary:
+    """Create or update a periodic bidding library record from a bidding."""
+    bidding = _get_bidding_or_404(db, bidding_id)
+    opportunity = _get_opportunity_or_404(db, bidding.opportunity_id)
+    enterprise = _get_enterprise_or_404(db, opportunity.enterprise_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["bidding_library"],
+        owner_id=opportunity.owner_id,
+        fallback_user_id=opportunity.created_by,
+    )
+    project_type = _normalize_text(bidding.bidding_type) or _normalize_text(opportunity.opportunity_type) or "综合项目"
+    existing = (
+        db.query(BiddingLibrary)
+        .filter(
+            BiddingLibrary.enterprise_id == enterprise.id,
+            BiddingLibrary.project_type == project_type,
+            BiddingLibrary.is_deleted.is_(False),
+        )
+        .order_by(BiddingLibrary.updated_at.desc(), BiddingLibrary.id.desc())
+        .first()
+    )
+    months = payload.historical_bidding_months
+    if not months and bidding.bid_deadline:
+        try:
+            months = [date.fromisoformat(bidding.bid_deadline[:10]).month]
+        except ValueError:
+            months = []
+    last_winner = _normalize_text(payload.last_winner)
+    if last_winner is None:
+        lost_review = bidding.lost_review or {}
+        last_winner = _normalize_text(str(lost_review.get("winner") or "")) or enterprise.enterprise_name
+    amount_range = _normalize_text(payload.estimated_amount_range)
+    if amount_range is None:
+        amount = _as_float(bidding.budget_amount) or _as_float(bidding.bid_amount)
+        amount_range = f"{amount:,.2f}" if amount is not None else None
+    item = existing or BiddingLibrary(
+        enterprise_id=enterprise.id,
+        project_type=project_type,
+        created_by=current_user.id,
+    )
+    item.bidding_cycle = _normalize_text(payload.bidding_cycle) or "yearly"
+    item.historical_bidding_months = months
+    item.last_bidding_date = _normalize_text(bidding.bid_deadline)
+    item.last_winner = last_winner
+    item.estimated_amount_range = amount_range
+    item.reminder_days_advance = payload.reminder_days_advance
+    item.reminder_recipients = payload.reminder_recipients
+    item.related_bids = sorted(set(_normalize_list(item.related_bids) + [bidding.id]))
+    item.remark = _normalize_text(payload.remark) or _normalize_text(bidding.remark)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.flush()
+    bidding.is_periodic = True
+    bidding.synced_library_id = item.id
+    bidding.updated_by = current_user.id
+    db.add(bidding)
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 def create_bidding_library(
@@ -1973,6 +2222,16 @@ def change_opportunity_stage(
         fallback_user_id=item.created_by,
     )
     to_stage = payload.to_stage.strip()
+    if item.stage == "bidding" and to_stage == "commercial_negotiation":
+        item._has_submitted_bid = (
+            db.query(OpportunityBidding.id)
+            .filter(
+                OpportunityBidding.opportunity_id == item.id,
+                OpportunityBidding.status.in_(["SUBMITTED", "WON"]),
+            )
+            .first()
+            is not None
+        )
     _validate_opportunity_stage_transition(item, to_stage)
     previous_stage = item.stage
     item.stage = to_stage
@@ -2162,6 +2421,12 @@ def create_opportunity_bidding(
         bid_amount=payload.bid_amount,
         status=payload.status,
         result=_normalize_text(payload.result),
+        tender_requirements=_normalize_text(payload.tender_requirements),
+        bidding_documents=payload.bidding_documents,
+        competitors=payload.competitors,
+        lost_review=payload.lost_review,
+        is_periodic=payload.is_periodic,
+        next_expected_bidding_date=_normalize_text(payload.next_expected_bidding_date),
         remark=_normalize_text(payload.remark),
         created_by=current_user.id,
         updated_by=current_user.id,
@@ -2180,9 +2445,7 @@ def update_opportunity_bidding(
     current_user: UnifiedUser,
 ) -> OpportunityBidding:
     """Update one bidding record under an opportunity."""
-    item = db.query(OpportunityBidding).filter(OpportunityBidding.id == bidding_id).first()
-    if item is None:
-        raise AppError("CRM-BIDDING-NOT_FOUND-001", "招投标记录不存在", 404)
+    item = _get_bidding_or_404(db, bidding_id)
     opportunity = _get_opportunity_or_404(db, item.opportunity_id)
     _assert_record_access(
         db=db,
@@ -2200,6 +2463,12 @@ def update_opportunity_bidding(
     item.bid_amount = payload.bid_amount
     item.status = payload.status
     item.result = _normalize_text(payload.result)
+    item.tender_requirements = _normalize_text(payload.tender_requirements)
+    item.bidding_documents = payload.bidding_documents
+    item.competitors = payload.competitors
+    item.lost_review = payload.lost_review
+    item.is_periodic = payload.is_periodic
+    item.next_expected_bidding_date = _normalize_text(payload.next_expected_bidding_date)
     item.remark = _normalize_text(payload.remark)
     item.updated_by = current_user.id
     opportunity.need_bidding = True
