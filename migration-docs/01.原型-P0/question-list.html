@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题目列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">题目列表</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            <button class="btn btn-secondary"><i class="bi bi-upload"></i> 批量导入</button>
+            <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增题目</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">12,568</div>
+            <div class="stat-label">题目总数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">3,256</div>
+            <div class="stat-label">单选题</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">2,456</div>
+            <div class="stat-label">多选题</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">1,856</div>
+            <div class="stat-label">判断题</div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input type="text" class="filter-input" placeholder="题目内容">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">题库分类</div>
+                <select class="filter-select">
+                    <option value="">全部分类</option>
+                    <option>消防设施操作员</option>
+                    <option>注册安全工程师</option>
+                    <option>一级消防工程师</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">题目类型</div>
+                <select class="filter-select">
+                    <option value="">全部类型</option>
+                    <option>单选题</option>
+                    <option>多选题</option>
+                    <option>判断题</option>
+                    <option>填空题</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">难度等级</div>
+                <select class="filter-select">
+                    <option value="">全部难度</option>
+                    <option>简单</option>
+                    <option>中等</option>
+                    <option>困难</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">状态</div>
+                <select class="filter-select">
+                    <option value="">全部状态</option>
+                    <option>已启用</option>
+                    <option>已禁用</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 40px;"><input type="checkbox" class="checkbox"></th>
+                    <th style="width: 80px;">题目ID</th>
+                    <th>题目内容</th>
+                    <th style="width: 120px;">题库分类</th>
+                    <th style="width: 80px;">题目类型</th>
+                    <th style="width: 80px;">难度</th>
+                    <th style="width: 80px;">引用次数</th>
+                    <th style="width: 80px;">状态</th>
+                    <th style="width: 140px;">创建时间</th>
+                    <th style="width: 120px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>Q001</td>
+                    <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">燃烧必须同时具备三个条件，即可燃物、助燃物和...</td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-info">单选</span></td>
+                    <td><span class="status-tag status-success">简单</span></td>
+                    <td>256</td>
+                    <td><span class="status-tag status-success">启用</span></td>
+                    <td>2026-01-15 10:00</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">删除</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>Q002</td>
+                    <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">火灾自动报警系统由触发器件、火灾报警装置、火灾...</td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-warning">多选</span></td>
+                    <td><span class="status-tag status-warning">中等</span></td>
+                    <td>189</td>
+                    <td><span class="status-tag status-success">启用</span></td>
+                    <td>2026-01-15 10:30</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">删除</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>Q003</td>
+                    <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">消防控制室必须实行每日24小时专人值班制度...</td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-default">判断</span></td>
+                    <td><span class="status-tag status-success">简单</span></td>
+                    <td>312</td>
+                    <td><span class="status-tag status-success">启用</span></td>
+                    <td>2026-01-16 09:00</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">删除</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">
+                共 <strong>12,568</strong> 条记录
+            </div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

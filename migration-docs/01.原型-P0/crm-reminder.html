@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>跟进提醒</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .reminder-today { background: #fef3c7; border-left: 3px solid #f59e0b; }
+        .reminder-overdue { background: #fee2e2; border-left: 3px solid #ef4444; }
+        .reminder-future { background: #fff; border-left: 3px solid #10b981; }
+        .reminder-time { font-size: 12px; color: #666; }
+        .reminder-customer { font-weight: 500; }
+        .reminder-note { font-size: 12px; color: #888; margin-top: 4px; }
+        .quick-action { display: flex; gap: 8px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">跟进提醒</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-bell"></i> 提醒设置</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card" style="border-left: 3px solid #ef4444;">
+                <div class="stat-value" style="color: #ef4444;">12</div>
+                <div class="stat-label">已超时提醒</div>
+            </div>
+            <div class="stat-card" style="border-left: 3px solid #f59e0b;">
+                <div class="stat-value" style="color: #f59e0b;">28</div>
+                <div class="stat-label">今日待跟进</div>
+            </div>
+            <div class="stat-card" style="border-left: 3px solid #10b981;">
+                <div class="stat-value" style="color: #10b981;">45</div>
+                <div class="stat-label">明日待跟进</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">本周待跟进</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">提醒状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>已超时</option>
+                        <option>今日待跟进</option>
+                        <option>未来待跟进</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">提醒类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>跟进提醒</option>
+                        <option>回访提醒</option>
+                        <option>合同到期</option>
+                        <option>课程提醒</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">归属销售</div>
+                    <select class="filter-select">
+                        <option>全部销售</option>
+                        <option>王小明</option>
+                        <option>李丽</option>
+                        <option>张伟</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">提醒日期</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>提醒时间</th>
+                        <th>客户姓名</th>
+                        <th>联系电话</th>
+                        <th>提醒类型</th>
+                        <th>提醒内容</th>
+                        <th>客户状态</th>
+                        <th>归属销售</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="reminder-overdue">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div style="color: #ef4444; font-weight: 500;">2026-03-28 10:00</div>
+                            <div style="font-size: 11px; color: #ef4444;">已超时1天</div>
+                        </td>
+                        <td><a href="crm-customer-detail.html" class="link">张三</a></td>
+                        <td>138****5678</td>
+                        <td><span class="status-tag status-warning">跟进提醒</span></td>
+                        <td>客户表示今天有空，需电话沟通VIP班详情</td>
+                        <td><span class="status-tag status-danger">高意向</span></td>
+                        <td>王小明</td>
+                        <td><span class="status-tag status-danger">已超时</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">立即跟进</button>
+                            <button class="btn btn-sm btn-secondary">改期</button>
+                        </td>
+                    </tr>
+                    <tr class="reminder-overdue">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div style="color: #ef4444; font-weight: 500;">2026-03-27 15:00</div>
+                            <div style="font-size: 11px; color: #ef4444;">已超时2天</div>
+                        </td>
+                        <td><a href="crm-customer-detail.html" class="link">李四</a></td>
+                        <td>139****1234</td>
+                        <td><span class="status-tag status-info">回访提醒</span></td>
+                        <td>发送资料后3天回访，确认意向</td>
+                        <td><span class="status-tag status-warning">中意向</span></td>
+                        <td>李丽</td>
+                        <td><span class="status-tag status-danger">已超时</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">立即跟进</button>
+                            <button class="btn btn-sm btn-secondary">改期</button>
+                        </td>
+                    </tr>
+                    <tr class="reminder-today">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div style="color: #f59e0b; font-weight: 500;">2026-03-29 14:00</div>
+                            <div style="font-size: 11px; color: #888;">今日 14:00</div>
+                        </td>
+                        <td><a href="crm-customer-detail.html" class="link">王五</a></td>
+                        <td>137****9876</td>
+                        <td><span class="status-tag status-warning">跟进提醒</span></td>
+                        <td>上次电话未接通，再次尝试联系</td>
+                        <td><span class="status-tag status-info">低意向</span></td>
+                        <td>张伟</td>
+                        <td><span class="status-tag status-warning">今日待办</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">完成</button>
+                        </td>
+                    </tr>
+                    <tr class="reminder-today">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div style="color: #f59e0b; font-weight: 500;">2026-03-29 16:30</div>
+                            <div style="font-size: 11px; color: #888;">今日 16:30</div>
+                        </td>
+                        <td><a href="crm-customer-detail.html" class="link">赵六</a></td>
+                        <td>136****5432</td>
+                        <td><span class="status-tag status-success">合同到期</span></td>
+                        <td>注安课程即将到期，提醒续费或升级</td>
+                        <td><span class="status-tag status-default">已成交</span></td>
+                        <td>王小明</td>
+                        <td><span class="status-tag status-warning">今日待办</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">完成</button>
+                        </td>
+                    </tr>
+                    <tr class="reminder-future">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div>2026-03-30 10:00</div>
+                            <div style="font-size: 11px; color: #888;">明日 10:00</div>
+                        </td>
+                        <td><a href="crm-customer-detail.html" class="link">钱七</a></td>
+                        <td>135****8765</td>
+                        <td><span class="status-tag status-warning">跟进提醒</span></td>
+                        <td>客户说月底发工资后考虑报名，届时跟进</td>
+                        <td><span class="status-tag status-warning">中意向</span></td>
+                        <td>王芳</td>
+                        <td><span class="status-tag status-info">待跟进</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">改期</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 85 条提醒</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">4</button>
+                    <button class="page-btn">5</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

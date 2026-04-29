@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>消息通知</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">消息通知</div>
+            <div class="page-actions">
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 发送通知</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">1,256</div>
+                <div class="stat-label">消息总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">今日发送</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">89.5%</div>
+                <div class="stat-label">送达率</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">45.2%</div>
+                <div class="stat-label">阅读率</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="消息标题">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">消息类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>系统通知</option>
+                        <option>课程提醒</option>
+                        <option>考试通知</option>
+                        <option>营销活动</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">发送状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>已发送</option>
+                        <option>待发送</option>
+                        <option>发送失败</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">发送时间</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>消息ID</th>
+                        <th>消息标题</th>
+                        <th>消息类型</th>
+                        <th>发送对象</th>
+                        <th>发送人数</th>
+                        <th>送达人数</th>
+                        <th>阅读人数</th>
+                        <th>发送状态</th>
+                        <th>发送时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>N20260329001</td>
+                        <td><a href="notice-detail.html" class="link">2026年消操考试时间通知</a></td>
+                        <td><span class="status-tag status-info">考试通知</span></td>
+                        <td>消操班全体学员</td>
+                        <td>256</td>
+                        <td>252</td>
+                        <td>186</td>
+                        <td><span class="status-tag status-success">已发送</span></td>
+                        <td>2026-03-29 10:00</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>N20260329002</td>
+                        <td><a href="notice-detail.html" class="link">新课程上线通知</a></td>
+                        <td><span class="status-tag status-warning">课程提醒</span></td>
+                        <td>全部学员</td>
+                        <td>1,580</td>
+                        <td>1,420</td>
+                        <td>568</td>
+                        <td><span class="status-tag status-success">已发送</span></td>
+                        <td>2026-03-28 15:00</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>N20260329003</td>
+                        <td><a href="notice-detail.html" class="link">清明节放假通知</a></td>
+                        <td><span class="status-tag status-default">系统通知</span></td>
+                        <td>全部用户</td>
+                        <td>2,580</td>
+                        <td>2,450</td>
+                        <td>1,860</td>
+                        <td><span class="status-tag status-success">已发送</span></td>
+                        <td>2026-03-27 09:00</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>N20260329004</td>
+                        <td><a href="notice-detail.html" class="link">春季班优惠活动</a></td>
+                        <td><span class="status-tag status-success">营销活动</span></td>
+                        <td>潜在客户</td>
+                        <td>856</td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td><span class="status-tag status-warning">待发送</span></td>
+                        <td>2026-04-01 10:00</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">发送</button>
+                            <button class="btn btn-sm btn-secondary">编辑</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>N20260329005</td>
+                        <td><a href="notice-detail.html" class="link">课程到期提醒</a></td>
+                        <td><span class="status-tag status-warning">课程提醒</span></td>
+                        <td>即将到期学员</td>
+                        <td>32</td>
+                        <td>28</td>
+                        <td>15</td>
+                        <td><span class="status-tag status-success">已发送</span></td>
+                        <td>2026-03-26 08:00</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 1,256 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">63</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

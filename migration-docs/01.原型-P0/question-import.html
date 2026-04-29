@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>批量导入题目</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .upload-area { border: 2px dashed #e5e7eb; border-radius: 12px; padding: 40px; text-align: center; background: #fafafa; cursor: pointer; transition: all 0.2s; }
+        .upload-area:hover { border-color: #4A90E2; background: #f0f9ff; }
+        .upload-icon { font-size: 48px; color: #4A90E2; margin-bottom: 16px; }
+        .upload-text { font-size: 16px; color: #333; margin-bottom: 8px; }
+        .upload-hint { font-size: 13px; color: #666; }
+        .template-link { color: #4A90E2; cursor: pointer; }
+        .import-progress { background: #fff; border-radius: 8px; padding: 20px; margin-top: 20px; }
+        .progress-item { display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .progress-item:last-child { border-bottom: none; }
+        .progress-icon { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-right: 12px; }
+        .progress-icon.success { background: #dcfce7; color: #16a34a; }
+        .progress-icon.error { background: #fee2e2; color: #dc2626; }
+        .progress-icon.pending { background: #f3f4f6; color: #6b7280; }
+        .progress-info { flex: 1; }
+        .progress-title { font-size: 14px; }
+        .progress-status { font-size: 12px; color: #666; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">批量导入题目</div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">上传文件</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="upload-area">
+                            <div class="upload-icon"><i class="bi bi-cloud-arrow-up"></i></div>
+                            <div class="upload-text">点击或拖拽文件到此处上传</div>
+                            <div class="upload-hint">支持 .xlsx、.xls、.csv 格式，单次最多导入1000道题目</div>
+                        </div>
+
+                        <div style="margin-top: 20px;">
+                            <div class="form-group">
+                                <label class="form-label">题目类型</label>
+                                <select class="form-control" style="max-width: 300px;">
+                                    <option>全部类型</option>
+                                    <option>单选题</option>
+                                    <option>多选题</option>
+                                    <option>判断题</option>
+                                    <option>填空题</option>
+                                    <option>简答题</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">所属课程</label>
+                                <select class="form-control" style="max-width: 300px;">
+                                    <option>请选择课程</option>
+                                    <option>消防设施操作员（初级）</option>
+                                    <option>消防设施操作员（中级）</option>
+                                    <option>注册安全工程师</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">题目章节</label>
+                                <select class="form-control" style="max-width: 300px;">
+                                    <option>请选择章节</option>
+                                    <option>第一章 消防基础知识</option>
+                                    <option>第二章 消防设施</option>
+                                    <option>第三章 消防安全管理</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div style="display: flex; gap: 12px; margin-top: 20px;">
+                            <button class="btn btn-primary"><i class="bi bi-upload"></i> 开始导入</button>
+                            <button class="btn btn-secondary">取消</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="import-progress">
+                    <div style="font-size: 15px; font-weight: 600; margin-bottom: 16px;">导入记录</div>
+                    <div class="progress-item">
+                        <div class="progress-icon success"><i class="bi bi-check-lg"></i></div>
+                        <div class="progress-info">
+                            <div class="progress-title">题库导入_20260329.xlsx</div>
+                            <div class="progress-status">成功导入 156 道题目 · 2026-03-29 14:30</div>
+                        </div>
+                        <button class="btn btn-sm btn-secondary">查看详情</button>
+                    </div>
+                    <div class="progress-item">
+                        <div class="progress-icon error"><i class="bi bi-x-lg"></i></div>
+                        <div class="progress-info">
+                            <div class="progress-title">题库导入_20260328.xlsx</div>
+                            <div class="progress-status">导入失败 12 道题目格式错误 · 2026-03-28 16:00</div>
+                        </div>
+                        <button class="btn btn-sm btn-secondary">查看错误</button>
+                    </div>
+                    <div class="progress-item">
+                        <div class="progress-icon success"><i class="bi bi-check-lg"></i></div>
+                        <div class="progress-info">
+                            <div class="progress-title">题库导入_20260327.csv</div>
+                            <div class="progress-status">成功导入 89 道题目 · 2026-03-27 10:00</div>
+                        </div>
+                        <button class="btn btn-sm btn-secondary">查看详情</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">导入说明</div>
+                    </div>
+                    <div class="detail-body">
+                        <div style="font-size: 13px; color: #666; line-height: 1.8;">
+                            <p><strong>1. 下载模板</strong></p>
+                            <p>请先下载标准导入模板，按照模板格式填写题目内容。</p>
+                            <p style="margin-top: 12px;"><span class="template-link"><i class="bi bi-download"></i> 下载Excel模板</span></p>
+                            
+                            <p style="margin-top: 20px;"><strong>2. 填写要求</strong></p>
+                            <ul style="padding-left: 16px;">
+                                <li>题目内容不能为空</li>
+                                <li>选项题需填写所有选项</li>
+                                <li>答案必须正确标注</li>
+                                <li>解析内容可选填</li>
+                            </ul>
+
+                            <p style="margin-top: 20px;"><strong>3. 格式说明</strong></p>
+                            <ul style="padding-left: 16px;">
+                                <li>单选题：标注一个正确答案</li>
+                                <li>多选题：标注多个正确答案</li>
+                                <li>判断题：答案填写"对"或"错"</li>
+                                <li>填空题：答案填写正确内容</li>
+                            </ul>
+
+                            <p style="margin-top: 20px;"><strong>4. 注意事项</strong></p>
+                            <ul style="padding-left: 16px;">
+                                <li>重复题目将自动跳过</li>
+                                <li>格式错误会显示具体行号</li>
+                                <li>导入后可在题库中编辑</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

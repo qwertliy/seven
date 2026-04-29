@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>公海池</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .filter-card {
+            background: #fff;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+        }
+        .filter-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+        .filter-item { display: flex; flex-direction: column; gap: 6px; }
+        .filter-label { font-size: 12px; color: #666; }
+        .filter-input {
+            padding: 8px 12px;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            font-size: 13px;
+            min-width: 160px;
+        }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-secondary-custom { background: #fff; color: #666; border: 1px solid #e5e7eb; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-warning-custom { background: #f59e0b; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .data-card { background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); overflow: hidden; }
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th { background: #f8fafc; padding: 14px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #666; border-bottom: 1px solid #e5e7eb; }
+        .data-table td { padding: 16px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #1a1f36; }
+        .data-table tr:hover { background: #f8fafc; }
+        .status-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 500; }
+        .status-timeout { background: #fee2e2; color: #dc2626; }
+        .status-new { background: #dbeafe; color: #2563eb; }
+        .status-recycle { background: #fef3c7; color: #d97706; }
+        .action-btn { padding: 6px 12px; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 6px; }
+        .action-btn-primary { background: #4A90E2; color: #fff; }
+        .action-btn-secondary { background: #f3f4f6; color: #666; }
+        .pagination-area { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-top: 1px solid #f0f0f0; }
+        .pagination-info { font-size: 13px; color: #666; }
+        .pagination-btns { display: flex; gap: 8px; }
+        .page-btn { padding: 6px 12px; border: 1px solid #e5e7eb; background: #fff; border-radius: 4px; font-size: 13px; cursor: pointer; }
+        .page-btn.active { background: #4A90E2; color: #fff; border-color: #4A90E2; }
+        .stats-bar { display: flex; gap: 24px; margin-bottom: 20px; }
+        .stat-item { background: #fff; border-radius: 8px; padding: 16px 24px; display: flex; align-items: center; gap: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+        .stat-num { font-size: 24px; font-weight: 700; color: #1a1f36; }
+        .stat-label { font-size: 13px; color: #666; }
+        .rule-card {
+            background: #fff;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+        }
+        .rule-title { font-size: 14px; font-weight: 600; color: #1a1f36; margin-bottom: 12px; }
+        .rule-item { display: flex; align-items: center; padding: 8px 0; font-size: 13px; color: #666; }
+        .rule-item i { margin-right: 8px; color: #f59e0b; }
+        .batch-action {
+            background: #fef3c7;
+            border-radius: 8px;
+            padding: 12px 20px;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        .batch-action.hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">公海池管理</div>
+            <div>
+                <button class="btn-warning-custom me-2"><i class="bi bi-gear"></i> 分配规则设置</button>
+                <button class="btn-primary-custom"><i class="bi bi-arrow-repeat"></i> 自动分配</button>
+            </div>
+        </div>
+
+        <div class="stats-bar">
+            <div class="stat-item">
+                <div>
+                    <div class="stat-num">234</div>
+                    <div class="stat-label">公海池总数</div>
+                </div>
+            </div>
+            <div class="stat-item">
+                <div>
+                    <div class="stat-num">56</div>
+                    <div class="stat-label">今日新增</div>
+                </div>
+            </div>
+            <div class="stat-item">
+                <div>
+                    <div class="stat-num">12</div>
+                    <div class="stat-label">超时未分配</div>
+                </div>
+            </div>
+            <div class="stat-item">
+                <div>
+                    <div class="stat-num">89</div>
+                    <div class="stat-label">今日已领取</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-9">
+                <div class="filter-card">
+                    <div class="filter-row">
+                        <div class="filter-item">
+                            <div class="filter-label">关键词</div>
+                            <input type="text" class="filter-input" placeholder="姓名/电话">
+                        </div>
+                        <div class="filter-item">
+                            <div class="filter-label">来源渠道</div>
+                            <select class="filter-input">
+                                <option>全部渠道</option>
+                                <option>抖音</option>
+                                <option>微信</option>
+                                <option>视频号</option>
+                            </select>
+                        </div>
+                        <div class="filter-item">
+                            <div class="filter-label">回收原因</div>
+                            <select class="filter-input">
+                                <option>全部原因</option>
+                                <option>超时未跟进</option>
+                                <option>长期无进展</option>
+                                <option>销售离职</option>
+                                <option>新线索未分配</option>
+                            </select>
+                        </div>
+                        <div class="filter-item">
+                            <button class="btn-primary-custom"><i class="bi bi-search"></i> 查询</button>
+                            <button class="btn-secondary-custom ms-2">重置</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="batch-action hidden" id="batchAction">
+                    <span>已选择 <strong id="selectedCount">0</strong> 条线索</span>
+                    <button class="btn-primary-custom btn-sm"><i class="bi bi-person-plus"></i> 批量分配</button>
+                    <button class="btn-secondary-custom btn-sm"><i class="bi bi-x"></i> 取消选择</button>
+                </div>
+
+                <div class="data-card">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" id="selectAll"></th>
+                                <th>线索ID</th>
+                                <th>客户姓名</th>
+                                <th>联系电话</th>
+                                <th>来源渠道</th>
+                                <th>意向证书</th>
+                                <th>进入原因</th>
+                                <th>进入时间</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><input type="checkbox" class="row-checkbox"></td>
+                                <td>X20260328001</td>
+                                <td><strong>周八</strong></td>
+                                <td>138****1111</td>
+                                <td>抖音</td>
+                                <td>消操</td>
+                                <td><span class="status-badge status-timeout">超时未跟进</span></td>
+                                <td>2026-03-28 18:00</td>
+                                <td>
+                                    <button class="action-btn action-btn-primary">领取</button>
+                                    <button class="action-btn action-btn-secondary">分配</button>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td><input type="checkbox" class="row-checkbox"></td>
+                                <td>X20260328002</td>
+                                <td><strong>吴九</strong></td>
+                                <td>139****2222</td>
+                                <td>微信</td>
+                                <td>注安</td>
+                                <td><span class="status-badge status-new">新线索未分配</span></td>
+                                <td>2026-03-28 15:30</td>
+                                <td>
+                                    <button class="action-btn action-btn-primary">领取</button>
+                                    <button class="action-btn action-btn-secondary">分配</button>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td><input type="checkbox" class="row-checkbox"></td>
+                                <td>X20260328003</td>
+                                <td><strong>郑十</strong></td>
+                                <td>137****3333</td>
+                                <td>视频号</td>
+                                <td>一消</td>
+                                <td><span class="status-badge status-recycle">长期无进展</span></td>
+                                <td>2026-03-27 10:00</td>
+                                <td>
+                                    <button class="action-btn action-btn-primary">领取</button>
+                                    <button class="action-btn action-btn-secondary">分配</button>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td><input type="checkbox" class="row-checkbox"></td>
+                                <td>X20260328004</td>
+                                <td><strong>钱十一</strong></td>
+                                <td>136****4444</td>
+                                <td>转介绍</td>
+                                <td>消操、注安</td>
+                                <td><span class="status-badge status-recycle">销售离职</span></td>
+                                <td>2026-03-26 09:00</td>
+                                <td>
+                                    <button class="action-btn action-btn-primary">领取</button>
+                                    <button class="action-btn action-btn-secondary">分配</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div class="pagination-area">
+                        <div class="pagination-info">共 234 条记录，每页显示 20 条</div>
+                        <div class="pagination-btns">
+                            <button class="page-btn">上一页</button>
+                            <button class="page-btn active">1</button>
+                            <button class="page-btn">2</button>
+                            <button class="page-btn">3</button>
+                            <button class="page-btn">下一页</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="rule-card">
+                    <div class="rule-title"><i class="bi bi-gear"></i> 自动分配规则</div>
+                    <div class="rule-item"><i class="bi bi-check-circle"></i> 分配方式：轮流分配</div>
+                    <div class="rule-item"><i class="bi bi-check-circle"></i> 销售容量上限：50条/人</div>
+                    <div class="rule-item"><i class="bi bi-check-circle"></i> 自动分配时间：进入公海2小时后</div>
+                    <div class="rule-item"><i class="bi bi-check-circle"></i> 排除规则：休假/离职人员</div>
+                </div>
+                <div class="rule-card">
+                    <div class="rule-title"><i class="bi bi-clock-history"></i> 回收规则</div>
+                    <div class="rule-item"><i class="bi bi-exclamation-triangle"></i> 领取后4小时未首次联系</div>
+                    <div class="rule-item"><i class="bi bi-exclamation-triangle"></i> 7天无跟进记录</div>
+                    <div class="rule-item"><i class="bi bi-exclamation-triangle"></i> 30天未成交且无有效跟进</div>
+                    <div class="rule-item"><i class="bi bi-exclamation-triangle"></i> 归属销售离职后自动回收</div>
+                </div>
+                <div class="rule-card">
+                    <div class="rule-title"><i class="bi bi-person-check"></i> 销售领取上限</div>
+                    <div class="rule-item"><i class="bi bi-info-circle"></i> 王小明：35/50</div>
+                    <div class="rule-item"><i class="bi bi-info-circle"></i> 李丽：42/50</div>
+                    <div class="rule-item"><i class="bi bi-info-circle"></i> 张伟：28/50</div>
+                    <div class="rule-item"><i class="bi bi-info-circle"></i> 刘芳：45/50</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
