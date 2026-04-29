@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Button, Form, Input, InputNumber, Modal, Switch } from "antd";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import FileUploader from "@/components/FileUploader";
 import type {
   OpportunityBiddingFormPayload,
@@ -64,6 +65,16 @@ function BiddingFormModal({
     );
   }, [form, initialValues, open]);
 
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit({
+      ...values,
+      biddingDocuments: values.biddingDocuments || [],
+      competitors: values.competitors || [],
+      isPeriodic: Boolean(values.isPeriodic),
+    });
+  };
+
   return (
     <Modal
       destroyOnHidden
@@ -72,17 +83,9 @@ function BiddingFormModal({
       width={860}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit({
-          ...values,
-          biddingDocuments: values.biddingDocuments || [],
-          competitors: values.competitors || [],
-          isPeriodic: Boolean(values.isPeriodic),
-        });
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         {opportunities.length ? (
           <Form.Item label="关联商机" required>
             <Select

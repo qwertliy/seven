@@ -25,6 +25,115 @@ export type CrmMetaOptions = {
   projectStages: StageOption[];
 };
 
+export type CCrmMetaOptions = {
+  currentUser: OptionItem;
+  leadOwnerScopeType: string;
+  customerOwnerScopeType: string;
+  leadUsers: OptionItem[];
+  customerUsers: OptionItem[];
+};
+
+export type FieldOption = {
+  value: string;
+  label: string;
+  color?: string;
+  status?: string;
+};
+
+export type FieldOptionGroups = Record<string, FieldOption[]>;
+
+export type CLeadItem = {
+  id: number;
+  legacyId?: number;
+  leadName: string;
+  phone?: string;
+  sex?: string;
+  age?: number;
+  education?: string;
+  wechat?: string;
+  customerType?: string;
+  city?: string;
+  phoneLocation?: string;
+  address?: string;
+  qq?: string;
+  email?: string;
+  companyName?: string;
+  sourceCode?: string;
+  channel?: string;
+  channelDetail?: string;
+  stage?: string;
+  ownerId?: number;
+  ownerName?: string;
+  assignStatus?: string;
+  assignCount?: number;
+  assignTime?: string;
+  intentionLevel?: number;
+  inPublicPool: boolean;
+  poolMethod?: string;
+  lastPoolTime?: string;
+  returnReason?: string;
+  receiveCount?: number;
+  recycleCount?: number;
+  conversionStatus?: string;
+  status: string;
+  followStatus?: string;
+  followCount?: number;
+  profession?: string;
+  clueLevel?: string;
+  mediaSource?: string;
+  tags: Array<Record<string, unknown>>;
+  adInfo: Record<string, unknown>;
+  lastFollowTime?: string;
+  nextFollowTime?: string;
+  convertedCustomerId?: number;
+  convertedAt?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CCustomerItem = {
+  id: number;
+  legacyId?: number;
+  customerName: string;
+  customerType?: string;
+  ownerId?: number;
+  ownerName?: string;
+  phone?: string;
+  sex?: string;
+  age?: number;
+  wechat?: string;
+  city?: string;
+  address?: string;
+  email?: string;
+  companyName?: string;
+  education?: string;
+  lifecycleStage?: string;
+  tags: Array<Record<string, unknown>>;
+  lastFollowTime?: string;
+  nextFollowTime?: string;
+  status: string;
+  sourceCode?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type LeadAssignmentRecordItem = {
+  id: number;
+  legacyId?: number;
+  leadId: number;
+  leadName?: string;
+  actionType: string;
+  fromOwnerId?: number;
+  toOwnerId?: number;
+  reason?: string;
+  content?: string;
+  operatorId?: number;
+  operatorName?: string;
+  createdAt?: string;
+};
+
 export type EnterpriseItem = {
   id: number;
   enterpriseName: string;
@@ -373,6 +482,146 @@ export type ContractListResponse = {
   };
 };
 
+export type CLeadListResponse = {
+  items: CLeadItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    todayNew: number;
+    pendingFollow: number;
+    poolCount: number;
+    channelSummary?: Array<{
+      channel: string;
+      count: number;
+    }>;
+    channelStats?: {
+      todayNew: number;
+      weekNew: number;
+      pending: number;
+      assigned: number;
+      conversionRate: number;
+    } | null;
+  };
+};
+
+export type CCustomerListResponse = {
+  items: CCustomerItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    activeCount: number;
+    pendingFollow: number;
+  };
+};
+
+export type CLeadDetailResponse = {
+  lead: CLeadItem;
+  followRecords: FollowRecordItem[];
+  assignmentRecords: LeadAssignmentRecordItem[];
+  confirmDealEnabled: boolean;
+};
+
+export type CCustomerDetailResponse = {
+  customer: CCustomerItem;
+  followRecords: FollowRecordItem[];
+  relatedLeads: CLeadItem[];
+  confirmDealEnabled: boolean;
+};
+
+export type FollowReminderItem = {
+  bizType: string;
+  bizId: number;
+  bizName: string;
+  phone?: string;
+  ownerId?: number;
+  ownerName?: string;
+  nextFollowTime?: string;
+  reminderType: string;
+};
+
+export type CFollowReminderResponse = {
+  items: FollowReminderItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    overdue: number;
+    today: number;
+    future: number;
+  };
+};
+
+export type LeadAssignmentListResponse = {
+  items: LeadAssignmentRecordItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type CFollowRecordListResponse = {
+  items: Array<FollowRecordItem & { bizName?: string }>;
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type CrmLeadRule = {
+  id: number;
+  autoAssignEnabled: boolean;
+  autoAssignStrategy: string;
+  recycleEnabled: boolean;
+  noFollowRecycleDays: number;
+  noFollowRecycleReason?: string;
+  maxClaimPerDay: number;
+  maxOwnedLeads: number;
+  claimCooldownMinutes: number;
+  notifyEnabled: boolean;
+  notifyBeforeMinutes: number;
+  settings?: Record<string, unknown>;
+  remark?: string;
+  updatedAt?: string;
+};
+
+export type FieldManagementOption = {
+  id: number;
+  fieldDefinitionId: number;
+  legacyId?: number;
+  optionValue: string;
+  optionLabel: string;
+  color?: string;
+  extra?: Record<string, unknown>;
+  sort: number;
+  status: string;
+  remark?: string;
+  updatedAt?: string;
+};
+
+export type FieldDefinitionItem = {
+  id: number;
+  fieldCode: string;
+  fieldName: string;
+  bizType: string;
+  sourceType: string;
+  isSystem: boolean;
+  sort: number;
+  status: string;
+  remark?: string;
+  updatedAt?: string;
+  options: FieldManagementOption[];
+};
+
+export type FieldDefinitionListResponse = {
+  items: FieldDefinitionItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
 export type EnterpriseDetailResponse = {
   enterprise: EnterpriseItem;
   contacts: EnterpriseContactItem[];
@@ -583,9 +832,326 @@ export type ProjectFormPayload = {
   remark?: string;
 };
 
+export type CLeadFormPayload = {
+  leadName: string;
+  phone?: string;
+  sex?: string;
+  age?: number;
+  education?: string;
+  wechat?: string;
+  customerType?: string;
+  city?: string;
+  address?: string;
+  sourceCode?: string;
+  channel?: string;
+  channelDetail?: string;
+  stage?: string;
+  ownerId?: number;
+  clueLevel?: string;
+  mediaSource?: string;
+  profession?: string;
+  remark?: string;
+};
+
+export type CCustomerFormPayload = {
+  customerName: string;
+  phone?: string;
+  customerType?: string;
+  ownerId?: number;
+  sex?: string;
+  age?: number;
+  wechat?: string;
+  city?: string;
+  address?: string;
+  email?: string;
+  companyName?: string;
+  education?: string;
+  lifecycleStage?: string;
+  sourceCode?: string;
+  status: string;
+  remark?: string;
+};
+
+export type LeadRulePayload = Omit<CrmLeadRule, "id" | "updatedAt">;
+
+export type FieldDefinitionPayload = {
+  fieldCode?: string;
+  fieldName: string;
+  bizType: string;
+  sourceType: string;
+  isSystem: boolean;
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
+export type FieldOptionPayload = {
+  optionValue: string;
+  optionLabel: string;
+  color?: string;
+  extra?: Record<string, unknown>;
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
 export async function fetchCrmMetaOptions() {
   const response =
     await apiClient.get<ApiResponse<CrmMetaOptions>>("/api/admin/crm/meta-options");
+  return response.data.data;
+}
+
+export async function fetchCCrmMetaOptions() {
+  const response =
+    await apiClient.get<ApiResponse<CCrmMetaOptions>>("/api/admin/crm/c-meta-options");
+  return response.data.data;
+}
+
+export async function fetchCFieldOptions() {
+  const response = await apiClient.get<ApiResponse<FieldOptionGroups>>(
+    "/api/admin/crm/c-leads/options",
+  );
+  return response.data.data;
+}
+
+export async function fetchCLeads(params?: {
+  keyword?: string;
+  channel?: string;
+  stage?: string;
+  followStatus?: string;
+  ownerId?: number;
+  createdFrom?: string;
+  createdTo?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CLeadListResponse>>(
+    "/api/admin/crm/c-leads",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCLeadPool(params?: {
+  keyword?: string;
+  channel?: string;
+  stage?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CLeadListResponse>>(
+    "/api/admin/crm/c-leads/pool",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createCLead(payload: CLeadFormPayload) {
+  const response = await apiClient.post<ApiResponse<CLeadItem>>(
+    "/api/admin/crm/c-leads",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateCLead(id: number, payload: CLeadFormPayload) {
+  const response = await apiClient.put<ApiResponse<CLeadItem>>(
+    `/api/admin/crm/c-leads/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCLeadDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<CLeadDetailResponse>>(
+    `/api/admin/crm/c-leads/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function assignCLead(id: number, payload: { ownerId: number; reason?: string }) {
+  const response = await apiClient.post<ApiResponse<CLeadItem>>(
+    `/api/admin/crm/c-leads/${id}/assign`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: number; reason?: string }) {
+  const response = await apiClient.post<ApiResponse<{ assignedCount: number }>>(
+    "/api/admin/crm/c-leads/batch-assign",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function claimCLead(id: number) {
+  const response = await apiClient.post<ApiResponse<CLeadItem>>(
+    `/api/admin/crm/c-leads/${id}/claim`,
+  );
+  return response.data.data;
+}
+
+export async function releaseCLead(id: number, payload: { reason: string; poolMethod?: string }) {
+  const response = await apiClient.post<ApiResponse<CLeadItem>>(
+    `/api/admin/crm/c-leads/${id}/release`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function createCLeadFollowRecord(id: number, payload: FollowRecordPayload) {
+  const response = await apiClient.post<ApiResponse<FollowRecordItem>>(
+    `/api/admin/crm/c-leads/${id}/follow-records`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCLeadAssignments(params?: {
+  keyword?: string;
+  actionType?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<LeadAssignmentListResponse>>(
+    "/api/admin/crm/c-leads/assignments",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCCustomers(params?: {
+  keyword?: string;
+  status?: string;
+  ownerId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CCustomerListResponse>>(
+    "/api/admin/crm/c-customers",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createCCustomer(payload: CCustomerFormPayload) {
+  const response = await apiClient.post<ApiResponse<CCustomerItem>>(
+    "/api/admin/crm/c-customers",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateCCustomer(id: number, payload: CCustomerFormPayload) {
+  const response = await apiClient.put<ApiResponse<CCustomerItem>>(
+    `/api/admin/crm/c-customers/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCCustomerDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<CCustomerDetailResponse>>(
+    `/api/admin/crm/c-customers/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createCCustomerFollowRecord(id: number, payload: FollowRecordPayload) {
+  const response = await apiClient.post<ApiResponse<FollowRecordItem>>(
+    `/api/admin/crm/c-customers/${id}/follow-records`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCFollowRecords(params?: {
+  bizType?: string;
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CFollowRecordListResponse>>(
+    "/api/admin/crm/c-follow-records",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCFollowReminders(params?: {
+  reminderType?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CFollowReminderResponse>>(
+    "/api/admin/crm/c-follow-reminders",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCrmLeadRule() {
+  const response = await apiClient.get<ApiResponse<CrmLeadRule>>(
+    "/api/admin/settings/crm-lead-rules",
+  );
+  return response.data.data;
+}
+
+export async function updateCrmLeadRule(payload: LeadRulePayload) {
+  const response = await apiClient.put<ApiResponse<CrmLeadRule>>(
+    "/api/admin/settings/crm-lead-rules",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchFieldDefinitions(params?: {
+  keyword?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<FieldDefinitionListResponse>>(
+    "/api/admin/settings/fields",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createFieldDefinition(payload: FieldDefinitionPayload) {
+  const response = await apiClient.post<ApiResponse<FieldDefinitionItem>>(
+    "/api/admin/settings/fields",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateFieldDefinition(id: number, payload: FieldDefinitionPayload) {
+  const response = await apiClient.put<ApiResponse<FieldDefinitionItem>>(
+    `/api/admin/settings/fields/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function createFieldOption(fieldId: number, payload: FieldOptionPayload) {
+  const response = await apiClient.post<ApiResponse<FieldManagementOption>>(
+    `/api/admin/settings/fields/${fieldId}/options`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateFieldOption(
+  fieldId: number,
+  optionId: number,
+  payload: FieldOptionPayload,
+) {
+  const response = await apiClient.put<ApiResponse<FieldManagementOption>>(
+    `/api/admin/settings/fields/${fieldId}/options/${optionId}`,
+    payload,
+  );
   return response.data.data;
 }
 

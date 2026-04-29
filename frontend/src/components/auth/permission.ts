@@ -35,7 +35,27 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
   }
 
   if (normalizedPath.startsWith("/crm/leads")) {
-    return hasPermission(user, "crm:lead");
+    return hasPermission(user, "crm:c-lead:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/lead-pool")) {
+    return hasPermission(user, "crm:c-lead:pool");
+  }
+
+  if (normalizedPath.startsWith("/crm/lead-assignments")) {
+    return hasPermission(user, "crm:c-lead:assign-manage");
+  }
+
+  if (normalizedPath.startsWith("/crm/customers")) {
+    return hasPermission(user, "crm:c-customer:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/follow-records")) {
+    return hasPermission(user, "crm:c-customer:follow-record");
+  }
+
+  if (normalizedPath.startsWith("/crm/follow-reminders")) {
+    return hasPermission(user, "crm:c-customer:follow-remind");
   }
 
   if (normalizedPath.startsWith("/crm/enterprises")) {
@@ -76,6 +96,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
 
   if (normalizedPath.startsWith("/auth/permissions")) {
     return hasPermission(user, "auth:permission");
+  }
+
+  if (normalizedPath === "/settings" || normalizedPath.startsWith("/settings/")) {
+    return hasAnyPermission(user, ["settings:crm-lead-rule", "settings:field"]);
   }
 
   if (normalizedPath.startsWith("/approval/definitions")) {

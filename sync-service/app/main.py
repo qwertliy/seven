@@ -1,9 +1,17 @@
 import sys
 
 from app.reconciliation.runner import (
+    print_c_crm_summary,
+    print_c_crm_verify,
     print_source_summary,
     print_sync_plan,
     run_auth_sync,
+    run_c_crm_clear,
+    run_c_crm_sync,
+    run_c_crm_customer_sync,
+    run_c_crm_fields_sync,
+    run_c_crm_follow_sync,
+    run_c_crm_lead_sync,
     run_certificate_dimension_sync,
 )
 
@@ -18,5 +26,21 @@ if __name__ == "__main__":
         run_auth_sync()
     elif command == "sync-certificate-dimensions":
         run_certificate_dimension_sync()
+    elif command == "summary-c-crm":
+        print_c_crm_summary()
+    elif command == "clear-c-crm":
+        run_c_crm_clear()
+    elif command == "sync-c-crm":
+        run_c_crm_sync()
+    elif command == "sync-c-crm-fields":
+        run_c_crm_fields_sync()
+    elif command == "sync-c-crm-customers":
+        run_c_crm_customer_sync()
+    elif command == "sync-c-crm-leads":
+        run_c_crm_lead_sync()
+    elif command == "sync-c-crm-follow":
+        run_c_crm_follow_sync()
+    elif command == "verify-c-crm":
+        print_c_crm_verify()
     else:
         raise SystemExit(f"Unsupported command: {command}")

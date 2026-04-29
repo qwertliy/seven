@@ -9,6 +9,27 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/leads": {
     title: "线索列表",
   },
+  "/crm/leads/:id": {
+    title: "线索详情",
+  },
+  "/crm/lead-pool": {
+    title: "公海池",
+  },
+  "/crm/lead-assignments": {
+    title: "分配管理",
+  },
+  "/crm/customers": {
+    title: "客户列表",
+  },
+  "/crm/customers/:id": {
+    title: "客户详情",
+  },
+  "/crm/follow-records": {
+    title: "跟进记录",
+  },
+  "/crm/follow-reminders": {
+    title: "跟进提醒",
+  },
   "/crm/enterprises": {
     title: "企业档案",
   },
@@ -41,6 +62,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/auth/permissions": {
     title: "权限管理",
+  },
+  "/settings": {
+    title: "系统设置",
   },
   "/approval/definitions": {
     title: "审批定义",

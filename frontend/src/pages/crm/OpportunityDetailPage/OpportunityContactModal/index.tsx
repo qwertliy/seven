@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Button, Form, Input, Modal, Switch } from "antd";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import type {
   EnterpriseContactItem,
   OpportunityContactFormPayload,
@@ -53,6 +54,11 @@ function OpportunityContactModal({
     );
   }, [form, initialValues, open]);
 
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
+
   return (
     <Modal
       destroyOnHidden
@@ -60,12 +66,9 @@ function OpportunityContactModal({
       title={initialValues ? "编辑关键人/内线" : "新增关键人/内线"}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <Form.Item
           label="企业联系人"
           name="contactId"

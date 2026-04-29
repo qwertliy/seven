@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Form, Input, Modal } from "antd";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import type {
   EnterpriseFormPayload,
   EnterpriseItem,
@@ -54,6 +55,11 @@ function EnterpriseFormModal({
     );
   }, [form, initialValues, open]);
 
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
+
   return (
     <Modal
       destroyOnHidden
@@ -62,12 +68,9 @@ function EnterpriseFormModal({
       confirmLoading={loading}
       width={860}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="企业名称"

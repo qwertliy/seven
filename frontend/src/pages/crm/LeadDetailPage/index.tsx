@@ -1,0 +1,371 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
+import { Link, useParams } from "react-router-dom";
+import PermissionControl from "@/components/auth/PermissionControl";
+import FollowRecordModal from "@/components/crm/FollowRecordModal";
+import PageHeader from "@/components/PageHeader";
+import Select from "@/components/Select";
+import StatusTag from "@/components/StatusTag";
+import { submitOnEnter } from "@/utils/form";
+import {
+  assignCLead,
+  createCLeadFollowRecord,
+  fetchCFieldOptions,
+  releaseCLead,
+  updateCLead,
+  type CLeadFormPayload,
+  type CLeadDetailResponse,
+  fetchCLeadDetail,
+  fetchCCrmMetaOptions,
+  type FieldOptionGroups,
+  type FollowRecordItem,
+  type OptionItem,
+} from "@/api/crm";
+import "@/styles/common.css";
+import "../detail.css";
+import { LeadFormModal, dateTimeOrDash, enumLabel, textOrDash, userOptions } from "../cCrmShared";
+
+type InfoItem = {
+  label: string;
+  value?: string | number | null;
+  node?: ReactNode;
+};
+
+function InfoGrid({ items, columns = "four" }: { items: InfoItem[]; columns?: "one" | "two" | "four" }) {
+  return (
+    <div className={`crm-info-grid ${columns === "one" ? "one" : columns === "two" ? "two" : ""}`}>
+      {items.map((item) => (
+        <div key={item.label}>
+          <div className="crm-info-label">{item.label}</div>
+          <div className="crm-info-value">{item.node ?? textOrDash(item.value)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DetailSection({
+  title,
+  icon,
+  action,
+  children,
+}: {
+  title: string;
+  icon: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="crm-detail-section">
+      <div className="crm-detail-section-header">
+        <div className="crm-detail-section-title">
+          <i className={icon} />
+          {title}
+        </div>
+        {action}
+      </div>
+      <div className="crm-detail-section-body">{children}</div>
+    </section>
+  );
+}
+
+function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
+  if (!records.length) {
+    return <Empty description="暂无跟进记录" />;
+  }
+  return (
+    <div className="crm-follow-timeline">
+      {records.map((record) => (
+        <div className="crm-follow-item" key={record.id}>
+          <span className="crm-follow-dot" />
+          <div className="crm-follow-content">
+            <div className="crm-follow-header">
+              <StatusTag variant="info" label={enumLabel({}, "FOLLOW_WAY", record.followWay || record.recordType || "other")} />
+              <span className="crm-follow-time">
+                {dateTimeOrDash(record.createdAt)} | {record.creatorName || "系统"}
+              </span>
+            </div>
+            <div className="crm-follow-text">{record.content}</div>
+            <div className="crm-follow-meta">
+              {record.nextAction ? <span>下一步：{record.nextAction}</span> : null}
+              <span>下次跟进：{dateTimeOrDash(record.nextFollowTime)}</span>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LeadDetailPage() {
+  const { id } = useParams();
+  const [messageApi, contextHolder] = message.useMessage();
+  const [detail, setDetail] = useState<CLeadDetailResponse | null>(null);
+  const [users, setUsers] = useState<OptionItem[]>([]);
+  const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
+  const [ownerScopeType, setOwnerScopeType] = useState("SELF");
+  const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [followOpen, setFollowOpen] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
+  const lead = detail?.lead;
+
+  const loadData = async () => {
+    if (!id) return;
+    setLoading(true);
+    try {
+      const [detailResponse, meta, options] = await Promise.all([
+        fetchCLeadDetail(Number(id)),
+        fetchCCrmMetaOptions(),
+        fetchCFieldOptions(),
+      ]);
+      setDetail(detailResponse);
+      setUsers(meta.leadUsers);
+      setCurrentUser(meta.currentUser);
+      setOwnerScopeType(meta.leadOwnerScopeType);
+      setFieldOptions(options);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载线索详情失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [id]);
+
+  const submitEdit = async (payload: CLeadFormPayload) => {
+    if (!lead) return;
+    setSubmitting(true);
+    try {
+      await updateCLead(lead.id, payload);
+      messageApi.success("线索已更新");
+      setEditOpen(false);
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitAssign = async () => {
+    if (!lead) return;
+    const values = await assignForm.validateFields();
+    setSubmitting(true);
+    try {
+      await assignCLead(lead.id, values);
+      messageApi.success("线索已转移");
+      setAssignOpen(false);
+      assignForm.resetFields();
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "转移失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader
+        title={
+          <Space split={<span className="text-slate-300">|</span>} wrap>
+            <Link className="prototype-link inline-flex items-center gap-2 text-sm font-normal" to="/crm/leads">
+              <i className="bi bi-arrow-left" />
+              返回列表
+            </Link>
+            <span>线索详情</span>
+            <span className="text-sm font-normal text-slate-500">X{String(lead?.id || id || "").padStart(6, "0")}</span>
+          </Space>
+        }
+        actions={
+          <Space wrap>
+            <PermissionControl permission="crm:c-lead:assign-manage">
+              <Button icon={<i className="bi bi-arrow-repeat" />} onClick={() => setAssignOpen(true)}>
+                转移
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:c-lead:release">
+              <Button
+                danger
+                icon={<i className="bi bi-archive" />}
+                loading={loading}
+                onClick={async () => {
+                  if (!lead) return;
+                  await releaseCLead(lead.id, { reason: "详情页手动退回公海", poolMethod: "returned" });
+                  messageApi.success("已退回公海");
+                  await loadData();
+                }}
+              >
+                退回公海
+              </Button>
+            </PermissionControl>
+            <Button disabled title="成交模块将在后续接入" icon={<i className="bi bi-check-circle" />}>
+              确认成交
+            </Button>
+          </Space>
+        }
+      />
+
+      <div className="crm-action-panel">
+        <Button type="primary" icon={<i className="bi bi-telephone" />} disabled={!lead?.phone}>
+          拨打电话
+        </Button>
+        <Button icon={<i className="bi bi-wechat" />} disabled={!lead?.wechat}>
+          添加微信
+        </Button>
+        <PermissionControl permission="crm:c-lead:follow">
+          <Button type="primary" ghost icon={<i className="bi bi-chat-dots" />} onClick={() => setFollowOpen(true)}>
+            添加跟进
+          </Button>
+        </PermissionControl>
+        <Button icon={<i className="bi bi-calendar" />} onClick={() => setFollowOpen(true)}>
+          设置提醒
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+        <div>
+          <DetailSection
+            title="基本信息"
+            icon="bi bi-person"
+            action={
+              <PermissionControl permission="crm:c-lead:update">
+                <Button size="small" icon={<i className="bi bi-pencil" />} onClick={() => setEditOpen(true)}>
+                  编辑
+                </Button>
+              </PermissionControl>
+            }
+          >
+            <InfoGrid
+              items={[
+                { label: "客户姓名", value: lead?.leadName },
+                { label: "联系电话", value: lead?.phone },
+                { label: "微信号", value: lead?.wechat },
+                { label: "性别", value: enumLabel(fieldOptions, "SEX", lead?.sex) },
+                { label: "年龄", value: lead?.age ? `${lead.age}岁` : undefined },
+                { label: "所在地区", value: lead?.city || lead?.address },
+                { label: "工作单位", value: lead?.companyName },
+                { label: "职务", value: lead?.profession },
+              ]}
+            />
+          </DetailSection>
+
+          <DetailSection title="意向信息" icon="bi bi-bullseye">
+            <InfoGrid
+              items={[
+                { label: "意向证书", value: lead?.profession },
+                { label: "意向班型", value: enumLabel(fieldOptions, "MEDIA_SOURCE", lead?.mediaSource) },
+                {
+                  label: "意向度",
+                  node: <StatusTag variant="danger" label={enumLabel(fieldOptions, "CLUE_LEVEL", lead?.clueLevel) || String(textOrDash(lead?.intentionLevel))} />,
+                },
+                { label: "客户类型", value: enumLabel(fieldOptions, "CLIENT_TYPE", lead?.customerType) },
+                { label: "预算范围", value: "-" },
+                { label: "决策因素", value: "-" },
+                { label: "来源渠道", node: <StatusTag variant="info" label={enumLabel(fieldOptions, "CLUE_CHANNEL", lead?.channel || lead?.sourceCode)} /> },
+                { label: "来源详情", value: enumLabel(fieldOptions, "CLUE_CHANNEL_DETAIL", lead?.channelDetail) },
+              ]}
+            />
+          </DetailSection>
+
+          <DetailSection
+            title="跟进记录"
+            icon="bi bi-clock-history"
+            action={
+              <PermissionControl permission="crm:c-lead:follow">
+                <Button type="primary" size="small" icon={<i className="bi bi-plus" />} onClick={() => setFollowOpen(true)}>
+                  添加跟进
+                </Button>
+              </PermissionControl>
+            }
+          >
+            <FollowTimeline records={detail?.followRecords ?? []} />
+          </DetailSection>
+        </div>
+
+        <aside>
+          <DetailSection title="状态信息" icon="bi bi-info-circle">
+            <InfoGrid
+              columns="two"
+              items={[
+                { label: "跟进状态", node: <StatusTag variant={lead?.followStatus === "in_progress" ? "success" : "warning"} label={enumLabel(fieldOptions, "FOLLOW_STATUS", lead?.followStatus || "pending")} /> },
+                { label: "归属销售", value: lead?.ownerName },
+                { label: "创建时间", value: dateTimeOrDash(lead?.createdAt) },
+                { label: "最近跟进", value: dateTimeOrDash(lead?.lastFollowTime) },
+                { label: "跟进次数", value: lead?.followCount ? `${lead.followCount}次` : "0次" },
+                { label: "下次跟进", value: dateTimeOrDash(lead?.nextFollowTime) },
+              ]}
+            />
+          </DetailSection>
+
+          <DetailSection title="预计成交" icon="bi bi-calculator">
+            <div className="py-4 text-center">
+              <div className="text-3xl font-bold text-emerald-600">-</div>
+              <div className="mt-1 text-sm text-slate-500">预计成交金额</div>
+            </div>
+            <InfoGrid columns="two" items={[{ label: "培训费", value: "-" }, { label: "鉴定费", value: "-" }]} />
+          </DetailSection>
+
+          <DetailSection title="转介绍信息" icon="bi bi-share">
+            <InfoGrid columns="one" items={[{ label: "推荐人", value: "-" }, { label: "合伙人", value: "-" }]} />
+          </DetailSection>
+
+          <DetailSection title="备注" icon="bi bi-journal-text">
+            <div className="min-h-[64px] text-sm leading-7 text-slate-700">{textOrDash(lead?.remark)}</div>
+          </DetailSection>
+        </aside>
+      </div>
+
+      <FollowRecordModal
+        open={followOpen}
+        onCancel={() => setFollowOpen(false)}
+        onSubmit={async (payload) => {
+          if (!id) return;
+          await createCLeadFollowRecord(Number(id), payload);
+          messageApi.success("跟进已记录");
+          setFollowOpen(false);
+          await loadData();
+        }}
+      />
+
+      <LeadFormModal
+        open={editOpen}
+        loading={submitting}
+        initialValues={lead ?? null}
+        users={users}
+        currentUser={currentUser}
+        ownerScopeType={ownerScopeType}
+        fieldOptions={fieldOptions}
+        onCancel={() => setEditOpen(false)}
+        onSubmit={submitEdit}
+      />
+
+      <Modal
+        destroyOnHidden
+        open={assignOpen}
+        title="转移线索"
+        confirmLoading={submitting}
+        onCancel={() => setAssignOpen(false)}
+        onOk={submitAssign}
+      >
+        <Form form={assignForm} layout="vertical" onKeyDown={submitOnEnter(submitAssign)}>
+          <Form.Item label="接收销售" name="ownerId" rules={[{ required: true, message: "请选择接收销售" }]}>
+            <Select options={userOptions(users)} placeholder="请选择接收销售" />
+          </Form.Item>
+          <Form.Item label="转移说明" name="reason">
+            <Input.TextArea rows={3} placeholder="请输入转移原因" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+export default LeadDetailPage;

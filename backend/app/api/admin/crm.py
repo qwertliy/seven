@@ -12,10 +12,22 @@ from app.schemas.crm import (
     BiddingLibraryUpdateRequest,
     ContractCreateRequest,
     ContractUpdateRequest,
+    CCustomerCreateRequest,
+    CCustomerUpdateRequest,
+    CLeadAssignRequest,
+    CLeadBatchAssignRequest,
+    CLeadCreateRequest,
+    CLeadReleaseRequest,
+    CLeadUpdateRequest,
+    CrmLeadRuleUpdateRequest,
     EnterpriseContactCreateRequest,
     EnterpriseContactUpdateRequest,
     EnterpriseCreateRequest,
     EnterpriseUpdateRequest,
+    FieldDefinitionCreateRequest,
+    FieldDefinitionUpdateRequest,
+    FieldOptionCreateRequest,
+    FieldOptionUpdateRequest,
     FollowRecordCreateRequest,
     OpportunityBiddingCreateRequest,
     OpportunityBiddingUpdateRequest,
@@ -27,6 +39,36 @@ from app.schemas.crm import (
     ProjectCreateRequest,
     ProjectStageChangeRequest,
     ProjectUpdateRequest,
+)
+from app.services.crm_c import (
+    assign_c_lead,
+    batch_assign_c_leads,
+    claim_c_lead,
+    create_c_customer,
+    create_c_lead,
+    create_customer_follow_record,
+    create_field_definition,
+    create_field_option,
+    create_lead_follow_record,
+    get_c_customer_detail,
+    get_c_lead_detail,
+    get_crm_lead_rule,
+    list_c_customers,
+    list_c_follow_records,
+    list_c_follow_reminders,
+    list_c_leads,
+    list_c_crm_meta_options,
+    list_field_definitions,
+    list_field_option_groups,
+    list_lead_assignment_records,
+    release_c_lead,
+    update_c_customer,
+    update_c_lead,
+    update_crm_lead_rule,
+    update_field_definition,
+    update_field_option,
+    serialize_c_customer,
+    serialize_c_lead,
 )
 from app.services.crm import (
     create_bidding_library,
@@ -75,6 +117,340 @@ from app.services.crm import (
 )
 
 router = APIRouter()
+
+
+@router.get("/crm/c-leads/options")
+def get_c_crm_field_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """Return grouped field options for C-end CRM pages."""
+    return success_response(list_field_option_groups(db), get_request_id())
+
+
+@router.get("/crm/c-meta-options")
+def get_c_crm_meta_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """Return C-end CRM form options and data-scope hints."""
+    return success_response(list_c_crm_meta_options(db, current_user), get_request_id())
+
+
+@router.get("/crm/c-leads")
+def list_c_leads_route(
+    keyword: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
+    stage: str | None = Query(default=None),
+    follow_status: str | None = Query(default=None, alias="followStatus"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:list")),
+):
+    """List C-end lead records with pagination."""
+    items, total, stats = list_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        follow_status=follow_status,
+        owner_id=owner_id,
+        created_from=created_from,
+        created_to=created_to,
+        in_public_pool=False,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.post("/crm/c-leads")
+def create_c_lead_route(
+    payload: CLeadCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:create")),
+):
+    """Create one C-end lead."""
+    return success_response(serialize_c_lead(create_c_lead(db, payload, current_user)), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-leads/pool")
+def list_c_lead_pool_route(
+    keyword: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
+    stage: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:pool")),
+):
+    """List C-end public pool leads."""
+    items, total, stats = list_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        in_public_pool=True,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-leads/assignments")
+def list_c_lead_assignments_route(
+    keyword: str | None = Query(default=None),
+    action_type: str | None = Query(default=None, alias="actionType"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:assign-manage")),
+):
+    """List C-end lead assignment operation records."""
+    items, total = list_lead_assignment_records(db, current_user, keyword=keyword, action_type=action_type, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/crm/c-leads/{lead_id}")
+def get_c_lead_detail_route(
+    lead_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:list")),
+):
+    """Fetch one C-end lead detail payload."""
+    return success_response(get_c_lead_detail(db, lead_id, current_user), get_request_id())
+
+
+@router.put("/crm/c-leads/{lead_id}")
+def update_c_lead_route(
+    lead_id: int,
+    payload: CLeadUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:update")),
+):
+    """Update one C-end lead."""
+    return success_response(serialize_c_lead(update_c_lead(db, lead_id, payload, current_user)), get_request_id())
+
+
+@router.post("/crm/c-leads/{lead_id}/assign")
+def assign_c_lead_route(
+    lead_id: int,
+    payload: CLeadAssignRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:assign")),
+):
+    """Assign one C-end lead."""
+    return success_response(serialize_c_lead(assign_c_lead(db, lead_id, payload, current_user)), get_request_id())
+
+
+@router.post("/crm/c-leads/batch-assign")
+def batch_assign_c_leads_route(
+    payload: CLeadBatchAssignRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:assign")),
+):
+    """Batch assign C-end leads."""
+    return success_response(batch_assign_c_leads(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-leads/{lead_id}/claim")
+def claim_c_lead_route(
+    lead_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:claim")),
+):
+    """Claim one C-end lead from public pool."""
+    return success_response(serialize_c_lead(claim_c_lead(db, lead_id, current_user)), get_request_id())
+
+
+@router.post("/crm/c-leads/{lead_id}/release")
+def release_c_lead_route(
+    lead_id: int,
+    payload: CLeadReleaseRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:release")),
+):
+    """Release one C-end lead to public pool."""
+    return success_response(serialize_c_lead(release_c_lead(db, lead_id, payload, current_user)), get_request_id())
+
+
+@router.post("/crm/c-leads/{lead_id}/follow-records")
+def create_c_lead_follow_record_route(
+    lead_id: int,
+    payload: FollowRecordCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:follow")),
+):
+    """Create one C-end lead follow record."""
+    return success_response(serialize_follow_record(create_lead_follow_record(db, lead_id, payload, current_user)), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-customers")
+def list_c_customers_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
+):
+    """List C-end customer records with pagination."""
+    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.post("/crm/c-customers")
+def create_c_customer_route(
+    payload: CCustomerCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:create")),
+):
+    """Create one C-end customer."""
+    return success_response(serialize_c_customer(create_c_customer(db, payload, current_user)), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-customers/{customer_id}")
+def get_c_customer_detail_route(
+    customer_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
+):
+    """Fetch one C-end customer detail payload."""
+    return success_response(get_c_customer_detail(db, customer_id, current_user), get_request_id())
+
+
+@router.put("/crm/c-customers/{customer_id}")
+def update_c_customer_route(
+    customer_id: int,
+    payload: CCustomerUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:update")),
+):
+    """Update one C-end customer."""
+    return success_response(serialize_c_customer(update_c_customer(db, customer_id, payload, current_user)), get_request_id())
+
+
+@router.post("/crm/c-customers/{customer_id}/follow-records")
+def create_c_customer_follow_record_route(
+    customer_id: int,
+    payload: FollowRecordCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:follow")),
+):
+    """Create one C-end customer follow record."""
+    return success_response(serialize_follow_record(create_customer_follow_record(db, customer_id, payload, current_user)), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-follow-records")
+def list_c_follow_records_route(
+    biz_type: str | None = Query(default=None, alias="bizType"),
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:follow-record")),
+):
+    """List C-end follow records."""
+    items, total = list_c_follow_records(db, current_user, biz_type=biz_type, keyword=keyword, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/crm/c-follow-reminders")
+def list_c_follow_reminders_route(
+    reminder_type: str | None = Query(default=None, alias="reminderType"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:follow-remind")),
+):
+    """List C-end follow reminders."""
+    items, total, stats = list_c_follow_reminders(db, current_user, reminder_type=reminder_type, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/settings/crm-lead-rules")
+def get_crm_lead_rule_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:crm-lead-rule")),
+):
+    """Fetch global C-end lead rules."""
+    return success_response(get_crm_lead_rule(db), get_request_id())
+
+
+@router.put("/settings/crm-lead-rules")
+def update_crm_lead_rule_route(
+    payload: CrmLeadRuleUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:crm-lead-rule:update")),
+):
+    """Update global C-end lead rules."""
+    return success_response(update_crm_lead_rule(db, payload, current_user), get_request_id())
+
+
+@router.get("/settings/fields")
+def list_fields_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field")),
+):
+    """List configurable field definitions."""
+    items, total = list_field_definitions(db, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/settings/fields")
+def create_field_route(
+    payload: FieldDefinitionCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field:create")),
+):
+    """Create one configurable field."""
+    return success_response(create_field_definition(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/fields/{field_id}")
+def update_field_route(
+    field_id: int,
+    payload: FieldDefinitionUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field:update")),
+):
+    """Update one configurable field."""
+    return success_response(update_field_definition(db, field_id, payload, current_user), get_request_id())
+
+
+@router.post("/settings/fields/{field_id}/options")
+def create_field_option_route(
+    field_id: int,
+    payload: FieldOptionCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field-option:create")),
+):
+    """Create one configurable field option."""
+    return success_response(create_field_option(db, field_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/fields/{field_id}/options/{option_id}")
+def update_field_option_route(
+    field_id: int,
+    option_id: int,
+    payload: FieldOptionUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field-option:update")),
+):
+    """Update one configurable field option."""
+    _ = field_id
+    return success_response(update_field_option(db, option_id, payload, current_user), get_request_id())
 
 
 @router.get("/crm/meta-options")

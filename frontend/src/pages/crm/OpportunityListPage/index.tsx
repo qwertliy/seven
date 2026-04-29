@@ -22,6 +22,7 @@ import {
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
 import OpportunityFormModal from "./OpportunityFormModal";
 import Select from "@/components/Select";
 
@@ -357,7 +358,7 @@ function OpportunityListPage() {
         ))}
       </div>
 
-      <div className="prototype-filter-card">
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => { setPage(1); setQueryKey((previous) => previous + 1); })}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>

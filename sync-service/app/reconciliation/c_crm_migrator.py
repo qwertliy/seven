@@ -1,0 +1,959 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy.engine import Connection
+
+from app.config import get_settings
+
+
+CONFIGURABLE_FIELD_CODES = {
+    "CLUE_CHANNEL",
+    "CLUE_CHANNEL_DETAIL",
+    "CLUE_SOURCE",
+    "CLUE_STAGE",
+    "ENTRY_POOL_WAY",
+    "FOLLOW_STATUS",
+    "CLUE_LEVEL",
+    "EDUCATION",
+    "MEDIA_SOURCE",
+    "CUSTOMER_LIFECYCLE",
+}
+
+
+@dataclass
+class CCrmSourceCounts:
+    dictionaries: int
+    dictionary_items: int
+    customers: int
+    leads: int
+    clue_logs: int
+    clue_latest_follow: int
+    visit_records: int
+    call_records: int
+    ad_clues: int
+
+
+def _statement(query: str):
+    """Build a SQL text statement with optional expanding dictionary code params."""
+    statement = text(query)
+    if ":codes" in query:
+        statement = statement.bindparams(bindparam("codes", expanding=True))
+    return statement
+
+
+def _fetchall(connection: Connection, query: str, params: dict | None = None) -> list[dict]:
+    """Return query rows as dictionaries."""
+    return [dict(row) for row in connection.execute(_statement(query), params or {}).mappings().all()]
+
+
+def _scalar(connection: Connection, query: str, params: dict | None = None) -> int:
+    """Return one integer scalar result."""
+    return int(connection.execute(_statement(query), params or {}).scalar_one() or 0)
+
+
+def _status_from_int(value: int | None) -> str:
+    """Map old integer status into new status code."""
+    return "ACTIVE" if value == 1 else "DISABLED"
+
+
+def _normalize_phone(value: str | None) -> str | None:
+    """Normalize phone-like values for C-end customer duplicate handling."""
+    if value is None:
+        return None
+    digits = "".join(ch for ch in str(value) if ch.isdigit())
+    return digits or str(value).strip() or None
+
+
+def _json_or_extra(value: str | None) -> dict | None:
+    """Parse legacy JSON extension text, preserving non-JSON text."""
+    if not value:
+        return None
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        return {"raw": value}
+    return parsed if isinstance(parsed, dict) else {"value": parsed}
+
+
+def _legacy_user_id_map(target: Connection) -> dict[int, int]:
+    """Return old user id to new unified user id map."""
+    return {
+        int(row["legacy_id"]): int(row["id"])
+        for row in target.execute(
+            text(
+                """
+                SELECT id, legacy_id
+                FROM unified_users
+                WHERE legacy_id IS NOT NULL AND is_deleted = FALSE
+                """
+            )
+        ).mappings()
+    }
+
+
+def _customer_id_map(target: Connection) -> dict[int, int]:
+    """Return old customer id to new customer id map."""
+    return {
+        int(row["legacy_id"]): int(row["id"])
+        for row in target.execute(
+            text("SELECT id, legacy_id FROM customers WHERE legacy_id IS NOT NULL AND is_deleted = FALSE")
+        ).mappings()
+    }
+
+
+def _lead_id_map(target: Connection) -> dict[int, int]:
+    """Return old lead id to new lead id map."""
+    return {
+        int(row["legacy_id"]): int(row["id"])
+        for row in target.execute(
+            text("SELECT id, legacy_id FROM leads WHERE legacy_id IS NOT NULL AND is_deleted = FALSE")
+        ).mappings()
+    }
+
+
+def get_c_crm_source_counts() -> CCrmSourceCounts:
+    """Return source row counts for C-end CRM migration."""
+    settings = get_settings()
+    source_engine = create_engine(settings.source_mysql_url, future=True)
+    with source_engine.connect() as source:
+        return CCrmSourceCounts(
+            dictionaries=_scalar(source, "SELECT COUNT(*) FROM za_dictionary WHERE deleted = 0"),
+            dictionary_items=_scalar(source, "SELECT COUNT(*) FROM za_dictionary_item WHERE deleted = 0"),
+            customers=_scalar(source, "SELECT COUNT(*) FROM za_customer_info WHERE deleted = 0"),
+            leads=_scalar(source, "SELECT COUNT(*) FROM za_clue_basic_info WHERE deleted = 0"),
+            clue_logs=_scalar(source, "SELECT COUNT(*) FROM za_clue_operation_log WHERE deleted = 0"),
+            clue_latest_follow=_scalar(
+                source,
+                """
+                SELECT COUNT(*)
+                FROM za_clue_analysis
+                WHERE deleted = 0 AND latest_follow_record IS NOT NULL AND latest_follow_record <> ''
+                """,
+            ),
+            visit_records=_scalar(
+                source,
+                "SELECT COUNT(*) FROM za_visit_record WHERE deleted = 0 AND related_model IN (1, 3)",
+            ),
+            call_records=_scalar(
+                source,
+                "SELECT COUNT(*) FROM za_call_record WHERE deleted = 0 AND module_type IN (1, 3)",
+            ),
+            ad_clues=_scalar(source, "SELECT COUNT(*) FROM za_ad_clue WHERE deleted = 0"),
+        )
+
+
+def sync_c_crm_fields() -> None:
+    """Sync selected legacy dictionary rows into field management tables."""
+    settings = get_settings()
+    source_engine = create_engine(settings.source_mysql_url, future=True)
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    with source_engine.connect() as source, target_engine.begin() as target:
+        _upsert_field_definitions(source, target)
+        _upsert_field_options(source, target)
+
+
+def sync_c_crm_customers() -> None:
+    """Sync legacy C-end customers into the new customers table."""
+    settings = get_settings()
+    source_engine = create_engine(settings.source_mysql_url, future=True)
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    with source_engine.connect() as source, target_engine.begin() as target:
+        _upsert_customers(source, target)
+
+
+def sync_c_crm_leads() -> None:
+    """Sync legacy C-end leads into the new leads table."""
+    settings = get_settings()
+    source_engine = create_engine(settings.source_mysql_url, future=True)
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    with source_engine.connect() as source, target_engine.begin() as target:
+        _upsert_leads(source, target)
+
+
+def sync_c_crm_follow() -> None:
+    """Sync legacy latest follow records and lead operation logs."""
+    settings = get_settings()
+    source_engine = create_engine(settings.source_mysql_url, future=True)
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    with source_engine.connect() as source, target_engine.begin() as target:
+        _upsert_latest_follow_records(source, target)
+        _upsert_visit_follow_records(source, target)
+        _upsert_call_follow_records(source, target)
+        _upsert_lead_operation_logs(source, target)
+
+
+def clear_c_crm_data() -> None:
+    """Clear C-end CRM business data and legacy field options before a clean resync."""
+    settings = get_settings()
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    with target_engine.begin() as target:
+        target.execute(text("DELETE FROM lead_assignment_records"))
+        target.execute(text("DELETE FROM follow_records WHERE biz_type IN ('lead', 'customer')"))
+        target.execute(text("DELETE FROM leads"))
+        target.execute(text("DELETE FROM customers"))
+        target.execute(
+            text(
+                """
+                DELETE FROM field_options
+                WHERE field_definition_id IN (
+                    SELECT id
+                    FROM field_definitions
+                    WHERE biz_type = 'crm_c'
+                )
+                """
+            )
+        )
+        target.execute(text("DELETE FROM field_definitions WHERE biz_type = 'crm_c'"))
+
+
+def verify_c_crm_migration() -> dict:
+    """Return source and target counts for C-end CRM migration verification."""
+    settings = get_settings()
+    source_engine = create_engine(settings.source_mysql_url, future=True)
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    with source_engine.connect() as source, target_engine.connect() as target:
+        return {
+            "source": {
+                "customers": _scalar(source, "SELECT COUNT(*) FROM za_customer_info WHERE deleted = 0"),
+                "leads": _scalar(source, "SELECT COUNT(*) FROM za_clue_basic_info WHERE deleted = 0"),
+                "dictionaryItems": _scalar(
+                    source,
+                    """
+                    SELECT COUNT(*)
+                    FROM za_dictionary_item
+                    WHERE deleted = 0 AND dict_code IN :codes
+                    """,
+                    {"codes": tuple(CONFIGURABLE_FIELD_CODES)},
+                ),
+                "followRecords": _scalar(
+                    source,
+                    """
+                    SELECT
+                        (SELECT COUNT(*) FROM za_clue_analysis WHERE deleted = 0 AND latest_follow_record IS NOT NULL AND latest_follow_record <> '')
+                        + (
+                            SELECT COUNT(*)
+                            FROM za_visit_record v
+                            LEFT JOIN za_clue_basic_info c ON v.related_model = 1 AND c.id = v.related_id AND c.deleted = 0
+                            LEFT JOIN za_customer_info cu ON v.related_model = 3 AND cu.id = v.related_id AND cu.deleted = 0
+                            WHERE v.deleted = 0
+                              AND v.related_model IN (1, 3)
+                              AND ((v.related_model = 1 AND c.id IS NOT NULL) OR (v.related_model = 3 AND cu.id IS NOT NULL))
+                        )
+                        + (
+                            SELECT COUNT(*)
+                            FROM za_call_record cr
+                            LEFT JOIN za_clue_basic_info c ON cr.module_type = 1 AND c.id = cr.module_id AND c.deleted = 0
+                            LEFT JOIN za_customer_info cu ON cr.module_type = 3 AND cu.id = cr.module_id AND cu.deleted = 0
+                            WHERE cr.deleted = 0
+                              AND cr.module_type IN (1, 3)
+                              AND ((cr.module_type = 1 AND c.id IS NOT NULL) OR (cr.module_type = 3 AND cu.id IS NOT NULL))
+                        )
+                    """,
+                ),
+            },
+            "target": {
+                "customers": _scalar(target, "SELECT COUNT(*) FROM customers WHERE legacy_id IS NOT NULL AND is_deleted = FALSE"),
+                "leads": _scalar(target, "SELECT COUNT(*) FROM leads WHERE legacy_id IS NOT NULL AND is_deleted = FALSE"),
+                "fieldOptions": _scalar(
+                    target,
+                    """
+                    SELECT COUNT(*)
+                    FROM field_options fo
+                    JOIN field_definitions fd ON fd.id = fo.field_definition_id
+                    WHERE fd.source_type = 'legacy_dictionary' AND fo.is_deleted = FALSE
+                    """,
+                ),
+                "leadAssignments": _scalar(
+                    target,
+                    "SELECT COUNT(*) FROM lead_assignment_records WHERE legacy_id IS NOT NULL",
+                ),
+                "followRecords": _scalar(
+                    target,
+                    "SELECT COUNT(*) FROM follow_records WHERE record_type IN ('legacy_latest', 'legacy_visit', 'legacy_call')",
+                ),
+            },
+        }
+
+
+def _upsert_field_definitions(source: Connection, target: Connection) -> None:
+    """Upsert configurable field definitions from old dictionaries."""
+    rows = _fetchall(
+        source,
+        """
+        SELECT id, name, code, status, remark
+        FROM za_dictionary
+        WHERE deleted = 0 AND code IN :codes
+        ORDER BY id
+        """,
+        {"codes": tuple(CONFIGURABLE_FIELD_CODES)},
+    )
+    for index, row in enumerate(rows, start=1):
+        target.execute(
+            text(
+                """
+                INSERT INTO field_definitions (
+                    field_code, field_name, biz_type, source_type, is_system, sort,
+                    status, is_deleted, created_by, updated_by, remark
+                )
+                VALUES (
+                    :field_code, :field_name, 'crm_c', 'legacy_dictionary', TRUE, :sort,
+                    :status, FALSE, 1, 1, :remark
+                )
+                ON CONFLICT (field_code) DO UPDATE SET
+                    field_name = EXCLUDED.field_name,
+                    biz_type = EXCLUDED.biz_type,
+                    source_type = EXCLUDED.source_type,
+                    is_system = EXCLUDED.is_system,
+                    sort = EXCLUDED.sort,
+                    status = EXCLUDED.status,
+                    is_deleted = FALSE,
+                    updated_by = 1,
+                    remark = EXCLUDED.remark
+                """
+            ),
+            {
+                "field_code": row["code"],
+                "field_name": row["name"] or row["code"],
+                "sort": index,
+                "status": _status_from_int(row["status"]),
+                "remark": row["remark"],
+            },
+        )
+
+
+def _upsert_field_options(source: Connection, target: Connection) -> None:
+    """Upsert configurable field options from old dictionary items."""
+    definition_map = {
+        row["field_code"]: row["id"]
+        for row in target.execute(text("SELECT id, field_code FROM field_definitions")).mappings()
+    }
+    rows = _fetchall(
+        source,
+        """
+        SELECT id, dict_code, item_value, item_label, item_extra, item_sort, item_status, item_remark
+        FROM za_dictionary_item
+        WHERE deleted = 0 AND dict_code IN :codes
+        ORDER BY dict_code, item_sort, id
+        """,
+        {"codes": tuple(CONFIGURABLE_FIELD_CODES)},
+    )
+    for row in rows:
+        definition_id = definition_map.get(row["dict_code"])
+        if definition_id is None:
+            continue
+        target.execute(
+            text(
+                """
+                INSERT INTO field_options (
+                    field_definition_id, legacy_id, option_value, option_label, extra,
+                    sort, status, is_deleted, created_by, updated_by, remark
+                )
+                VALUES (
+                    :field_definition_id, :legacy_id, :option_value, :option_label, :extra,
+                    :sort, :status, FALSE, 1, 1, :remark
+                )
+                ON CONFLICT (field_definition_id, option_value) DO UPDATE SET
+                    legacy_id = EXCLUDED.legacy_id,
+                    option_label = EXCLUDED.option_label,
+                    extra = EXCLUDED.extra,
+                    sort = EXCLUDED.sort,
+                    status = EXCLUDED.status,
+                    is_deleted = FALSE,
+                    updated_by = 1,
+                    remark = EXCLUDED.remark
+                """
+            ),
+            {
+                "field_definition_id": definition_id,
+                "legacy_id": row["id"],
+                "option_value": row["item_value"],
+                "option_label": row["item_label"],
+                "extra": json.dumps(_json_or_extra(row["item_extra"]), ensure_ascii=False) if row["item_extra"] else None,
+                "sort": row["item_sort"] or 0,
+                "status": _status_from_int(row["item_status"]),
+                "remark": row["item_remark"],
+            },
+        )
+
+
+def _upsert_customers(source: Connection, target: Connection) -> None:
+    """Upsert legacy customers."""
+    user_map = _legacy_user_id_map(target)
+    tag_map = _legacy_customer_tag_map(source)
+    rows = _fetchall(
+        source,
+        """
+        SELECT id, name, phone, sex, age, wechat, city, phone_location, address, remark,
+               qq, email, company_name, education, owner, status, create_time, update_time
+        FROM za_customer_info
+        WHERE deleted = 0
+        ORDER BY id
+        """,
+    )
+    for row in rows:
+        payload = {
+            "legacy_id": row["id"],
+            "customer_name": row["name"] or row["phone"] or f"客户{row['id']}",
+            "phone": _normalize_phone(row["phone"]),
+            "sex": str(row["sex"]) if row["sex"] is not None else None,
+            "age": row["age"],
+            "wechat": row["wechat"],
+            "city": row["city"],
+            "phone_location": row["phone_location"],
+            "address": row["address"],
+            "qq": row["qq"],
+            "email": row["email"],
+            "company_name": row["company_name"],
+            "education": row["education"],
+            "owner_id": user_map.get(row["owner"]),
+            "status": _customer_status(row["status"]),
+            "tags": json.dumps(tag_map.get(row["id"], []), ensure_ascii=False),
+            "remark": row["remark"],
+            "created_at": row["create_time"],
+            "updated_at": row["update_time"],
+        }
+        existing_id = target.execute(
+            text("SELECT id FROM customers WHERE legacy_id = :legacy_id"),
+            {"legacy_id": row["id"]},
+        ).scalar_one_or_none()
+        if existing_id is None:
+            target.execute(text(_INSERT_CUSTOMER_SQL), payload)
+        else:
+            payload["id"] = existing_id
+            target.execute(text(_UPDATE_CUSTOMER_SQL), payload)
+
+
+def _upsert_leads(source: Connection, target: Connection) -> None:
+    """Upsert legacy leads."""
+    user_map = _legacy_user_id_map(target)
+    tag_map = _legacy_clue_tag_map(source)
+    ad_map = _legacy_ad_clue_map(source)
+    rows = _fetchall(source, _SELECT_LEADS_SQL)
+    for row in rows:
+        owner_id = user_map.get(row["owner"])
+        payload = {
+            "legacy_id": row["id"],
+            "lead_name": row["name"] or row["phone"] or f"线索{row['id']}",
+            "phone": _normalize_phone(row["phone"]),
+            "sex": str(row["sex"]) if row["sex"] is not None else None,
+            "age": row["age"],
+            "education": row["education"],
+            "wechat": row["wechat"],
+            "customer_type": row["type"],
+            "city": row["city"],
+            "phone_location": row["phone_location"],
+            "address": row["address"],
+            "qq": row["qq"],
+            "email": row["email"],
+            "company_name": row["company_name"],
+            "profession": row["profession"],
+            "clue_level": row["clue_level"],
+            "source_code": row["source"],
+            "channel": row["channel"],
+            "channel_detail": row["channel_detail"],
+            "stage": row["stage"],
+            "owner_id": owner_id,
+            "assign_status": "assigned" if row["assign_status"] == 1 else "unassigned",
+            "assign_count": row["assign_count"] or 0,
+            "assign_time": _dt_text(row["assign_time"]),
+            "intention_level": row["intention_level"],
+            "in_public_pool": owner_id is None,
+            "pool_method": row["pool_method"],
+            "last_pool_time": _dt_text(row["last_pool_time"]),
+            "return_reason": row["return_reason"],
+            "receive_count": row["receive_count"] or 0,
+            "recycle_count": row["recycle_count"] or 0,
+            "conversion_status": row["conversion_status"],
+            "status": "ACTIVE" if row["clue_status"] in (None, 1) else "DISABLED",
+            "follow_status": row["follow_status"],
+            "follow_count": row["follow_count"] or 0,
+            "call_status": row["call_status"],
+            "latest_owner_id": user_map.get(row["latest_owner"]),
+            "media_source": row["media_source"],
+            "import_mark": row["import_mark"],
+            "tags": json.dumps(tag_map.get(row["id"], []), ensure_ascii=False),
+            "ad_info": json.dumps(ad_map.get(row["id"], {}), ensure_ascii=False),
+            "last_follow_time": _dt_text(row["update_time"]) if row["latest_follow_record"] else None,
+            "remark": row["base_remark"] or row["analysis_remark"],
+            "created_at": row["create_time"],
+            "updated_at": row["update_time"],
+        }
+        existing_id = target.execute(
+            text("SELECT id FROM leads WHERE legacy_id = :legacy_id"),
+            {"legacy_id": row["id"]},
+        ).scalar_one_or_none()
+        if existing_id is None:
+            target.execute(text(_INSERT_LEAD_SQL), payload)
+        else:
+            payload["id"] = existing_id
+            target.execute(text(_UPDATE_LEAD_SQL), payload)
+
+
+def _upsert_latest_follow_records(source: Connection, target: Connection) -> None:
+    """Create follow records from latest legacy lead follow text."""
+    lead_map = _lead_id_map(target)
+    rows = _fetchall(
+        source,
+        """
+        SELECT clue_id, stage, latest_follow_record, update_time
+        FROM za_clue_analysis
+        WHERE deleted = 0 AND latest_follow_record IS NOT NULL AND latest_follow_record <> ''
+        ORDER BY clue_id
+        """,
+    )
+    for row in rows:
+        lead_id = lead_map.get(row["clue_id"])
+        if lead_id is None:
+            continue
+        exists = target.execute(
+            text(
+                """
+                SELECT id
+                FROM follow_records
+                WHERE biz_type = 'lead' AND biz_id = :biz_id AND content = :content
+                LIMIT 1
+                """
+            ),
+            {"biz_id": lead_id, "content": row["latest_follow_record"]},
+        ).scalar_one_or_none()
+        if exists is not None:
+            continue
+        target.execute(
+            text(
+                """
+                INSERT INTO follow_records (
+                    biz_type, biz_id, stage_code, record_type, content, created_by, created_at, updated_at
+                )
+                VALUES ('lead', :biz_id, :stage_code, 'legacy_latest', :content, 1, :created_at, :created_at)
+                """
+            ),
+            {
+                "biz_id": lead_id,
+                "stage_code": row["stage"],
+                "content": row["latest_follow_record"],
+                "created_at": row["update_time"],
+            },
+        )
+
+
+def _upsert_visit_follow_records(source: Connection, target: Connection) -> None:
+    """Create follow records from legacy visit records."""
+    lead_map = _lead_id_map(target)
+    customer_map = _customer_id_map(target)
+    user_map = _legacy_user_id_map(target)
+    rows = _fetchall(
+        source,
+        """
+        SELECT id, related_id, related_model, teacher_id, teacher_name, contact_id,
+               visit_content, remark, create_by, create_time, update_time
+        FROM za_visit_record
+        WHERE deleted = 0 AND related_model IN (1, 3)
+        ORDER BY id
+        """,
+    )
+    for row in rows:
+        biz_type, biz_id = _legacy_biz_target(row["related_model"], row["related_id"], lead_map, customer_map)
+        if biz_id is None:
+            continue
+        created_by = _mapped_user_id(user_map, row["teacher_id"]) or _mapped_user_id(user_map, row["create_by"]) or 1
+        content = row["visit_content"] or row["remark"] or "历史拜访记录"
+        next_action = row["remark"] if row["remark"] and row["remark"] != content else None
+        _insert_follow_record_if_missing(
+            target,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            record_type="legacy_visit",
+            follow_way="legacy_visit",
+            content=content,
+            next_action=next_action,
+            created_by=created_by,
+            created_at=row["create_time"],
+            attachments=[{"legacyTable": "za_visit_record", "legacyId": row["id"], "contactId": row["contact_id"]}],
+        )
+
+
+def _upsert_call_follow_records(source: Connection, target: Connection) -> None:
+    """Create follow records from legacy call records."""
+    lead_map = _lead_id_map(target)
+    customer_map = _customer_id_map(target)
+    user_map = _legacy_user_id_map(target)
+    rows = _fetchall(
+        source,
+        """
+        SELECT id, module_type, module_id, employee_id, customer_name, call_type, call_status,
+               start_time, answer_time, end_time, duration, record_file, ai_summary,
+               call_result, result_detail, notes, create_by, create_time, update_time
+        FROM za_call_record
+        WHERE deleted = 0 AND module_type IN (1, 3)
+        ORDER BY id
+        """,
+    )
+    for row in rows:
+        biz_type, biz_id = _legacy_biz_target(row["module_type"], row["module_id"], lead_map, customer_map)
+        if biz_id is None:
+            continue
+        created_by = _mapped_user_id(user_map, row["employee_id"]) or _mapped_user_id(user_map, row["create_by"]) or 1
+        _insert_follow_record_if_missing(
+            target,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            record_type="legacy_call",
+            follow_way="legacy_call",
+            content=_call_record_content(row),
+            next_action=row["notes"],
+            created_by=created_by,
+            created_at=row["create_time"],
+            attachments=[{"legacyTable": "za_call_record", "legacyId": row["id"], "recordFile": row["record_file"]}],
+        )
+
+
+def _upsert_lead_operation_logs(source: Connection, target: Connection) -> None:
+    """Upsert legacy lead operation logs into assignment record table."""
+    lead_map = _lead_id_map(target)
+    user_map = _legacy_user_id_map(target)
+    rows = _fetchall(
+        source,
+        """
+        SELECT id, clue_id, operation_type, operation_content, operator_id, operator_name, create_time, update_time
+        FROM za_clue_operation_log
+        WHERE deleted = 0
+        ORDER BY id
+        """,
+    )
+    for row in rows:
+        lead_id = lead_map.get(row["clue_id"])
+        if lead_id is None:
+            continue
+        payload = {
+            "legacy_id": row["id"],
+            "lead_id": lead_id,
+            "action_type": _operation_type(row["operation_type"]),
+            "content": row["operation_content"],
+            "operator_id": user_map.get(row["operator_id"]),
+            "operator_name": row["operator_name"],
+            "created_at": row["create_time"],
+            "updated_at": row["update_time"],
+        }
+        existing_id = target.execute(
+            text("SELECT id FROM lead_assignment_records WHERE legacy_id = :legacy_id"),
+            {"legacy_id": row["id"]},
+        ).scalar_one_or_none()
+        if existing_id is None:
+            target.execute(text(_INSERT_ASSIGNMENT_SQL), payload)
+        else:
+            payload["id"] = existing_id
+            target.execute(text(_UPDATE_ASSIGNMENT_SQL), payload)
+
+
+def _insert_follow_record_if_missing(
+    target: Connection,
+    *,
+    biz_type: str,
+    biz_id: int,
+    record_type: str,
+    follow_way: str,
+    content: str,
+    next_action: str | None,
+    created_by: int,
+    created_at: object,
+    attachments: list[dict],
+) -> None:
+    """Insert one legacy follow record unless the same legacy payload already exists."""
+    exists = target.execute(
+        text(
+            """
+            SELECT id
+            FROM follow_records
+            WHERE biz_type = :biz_type
+              AND biz_id = :biz_id
+              AND record_type = :record_type
+              AND created_at = :created_at
+            LIMIT 1
+            """
+        ),
+        {
+            "biz_type": biz_type,
+            "biz_id": biz_id,
+            "record_type": record_type,
+            "created_at": created_at,
+        },
+    ).scalar_one_or_none()
+    if exists is not None:
+        return
+    target.execute(
+        text(
+            """
+            INSERT INTO follow_records (
+                biz_type, biz_id, record_type, follow_way, content, next_action,
+                attachments, created_by, created_at, updated_at
+            )
+            VALUES (
+                :biz_type, :biz_id, :record_type, :follow_way, :content, :next_action,
+                :attachments, :created_by, :created_at, :created_at
+            )
+            """
+        ),
+        {
+            "biz_type": biz_type,
+            "biz_id": biz_id,
+            "record_type": record_type,
+            "follow_way": follow_way,
+            "content": content,
+            "next_action": next_action,
+            "attachments": json.dumps([item for item in attachments if item], ensure_ascii=False),
+            "created_by": created_by,
+            "created_at": created_at,
+        },
+    )
+
+
+def _legacy_customer_tag_map(source: Connection) -> dict[int, list[dict]]:
+    """Return legacy customer tags keyed by customer id."""
+    rows = _fetchall(source, "SELECT customer_id, tag_id FROM za_customer_tag WHERE deleted = 0")
+    result: dict[int, list[dict]] = {}
+    for row in rows:
+        result.setdefault(row["customer_id"], []).append({"tagId": row["tag_id"]})
+    return result
+
+
+def _legacy_clue_tag_map(source: Connection) -> dict[int, list[dict]]:
+    """Return legacy lead tags keyed by clue id."""
+    rows = _fetchall(source, "SELECT clue_id, tag_id FROM za_clue_tag WHERE deleted = 0")
+    result: dict[int, list[dict]] = {}
+    for row in rows:
+        result.setdefault(row["clue_id"], []).append({"tagId": row["tag_id"]})
+    return result
+
+
+def _legacy_ad_clue_map(source: Connection) -> dict[int, dict]:
+    """Return legacy ad clue info keyed by clue id."""
+    rows = _fetchall(
+        source,
+        """
+        SELECT clue_id, ad_plan_id, ad_plan_name, advertiser_id, advertiser_name, traffic_source,
+               landing_page, creative_id, ad_id, ad_name, intentional_clue, title_id, video_id,
+               image_id, is_privacy_number, product, deep_event
+        FROM za_ad_clue
+        WHERE deleted = 0
+        """,
+    )
+    return {row.pop("clue_id"): {key: value for key, value in row.items() if value is not None} for row in rows}
+
+
+def _customer_status(value: str | None) -> str:
+    """Map legacy customer status to new status."""
+    mapping = {"pending": "ACTIVE", "has_deal": "DEAL", "has_lost": "LOST"}
+    return mapping.get(value or "", "ACTIVE")
+
+
+def _operation_type(value: str | None) -> str:
+    """Map legacy operation type to new action type."""
+    value = (value or "").lower()
+    if "claim" in value or "receive" in value or "领取" in value:
+        return "claim"
+    if "release" in value or "pool" in value or "退回" in value or "公海" in value:
+        return "release"
+    if "assign" in value or "分配" in value:
+        return "assign"
+    return "legacy"
+
+
+def _dt_text(value: object | None) -> str | None:
+    """Serialize source datetime values into strings."""
+    return value.isoformat() if hasattr(value, "isoformat") else (str(value) if value is not None else None)
+
+
+def _mapped_user_id(user_map: dict[int, int], value: object | None) -> int | None:
+    """Map one legacy user identifier to the new unified user id."""
+    if value is None:
+        return None
+    try:
+        return user_map.get(int(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _legacy_biz_target(
+    legacy_model: int,
+    legacy_id: int,
+    lead_map: dict[int, int],
+    customer_map: dict[int, int],
+) -> tuple[str, int | None]:
+    """Map a legacy module/model pair to the new follow record business target."""
+    if legacy_model == 1:
+        return "lead", lead_map.get(legacy_id)
+    if legacy_model == 3:
+        return "customer", customer_map.get(legacy_id)
+    return "unknown", None
+
+
+def _call_record_content(row: dict) -> str:
+    """Build readable follow content from one legacy call record."""
+    parts = ["历史通话记录"]
+    if row.get("call_type"):
+        parts.append(f"呼叫类型：{row['call_type']}")
+    if row.get("call_status"):
+        parts.append(f"呼叫状态：{row['call_status']}")
+    if row.get("duration") is not None:
+        parts.append(f"通话时长：{row['duration']}秒")
+    if row.get("call_result") is not None:
+        parts.append(f"通话结果：{row['call_result']}")
+    if row.get("result_detail"):
+        parts.append(f"结果详情：{row['result_detail']}")
+    if row.get("notes"):
+        parts.append(f"备注：{row['notes']}")
+    if row.get("ai_summary"):
+        parts.append(f"AI总结：{row['ai_summary']}")
+    return "\n".join(parts)
+
+
+_SELECT_LEADS_SQL = """
+SELECT b.id, b.name, b.phone, b.sex, b.age, b.education, b.wechat, b.type, b.city,
+       b.phone_location, b.address, b.remark AS base_remark, b.qq, b.email,
+       b.company_name, b.profession, b.clue_level, b.create_time, b.update_time,
+       a.assign_status, a.assign_count, a.assign_time, a.intention_level, a.channel,
+       a.channel_detail, a.source, a.pool_method, a.last_pool_time, a.return_reason,
+       a.receive_count, a.recycle_count, a.owner, a.stage, a.clue_status,
+       a.conversion_status, a.latest_follow_record, a.follow_count, a.call_status,
+       a.follow_status, a.latest_owner, a.media_source, a.import_mark, a.remark AS analysis_remark
+FROM za_clue_basic_info b
+LEFT JOIN za_clue_analysis a ON a.clue_id = b.id AND a.deleted = 0
+WHERE b.deleted = 0
+ORDER BY b.id
+"""
+
+_INSERT_CUSTOMER_SQL = """
+INSERT INTO customers (
+    legacy_id, customer_name, customer_type, owner_id, phone, sex, age, wechat, city,
+    phone_location, address, qq, email, company_name, education, tags, status,
+    source_code, is_deleted, created_by, updated_by, remark, created_at, updated_at
+)
+VALUES (
+    :legacy_id, :customer_name, NULL, :owner_id, :phone, :sex, :age, :wechat, :city,
+    :phone_location, :address, :qq, :email, :company_name, :education, :tags, :status,
+    NULL, FALSE, 1, 1, :remark, :created_at, :updated_at
+)
+"""
+
+_UPDATE_CUSTOMER_SQL = """
+UPDATE customers
+SET customer_name = :customer_name,
+    owner_id = :owner_id,
+    phone = :phone,
+    sex = :sex,
+    age = :age,
+    wechat = :wechat,
+    city = :city,
+    phone_location = :phone_location,
+    address = :address,
+    qq = :qq,
+    email = :email,
+    company_name = :company_name,
+    education = :education,
+    tags = :tags,
+    status = :status,
+    is_deleted = FALSE,
+    updated_by = 1,
+    remark = :remark,
+    updated_at = :updated_at
+WHERE id = :id
+"""
+
+_INSERT_LEAD_SQL = """
+INSERT INTO leads (
+    legacy_id, lead_name, phone, sex, age, education, wechat, customer_type, city,
+    phone_location, address, qq, email, company_name, profession, clue_level,
+    source_code, channel, channel_detail, stage, owner_id, assign_status, assign_count,
+    assign_time, intention_level, in_public_pool, pool_method, last_pool_time,
+    return_reason, receive_count, recycle_count, conversion_status, status,
+    follow_status, follow_count, call_status, latest_owner_id, media_source, import_mark,
+    tags, ad_info, last_follow_time, is_deleted, created_by, updated_by, remark,
+    created_at, updated_at
+)
+VALUES (
+    :legacy_id, :lead_name, :phone, :sex, :age, :education, :wechat, :customer_type, :city,
+    :phone_location, :address, :qq, :email, :company_name, :profession, :clue_level,
+    :source_code, :channel, :channel_detail, :stage, :owner_id, :assign_status, :assign_count,
+    :assign_time, :intention_level, :in_public_pool, :pool_method, :last_pool_time,
+    :return_reason, :receive_count, :recycle_count, :conversion_status, :status,
+    :follow_status, :follow_count, :call_status, :latest_owner_id, :media_source, :import_mark,
+    :tags, :ad_info, :last_follow_time, FALSE, 1, 1, :remark, :created_at, :updated_at
+)
+"""
+
+_UPDATE_LEAD_SQL = """
+UPDATE leads
+SET lead_name = :lead_name,
+    phone = :phone,
+    sex = :sex,
+    age = :age,
+    education = :education,
+    wechat = :wechat,
+    customer_type = :customer_type,
+    city = :city,
+    phone_location = :phone_location,
+    address = :address,
+    qq = :qq,
+    email = :email,
+    company_name = :company_name,
+    profession = :profession,
+    clue_level = :clue_level,
+    source_code = :source_code,
+    channel = :channel,
+    channel_detail = :channel_detail,
+    stage = :stage,
+    owner_id = :owner_id,
+    assign_status = :assign_status,
+    assign_count = :assign_count,
+    assign_time = :assign_time,
+    intention_level = :intention_level,
+    in_public_pool = :in_public_pool,
+    pool_method = :pool_method,
+    last_pool_time = :last_pool_time,
+    return_reason = :return_reason,
+    receive_count = :receive_count,
+    recycle_count = :recycle_count,
+    conversion_status = :conversion_status,
+    status = :status,
+    follow_status = :follow_status,
+    follow_count = :follow_count,
+    call_status = :call_status,
+    latest_owner_id = :latest_owner_id,
+    media_source = :media_source,
+    import_mark = :import_mark,
+    tags = :tags,
+    ad_info = :ad_info,
+    last_follow_time = :last_follow_time,
+    is_deleted = FALSE,
+    updated_by = 1,
+    remark = :remark,
+    updated_at = :updated_at
+WHERE id = :id
+"""
+
+_INSERT_ASSIGNMENT_SQL = """
+INSERT INTO lead_assignment_records (
+    legacy_id, lead_id, action_type, content, operator_id, operator_name,
+    created_by, updated_by, created_at, updated_at
+)
+VALUES (
+    :legacy_id, :lead_id, :action_type, :content, :operator_id, :operator_name,
+    1, 1, :created_at, :updated_at
+)
+"""
+
+_UPDATE_ASSIGNMENT_SQL = """
+UPDATE lead_assignment_records
+SET
+    lead_id = :lead_id,
+    action_type = :action_type,
+    content = :content,
+    operator_id = :operator_id,
+    operator_name = :operator_name,
+    updated_by = 1,
+    updated_at = :updated_at
+WHERE id = :id
+"""

@@ -18,7 +18,14 @@ import BiddingDetailPage from "@/pages/crm/BiddingDetailPage";
 import BiddingLibraryPage from "@/pages/crm/BiddingLibraryPage";
 import BiddingListPage from "@/pages/crm/BiddingListPage";
 import ContractListPage from "@/pages/crm/ContractListPage";
+import CustomerDetailPage from "@/pages/crm/CustomerDetailPage";
+import CustomerListPage from "@/pages/crm/CustomerListPage";
+import FollowRecordListPage from "@/pages/crm/FollowRecordListPage";
+import FollowReminderPage from "@/pages/crm/FollowReminderPage";
+import LeadAssignmentPage from "@/pages/crm/LeadAssignmentPage";
+import LeadDetailPage from "@/pages/crm/LeadDetailPage";
 import LeadListPage from "@/pages/crm/LeadListPage";
+import LeadPoolPage from "@/pages/crm/LeadPoolPage";
 import OpportunityDetailPage from "@/pages/crm/OpportunityDetailPage";
 import OpportunityListPage from "@/pages/crm/OpportunityListPage";
 import ProjectDetailPage from "@/pages/crm/ProjectDetailPage";
@@ -28,6 +35,7 @@ import CertificateBasicConfigPage from "@/pages/education/CertificateBasicConfig
 import CertificatePage from "@/pages/education/CertificatePage";
 import ForbiddenPage from "@/pages/exception/ForbiddenPage";
 import NotFoundPage from "@/pages/exception/NotFoundPage";
+import SystemSettingsPage from "@/pages/settings/SystemSettingsPage";
 
 function AppRouter() {
   return useRoutes([
@@ -62,6 +70,34 @@ function AppRouter() {
             {
               path: "crm/leads",
               element: <LeadListPage />,
+            },
+            {
+              path: "crm/leads/:id",
+              element: <LeadDetailPage />,
+            },
+            {
+              path: "crm/lead-pool",
+              element: <LeadPoolPage />,
+            },
+            {
+              path: "crm/lead-assignments",
+              element: <LeadAssignmentPage />,
+            },
+            {
+              path: "crm/customers",
+              element: <CustomerListPage />,
+            },
+            {
+              path: "crm/customers/:id",
+              element: <CustomerDetailPage />,
+            },
+            {
+              path: "crm/follow-records",
+              element: <FollowRecordListPage />,
+            },
+            {
+              path: "crm/follow-reminders",
+              element: <FollowReminderPage />,
             },
             {
               path: "crm/enterprises",
@@ -118,6 +154,18 @@ function AppRouter() {
             {
               path: "auth/permissions",
               element: <PermissionPage />,
+            },
+            {
+              path: "settings",
+              element: <SystemSettingsPage />,
+            },
+            {
+              path: "settings/crm-lead-rules",
+              element: <Navigate to="/settings?tab=lead-rule" replace />,
+            },
+            {
+              path: "settings/fields",
+              element: <Navigate to="/settings?tab=dictionary" replace />,
             },
             {
               path: "approval/definitions",

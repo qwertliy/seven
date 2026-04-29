@@ -17,6 +17,16 @@ from app.models.auth import (
 
 LEGACY_PERMISSION_CODE_MAPPING = {
     "auth:dashboard": "dashboard:view",
+    "crm:lead:create": "crm:c-lead:create",
+    "crm:lead:update": "crm:c-lead:update",
+    "crm:lead:assign": "crm:c-lead:assign",
+    "crm:lead:import": "crm:c-lead:import",
+    "crm:lead:export": "crm:c-lead:export",
+    "crm:lead": "crm:c-lead",
+}
+
+OBSOLETE_PERMISSION_CODES = {
+    "crm:lead:delete",
 }
 
 
@@ -68,7 +78,62 @@ def seed_initial_data(db: Session) -> None:
     permissions = [
         # ── Top-level MENU nodes ──────────────────────────────────────
         ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
-        ("crm:lead",           "线索管理",   "MENU",   "/crm/leads",          "LeadList",    None,              10),
+        ("crm:c-lead",         "C端线索",    "MENU",   None,                  None,          None,              11),
+        (
+            "crm:c-lead:list",
+            "线索列表",
+            "MENU",
+            "/crm/leads",
+            "CrmCLeadList",
+            "crm:c-lead",
+            1,
+        ),
+        (
+            "crm:c-lead:pool",
+            "公海池",
+            "MENU",
+            "/crm/lead-pool",
+            "CrmCLeadPool",
+            "crm:c-lead",
+            2,
+        ),
+        (
+            "crm:c-lead:assign-manage",
+            "分配管理",
+            "MENU",
+            "/crm/lead-assignments",
+            "CrmCLeadAssignments",
+            "crm:c-lead",
+            3,
+        ),
+        ("crm:c-customer",     "客户跟进",   "MENU",   None,                  None,          None,              12),
+        (
+            "crm:c-customer:list",
+            "客户列表",
+            "MENU",
+            "/crm/customers",
+            "CrmCCustomerList",
+            "crm:c-customer",
+            1,
+        ),
+        (
+            "crm:c-customer:follow-record",
+            "跟进记录",
+            "MENU",
+            "/crm/follow-records",
+            "CrmCFollowRecords",
+            "crm:c-customer",
+            2,
+        ),
+        (
+            "crm:c-customer:follow-remind",
+            "跟进提醒",
+            "MENU",
+            "/crm/follow-reminders",
+            "CrmCFollowReminders",
+            "crm:c-customer",
+            3,
+        ),
         ("crm:b-enterprise",   "B端企业",   "MENU",   None,                  None,          None,              15),
         (
             "crm:enterprise",
@@ -174,6 +239,24 @@ def seed_initial_data(db: Session) -> None:
         ("auth:department",    "组织管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
         ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       None,              22),
         ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", None,              30),
+        (
+            "settings:crm-lead-rule",
+            "系统设置",
+            "MENU",
+            "/settings",
+            "SystemSettings",
+            None,
+            52,
+        ),
+        (
+            "settings:field",
+            "数据字典",
+            "MENU",
+            "/settings?tab=dictionary",
+            "SystemDictionary",
+            "settings:crm-lead-rule",
+            53,
+        ),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (
             "certificate:menu",
@@ -217,13 +300,25 @@ def seed_initial_data(db: Session) -> None:
         ("auth:permission:create",        "新增权限",   "BUTTON", None, None, "auth:permission", 6),
         ("auth:permission:update",        "编辑权限",   "BUTTON", None, None, "auth:permission", 7),
         ("auth:permission:delete",        "删除权限",   "BUTTON", None, None, "auth:permission", 8),
-        # ── crm:lead button children ──────────────────────────────────
-        ("crm:lead:create",      "新建线索",   "BUTTON", None, None, "crm:lead", 1),
-        ("crm:lead:update",      "编辑线索",   "BUTTON", None, None, "crm:lead", 2),
-        ("crm:lead:delete",      "删除线索",   "BUTTON", None, None, "crm:lead", 3),
-        ("crm:lead:assign",      "分配线索",   "BUTTON", None, None, "crm:lead", 4),
-        ("crm:lead:import",      "导入线索",   "BUTTON", None, None, "crm:lead", 5),
-        ("crm:lead:export",      "导出线索",   "BUTTON", None, None, "crm:lead", 6),
+        # ── C-end CRM button children ────────────────────────────────
+        ("crm:c-lead:create", "新建线索", "BUTTON", None, None, "crm:c-lead:list", 1),
+        ("crm:c-lead:update", "编辑线索", "BUTTON", None, None, "crm:c-lead:list", 2),
+        ("crm:c-lead:import", "导入线索", "BUTTON", None, None, "crm:c-lead:list", 3),
+        ("crm:c-lead:export", "导出线索", "BUTTON", None, None, "crm:c-lead:list", 4),
+        ("crm:c-lead:assign", "分配线索", "BUTTON", None, None, "crm:c-lead:assign-manage", 1),
+        ("crm:c-lead:claim", "领取线索", "BUTTON", None, None, "crm:c-lead:pool", 1),
+        ("crm:c-lead:release", "退回公海", "BUTTON", None, None, "crm:c-lead:list", 5),
+        ("crm:c-lead:follow", "新增跟进", "BUTTON", None, None, "crm:c-lead:list", 6),
+        ("crm:c-customer:create", "新建客户", "BUTTON", None, None, "crm:c-customer:list", 1),
+        ("crm:c-customer:update", "编辑客户", "BUTTON", None, None, "crm:c-customer:list", 2),
+        ("crm:c-customer:import", "导入客户", "BUTTON", None, None, "crm:c-customer:list", 3),
+        ("crm:c-customer:export", "导出客户", "BUTTON", None, None, "crm:c-customer:list", 4),
+        ("crm:c-customer:follow", "新增跟进", "BUTTON", None, None, "crm:c-customer:list", 5),
+        ("settings:crm-lead-rule:update", "编辑线索规则", "BUTTON", None, None, "settings:crm-lead-rule", 1),
+        ("settings:field:create", "新增字段", "BUTTON", None, None, "settings:field", 1),
+        ("settings:field:update", "编辑字段", "BUTTON", None, None, "settings:field", 2),
+        ("settings:field-option:create", "新增字段选项", "BUTTON", None, None, "settings:field", 3),
+        ("settings:field-option:update", "编辑字段选项", "BUTTON", None, None, "settings:field", 4),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
         ("crm:enterprise:update", "编辑企业", "BUTTON", None, None, "crm:enterprise", 2),
@@ -341,6 +436,13 @@ def seed_initial_data(db: Session) -> None:
             db.add(legacy_permission)
             continue
 
+        db.query(UnifiedPermission).filter(
+            UnifiedPermission.parent_id == legacy_permission.id
+        ).update(
+            {UnifiedPermission.parent_id: target_permission.id},
+            synchronize_session=False,
+        )
+
         existing_role_ids = {
             item.role_id
             for item in db.query(UnifiedRolePermission)
@@ -360,6 +462,16 @@ def seed_initial_data(db: Session) -> None:
             UnifiedRolePermission.permission_id == legacy_permission.id
         ).delete(synchronize_session=False)
         db.delete(legacy_permission)
+        db.flush()
+
+    for obsolete_code in OBSOLETE_PERMISSION_CODES:
+        obsolete_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == obsolete_code).first()
+        if obsolete_permission is None:
+            continue
+        db.query(UnifiedRolePermission).filter(
+            UnifiedRolePermission.permission_id == obsolete_permission.id
+        ).delete(synchronize_session=False)
+        db.delete(obsolete_permission)
         db.flush()
 
     for code, name, permission_type, path, route_name, parent_code, sort in permissions:

@@ -14,6 +14,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
 import BiddingLibraryFormModal from "./BiddingLibraryFormModal";
 import Select from "@/components/Select";
 
@@ -242,7 +243,7 @@ function BiddingLibraryPage() {
         <MetricCard value={`${stats.focusThisMonthCount}`} label="本月需关注" valueClassName="text-[18px] font-bold text-amber-600" />
       </div>
 
-      <div className="prototype-filter-card">
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => { setPage(1); setQueryKey((previous) => previous + 1); })}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
             <label className="prototype-filter-label">关键词</label>

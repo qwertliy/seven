@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal,  Switch } from "antd";
 import type { ContractFormPayload, ContractItem, OptionItem, ProjectItem } from "@/api/crm";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 
 type ContractFormModalProps = {
   open: boolean;
@@ -63,6 +64,11 @@ function ContractFormModal({
     );
   }, [form, initialPayload, initialValues, open]);
 
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit({ ...values, attachments: values.attachments || [] });
+  };
+
   return (
     <Modal
       destroyOnHidden
@@ -71,12 +77,9 @@ function ContractFormModal({
       width={820}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit({ ...values, attachments: values.attachments || [] });
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="合同编号"

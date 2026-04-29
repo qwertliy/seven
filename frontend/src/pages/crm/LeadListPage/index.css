@@ -58,6 +58,43 @@
   display: none;
 }
 
+.crm-clue-level-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.crm-clue-level-badge.danger {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.crm-clue-level-badge.warning {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.crm-clue-level-badge.info {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.crm-clue-level-badge.muted {
+  background: #e5e7eb;
+  color: #4b5563;
+}
+
+.crm-clue-level-badge.default {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
 @media (max-width: 768px) {
   .prototype-stats-row {
     grid-template-columns: 1fr;

@@ -33,6 +33,7 @@ import {
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
 import ProjectFormModal from "./ProjectFormModal";
 import Select from "@/components/Select";
 
@@ -434,7 +435,7 @@ function ProjectListPage() {
         ))}
       </div>
 
-      <div className="prototype-filter-card">
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => { setPage(1); setQueryKey((previous) => previous + 1); })}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
           <div className="xl:col-span-1">
             <label className="prototype-filter-label">关键词</label>

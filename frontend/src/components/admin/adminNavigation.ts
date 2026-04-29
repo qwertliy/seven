@@ -32,17 +32,17 @@ export const navigationSections: NavigationSection[] = [
         badge: "12",
         children: [
           { label: "线索列表", path: "/crm/leads" },
-          { label: "公海池", disabled: true },
-          { label: "分配管理", disabled: true },
+          { label: "公海池", path: "/crm/lead-pool" },
+          { label: "分配管理", path: "/crm/lead-assignments" },
         ],
       },
       {
         label: "客户跟进",
         icon: "bi-people",
         children: [
-          { label: "客户列表", disabled: true },
-          { label: "跟进记录", disabled: true },
-          { label: "跟进提醒", disabled: true },
+          { label: "客户列表", path: "/crm/customers" },
+          { label: "跟进记录", path: "/crm/follow-records" },
+          { label: "跟进提醒", path: "/crm/follow-reminders" },
         ],
       },
       {
@@ -186,7 +186,11 @@ export const navigationSections: NavigationSection[] = [
       { label: "岗位管理", icon: "bi-briefcase", path: "/auth/posts" },
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
-      { label: "系统设置", icon: "bi-gear", disabled: true },
+      {
+        label: "系统设置",
+        icon: "bi-gear",
+        path: "/settings",
+      },
       { label: "操作日志", icon: "bi-clock-history", disabled: true },
     ],
   },

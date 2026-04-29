@@ -54,13 +54,13 @@ const MODULE_DATA_SCOPE_OPTIONS = [
 
 const BUSINESS_MODULES = [
   {
-    code: "crm:lead",
-    name: "线索管理",
+    code: "crm:c-lead",
+    name: "C端线索",
     icon: "bi-person-lines-fill",
     color: "#4a90e2",
   },
   {
-    code: "crm:customer",
+    code: "crm:c-customer",
     name: "客户跟进",
     icon: "bi-people",
     color: "#10b981",

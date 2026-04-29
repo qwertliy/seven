@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal, Switch } from "antd";
+import { submitOnEnter } from "@/utils/form";
 import type {
   EnterpriseContactFormPayload,
   EnterpriseContactItem,
@@ -54,6 +55,19 @@ function ContactFormModal({
     );
   }, [enterpriseId, form, initialValues, open]);
 
+  const submit = async () => {
+    const values = await form.validateFields();
+    if (initialValues) {
+      const { enterpriseId: _enterpriseId, ...rest } = values;
+      await onSubmit(rest);
+      return;
+    }
+    await onSubmit({
+      ...values,
+      enterpriseId,
+    });
+  };
+
   return (
     <Modal
       destroyOnHidden
@@ -61,20 +75,9 @@ function ContactFormModal({
       title={initialValues ? "编辑联系人" : "新增联系人"}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        if (initialValues) {
-          const { enterpriseId: _enterpriseId, ...rest } = values;
-          await onSubmit(rest);
-          return;
-        }
-        await onSubmit({
-          ...values,
-          enterpriseId,
-        });
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <Form.Item
           label="姓名"
           name="name"

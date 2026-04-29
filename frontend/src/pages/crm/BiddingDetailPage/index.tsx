@@ -16,6 +16,7 @@ import FilePreviewModal from "@/components/FilePreviewModal";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency } from "@/components/crm/crmShared";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 import BiddingFormModal from "../OpportunityDetailPage/BiddingFormModal";
 
@@ -545,7 +546,7 @@ function BiddingDetailPage() {
         onCancel={() => setSyncOpen(false)}
         onOk={submitSync}
       >
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submitSync)}>
           <Form.Item label="招标周期" name="biddingCycle">
             <Select
               searchMode="off"

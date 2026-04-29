@@ -1,0 +1,347 @@
+import { useEffect } from "react";
+import { Form, Input, InputNumber, Modal } from "antd";
+import { formatDateTime } from "@/utils/date";
+import { submitOnEnter } from "@/utils/form";
+import type {
+  CCustomerFormPayload,
+  CCustomerItem,
+  CLeadFormPayload,
+  CLeadItem,
+  FieldOptionGroups,
+  OptionItem,
+} from "@/api/crm";
+import Select from "@/components/Select";
+
+export const actionTypeLabelMap: Record<string, string> = {
+  assign: "分配",
+  claim: "领取",
+  release: "退回公海",
+  legacy: "历史操作",
+};
+
+export const fixedEnumLabels: Record<string, Record<string, string>> = {
+  CUSTOMER_STATUS: {
+    ACTIVE: "活跃",
+    DEAL: "已成交",
+    LOST: "已流失",
+    DISABLED: "停用",
+  },
+  FOLLOW_WAY: {
+    phone: "电话跟进",
+    wechat: "微信跟进",
+    visit: "到访跟进",
+    online: "线上沟通",
+    other: "其他",
+    legacy_visit: "历史拜访",
+    legacy_call: "历史通话",
+    legacy_latest: "历史跟进",
+  },
+};
+
+export function optionItems(groups: FieldOptionGroups, code: string) {
+  return (groups[code] ?? [])
+    .filter((item) => item.status !== "DISABLED")
+    .map((item) => ({ label: item.label, value: item.value }));
+}
+
+export function userOptions(users: OptionItem[]) {
+  return users.map((item) => ({ label: item.name, value: item.id }));
+}
+
+export function textOrDash(value?: string | number | null) {
+  return value || value === 0 ? value : "-";
+}
+
+export function dateTimeOrDash(value?: string | null) {
+  return formatDateTime(value);
+}
+
+export function enumLabel(groups: FieldOptionGroups, code: string, value?: string | number | null) {
+  if (value === undefined || value === null || value === "") {
+    return "-";
+  }
+  const normalizedValue = String(value);
+  return fixedEnumLabels[code]?.[normalizedValue]
+    ?? groups[code]?.find((item) => String(item.value) === normalizedValue)?.label
+    ?? normalizedValue;
+}
+
+export function followWayOptions() {
+  return [
+    { label: "电话跟进", value: "phone" },
+    { label: "微信跟进", value: "wechat" },
+    { label: "到访跟进", value: "visit" },
+    { label: "线上沟通", value: "online" },
+    { label: "其他", value: "other" },
+  ];
+}
+
+export const phoneRules = [
+  {
+    pattern: /^1\d{10}$/,
+    message: "请输入 11 位手机号",
+  },
+];
+
+export function clueLevelTone(value?: string | number | null) {
+  const normalizedValue = String(value ?? "").toUpperCase();
+  if (["A", "HIGH", "高意向"].includes(normalizedValue)) {
+    return "danger";
+  }
+  if (["B", "MEDIUM", "中意向"].includes(normalizedValue)) {
+    return "warning";
+  }
+  if (["C", "LOW", "低意向"].includes(normalizedValue)) {
+    return "info";
+  }
+  if (["D", "INVALID", "无效"].includes(normalizedValue)) {
+    return "muted";
+  }
+  return "default";
+}
+
+export function ClueLevelBadge({
+  value,
+  label,
+}: {
+  value?: string | number | null;
+  label: string;
+}) {
+  return (
+    <span className={`crm-clue-level-badge ${clueLevelTone(value)}`} title={label}>
+      {label === "-" ? "未" : label.slice(0, 1)}
+    </span>
+  );
+}
+
+type LeadFormModalProps = {
+  open: boolean;
+  loading?: boolean;
+  initialValues?: CLeadItem | null;
+  defaultChannel?: string;
+  users: OptionItem[];
+  currentUser?: OptionItem | null;
+  ownerScopeType?: string;
+  fieldOptions: FieldOptionGroups;
+  onCancel: () => void;
+  onSubmit: (payload: CLeadFormPayload) => Promise<void>;
+};
+
+export function LeadFormModal({
+  open,
+  loading = false,
+  initialValues,
+  defaultChannel,
+  users,
+  currentUser,
+  ownerScopeType,
+  fieldOptions,
+  onCancel,
+  onSubmit,
+}: LeadFormModalProps) {
+  const [form] = Form.useForm<CLeadFormPayload>();
+  const submit = async () => onSubmit(await form.validateFields());
+
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue({
+      leadName: initialValues?.leadName ?? "",
+      phone: initialValues?.phone,
+      sex: initialValues?.sex,
+      age: initialValues?.age,
+      education: initialValues?.education,
+      wechat: initialValues?.wechat,
+      customerType: initialValues?.customerType,
+      city: initialValues?.city,
+      address: initialValues?.address,
+      sourceCode: initialValues?.sourceCode,
+      channel: initialValues?.channel ?? defaultChannel,
+      channelDetail: initialValues?.channelDetail,
+      stage: initialValues?.stage,
+      ownerId: initialValues?.ownerId,
+      clueLevel: initialValues?.clueLevel,
+      mediaSource: initialValues?.mediaSource,
+      profession: initialValues?.profession,
+      remark: initialValues?.remark,
+    });
+  }, [defaultChannel, fieldOptions, form, initialValues, open]);
+  const showOwnerSelect = ownerScopeType !== "SELF";
+
+  return (
+    <Modal
+      destroyOnHidden
+      open={open}
+      width={760}
+      title={initialValues ? "编辑线索" : "新增线索"}
+      confirmLoading={loading}
+      onCancel={onCancel}
+      onOk={submit}
+    >
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+          <Form.Item label="客户姓名" name="leadName" rules={[{ required: true, message: "请输入客户姓名" }, { max: 64, message: "客户姓名不能超过 64 个字符" }]}>
+            <Input placeholder="请输入客户姓名" />
+          </Form.Item>
+          <Form.Item label="手机号" name="phone" rules={phoneRules}>
+            <Input placeholder="请输入手机号" />
+          </Form.Item>
+          <Form.Item label="性别" name="sex">
+            <Select allowClear options={optionItems(fieldOptions, "SEX")} placeholder="请选择性别" searchMode="off" />
+          </Form.Item>
+          <Form.Item label="年龄" name="age">
+            <InputNumber min={0} placeholder="请输入年龄" className="w-full" />
+          </Form.Item>
+          <Form.Item label="学历" name="education">
+            <Select allowClear options={optionItems(fieldOptions, "EDUCATION")} placeholder="请选择学历" />
+          </Form.Item>
+          <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
+            <Input placeholder="请输入微信号" />
+          </Form.Item>
+          <Form.Item label="来源" name="sourceCode">
+            <Select allowClear options={optionItems(fieldOptions, "CLUE_SOURCE")} placeholder="请选择来源" />
+          </Form.Item>
+          <Form.Item label="渠道" name="channel" rules={[{ required: true, message: "请选择渠道" }]}>
+            <Select allowClear options={optionItems(fieldOptions, "CLUE_CHANNEL")} placeholder="请选择渠道" />
+          </Form.Item>
+          <Form.Item label="渠道详情" name="channelDetail">
+            <Select allowClear options={optionItems(fieldOptions, "CLUE_CHANNEL_DETAIL")} placeholder="请选择渠道详情" />
+          </Form.Item>
+          <Form.Item label="阶段" name="stage">
+            <Select allowClear options={optionItems(fieldOptions, "CLUE_STAGE")} placeholder="请选择阶段" />
+          </Form.Item>
+          <Form.Item label="线索等级" name="clueLevel">
+            <Select allowClear options={optionItems(fieldOptions, "CLUE_LEVEL")} placeholder="请选择线索等级" />
+          </Form.Item>
+          {showOwnerSelect ? (
+            <Form.Item label="负责人" name="ownerId">
+              <Select allowClear options={userOptions(users)} placeholder="不选则进入公海池" />
+            </Form.Item>
+          ) : (
+            <Form.Item label="负责人">
+              <Input value={currentUser?.name ?? "本人"} disabled />
+            </Form.Item>
+          )}
+          <Form.Item label="意向工种" name="profession" rules={[{ max: 120, message: "意向工种不能超过 120 个字符" }]}>
+            <Input placeholder="请输入意向工种" />
+          </Form.Item>
+          <Form.Item label="城市" name="city" rules={[{ max: 100, message: "城市不能超过 100 个字符" }]}>
+            <Input placeholder="请输入城市" />
+          </Form.Item>
+          <Form.Item className="md:col-span-2" label="地址" name="address" rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}>
+            <Input placeholder="请输入地址" />
+          </Form.Item>
+          <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </div>
+      </Form>
+    </Modal>
+  );
+}
+
+type CustomerFormModalProps = {
+  open: boolean;
+  loading?: boolean;
+  initialValues?: CCustomerItem | null;
+  users: OptionItem[];
+  currentUser?: OptionItem | null;
+  ownerScopeType?: string;
+  fieldOptions: FieldOptionGroups;
+  onCancel: () => void;
+  onSubmit: (payload: CCustomerFormPayload) => Promise<void>;
+};
+
+export function CustomerFormModal({
+  open,
+  loading = false,
+  initialValues,
+  users,
+  currentUser,
+  ownerScopeType,
+  fieldOptions,
+  onCancel,
+  onSubmit,
+}: CustomerFormModalProps) {
+  const [form] = Form.useForm<CCustomerFormPayload>();
+  const submit = async () => onSubmit(await form.validateFields());
+
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue({
+      customerName: initialValues?.customerName ?? "",
+      phone: initialValues?.phone,
+      customerType: initialValues?.customerType,
+      ownerId: initialValues?.ownerId,
+      sex: initialValues?.sex,
+      age: initialValues?.age,
+      wechat: initialValues?.wechat,
+      city: initialValues?.city,
+      address: initialValues?.address,
+      email: initialValues?.email,
+      companyName: initialValues?.companyName,
+      education: initialValues?.education,
+      lifecycleStage: initialValues?.lifecycleStage,
+      sourceCode: initialValues?.sourceCode,
+      status: initialValues?.status ?? "ACTIVE",
+      remark: initialValues?.remark,
+    });
+  }, [fieldOptions, form, initialValues, open]);
+  const showOwnerSelect = ownerScopeType !== "SELF";
+
+  return (
+    <Modal
+      destroyOnHidden
+      open={open}
+      width={760}
+      title={initialValues ? "编辑客户" : "新增客户"}
+      confirmLoading={loading}
+      onCancel={onCancel}
+      onOk={submit}
+    >
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+          <Form.Item label="客户姓名" name="customerName" rules={[{ required: true, message: "请输入客户姓名" }, { max: 64, message: "客户姓名不能超过 64 个字符" }]}>
+            <Input placeholder="请输入客户姓名" />
+          </Form.Item>
+          <Form.Item label="手机号" name="phone" rules={phoneRules}>
+            <Input placeholder="手机号用于客户去重" />
+          </Form.Item>
+          <Form.Item label="状态" name="status">
+            <Select
+              searchMode="off"
+              options={[
+                { label: "活跃", value: "ACTIVE" },
+                { label: "已成交", value: "DEAL" },
+                { label: "已流失", value: "LOST" },
+              ]}
+            />
+          </Form.Item>
+          {showOwnerSelect ? (
+            <Form.Item label="负责人" name="ownerId">
+              <Select allowClear options={userOptions(users)} placeholder="请选择负责人" />
+            </Form.Item>
+          ) : (
+            <Form.Item label="负责人">
+              <Input value={currentUser?.name ?? "本人"} disabled />
+            </Form.Item>
+          )}
+          <Form.Item label="性别" name="sex">
+            <Select allowClear options={optionItems(fieldOptions, "SEX")} placeholder="请选择性别" searchMode="off" />
+          </Form.Item>
+          <Form.Item label="学历" name="education">
+            <Select allowClear options={optionItems(fieldOptions, "EDUCATION")} placeholder="请选择学历" />
+          </Form.Item>
+          <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
+            <Input placeholder="请输入微信号" />
+          </Form.Item>
+          <Form.Item label="城市" name="city" rules={[{ max: 100, message: "城市不能超过 100 个字符" }]}>
+            <Input placeholder="请输入城市" />
+          </Form.Item>
+          <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </div>
+      </Form>
+    </Modal>
+  );
+}

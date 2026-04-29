@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal, Switch } from "antd";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import type {
   OpportunityFormPayload,
   OpportunityItem,
@@ -57,6 +58,11 @@ function OpportunityFormModal({
     );
   }, [form, initialValues, open]);
 
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
+
   return (
     <Modal
       destroyOnHidden
@@ -65,12 +71,9 @@ function OpportunityFormModal({
       width={760}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="商机名称"

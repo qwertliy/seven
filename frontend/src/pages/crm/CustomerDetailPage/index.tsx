@@ -1,0 +1,286 @@
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Button, Empty, Tabs, message } from "antd";
+import { Link, useParams } from "react-router-dom";
+import PermissionControl from "@/components/auth/PermissionControl";
+import FollowRecordModal from "@/components/crm/FollowRecordModal";
+import StatusTag from "@/components/StatusTag";
+import {
+  createCCustomerFollowRecord,
+  fetchCFieldOptions,
+  fetchCCustomerDetail,
+  type CCustomerDetailResponse,
+  type FieldOptionGroups,
+  type CLeadItem,
+  type FollowRecordItem,
+} from "@/api/crm";
+import "@/styles/common.css";
+import "../detail.css";
+import { ClueLevelBadge, dateTimeOrDash, enumLabel, textOrDash } from "../cCrmShared";
+
+type InfoItem = {
+  label: string;
+  value?: string | number | null;
+  node?: ReactNode;
+};
+
+function InfoGrid({ items, columns = "two" }: { items: InfoItem[]; columns?: "one" | "two" | "four" }) {
+  return (
+    <div className={`crm-info-grid ${columns === "one" ? "one" : columns === "two" ? "two" : ""}`}>
+      {items.map((item) => (
+        <div key={item.label}>
+          <div className="crm-info-label">{item.label}</div>
+          <div className="crm-info-value">{item.node ?? textOrDash(item.value)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="crm-detail-section">
+      <div className="crm-detail-section-header">
+        <div className="crm-detail-section-title">{title}</div>
+      </div>
+      <div className="crm-detail-section-body">{children}</div>
+    </section>
+  );
+}
+
+function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
+  if (!records.length) {
+    return <Empty description="暂无跟进记录" />;
+  }
+  return (
+    <div className="crm-follow-timeline">
+      {records.map((record) => (
+        <div className="crm-follow-item" key={record.id}>
+          <span className="crm-follow-dot" />
+          <div className="crm-follow-content">
+            <div className="crm-follow-header">
+              <StatusTag variant="info" label={enumLabel({}, "FOLLOW_WAY", record.followWay || record.recordType || "other")} />
+              <span className="crm-follow-time">
+                {dateTimeOrDash(record.createdAt)} | {record.creatorName || "系统"}
+              </span>
+            </div>
+            <div className="crm-follow-text">{record.content}</div>
+            <div className="crm-follow-meta">
+              {record.nextAction ? <span>下一步：{record.nextAction}</span> : null}
+              <span>下次跟进：{dateTimeOrDash(record.nextFollowTime)}</span>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LeadCard({ lead, fieldOptions }: { lead: CLeadItem; fieldOptions: FieldOptionGroups }) {
+  const clueLevelLabel = enumLabel(fieldOptions, "CLUE_LEVEL", lead.clueLevel);
+  const levelClass = clueLevelLabel.includes("高") ? "high" : clueLevelLabel.includes("低") ? "low" : "";
+  return (
+    <div className={`crm-lead-card ${levelClass}`}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <Link className="prototype-link text-base font-semibold" to={`/crm/leads/${lead.id}`}>
+          {lead.profession || lead.leadName}
+        </Link>
+        <ClueLevelBadge value={lead.clueLevel} label={clueLevelLabel === "-" ? "未标记" : clueLevelLabel} />
+      </div>
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-slate-500">
+        <span>来源：{enumLabel(fieldOptions, "CLUE_CHANNEL", lead.channel || lead.sourceCode)}</span>
+        <span>创建：{dateTimeOrDash(lead.createdAt)}</span>
+        <span>归属：{textOrDash(lead.ownerName)}</span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <StatusTag variant={lead.followStatus === "in_progress" ? "success" : "warning"} label={enumLabel(fieldOptions, "FOLLOW_STATUS", lead.followStatus || "pending")} />
+        <span className="text-xs text-slate-500">最近跟进：{dateTimeOrDash(lead.lastFollowTime)}</span>
+      </div>
+    </div>
+  );
+}
+
+function CustomerDetailPage() {
+  const { id } = useParams();
+  const [messageApi, contextHolder] = message.useMessage();
+  const [detail, setDetail] = useState<CCustomerDetailResponse | null>(null);
+  const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [followOpen, setFollowOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("follow");
+  const customer = detail?.customer;
+
+  const loadData = async () => {
+    if (!id) return;
+    try {
+      const [detailResponse, options] = await Promise.all([
+        fetchCCustomerDetail(Number(id)),
+        fetchCFieldOptions(),
+      ]);
+      setDetail(detailResponse);
+      setFieldOptions(options);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载客户详情失败");
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [id]);
+
+  const basicItems = useMemo(
+    () => [
+      { label: "客户姓名", value: customer?.customerName },
+      { label: "客户类型", value: enumLabel(fieldOptions, "CLIENT_TYPE", customer?.customerType) },
+      { label: "手机号", value: customer?.phone },
+      { label: "微信号", value: customer?.wechat },
+      { label: "来源渠道", value: enumLabel(fieldOptions, "CLUE_SOURCE", customer?.sourceCode) },
+      { label: "所在地区", value: customer?.city || customer?.address },
+      { label: "意向证书", value: "-" },
+      { label: "意向班型", value: "-" },
+      { label: "预算范围", value: "-" },
+      { label: "决策因素", value: "-" },
+      { label: "预计成交金额", value: "-" },
+      { label: "创建时间", value: dateTimeOrDash(customer?.createdAt) },
+    ],
+    [customer, fieldOptions],
+  );
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <div className="mb-4">
+        <Link className="prototype-link inline-flex items-center gap-2 text-sm" to="/crm/customers">
+          <i className="bi bi-arrow-left" />
+          返回客户列表
+        </Link>
+      </div>
+
+      <div className="crm-customer-header">
+        <div className="crm-customer-avatar">{(customer?.customerName || "客").slice(0, 1)}</div>
+        <div className="crm-customer-basic">
+          <div className="crm-customer-name">{customer?.customerName || "客户详情"}</div>
+          <div className="crm-customer-tags">
+            <StatusTag variant="warning" label={enumLabel(fieldOptions, "CUSTOMER_LIFECYCLE", customer?.lifecycleStage) === "-" ? "未分层" : enumLabel(fieldOptions, "CUSTOMER_LIFECYCLE", customer?.lifecycleStage)} />
+            <StatusTag variant="info" label={enumLabel(fieldOptions, "CLIENT_TYPE", customer?.customerType) === "-" ? "个人客户" : enumLabel(fieldOptions, "CLIENT_TYPE", customer?.customerType)} />
+            {customer?.sourceCode ? <StatusTag variant="success" label={enumLabel(fieldOptions, "CLUE_SOURCE", customer.sourceCode)} /> : null}
+          </div>
+          <div className="crm-customer-contact">
+            <span>
+              <i className="bi bi-telephone mr-1" />
+              {textOrDash(customer?.phone)}
+            </span>
+            <span>
+              <i className="bi bi-wechat mr-1" />
+              {textOrDash(customer?.wechat)}
+            </span>
+            <span>
+              <i className="bi bi-geo-alt mr-1" />
+              {textOrDash(customer?.city)}
+            </span>
+            <span>
+              <i className="bi bi-clock mr-1" />
+              创建于 {dateTimeOrDash(customer?.createdAt)}
+            </span>
+          </div>
+        </div>
+        <div className="crm-customer-actions">
+          <PermissionControl permission="crm:c-customer:follow">
+            <Button type="primary" icon={<i className="bi bi-chat-dots" />} onClick={() => setFollowOpen(true)}>
+              添加跟进
+            </Button>
+          </PermissionControl>
+          <Button disabled title="成交模块将在后续接入" icon={<i className="bi bi-check-circle" />}>
+            确认成交
+          </Button>
+          <Button icon={<i className="bi bi-telephone" />} disabled={!customer?.phone}>
+            拨打电话
+          </Button>
+        </div>
+      </div>
+
+      <div className="crm-customer-tabs">
+        <Tabs
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { key: "basic", label: "基本信息" },
+            { key: "leads", label: `关联线索 ${detail?.relatedLeads?.length ? `(${detail.relatedLeads.length})` : ""}` },
+            { key: "follow", label: "跟进记录" },
+            { key: "contract", label: "合同" },
+            { key: "payment", label: "收款" },
+          ]}
+        />
+      </div>
+
+      {activeTab === "basic" ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+          <DetailSection title="基本信息">
+            <InfoGrid items={basicItems} />
+          </DetailSection>
+          <DetailSection title="跟进信息">
+            <InfoGrid
+              columns="one"
+              items={[
+                { label: "归属销售", value: customer?.ownerName },
+                { label: "跟进状态", node: <StatusTag variant="success" label={customer?.status === "ACTIVE" ? "跟进中" : enumLabel(fieldOptions, "CUSTOMER_STATUS", customer?.status)} /> },
+                { label: "跟进次数", value: detail?.followRecords?.length ? `${detail.followRecords.length}次` : "0次" },
+                { label: "最近跟进", value: dateTimeOrDash(customer?.lastFollowTime) },
+                { label: "下次跟进", value: dateTimeOrDash(customer?.nextFollowTime) },
+              ]}
+            />
+          </DetailSection>
+        </div>
+      ) : null}
+
+      {activeTab === "leads" ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+          <DetailSection title={`关联线索 共 ${detail?.relatedLeads?.length ?? 0} 条`}>
+            {detail?.relatedLeads?.length ? detail.relatedLeads.map((lead) => <LeadCard key={lead.id} lead={lead} fieldOptions={fieldOptions} />) : <Empty description="暂无关联线索" />}
+          </DetailSection>
+          <div>
+            <DetailSection title="基本信息">
+              <InfoGrid columns="one" items={basicItems.slice(1, 8)} />
+            </DetailSection>
+            <DetailSection title="跟进信息">
+              <InfoGrid
+                columns="one"
+                items={[
+                  { label: "归属销售", value: customer?.ownerName },
+                  { label: "跟进状态", node: <StatusTag variant="success" label={customer?.status === "ACTIVE" ? "跟进中" : enumLabel(fieldOptions, "CUSTOMER_STATUS", customer?.status)} /> },
+                  { label: "跟进次数", value: detail?.followRecords?.length ? `${detail.followRecords.length}次` : "0次" },
+                  { label: "最近跟进", value: dateTimeOrDash(customer?.lastFollowTime) },
+                  { label: "下次跟进", value: dateTimeOrDash(customer?.nextFollowTime) },
+                ]}
+              />
+            </DetailSection>
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === "follow" ? (
+        <DetailSection title="跟进记录">
+          <FollowTimeline records={detail?.followRecords ?? []} />
+        </DetailSection>
+      ) : null}
+
+      {activeTab === "contract" || activeTab === "payment" ? (
+        <DetailSection title={activeTab === "contract" ? "合同" : "收款"}>
+          <Empty description="成交、合同、收款模块将在后续接入" />
+        </DetailSection>
+      ) : null}
+
+      <FollowRecordModal
+        open={followOpen}
+        onCancel={() => setFollowOpen(false)}
+        onSubmit={async (payload) => {
+          if (!id) return;
+          await createCCustomerFollowRecord(Number(id), payload);
+          messageApi.success("跟进已记录");
+          setFollowOpen(false);
+          await loadData();
+        }}
+      />
+    </div>
+  );
+}
+
+export default CustomerDetailPage;
