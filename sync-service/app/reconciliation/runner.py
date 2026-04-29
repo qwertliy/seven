@@ -6,6 +6,7 @@ from app.reconciliation.c_crm_migrator import (
     sync_c_crm_fields,
     sync_c_crm_follow,
     sync_c_crm_leads,
+    sync_c_crm_orders,
     verify_c_crm_migration,
 )
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
@@ -52,6 +53,8 @@ def print_c_crm_summary() -> None:
     print(f"- dictionary items: {counts.dictionary_items}")
     print(f"- customers: {counts.customers}")
     print(f"- leads: {counts.leads}")
+    print(f"- orders: {counts.orders}")
+    print(f"- payments: {counts.payments}")
     print(f"- clue operation logs: {counts.clue_logs}")
     print(f"- latest follow records: {counts.clue_latest_follow}")
     print(f"- visit records: {counts.visit_records}")
@@ -80,6 +83,8 @@ def run_c_crm_sync() -> None:
     print("C CRM lead sync completed.")
     sync_c_crm_follow()
     print("C CRM follow sync completed.")
+    sync_c_crm_orders()
+    print("C CRM order/payment sync completed.")
 
 
 def run_c_crm_customer_sync() -> None:
@@ -97,6 +102,12 @@ def run_c_crm_follow_sync() -> None:
     print("C CRM follow sync completed.")
 
 
+def run_c_crm_order_sync() -> None:
+    """Sync C-end orders, generated electronic contracts and payment records."""
+    sync_c_crm_orders()
+    print("C CRM order/payment sync completed.")
+
+
 def print_c_crm_verify() -> None:
     result = verify_c_crm_migration()
     print("C CRM migration verification:")
@@ -104,6 +115,10 @@ def print_c_crm_verify() -> None:
     print(f"- target customers: {result['target']['customers']}")
     print(f"- source leads: {result['source']['leads']}")
     print(f"- target leads: {result['target']['leads']}")
+    print(f"- source orders: {result['source']['orders']}")
+    print(f"- target orders: {result['target']['orders']}")
+    print(f"- source payments: {result['source']['payments']}")
+    print(f"- target payments: {result['target']['payments']}")
     print(f"- source dictionary items: {result['source']['dictionaryItems']}")
     print(f"- target field options: {result['target']['fieldOptions']}")
     print(f"- source follow records: {result['source']['followRecords']}")

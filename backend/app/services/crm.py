@@ -2,7 +2,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -129,6 +129,14 @@ def _normalize_text(value: str | None) -> str | None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+def _normalize_region_codes(value: list[str] | None) -> list[str] | None:
+    """Normalize region code path values for JSON storage."""
+    if not value:
+        return None
+    codes = [str(item).strip() for item in value if str(item).strip()]
+    return codes or None
 
 
 def _normalize_list(items: list | None) -> list:
@@ -556,7 +564,6 @@ def serialize_enterprise(item: EnterpriseCustomer, owner_name: str | None = None
         "unifiedSocialCreditCode": item.unified_social_credit_code,
         "industry": item.industry,
         "companySize": item.company_size,
-        "province": item.province,
         "city": item.city,
         "address": item.address,
         "customerLevel": item.customer_level,
@@ -1120,6 +1127,81 @@ def list_contracts(
     return items, total, stats
 
 
+def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
+    """Return one contract detail with enterprise, project and approval context."""
+    item = _get_contract_or_404(db, contract_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["contract"],
+        owner_id=item.owner_id,
+        fallback_user_id=item.created_by,
+    )
+    enterprise = _get_enterprise_or_404(db, item.enterprise_id) if item.enterprise_id else None
+    project = _get_project_or_404(db, item.project_id) if item.project_id else None
+    contact = None
+    if enterprise is not None:
+        contact = (
+            db.query(EnterpriseContact)
+            .filter(
+                EnterpriseContact.enterprise_id == enterprise.id,
+                EnterpriseContact.is_deleted.is_(False),
+            )
+            .order_by(EnterpriseContact.is_primary.desc(), EnterpriseContact.updated_at.desc(), EnterpriseContact.id.desc())
+            .first()
+        )
+    owner_ids: set[int] = set()
+    if item.owner_id:
+        owner_ids.add(item.owner_id)
+    if enterprise and enterprise.owner_id:
+        owner_ids.add(enterprise.owner_id)
+    if project and project.owner_id:
+        owner_ids.add(project.owner_id)
+    owner_map = _get_user_profile_map(db, owner_ids)
+    approval_summary = _get_contract_latest_approval_summary(db, [item.id]).get(item.id)
+    approval_records = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == "crm_contract",
+            ApprovalInstance.biz_id == item.id,
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+    return {
+        "contract": serialize_contract(
+            item,
+            enterprise.enterprise_name if enterprise else None,
+            project.project_name if project else None,
+            owner_map.get(item.owner_id, {}).get("name"),
+            approval_summary,
+        ),
+        "enterprise": serialize_enterprise(enterprise, owner_map.get(enterprise.owner_id, {}).get("name")) if enterprise else None,
+        "primaryContact": serialize_enterprise_contact(contact) if contact else None,
+        "project": serialize_project(
+            project,
+            enterprise.enterprise_name if enterprise else None,
+            owner_map.get(project.owner_id, {}).get("name") if project else None,
+        ) if project else None,
+        "approvalRecords": [
+            {
+                "id": approval.id,
+                "instanceNo": approval.instance_no,
+                "title": approval.title,
+                "status": approval.status,
+                "currentNodeName": approval.current_node_name,
+                "submittedAt": approval.submitted_at,
+                "finishedAt": approval.finished_at,
+                "latestAction": approval.latest_action,
+                "latestActionAt": approval.latest_action_at,
+                "createdAt": _serialize_timestamp(approval.created_at),
+            }
+            for approval in approval_records
+        ],
+    }
+
+
 def list_biddings(
     db: Session,
     current_user: UnifiedUser,
@@ -1607,8 +1689,8 @@ def list_enterprises(
         query = query.filter(EnterpriseCustomer.owner_id == owner_id)
         summary_query = summary_query.filter(EnterpriseCustomer.owner_id == owner_id)
     if city:
-        query = query.filter(EnterpriseCustomer.city == city)
-        summary_query = summary_query.filter(EnterpriseCustomer.city == city)
+        query = query.filter(cast(EnterpriseCustomer.city, String).ilike(f"%{city}%"))
+        summary_query = summary_query.filter(cast(EnterpriseCustomer.city, String).ilike(f"%{city}%"))
     if industry:
         query = query.filter(EnterpriseCustomer.industry == industry)
         summary_query = summary_query.filter(EnterpriseCustomer.industry == industry)
@@ -1688,8 +1770,7 @@ def create_enterprise(db: Session, payload: EnterpriseCreateRequest, current_use
         unified_social_credit_code=_normalize_text(payload.unified_social_credit_code),
         industry=_normalize_text(payload.industry),
         company_size=_normalize_text(payload.company_size),
-        province=_normalize_text(payload.province),
-        city=_normalize_text(payload.city),
+        city=_normalize_region_codes(payload.city),
         address=_normalize_text(payload.address),
         customer_level=_normalize_text(payload.customer_level),
         contact_name=_normalize_text(payload.contact_name),
@@ -1727,8 +1808,7 @@ def update_enterprise(
     item.unified_social_credit_code = _normalize_text(payload.unified_social_credit_code)
     item.industry = _normalize_text(payload.industry)
     item.company_size = _normalize_text(payload.company_size)
-    item.province = _normalize_text(payload.province)
-    item.city = _normalize_text(payload.city)
+    item.city = _normalize_region_codes(payload.city)
     item.address = _normalize_text(payload.address)
     item.customer_level = _normalize_text(payload.customer_level)
     item.contact_name = _normalize_text(payload.contact_name)

@@ -10,8 +10,7 @@ class EnterpriseCreateRequest(BaseModel):
     )
     industry: str | None = Field(default=None, max_length=100)
     company_size: str | None = Field(default=None, alias="companySize", max_length=50)
-    province: str | None = Field(default=None, max_length=50)
-    city: str | None = Field(default=None, max_length=50)
+    city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     customer_level: str | None = Field(default=None, alias="customerLevel", max_length=20)
     contact_name: str | None = Field(default=None, alias="contactName", max_length=64)
@@ -97,7 +96,7 @@ class CLeadCreateRequest(BaseModel):
     education: str | None = Field(default=None, max_length=64)
     wechat: str | None = Field(default=None, max_length=100)
     customer_type: str | None = Field(default=None, alias="customerType", max_length=64)
-    city: str | None = Field(default=None, max_length=100)
+    city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     source_code: str | None = Field(default=None, alias="sourceCode", max_length=64)
     channel: str | None = Field(default=None, max_length=64)
@@ -106,12 +105,18 @@ class CLeadCreateRequest(BaseModel):
     owner_id: int | None = Field(default=None, alias="ownerId")
     clue_level: str | None = Field(default=None, alias="clueLevel", max_length=64)
     media_source: str | None = Field(default=None, alias="mediaSource", max_length=128)
+    certificate_id: int | None = Field(default=None, alias="certificateId")
     profession: str | None = Field(default=None, max_length=255)
     remark: str | None = None
 
 
 class CLeadUpdateRequest(CLeadCreateRequest):
     pass
+
+
+class CLeadReminderUpdateRequest(BaseModel):
+    next_follow_time: str = Field(alias="nextFollowTime", min_length=1, max_length=64)
+    reminder_content: str = Field(alias="reminderContent", min_length=1, max_length=1000)
 
 
 class CLeadAssignRequest(BaseModel):
@@ -136,7 +141,7 @@ class CCustomerCreateRequest(BaseModel):
     sex: str | None = Field(default=None, max_length=16)
     age: int | None = Field(default=None, ge=0)
     wechat: str | None = Field(default=None, max_length=100)
-    city: str | None = Field(default=None, max_length=100)
+    city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     email: str | None = Field(default=None, max_length=128)
     company_name: str | None = Field(default=None, alias="companyName", max_length=200)
@@ -149,6 +154,40 @@ class CCustomerCreateRequest(BaseModel):
 
 class CCustomerUpdateRequest(CCustomerCreateRequest):
     pass
+
+
+class CConfirmDealRequest(BaseModel):
+    source_type: str = Field(alias="sourceType", min_length=1, max_length=32)
+    source_id: int = Field(alias="sourceId")
+    customer_name: str = Field(alias="customerName", min_length=1, max_length=128)
+    phone: str = Field(min_length=1, max_length=32)
+    wechat: str | None = Field(default=None, max_length=100)
+    education: str | None = Field(default=None, max_length=64)
+    city: list[str] | None = None
+    address: str | None = Field(default=None, max_length=500)
+    product_name: str = Field(alias="productName", min_length=1, max_length=200)
+    course_name: str | None = Field(default=None, alias="courseName", max_length=200)
+    certificate_type: str | None = Field(default=None, alias="certificateType", max_length=128)
+    amount: float = Field(gt=0)
+    standard_amount: float | None = Field(default=None, alias="standardAmount", ge=0)
+    special_terms: str | None = Field(default=None, alias="specialTerms")
+    remark: str | None = None
+
+
+class CContractTemplateSaveRequest(BaseModel):
+    template_name: str = Field(alias="templateName", min_length=1, max_length=128)
+    content: str = Field(min_length=1)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class CPaymentRecordCreateRequest(BaseModel):
+    order_id: int = Field(alias="orderId")
+    amount: float = Field(gt=0)
+    pay_method: str | None = Field(default=None, alias="payMethod", max_length=32)
+    transaction_no: str | None = Field(default=None, alias="transactionNo", max_length=128)
+    paid_at: str | None = Field(default=None, alias="paidAt", max_length=64)
+    remark: str | None = None
 
 
 class CrmLeadRuleUpdateRequest(BaseModel):

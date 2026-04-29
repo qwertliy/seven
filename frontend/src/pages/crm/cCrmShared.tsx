@@ -1,8 +1,12 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
+import CertificateSelect from "@/components/CertificateSelect";
+import CityCascader from "@/components/CityCascader";
 import { formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
+import { formatRegion, normalizeRegionCodes } from "@/utils/region";
 import type {
+  CConfirmDealPayload,
   CCustomerFormPayload,
   CCustomerItem,
   CLeadFormPayload,
@@ -25,6 +29,37 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     DEAL: "已成交",
     LOST: "已流失",
     DISABLED: "停用",
+  },
+  C_ORDER_STATUS: {
+    PENDING_PAY: "待支付",
+    PARTIAL_PAID: "部分支付",
+    PAID: "已支付",
+    CANCELED: "已取消",
+  },
+  C_PAYMENT_STATUS: {
+    UNPAID: "未支付",
+    PARTIAL: "部分支付",
+    PAID: "已支付",
+    REFUNDED: "已退款",
+  },
+  C_CONTRACT_STATUS: {
+    DRAFT: "草稿",
+    PENDING_REVIEW: "待审批",
+    APPROVED: "已通过",
+    ACTIVE: "已生效",
+    REJECTED: "已驳回",
+    VOID: "已作废",
+  },
+  C_SIGN_STATUS: {
+    UNSIGNED: "待签署",
+    SIGNED: "已签署",
+  },
+  PAY_METHOD: {
+    wechat: "微信",
+    alipay: "支付宝",
+    bank: "银行转账",
+    cash: "现金",
+    other: "其他",
   },
   FOLLOW_WAY: {
     phone: "电话跟进",
@@ -52,6 +87,10 @@ export function textOrDash(value?: string | number | null) {
   return value || value === 0 ? value : "-";
 }
 
+export function regionOrDash(value?: unknown) {
+  return formatRegion(value);
+}
+
 export function dateTimeOrDash(value?: string | null) {
   return formatDateTime(value);
 }
@@ -74,6 +113,26 @@ export function followWayOptions() {
     { label: "线上沟通", value: "online" },
     { label: "其他", value: "other" },
   ];
+}
+
+export function cOrderStatusOptions() {
+  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(([value, label]) => ({ label, value }));
+}
+
+export function cPaymentStatusOptions() {
+  return Object.entries(fixedEnumLabels.C_PAYMENT_STATUS).map(([value, label]) => ({ label, value }));
+}
+
+export function cContractStatusOptions() {
+  return Object.entries(fixedEnumLabels.C_CONTRACT_STATUS).map(([value, label]) => ({ label, value }));
+}
+
+export function cSignStatusOptions() {
+  return Object.entries(fixedEnumLabels.C_SIGN_STATUS).map(([value, label]) => ({ label, value }));
+}
+
+export function payMethodOptions() {
+  return Object.entries(fixedEnumLabels.PAY_METHOD).map(([value, label]) => ({ label, value }));
 }
 
 export const phoneRules = [
@@ -152,7 +211,7 @@ export function LeadFormModal({
       education: initialValues?.education,
       wechat: initialValues?.wechat,
       customerType: initialValues?.customerType,
-      city: initialValues?.city,
+      city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
       sourceCode: initialValues?.sourceCode,
       channel: initialValues?.channel ?? defaultChannel,
@@ -161,6 +220,7 @@ export function LeadFormModal({
       ownerId: initialValues?.ownerId,
       clueLevel: initialValues?.clueLevel,
       mediaSource: initialValues?.mediaSource,
+      certificateId: initialValues?.certificateId,
       profession: initialValues?.profession,
       remark: initialValues?.remark,
     });
@@ -221,11 +281,11 @@ export function LeadFormModal({
               <Input value={currentUser?.name ?? "本人"} disabled />
             </Form.Item>
           )}
-          <Form.Item label="意向工种" name="profession" rules={[{ max: 120, message: "意向工种不能超过 120 个字符" }]}>
-            <Input placeholder="请输入意向工种" />
+          <Form.Item label="意向证书" name="certificateId">
+            <CertificateSelect />
           </Form.Item>
-          <Form.Item label="城市" name="city" rules={[{ max: 100, message: "城市不能超过 100 个字符" }]}>
-            <Input placeholder="请输入城市" />
+          <Form.Item label="城市" name="city">
+            <CityCascader />
           </Form.Item>
           <Form.Item className="md:col-span-2" label="地址" name="address" rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}>
             <Input placeholder="请输入地址" />
@@ -275,7 +335,7 @@ export function CustomerFormModal({
       sex: initialValues?.sex,
       age: initialValues?.age,
       wechat: initialValues?.wechat,
-      city: initialValues?.city,
+      city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
       email: initialValues?.email,
       companyName: initialValues?.companyName,
@@ -334,8 +394,117 @@ export function CustomerFormModal({
           <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
             <Input placeholder="请输入微信号" />
           </Form.Item>
-          <Form.Item label="城市" name="city" rules={[{ max: 100, message: "城市不能超过 100 个字符" }]}>
-            <Input placeholder="请输入城市" />
+          <Form.Item label="城市" name="city">
+            <CityCascader />
+          </Form.Item>
+          <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </div>
+      </Form>
+    </Modal>
+  );
+}
+
+type ConfirmDealModalProps = {
+  open: boolean;
+  loading?: boolean;
+  sourceType: "lead" | "customer";
+  sourceId: number;
+  initialValues?: Partial<CConfirmDealPayload>;
+  fieldOptions: FieldOptionGroups;
+  onCancel: () => void;
+  onSubmit: (payload: CConfirmDealPayload) => Promise<void>;
+};
+
+export function ConfirmDealModal({
+  open,
+  loading = false,
+  sourceType,
+  sourceId,
+  initialValues,
+  fieldOptions,
+  onCancel,
+  onSubmit,
+}: ConfirmDealModalProps) {
+  const [form] = Form.useForm<CConfirmDealPayload>();
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit({
+      ...values,
+      sourceType,
+      sourceId,
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue({
+      sourceType,
+      sourceId,
+      customerName: initialValues?.customerName || "",
+      phone: initialValues?.phone || "",
+      wechat: initialValues?.wechat,
+      education: initialValues?.education,
+      city: normalizeRegionCodes(initialValues?.city),
+      address: initialValues?.address,
+      productName: initialValues?.productName || initialValues?.courseName || "",
+      courseName: initialValues?.courseName,
+      certificateType: initialValues?.certificateType,
+      amount: initialValues?.amount,
+      standardAmount: initialValues?.standardAmount,
+      specialTerms: initialValues?.specialTerms,
+      remark: initialValues?.remark,
+    });
+  }, [fieldOptions, form, initialValues, open, sourceId, sourceType]);
+
+  return (
+    <Modal
+      destroyOnHidden
+      open={open}
+      width={780}
+      title="确认成交"
+      confirmLoading={loading}
+      onCancel={onCancel}
+      onOk={submit}
+    >
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+          <Form.Item label="真实姓名" name="customerName" rules={[{ required: true, message: "请输入真实姓名" }, { max: 64, message: "姓名不能超过 64 个字符" }]}>
+            <Input placeholder="请输入真实姓名" />
+          </Form.Item>
+          <Form.Item label="手机号" name="phone" rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}>
+            <Input placeholder="请输入手机号" />
+          </Form.Item>
+          <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
+            <Input placeholder="请输入微信号" />
+          </Form.Item>
+          <Form.Item label="学历" name="education">
+            <Select allowClear options={optionItems(fieldOptions, "EDUCATION")} placeholder="请选择学历" />
+          </Form.Item>
+          <Form.Item label="城市" name="city">
+            <CityCascader />
+          </Form.Item>
+          <Form.Item label="地址" name="address" rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}>
+            <Input placeholder="请输入地址" />
+          </Form.Item>
+          <Form.Item label="报名项目" name="productName" rules={[{ required: true, message: "请输入报名项目" }, { max: 120, message: "报名项目不能超过 120 个字符" }]}>
+            <Input placeholder="例如 低压电工培训" />
+          </Form.Item>
+          <Form.Item label="课程名称" name="courseName" rules={[{ max: 120, message: "课程名称不能超过 120 个字符" }]}>
+            <Input placeholder="请输入课程名称" />
+          </Form.Item>
+          <Form.Item label="证书类型" name="certificateType" rules={[{ max: 120, message: "证书类型不能超过 120 个字符" }]}>
+            <Input placeholder="请输入证书类型" />
+          </Form.Item>
+          <Form.Item label="标准价格" name="standardAmount">
+            <InputNumber min={0} precision={2} className="w-full" placeholder="请输入标准价格" />
+          </Form.Item>
+          <Form.Item label="成交金额" name="amount" rules={[{ required: true, message: "请输入成交金额" }]}>
+            <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入成交金额" />
+          </Form.Item>
+          <Form.Item className="md:col-span-2" label="特殊条款" name="specialTerms" rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
           </Form.Item>
           <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
             <Input.TextArea rows={3} placeholder="请输入备注" />

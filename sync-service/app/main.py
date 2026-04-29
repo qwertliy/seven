@@ -12,6 +12,7 @@ from app.reconciliation.runner import (
     run_c_crm_fields_sync,
     run_c_crm_follow_sync,
     run_c_crm_lead_sync,
+    run_c_crm_order_sync,
     run_certificate_dimension_sync,
 )
 
@@ -40,6 +41,8 @@ if __name__ == "__main__":
         run_c_crm_lead_sync()
     elif command == "sync-c-crm-follow":
         run_c_crm_follow_sync()
+    elif command == "sync-c-crm-orders":
+        run_c_crm_order_sync()
     elif command == "verify-c-crm":
         print_c_crm_verify()
     else:

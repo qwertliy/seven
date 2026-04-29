@@ -42,6 +42,8 @@ export type FieldOption = {
 
 export type FieldOptionGroups = Record<string, FieldOption[]>;
 
+export type RegionCodePath = string[];
+
 export type CLeadItem = {
   id: number;
   legacyId?: number;
@@ -52,7 +54,7 @@ export type CLeadItem = {
   education?: string;
   wechat?: string;
   customerType?: string;
-  city?: string;
+  city?: RegionCodePath;
   phoneLocation?: string;
   address?: string;
   qq?: string;
@@ -78,13 +80,17 @@ export type CLeadItem = {
   status: string;
   followStatus?: string;
   followCount?: number;
+  certificateId?: number;
+  certificateName?: string;
   profession?: string;
   clueLevel?: string;
   mediaSource?: string;
   tags: Array<Record<string, unknown>>;
   adInfo: Record<string, unknown>;
   lastFollowTime?: string;
+  latestFollowRecord?: FollowRecordItem;
   nextFollowTime?: string;
+  reminderContent?: string;
   convertedCustomerId?: number;
   convertedAt?: string;
   remark?: string;
@@ -103,7 +109,7 @@ export type CCustomerItem = {
   sex?: string;
   age?: number;
   wechat?: string;
-  city?: string;
+  city?: RegionCodePath;
   address?: string;
   email?: string;
   companyName?: string;
@@ -117,6 +123,112 @@ export type CCustomerItem = {
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type ApprovalSummary = {
+  hasApproval: boolean;
+  instance?: {
+    id: number;
+    instanceNo: string;
+    status: string;
+    currentNodeName?: string;
+  } | null;
+  canSubmit?: boolean;
+  canEdit?: boolean;
+};
+
+export type COrderItem = {
+  id: number;
+  orderNo: string;
+  customerId: number;
+  leadId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  customerName: string;
+  phone?: string;
+  productName: string;
+  courseName?: string;
+  certificateType?: string;
+  amount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  status: string;
+  sourceType?: string;
+  sourceId?: number;
+  contractId?: number;
+  contractNo?: string;
+  contractStatus?: string;
+  signStatus?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CContractItem = {
+  id: number;
+  contractNo: string;
+  contractName: string;
+  orderId: number;
+  orderNo?: string;
+  customerId: number;
+  customerName?: string;
+  phone?: string;
+  leadId?: number;
+  templateId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  amount: number;
+  standardAmount?: number;
+  hasSpecialTerms: boolean;
+  specialTerms?: string;
+  content: string;
+  signMethod: string;
+  signStatus: string;
+  status: string;
+  approvedAt?: string;
+  signedAt?: string;
+  approvalSummary?: ApprovalSummary;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CPaymentRecordItem = {
+  id: number;
+  paymentNo: string;
+  orderId: number;
+  orderNo?: string;
+  customerId: number;
+  customerName?: string;
+  contractId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  amount: number;
+  payMethod?: string;
+  transactionNo?: string;
+  paidAt?: string;
+  status: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CConfirmDealPayload = {
+  sourceType: "lead" | "customer";
+  sourceId: number;
+  customerName: string;
+  phone: string;
+  wechat?: string;
+  education?: string;
+  city?: RegionCodePath;
+  address?: string;
+  productName: string;
+  courseName?: string;
+  certificateType?: string;
+  amount: number;
+  standardAmount?: number;
+  specialTerms?: string;
+  remark?: string;
 };
 
 export type LeadAssignmentRecordItem = {
@@ -140,8 +252,7 @@ export type EnterpriseItem = {
   unifiedSocialCreditCode?: string;
   industry?: string;
   companySize?: string;
-  province?: string;
-  city?: string;
+  city?: RegionCodePath;
   address?: string;
   customerLevel?: string;
   contactName?: string;
@@ -256,6 +367,10 @@ export type FollowRecordItem = {
   id: number;
   bizType: string;
   bizId: number;
+  bizName?: string;
+  phone?: string;
+  ownerId?: number;
+  customerStatus?: string;
   stageCode?: string;
   recordType: string;
   followWay?: string;
@@ -518,6 +633,56 @@ export type CCustomerListResponse = {
   };
 };
 
+export type COrderListResponse = {
+  items: COrderItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    paidCount: number;
+    unpaidCount: number;
+    totalAmount: number;
+    paidAmount: number;
+  };
+};
+
+export type CContractListResponse = {
+  items: CContractItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    pendingReview: number;
+    approved: number;
+    signed: number;
+  };
+};
+
+export type CPaymentListResponse = {
+  items: CPaymentRecordItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    totalAmount: number;
+  };
+};
+
+export type CContractTemplateItem = {
+  id: number;
+  templateCode: string;
+  templateName: string;
+  content: string;
+  isDefault: boolean;
+  status: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type CLeadDetailResponse = {
   lead: CLeadItem;
   followRecords: FollowRecordItem[];
@@ -541,6 +706,9 @@ export type FollowReminderItem = {
   ownerName?: string;
   nextFollowTime?: string;
   reminderType: string;
+  reminderContent?: string;
+  customerStatus?: string;
+  isThisWeek?: boolean;
 };
 
 export type CFollowReminderResponse = {
@@ -552,7 +720,9 @@ export type CFollowReminderResponse = {
     total: number;
     overdue: number;
     today: number;
+    tomorrow: number;
     future: number;
+    week: number;
   };
 };
 
@@ -568,6 +738,12 @@ export type CFollowRecordListResponse = {
   page: number;
   pageSize: number;
   total: number;
+  stats: {
+    monthCount: number;
+    todayCount: number;
+    avgCustomerFollowCount: number;
+    phoneRate: number;
+  };
 };
 
 export type CrmLeadRule = {
@@ -657,13 +833,33 @@ export type ProjectDetailResponse = {
   followSummary: FollowSummaryItem[];
 };
 
+export type ContractApprovalRecordItem = {
+  id: number;
+  instanceNo: string;
+  title: string;
+  status: string;
+  currentNodeName?: string;
+  submittedAt?: string;
+  finishedAt?: string;
+  latestAction?: string;
+  latestActionAt?: string;
+  createdAt?: string;
+};
+
+export type ContractDetailResponse = {
+  contract: ContractItem;
+  enterprise?: EnterpriseItem | null;
+  primaryContact?: EnterpriseContactItem | null;
+  project?: ProjectItem | null;
+  approvalRecords: ContractApprovalRecordItem[];
+};
+
 export type EnterpriseFormPayload = {
   enterpriseName: string;
   unifiedSocialCreditCode?: string;
   industry?: string;
   companySize?: string;
-  province?: string;
-  city?: string;
+  city?: RegionCodePath;
   address?: string;
   customerLevel?: string;
   contactName?: string;
@@ -840,7 +1036,7 @@ export type CLeadFormPayload = {
   education?: string;
   wechat?: string;
   customerType?: string;
-  city?: string;
+  city?: RegionCodePath;
   address?: string;
   sourceCode?: string;
   channel?: string;
@@ -849,6 +1045,7 @@ export type CLeadFormPayload = {
   ownerId?: number;
   clueLevel?: string;
   mediaSource?: string;
+  certificateId?: number;
   profession?: string;
   remark?: string;
 };
@@ -861,7 +1058,7 @@ export type CCustomerFormPayload = {
   sex?: string;
   age?: number;
   wechat?: string;
-  city?: string;
+  city?: RegionCodePath;
   address?: string;
   email?: string;
   companyName?: string;
@@ -895,6 +1092,22 @@ export type FieldOptionPayload = {
   remark?: string;
 };
 
+export type CPaymentRecordPayload = {
+  orderId: number;
+  amount: number;
+  payMethod?: string;
+  transactionNo?: string;
+  paidAt?: string;
+  remark?: string;
+};
+
+export type CContractTemplatePayload = {
+  templateName: string;
+  content: string;
+  status: string;
+  remark?: string;
+};
+
 export async function fetchCrmMetaOptions() {
   const response =
     await apiClient.get<ApiResponse<CrmMetaOptions>>("/api/admin/crm/meta-options");
@@ -919,7 +1132,12 @@ export async function fetchCLeads(params?: {
   channel?: string;
   stage?: string;
   followStatus?: string;
+  assignStatus?: string;
   ownerId?: number;
+  city?: string;
+  workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
   createdFrom?: string;
   createdTo?: string;
   page?: number;
@@ -936,6 +1154,8 @@ export async function fetchCLeadPool(params?: {
   keyword?: string;
   channel?: string;
   stage?: string;
+  createdFrom?: string;
+  createdTo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -1000,6 +1220,14 @@ export async function releaseCLead(id: number, payload: { reason: string; poolMe
   return response.data.data;
 }
 
+export async function updateCLeadReminder(id: number, payload: { nextFollowTime: string; reminderContent: string }) {
+  const response = await apiClient.put<ApiResponse<CLeadItem>>(
+    `/api/admin/crm/c-leads/${id}/reminder`,
+    payload,
+  );
+  return response.data.data;
+}
+
 export async function createCLeadFollowRecord(id: number, payload: FollowRecordPayload) {
   const response = await apiClient.post<ApiResponse<FollowRecordItem>>(
     `/api/admin/crm/c-leads/${id}/follow-records`,
@@ -1025,6 +1253,7 @@ export async function fetchCCustomers(params?: {
   keyword?: string;
   status?: string;
   ownerId?: number;
+  city?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -1069,6 +1298,10 @@ export async function createCCustomerFollowRecord(id: number, payload: FollowRec
 export async function fetchCFollowRecords(params?: {
   bizType?: string;
   keyword?: string;
+  followWay?: string;
+  resultStatus?: string;
+  followDate?: string;
+  ownerId?: number;
   page?: number;
   pageSize?: number;
 }) {
@@ -1081,12 +1314,104 @@ export async function fetchCFollowRecords(params?: {
 
 export async function fetchCFollowReminders(params?: {
   reminderType?: string;
+  bizType?: string;
+  ownerId?: number;
+  reminderDate?: string;
   page?: number;
   pageSize?: number;
 }) {
   const response = await apiClient.get<ApiResponse<CFollowReminderResponse>>(
     "/api/admin/crm/c-follow-reminders",
     { params },
+  );
+  return response.data.data;
+}
+
+export async function confirmCDeal(payload: CConfirmDealPayload) {
+  const response = await apiClient.post<ApiResponse<{
+    order: COrderItem;
+    contract: CContractItem;
+    requiresApproval: boolean;
+  }>>("/api/admin/crm/c-deals/confirm", payload);
+  return response.data.data;
+}
+
+export async function fetchCDeals(params?: {
+  keyword?: string;
+  status?: string;
+  paymentStatus?: string;
+  ownerId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<COrderListResponse>>(
+    "/api/admin/crm/c-deals",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCContracts(params?: {
+  keyword?: string;
+  status?: string;
+  signStatus?: string;
+  ownerId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CContractListResponse>>(
+    "/api/admin/crm/c-contracts",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCContractDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<CContractItem>>(
+    `/api/admin/crm/c-contracts/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function signCContract(id: number) {
+  const response = await apiClient.post<ApiResponse<CContractItem>>(
+    `/api/admin/crm/c-contracts/${id}/sign`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCContractTemplate() {
+  const response = await apiClient.get<ApiResponse<CContractTemplateItem>>(
+    "/api/admin/crm/c-contracts/template",
+  );
+  return response.data.data;
+}
+
+export async function updateCContractTemplate(payload: CContractTemplatePayload) {
+  const response = await apiClient.put<ApiResponse<CContractTemplateItem>>(
+    "/api/admin/crm/c-contracts/template",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCPayments(params?: {
+  keyword?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CPaymentListResponse>>(
+    "/api/admin/crm/c-payments",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createCPayment(payload: CPaymentRecordPayload) {
+  const response = await apiClient.post<ApiResponse<CPaymentRecordItem>>(
+    "/api/admin/crm/c-payments",
+    payload,
   );
   return response.data.data;
 }
@@ -1424,6 +1749,13 @@ export async function updateContract(id: number, payload: ContractFormPayload) {
   const response = await apiClient.put<ApiResponse<ContractItem>>(
     `/api/admin/crm/contracts/${id}`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchContractDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<ContractDetailResponse>>(
+    `/api/admin/crm/contracts/${id}`,
   );
   return response.data.data;
 }

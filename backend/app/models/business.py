@@ -15,7 +15,7 @@ class Customer(AuditMixin, Base):
     sex: Mapped[str | None] = mapped_column(String(16))
     age: Mapped[int | None] = mapped_column(Integer)
     wechat: Mapped[str | None] = mapped_column(String(100))
-    city: Mapped[str | None] = mapped_column(String(100))
+    city: Mapped[list[str] | None] = mapped_column(JSON)
     phone_location: Mapped[str | None] = mapped_column(String(100))
     address: Mapped[str | None] = mapped_column(String(500))
     qq: Mapped[str | None] = mapped_column(String(32))
@@ -45,12 +45,13 @@ class Lead(AuditMixin, Base):
     education: Mapped[str | None] = mapped_column(String(64))
     wechat: Mapped[str | None] = mapped_column(String(100))
     customer_type: Mapped[str | None] = mapped_column(String(64))
-    city: Mapped[str | None] = mapped_column(String(100))
+    city: Mapped[list[str] | None] = mapped_column(JSON)
     phone_location: Mapped[str | None] = mapped_column(String(100))
     address: Mapped[str | None] = mapped_column(String(500))
     qq: Mapped[str | None] = mapped_column(String(32))
     email: Mapped[str | None] = mapped_column(String(128))
     company_name: Mapped[str | None] = mapped_column(String(200))
+    certificate_id: Mapped[int | None] = mapped_column(Integer, index=True)
     profession: Mapped[str | None] = mapped_column(String(255))
     clue_level: Mapped[str | None] = mapped_column(String(64))
     source_code: Mapped[str | None] = mapped_column(String(64))
@@ -80,6 +81,7 @@ class Lead(AuditMixin, Base):
     ad_info: Mapped[dict | None] = mapped_column(JSON)
     last_follow_time: Mapped[str | None] = mapped_column(String(64))
     next_follow_time: Mapped[str | None] = mapped_column(String(64))
+    reminder_content: Mapped[str | None] = mapped_column(Text)
     converted_customer_id: Mapped[int | None] = mapped_column(Integer)
     converted_at: Mapped[str | None] = mapped_column(String(64))
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -161,6 +163,89 @@ class CrmLeadRule(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class CContractTemplate(AuditMixin, Base):
+    __tablename__ = "c_contract_templates"
+
+    template_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    template_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class COrder(AuditMixin, Base):
+    __tablename__ = "c_orders"
+
+    order_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    customer_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    course_name: Mapped[str | None] = mapped_column(String(200))
+    certificate_type: Mapped[str | None] = mapped_column(String(128))
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING_PAY", nullable=False)
+    source_type: Mapped[str | None] = mapped_column(String(32))
+    source_id: Mapped[int | None] = mapped_column(Integer)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContract(AuditMixin, Base):
+    __tablename__ = "c_contracts"
+
+    contract_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    contract_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), index=True)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("c_contract_templates.id"))
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    standard_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    has_special_terms: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    special_terms: Mapped[str | None] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sign_method: Mapped[str] = mapped_column(String(32), default="E_SIGN", nullable=False)
+    sign_status: Mapped[str] = mapped_column(String(32), default="UNSIGNED", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
+    approved_at: Mapped[str | None] = mapped_column(String(64))
+    signed_at: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CPaymentRecord(AuditMixin, Base):
+    __tablename__ = "c_payment_records"
+
+    payment_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    contract_id: Mapped[int | None] = mapped_column(ForeignKey("c_contracts.id"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    pay_method: Mapped[str | None] = mapped_column(String(32))
+    transaction_no: Mapped[str | None] = mapped_column(String(128))
+    paid_at: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), default="PAID", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class EnterpriseCustomer(AuditMixin, Base):
     __tablename__ = "enterprise_customers"
 
@@ -170,7 +255,7 @@ class EnterpriseCustomer(AuditMixin, Base):
     industry: Mapped[str | None] = mapped_column(String(100))
     company_size: Mapped[str | None] = mapped_column(String(50))
     province: Mapped[str | None] = mapped_column(String(50))
-    city: Mapped[str | None] = mapped_column(String(50))
+    city: Mapped[list[str] | None] = mapped_column(JSON)
     address: Mapped[str | None] = mapped_column(String(500))
     customer_level: Mapped[str | None] = mapped_column(String(20))
     contact_name: Mapped[str | None] = mapped_column(String(64))

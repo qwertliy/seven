@@ -13,9 +13,11 @@ import {
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
+import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
 import { submitOnEnter } from "@/utils/form";
+import { formatRegion, type RegionCodePath } from "@/utils/region";
 import EnterpriseFormModal from "./EnterpriseFormModal";
 import Select from "@/components/Select";
 
@@ -37,7 +39,7 @@ function EnterpriseListPage() {
   const [total, setTotal] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
-  const [city, setCity] = useState<string>();
+  const [city, setCity] = useState<RegionCodePath>();
   const [industry, setIndustry] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [editingItem, setEditingItem] = useState<EnterpriseItem | null>(null);
@@ -51,7 +53,7 @@ function EnterpriseListPage() {
         fetchEnterprises({
           keyword: keyword || undefined,
           status,
-          city,
+          city: city?.at(-1),
           industry,
           ownerId,
           page,
@@ -77,11 +79,6 @@ function EnterpriseListPage() {
     () => users.map((item) => ({ label: item.name, value: item.id })),
     [users],
   );
-
-  const cityOptions = useMemo(() => {
-    const values = new Set(items.map((item) => item.city).filter(Boolean));
-    return [...values].map((item) => ({ label: item, value: item }));
-  }, [items]);
 
   const industryOptions = useMemo(() => {
     const values = new Set(items.map((item) => item.industry).filter(Boolean));
@@ -121,8 +118,8 @@ function EnterpriseListPage() {
     {
       title: "城市",
       dataIndex: "city",
-      width: 100,
-      render: (value?: string) => value || "-",
+      width: 180,
+      render: formatRegion,
     },
     {
       title: "客户等级",
@@ -260,9 +257,7 @@ function EnterpriseListPage() {
           </div>
           <div>
             <label className="prototype-filter-label">城市</label>
-            <Select
-              allowClear
-              options={cityOptions}
+            <CityCascader
               placeholder="全部城市"
               value={city}
               onChange={setCity}

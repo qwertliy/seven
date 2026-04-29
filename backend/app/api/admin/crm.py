@@ -14,11 +14,15 @@ from app.schemas.crm import (
     ContractUpdateRequest,
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
+    CConfirmDealRequest,
+    CContractTemplateSaveRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
+    CLeadReminderUpdateRequest,
     CLeadUpdateRequest,
+    CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
     EnterpriseContactCreateRequest,
     EnterpriseContactUpdateRequest,
@@ -46,24 +50,34 @@ from app.services.crm_c import (
     claim_c_lead,
     create_c_customer,
     create_c_lead,
+    create_c_payment_record,
     create_customer_follow_record,
     create_field_definition,
     create_field_option,
     create_lead_follow_record,
     get_c_customer_detail,
+    get_c_contract_detail,
     get_c_lead_detail,
+    get_default_c_contract_template,
     get_crm_lead_rule,
     list_c_customers,
+    list_c_contracts,
     list_c_follow_records,
     list_c_follow_reminders,
     list_c_leads,
     list_c_crm_meta_options,
+    list_c_orders,
+    list_c_payment_records,
     list_field_definitions,
     list_field_option_groups,
     list_lead_assignment_records,
     release_c_lead,
+    confirm_c_deal,
+    sign_c_contract,
     update_c_customer,
+    update_default_c_contract_template,
     update_c_lead,
+    update_lead_reminder,
     update_crm_lead_rule,
     update_field_definition,
     update_field_option,
@@ -84,6 +98,7 @@ from app.services.crm import (
     create_project_follow_record,
     get_enterprise_detail,
     get_bidding_detail,
+    get_contract_detail,
     get_opportunity_detail,
     get_project_detail,
     list_contact_options,
@@ -143,7 +158,12 @@ def list_c_leads_route(
     channel: str | None = Query(default=None),
     stage: str | None = Query(default=None),
     follow_status: str | None = Query(default=None, alias="followStatus"),
+    assign_status: str | None = Query(default=None, alias="assignStatus"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    city: str | None = Query(default=None),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
     created_to: str | None = Query(default=None, alias="createdTo"),
     page: int = Query(default=1, ge=1),
@@ -159,7 +179,12 @@ def list_c_leads_route(
         channel=channel,
         stage=stage,
         follow_status=follow_status,
+        assign_status=assign_status,
         owner_id=owner_id,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
         created_from=created_from,
         created_to=created_to,
         in_public_pool=False,
@@ -184,6 +209,8 @@ def list_c_lead_pool_route(
     keyword: str | None = Query(default=None),
     channel: str | None = Query(default=None),
     stage: str | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -196,6 +223,8 @@ def list_c_lead_pool_route(
         keyword=keyword,
         channel=channel,
         stage=stage,
+        created_from=created_from,
+        created_to=created_to,
         in_public_pool=True,
         page=page,
         page_size=page_size,
@@ -236,6 +265,17 @@ def update_c_lead_route(
 ):
     """Update one C-end lead."""
     return success_response(serialize_c_lead(update_c_lead(db, lead_id, payload, current_user)), get_request_id())
+
+
+@router.put("/crm/c-leads/{lead_id}/reminder")
+def update_c_lead_reminder_route(
+    lead_id: int,
+    payload: CLeadReminderUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:reminder")),
+):
+    """Update only the next follow reminder time for one C-end lead."""
+    return success_response(serialize_c_lead(update_lead_reminder(db, lead_id, payload, current_user)), get_request_id())
 
 
 @router.post("/crm/c-leads/{lead_id}/assign")
@@ -296,13 +336,14 @@ def list_c_customers_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    city: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
 ):
     """List C-end customer records with pagination."""
-    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, page=page, page_size=page_size)
+    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, page=page, page_size=page_size)
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -352,27 +393,177 @@ def create_c_customer_follow_record_route(
 def list_c_follow_records_route(
     biz_type: str | None = Query(default=None, alias="bizType"),
     keyword: str | None = Query(default=None),
+    follow_way: str | None = Query(default=None, alias="followWay"),
+    result_status: str | None = Query(default=None, alias="resultStatus"),
+    follow_date: str | None = Query(default=None, alias="followDate"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:follow-record")),
 ):
     """List C-end follow records."""
-    items, total = list_c_follow_records(db, current_user, biz_type=biz_type, keyword=keyword, page=page, page_size=page_size)
-    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    items, total, stats = list_c_follow_records(
+        db,
+        current_user,
+        biz_type=biz_type,
+        keyword=keyword,
+        follow_way=follow_way,
+        result_status=result_status,
+        follow_date=follow_date,
+        owner_id=owner_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
 @router.get("/crm/c-follow-reminders")
 def list_c_follow_reminders_route(
     reminder_type: str | None = Query(default=None, alias="reminderType"),
+    biz_type: str | None = Query(default=None, alias="bizType"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    reminder_date: str | None = Query(default=None, alias="reminderDate"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:follow-remind")),
 ):
     """List C-end follow reminders."""
-    items, total, stats = list_c_follow_reminders(db, current_user, reminder_type=reminder_type, page=page, page_size=page_size)
+    items, total, stats = list_c_follow_reminders(
+        db,
+        current_user,
+        reminder_type=reminder_type,
+        biz_type=biz_type,
+        owner_id=owner_id,
+        reminder_date=reminder_date,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.post("/crm/c-deals/confirm")
+def confirm_c_deal_route(
+    payload: CConfirmDealRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
+):
+    """Confirm one C-end deal and generate order plus electronic contract."""
+    return success_response(confirm_c_deal(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals")
+def list_c_orders_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+):
+    """List C-end deal orders."""
+    items, total, stats = list_c_orders(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        status=status,
+        payment_status=payment_status,
+        owner_id=owner_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-contracts")
+def list_c_contracts_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    sign_status: str | None = Query(default=None, alias="signStatus"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:list")),
+):
+    """List C-end electronic contracts."""
+    items, total, stats = list_c_contracts(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        status=status,
+        sign_status=sign_status,
+        owner_id=owner_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-contracts/template")
+def get_c_contract_template_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template")),
+):
+    """Fetch the default C-end electronic contract template."""
+    return success_response(get_default_c_contract_template(db, current_user), get_request_id())
+
+
+@router.put("/crm/c-contracts/template")
+def update_c_contract_template_route(
+    payload: CContractTemplateSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template:update")),
+):
+    """Update the default C-end electronic contract template."""
+    return success_response(update_default_c_contract_template(db, payload, current_user), get_request_id())
+
+
+@router.get("/crm/c-contracts/{contract_id}")
+def get_c_contract_detail_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:list")),
+):
+    """Fetch one C-end electronic contract detail."""
+    return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-contracts/{contract_id}/sign")
+def sign_c_contract_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:sign")),
+):
+    """Mark one C-end electronic contract as signed."""
+    return success_response(sign_c_contract(db, contract_id, current_user), get_request_id())
+
+
+@router.get("/crm/c-payments")
+def list_c_payment_records_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-payment:list")),
+):
+    """List C-end payment records."""
+    items, total, stats = list_c_payment_records(db, current_user, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.post("/crm/c-payments")
+def create_c_payment_record_route(
+    payload: CPaymentRecordCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-payment:create")),
+):
+    """Create one C-end payment record."""
+    return success_response(create_c_payment_record(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.get("/settings/crm-lead-rules")
@@ -870,6 +1061,16 @@ def create_contract_route(
     """Create one contract."""
     item = create_contract(db, payload, current_user)
     return success_response(serialize_contract(item), get_request_id(), status_code=201)
+
+
+@router.get("/crm/contracts/{contract_id}")
+def get_contract_detail_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+):
+    """Fetch one contract detail."""
+    return success_response(get_contract_detail(db, contract_id, current_user), get_request_id())
 
 
 @router.put("/crm/contracts/{contract_id}")

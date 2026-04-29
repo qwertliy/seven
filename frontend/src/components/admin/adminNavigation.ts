@@ -49,9 +49,9 @@ export const navigationSections: NavigationSection[] = [
         label: "成交管理",
         icon: "bi-currency-yen",
         children: [
-          { label: "成交列表", disabled: true },
-          { label: "合同管理", disabled: true },
-          { label: "收款记录", disabled: true },
+          { label: "成交列表", path: "/crm/deals" },
+          { label: "合同管理", path: "/crm/c-contracts" },
+          { label: "收款记录", path: "/crm/c-payments" },
         ],
       },
       {

@@ -51,6 +51,7 @@ from app.services.approval_engine import (
     serialize_approval_definition_version,
     serialize_approval_instance,
     serialize_approval_task,
+    submit_c_contract_for_approval,
     submit_contract_for_approval,
     transfer_task,
     trigger_contract_auto_submit,
@@ -522,6 +523,15 @@ def submit_biz_approval_route(
     """Submit one business record for approval."""
     if biz_type == "crm_contract":
         item = submit_contract_for_approval(
+            db,
+            contract_id=biz_id,
+            operator=current_user,
+            submit_source="MANUAL",
+            comment=payload.comment,
+        )
+        return success_response(serialize_approval_instance(item, current_user.real_name), get_request_id(), status_code=201)
+    if biz_type == "crm_c_contract":
+        item = submit_c_contract_for_approval(
             db,
             contract_id=biz_id,
             operator=current_user,

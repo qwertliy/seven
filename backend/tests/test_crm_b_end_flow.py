@@ -26,6 +26,7 @@ from app.services.crm import (
     create_opportunity_bidding,
     create_project,
     get_bidding_detail,
+    get_contract_detail,
     get_enterprise_detail,
 )
 
@@ -215,12 +216,16 @@ def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
     )
 
     detail = get_bidding_detail(db_session, bidding.id, user)
+    contract_detail = get_contract_detail(db_session, contract.id, user)
     enterprise_detail = get_enterprise_detail(db_session, enterprise.id, user)
     refreshed_bidding = db_session.get(OpportunityBidding, bidding.id)
 
     assert detail["bidding"]["status"] == "WON"
     assert detail["relatedProjects"][0]["id"] == project.id
     assert detail["relatedContracts"][0]["id"] == contract.id
+    assert contract_detail["contract"]["id"] == contract.id
+    assert contract_detail["enterprise"]["id"] == enterprise.id
+    assert contract_detail["project"]["id"] == project.id
     assert detail["libraryItem"]["id"] == library.id
     assert refreshed_bidding.synced_library_id == library.id
     assert enterprise_detail["summary"]["wonOpportunityCount"] == 1

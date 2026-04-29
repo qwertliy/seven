@@ -9,7 +9,7 @@ import {
   type TableColumnsType,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { submitBizApproval } from "@/api/approval";
 import {
   createContract,
@@ -157,8 +157,10 @@ function ContractListPage() {
       dataIndex: "contractNo",
       width: 160,
       fixed: "left",
-      render: (value: string) => (
-        <span className="prototype-link font-medium">{value}</span>
+      render: (value: string, record) => (
+        <Link className="prototype-link font-medium" to={`/crm/contracts/${record.id}`}>
+          {value}
+        </Link>
       ),
     },
     {
@@ -248,10 +250,15 @@ function ContractListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 260,
+      width: 320,
       fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
+          <Link to={`/crm/contracts/${record.id}`}>
+            <Button size="small" color="default" variant="filled">
+              查看
+            </Button>
+          </Link>
           <Button
             size="small"
             color="default"

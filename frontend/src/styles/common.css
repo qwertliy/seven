@@ -140,6 +140,31 @@
   padding: 0 12px;
 }
 
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-overdue > td {
+  background: #fff1f2;
+  border-left-color: #ef4444;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-today > td {
+  background: #fffbeb;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-future > td {
+  background: #fff;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-overdue > td:first-child {
+  border-left: 3px solid #ef4444;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-today > td:first-child {
+  border-left: 3px solid #f59e0b;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-future > td:first-child {
+  border-left: 3px solid #10b981;
+}
+
 .prototype-table thead th {
   background: #f8fafc;
   padding: 12px 16px;

@@ -58,6 +58,18 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "crm:c-customer:follow-remind");
   }
 
+  if (normalizedPath.startsWith("/crm/deals")) {
+    return hasPermission(user, "crm:c-deal:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/c-contracts")) {
+    return hasPermission(user, "crm:c-contract:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/c-payments")) {
+    return hasPermission(user, "crm:c-payment:list");
+  }
+
   if (normalizedPath.startsWith("/crm/enterprises")) {
     return hasPermission(user, "crm:enterprise");
   }

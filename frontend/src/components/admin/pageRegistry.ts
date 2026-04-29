@@ -30,6 +30,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/follow-reminders": {
     title: "跟进提醒",
   },
+  "/crm/deals": {
+    title: "成交列表",
+  },
+  "/crm/c-contracts": {
+    title: "C端合同管理",
+  },
+  "/crm/c-payments": {
+    title: "收款记录",
+  },
   "/crm/enterprises": {
     title: "企业档案",
   },

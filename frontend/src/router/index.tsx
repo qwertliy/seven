@@ -17,6 +17,10 @@ import EnterpriseListPage from "@/pages/crm/EnterpriseListPage";
 import BiddingDetailPage from "@/pages/crm/BiddingDetailPage";
 import BiddingLibraryPage from "@/pages/crm/BiddingLibraryPage";
 import BiddingListPage from "@/pages/crm/BiddingListPage";
+import CContractListPage from "@/pages/crm/CContractListPage";
+import CDealListPage from "@/pages/crm/CDealListPage";
+import CPaymentListPage from "@/pages/crm/CPaymentListPage";
+import ContractDetailPage from "@/pages/crm/ContractDetailPage";
 import ContractListPage from "@/pages/crm/ContractListPage";
 import CustomerDetailPage from "@/pages/crm/CustomerDetailPage";
 import CustomerListPage from "@/pages/crm/CustomerListPage";
@@ -100,6 +104,18 @@ function AppRouter() {
               element: <FollowReminderPage />,
             },
             {
+              path: "crm/deals",
+              element: <CDealListPage />,
+            },
+            {
+              path: "crm/c-contracts",
+              element: <CContractListPage />,
+            },
+            {
+              path: "crm/c-payments",
+              element: <CPaymentListPage />,
+            },
+            {
               path: "crm/enterprises",
               element: <EnterpriseListPage />,
             },
@@ -138,6 +154,10 @@ function AppRouter() {
             {
               path: "crm/contracts",
               element: <ContractListPage />,
+            },
+            {
+              path: "crm/contracts/:id",
+              element: <ContractDetailPage />,
             },
             {
               path: "auth/departments",

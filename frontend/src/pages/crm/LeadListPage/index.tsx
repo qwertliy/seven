@@ -8,6 +8,7 @@ import {
   Space,
   Table,
   Tabs,
+  Tooltip,
   message,
   type TableColumnsType,
 } from "antd";
@@ -28,12 +29,15 @@ import {
 } from "@/api/crm";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
+import CertificateDimensionCascader, { type CertificateDimensionPath } from "@/components/CertificateDimensionCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
+import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
+import { formatRegion, type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
 import {
   ClueLevelBadge,
@@ -53,6 +57,19 @@ const EMPTY_CHANNEL_STATS = {
   assigned: 0,
   conversionRate: 0,
 };
+
+function certificateDimensionParams(value?: CertificateDimensionPath) {
+  const params: { workTypeId?: number; workLevelId?: number; workDirectionId?: number } = {};
+  value?.forEach((item) => {
+    const [type, id] = item.split(":");
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) return;
+    if (type === "type") params.workTypeId = numericId;
+    if (type === "level") params.workLevelId = numericId;
+    if (type === "direction") params.workDirectionId = numericId;
+  });
+  return params;
+}
 
 function LeadListPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -87,6 +104,8 @@ function LeadListPage() {
   const [stage, setStage] = useState<string>();
   const [followStatus, setFollowStatus] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [city, setCity] = useState<RegionCodePath>();
+  const [certificateDimension, setCertificateDimension] = useState<CertificateDimensionPath>();
   const [editingItem, setEditingItem] = useState<CLeadItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [followLead, setFollowLead] = useState<CLeadItem | null>(null);
@@ -122,6 +141,8 @@ function LeadListPage() {
         stage,
         followStatus,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        city: city?.at(-1),
+        ...certificateDimensionParams(certificateDimension),
         page,
         pageSize,
       });
@@ -159,13 +180,25 @@ function LeadListPage() {
         title: "客户姓名",
         dataIndex: "leadName",
         width: 140,
+        fixed: "left",
         render: (_, record) => (
           <Link className="prototype-link" to={`/crm/leads/${record.id}`}>
             {record.leadName}
           </Link>
         ),
       },
-      { title: "联系电话", dataIndex: "phone", width: 140, render: textOrDash },
+      { title: "联系电话", dataIndex: "phone", width: 140, fixed: "left", render: textOrDash },
+      {
+        title: "意向证书",
+        dataIndex: "certificateName",
+        width: 180,
+        render: (value?: string) => (
+          <Tooltip title={textOrDash(value)}>
+            <span className="block truncate whitespace-nowrap">{textOrDash(value)}</span>
+          </Tooltip>
+        ),
+      },
+      { title: "城市", dataIndex: "city", width: 180, render: formatRegion },
       {
         title: "来源渠道",
         width: 130,
@@ -225,6 +258,51 @@ function LeadListPage() {
         render: dateTimeOrDash,
       },
       {
+        title: "分配时间",
+        dataIndex: "assignTime",
+        width: 180,
+        render: dateTimeOrDash,
+      },
+      {
+        title: "最新跟进",
+        width: 260,
+        render: (_, record) => {
+          const followContent = record.latestFollowRecord?.content || "暂无跟进记录";
+          const followTime = dateTimeOrDash(record.latestFollowRecord?.createdAt || record.lastFollowTime);
+          return (
+            <div className="flex items-start gap-2">
+              <Tooltip
+                title={
+                  <div>
+                    <div>{followContent}</div>
+                    <div className="mt-1 opacity-75">{followTime}</div>
+                  </div>
+                }
+              >
+                <div className="min-w-0 flex-1 cursor-default">
+                  <div className="truncate text-xs text-slate-700">
+                    {followContent}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">
+                    {followTime}
+                  </div>
+                </div>
+              </Tooltip>
+              <PermissionControl permission="crm:c-lead:follow">
+                <Tooltip title="新增跟进">
+                  <Button
+                    size="small"
+                    shape="circle"
+                    icon={<i className="bi bi-plus" />}
+                    onClick={() => setFollowLead(record)}
+                  />
+                </Tooltip>
+              </PermissionControl>
+            </div>
+          );
+        },
+      },
+      {
         title: "下次跟进",
         dataIndex: "nextFollowTime",
         width: 180,
@@ -237,15 +315,6 @@ function LeadListPage() {
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <PermissionControl permission="crm:c-lead:follow">
-              <Button
-                size="small"
-                type="primary"
-                onClick={() => setFollowLead(record)}
-              >
-                跟进
-              </Button>
-            </PermissionControl>
             <Link to={`/crm/leads/${record.id}`}>
               <Button size="small" color="default" variant="filled">
                 详情
@@ -385,6 +454,8 @@ function LeadListPage() {
     setStage(undefined);
     setFollowStatus(undefined);
     setOwnerId(undefined);
+    setCity(undefined);
+    setCertificateDimension(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
@@ -524,6 +595,14 @@ function LeadListPage() {
             />
           </div>
           <div>
+            <label className="prototype-filter-label">意向证书</label>
+            <CertificateDimensionCascader value={certificateDimension} onChange={setCertificateDimension} />
+          </div>
+          <div>
+            <label className="prototype-filter-label">所在城市</label>
+            <CityCascader placeholder="全部城市" value={city} onChange={setCity} />
+          </div>
+          <div>
             <label className="prototype-filter-label">跟进状态</label>
             <Select
               allowClear
@@ -566,7 +645,7 @@ function LeadListPage() {
             selectedRowKeys: selectedLeadIds,
             onChange: (keys) => setSelectedLeadIds(keys.map((key) => Number(key))),
           } : undefined}
-          scroll={{ x: 1520 }}
+          scroll={{ x: 2140 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);

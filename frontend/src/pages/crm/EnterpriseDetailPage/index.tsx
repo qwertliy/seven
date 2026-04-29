@@ -28,6 +28,7 @@ import {
   getProjectStageTone,
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import { formatRegion } from "@/utils/region";
 import "@/styles/common.css";
 import EnterpriseFormModal from "../EnterpriseListPage/EnterpriseFormModal";
 import ContactFormModal from "./ContactFormModal";
@@ -228,7 +229,7 @@ function EnterpriseDetailPage() {
         <div className="mt-4 flex flex-wrap gap-8 text-sm text-slate-100">
           <span>
             <i className="bi bi-geo-alt mr-1" />
-            {[enterprise.province, enterprise.city].filter(Boolean).join(" ") || "-"}
+            {formatRegion(enterprise.city)}
           </span>
           <span>
             <i className="bi bi-telephone mr-1" />

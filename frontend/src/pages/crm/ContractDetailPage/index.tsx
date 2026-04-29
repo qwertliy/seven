@@ -1,0 +1,502 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button, Empty, Progress, Spin, Table, Tooltip, message, type TableColumnsType } from "antd";
+import { ArrowLeft, Building2, CalendarDays, Download, FileText, FolderKanban, UserRound } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { submitBizApproval } from "@/api/approval";
+import {
+  fetchContractDetail,
+  type ContractDetailResponse,
+  type ContractItem,
+} from "@/api/crm";
+import type { FileAsset } from "@/api/storage";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import PermissionControl from "@/components/auth/PermissionControl";
+import StageTag from "@/components/crm/StageTag";
+import { formatCurrency, formatDateTime } from "@/components/crm/crmShared";
+import FilePreviewModal from "@/components/FilePreviewModal";
+import "@/styles/common.css";
+import "../detail.css";
+
+type DetailItem = {
+  label: string;
+  value?: ReactNode;
+};
+
+const contractStatusToneMap: Record<string, "neutral" | "info" | "warning" | "success" | "danger"> = {
+  DRAFT: "neutral",
+  PENDING_REVIEW: "warning",
+  APPROVED: "warning",
+  ACTIVE: "success",
+  COMPLETED: "success",
+  ARCHIVED: "success",
+  TERMINATED: "danger",
+  VOID: "danger",
+};
+
+const approvalStatusLabelMap: Record<string, string> = {
+  RUNNING: "审批中",
+  APPROVED: "已通过",
+  REJECTED: "已驳回",
+  CANCELED: "已撤回",
+};
+
+const approvalActionLabelMap: Record<string, string> = {
+  SUBMIT: "提交审批",
+  APPROVE: "审批通过",
+  REJECT: "审批驳回",
+  CANCEL: "撤回审批",
+  TRANSFER: "转交审批",
+};
+
+/**
+ * Return a short date text for date-only fields.
+ */
+function dateOrDash(value?: string | null) {
+  if (!value) {
+    return "-";
+  }
+  return value.includes("T") ? formatDateTime(value).slice(0, 10) : value;
+}
+
+/**
+ * Return the effective contract period text.
+ */
+function buildContractPeriod(contract?: ContractItem | null) {
+  if (!contract) {
+    return "-";
+  }
+  if (contract.startDate && contract.endDate) {
+    return `${dateOrDash(contract.startDate)} ~ ${dateOrDash(contract.endDate)}`;
+  }
+  return dateOrDash(contract.startDate || contract.endDate);
+}
+
+/**
+ * Return safe percentage for contract payment progress.
+ */
+function getPaymentProgress(contract?: ContractItem | null) {
+  if (!contract?.amount || contract.amount <= 0) {
+    return 0;
+  }
+  const paidAmount = contract.paidAmount || 0;
+  return Math.min(100, Math.max(0, Math.round((paidAmount / contract.amount) * 100)));
+}
+
+/**
+ * Format file size into a compact Chinese display.
+ */
+function formatFileSize(size?: number) {
+  if (!size) {
+    return "大小未知";
+  }
+  if (size >= 1024 * 1024) {
+    return `${(size / 1024 / 1024).toFixed(1)}MB`;
+  }
+  if (size >= 1024) {
+    return `${Math.round(size / 1024)}KB`;
+  }
+  return `${size}B`;
+}
+
+/**
+ * Render one reusable detail card matching the contract prototype.
+ */
+function DetailCard({
+  title,
+  action,
+  children,
+  className = "",
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`crm-contract-detail-card ${className}`}>
+      <div className="crm-detail-section-header">
+        <div className="crm-detail-section-title">{title}</div>
+        {action}
+      </div>
+      <div className="crm-detail-section-body">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Render label/value details in a responsive single-column grid by default.
+ */
+function DetailGrid({ items }: { items: DetailItem[] }) {
+  return (
+    <div className="crm-info-grid one">
+      {items.map((item) => (
+        <div key={item.label}>
+          <div className="crm-info-label">{item.label}</div>
+          <div className="crm-info-value">{item.value || "-"}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Render a table-friendly status tag for contract status.
+ */
+function ContractStatusTag({ contract }: { contract?: ContractItem | null }) {
+  const status = contract?.status || "";
+  return (
+    <StageTag
+      label={contract?.statusLabel || status || "-"}
+      tone={contractStatusToneMap[status] || "info"}
+    />
+  );
+}
+
+/**
+ * Render the enterprise contract detail page.
+ */
+function ContractDetailPage() {
+  const { id } = useParams();
+  const contractId = Number(id);
+  const [messageApi, contextHolder] = message.useMessage();
+  const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState<ContractDetailResponse | null>(null);
+  const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+
+  const contract = detail?.contract;
+  const enterprise = detail?.enterprise;
+  const primaryContact = detail?.primaryContact;
+  const project = detail?.project;
+  const paidAmount = contract?.paidAmount || 0;
+  const totalAmount = contract?.amount || 0;
+  const pendingAmount = Math.max(0, totalAmount - paidAmount);
+  const paymentProgress = getPaymentProgress(contract);
+
+  const loadData = useCallback(async () => {
+    if (!contractId) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetchContractDetail(contractId);
+      setDetail(response);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同详情失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [contractId, messageApi]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const paymentRows = useMemo(() => {
+    if (!contract || paidAmount <= 0) {
+      return [];
+    }
+    return [
+      {
+        id: "paid-summary",
+        paymentNo: `${contract.contractNo}-已收`,
+        amount: paidAmount,
+        method: "按合同累计收款",
+        paidAt: contract.updatedAt || contract.createdAt,
+        status: "已记录",
+      },
+    ];
+  }, [contract, paidAmount]);
+
+  const paymentColumns: TableColumnsType<(typeof paymentRows)[number]> = [
+    { title: "收款单号", dataIndex: "paymentNo" },
+    {
+      title: "收款金额",
+      dataIndex: "amount",
+      render: (value?: number) => <span className="font-semibold text-emerald-600">{formatCurrency(value)}</span>,
+    },
+    { title: "收款方式", dataIndex: "method" },
+    { title: "收款时间", dataIndex: "paidAt", render: (value?: string) => formatDateTime(value) },
+    { title: "状态", dataIndex: "status", render: (value: string) => <StageTag label={value} tone="success" /> },
+  ];
+
+  const trainingColumns: TableColumnsType<NonNullable<ContractDetailResponse["project"]>> = [
+    { title: "培训项目", dataIndex: "projectName", render: (value?: string) => value || "-" },
+    { title: "培训人数", dataIndex: "actualPeople", render: (_, record) => `${record.actualPeople || record.estimatedPeople || 0}人` },
+    { title: "培训时间", render: (_, record) => record.startDate || record.plannedEndDate ? `${dateOrDash(record.startDate)} ~ ${dateOrDash(record.plannedEndDate)}` : "-" },
+    { title: "通过人数", dataIndex: "actualPeople", render: (value?: number) => (value ? `${value}人` : "-") },
+    { title: "状态", render: (_, record) => <StageTag label={record.projectStageLabel || record.projectStage} tone="info" /> },
+  ];
+
+  const approvalItems: DetailItem[] = (detail?.approvalRecords || []).map((item) => ({
+    label: item.instanceNo,
+    value: (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-slate-800">{item.currentNodeName || item.title}</span>
+          <ApprovalStatusTag status={item.status} />
+        </div>
+        <span className="text-xs text-slate-500">
+          {formatDateTime(item.latestActionAt || item.finishedAt || item.submittedAt || item.createdAt)}
+          {" · "}
+          {approvalActionLabelMap[item.latestAction || ""] || approvalStatusLabelMap[item.status] || item.status}
+        </span>
+      </div>
+    ),
+  }));
+
+  return (
+    <div className="prototype-page-shell crm-contract-detail-page">
+      {contextHolder}
+      <div className="mb-4">
+        <Link className="prototype-link inline-flex items-center gap-2 text-sm" to="/crm/contracts">
+          <ArrowLeft size={16} />
+          返回合同列表
+        </Link>
+      </div>
+
+      <Spin spinning={loading}>
+        <div className="crm-contract-hero">
+          <div className="min-w-0 flex-1">
+            <div className="crm-contract-no">合同编号：{contract?.contractNo || "-"}</div>
+            <div className="crm-contract-name">{contract?.contractName || "合同详情"}</div>
+            <div className="crm-contract-meta">
+              <span>
+                <Building2 size={16} />
+                {contract?.enterpriseName || enterprise?.enterpriseName || "未关联企业"}
+              </span>
+              <span>
+                <CalendarDays size={16} />
+                有效期：{buildContractPeriod(contract)}
+              </span>
+              <span>
+                <UserRound size={16} />
+                负责人：{contract?.ownerName || "-"}
+              </span>
+            </div>
+          </div>
+          <div className="crm-contract-hero-actions">
+            <ContractStatusTag contract={contract} />
+            <Button
+              ghost
+              disabled={!contract?.approvalSummary?.instance?.id}
+              onClick={() => {
+                if (!contract?.approvalSummary?.instance?.id) {
+                  return;
+                }
+                setApprovalInstanceId(contract.approvalSummary.instance.id);
+                setApprovalOpen(true);
+              }}
+            >
+              审批详情
+            </Button>
+            <PermissionControl permission="crm:contract:submit-approval">
+              <Tooltip title={contract?.approvalSummary?.canSubmit === false ? "当前合同不可重复发起审批" : undefined}>
+                <Button
+                  type="primary"
+                  disabled={!contract || contract.approvalSummary?.canSubmit === false}
+                  onClick={async () => {
+                    if (!contract) {
+                      return;
+                    }
+                    try {
+                      await submitBizApproval("crm_contract", contract.id, { comment: "合同详情页提交审批" });
+                      messageApi.success("合同已提交审批");
+                      void loadData();
+                    } catch (error) {
+                      messageApi.error(error instanceof Error ? error.message : "提交审批失败");
+                    }
+                  }}
+                >
+                  {contract?.approvalSummary?.hasApproval ? "重新提交" : "提交审批"}
+                </Button>
+              </Tooltip>
+            </PermissionControl>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="min-w-0">
+            <DetailCard title="合同条款">
+              <div className="crm-contract-clause">
+                {contract?.remark ? (
+                  contract.remark
+                ) : (
+                  <>
+                    <p>
+                      <strong>第一条 合同范围</strong>
+                    </p>
+                    <p>本合同围绕企业培训服务、项目交付及双方约定事项执行，具体内容以合同附件和审批记录为准。</p>
+                    <p>
+                      <strong>第二条 金额及支付</strong>
+                    </p>
+                    <p>
+                      合同总金额为 {formatCurrency(contract?.amount)}，当前已收款 {formatCurrency(contract?.paidAmount)}，待收款 {formatCurrency(pendingAmount)}。
+                    </p>
+                    <p>
+                      <strong>第三条 有效期限</strong>
+                    </p>
+                    <p>合同有效期为 {buildContractPeriod(contract)}，签署方式为 {contract?.signMethod || "未设置"}。</p>
+                  </>
+                )}
+              </div>
+            </DetailCard>
+
+            <DetailCard
+              title="收款记录"
+              action={<Button size="small" type="primary" icon={<i className="bi bi-plus" />} disabled>新增收款</Button>}
+            >
+              {paymentRows.length ? (
+                <Table
+                  rowKey="id"
+                  className="prototype-ant-table"
+                  columns={paymentColumns}
+                  dataSource={paymentRows}
+                  pagination={false}
+                  scroll={{ x: 760 }}
+                />
+              ) : (
+                <Empty description={pendingAmount > 0 ? `暂无收款记录，待收款 ${formatCurrency(pendingAmount)}` : "暂无收款记录"} />
+              )}
+            </DetailCard>
+
+            <DetailCard title="培训执行记录">
+              {project ? (
+                <Table
+                  rowKey="id"
+                  className="prototype-ant-table"
+                  columns={trainingColumns}
+                  dataSource={[project]}
+                  pagination={false}
+                  scroll={{ x: 780 }}
+                />
+              ) : (
+                <Empty description="暂无关联培训项目" />
+              )}
+            </DetailCard>
+
+            <DetailCard title="合同文件">
+              {contract?.attachments?.length ? (
+                <div className="flex flex-col gap-2">
+                  {contract.attachments.map((file) => (
+                    <div className="crm-contract-file" key={file.key || file.name}>
+                      <FileText className="text-rose-500" size={28} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-slate-900">{file.name}</div>
+                        <div className="text-xs text-slate-500">
+                          {formatFileSize(file.size)} · {file.uploadedAt ? `${formatDateTime(file.uploadedAt)}上传` : "上传时间未知"}
+                        </div>
+                      </div>
+                      <Button size="small" onClick={() => setPreviewFile(file)}>查看</Button>
+                      <Button
+                        size="small"
+                        icon={<Download size={14} />}
+                        onClick={() => setPreviewFile(file)}
+                      >
+                        下载
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <Empty description="暂无合同文件" />
+              )}
+            </DetailCard>
+          </div>
+
+          <aside className="min-w-0">
+            <div className="crm-contract-amount-box">
+              <div className="crm-contract-amount-row">
+                <span>合同金额</span>
+                <strong>{formatCurrency(totalAmount)}</strong>
+              </div>
+              <div className="crm-contract-amount-row">
+                <span>已收款</span>
+                <strong className="text-emerald-600">{formatCurrency(paidAmount)}</strong>
+              </div>
+              <div className="crm-contract-amount-row">
+                <span>待收款</span>
+                <strong className="text-amber-600">{formatCurrency(pendingAmount)}</strong>
+              </div>
+              <div className="crm-contract-amount-row">
+                <span>收款进度</span>
+                <strong>{paymentProgress}%</strong>
+              </div>
+              <Progress percent={paymentProgress} showInfo={false} strokeColor="#16a34a" />
+            </div>
+
+            <DetailCard title="合同信息">
+              <DetailGrid
+                items={[
+                  { label: "合同编号", value: contract?.contractNo },
+                  { label: "合同类型", value: contract?.contractType },
+                  { label: "合同状态", value: <ContractStatusTag contract={contract} /> },
+                  { label: "签订日期", value: dateOrDash(contract?.signDate) },
+                  { label: "生效日期", value: dateOrDash(contract?.startDate) },
+                  { label: "到期日期", value: dateOrDash(contract?.endDate) },
+                  { label: "自动续约", value: contract?.autoRenew ? "是" : "否" },
+                  { label: "关联项目", value: project ? <Link className="prototype-link" to={`/crm/projects/${project.id}`}>{project.projectName}</Link> : "-" },
+                ]}
+              />
+            </DetailCard>
+
+            <DetailCard title="甲方信息">
+              <DetailGrid
+                items={[
+                  { label: "企业名称", value: enterprise ? <Link className="prototype-link" to={`/crm/enterprises/${enterprise.id}`}>{enterprise.enterpriseName}</Link> : contract?.enterpriseName },
+                  { label: "联系人", value: primaryContact?.name || enterprise?.contactName },
+                  { label: "联系电话", value: primaryContact?.phone || enterprise?.contactPhone },
+                  { label: "地址", value: enterprise?.address },
+                ]}
+              />
+            </DetailCard>
+
+            <DetailCard title="审批记录">
+              {approvalItems.length ? (
+                <DetailGrid items={approvalItems} />
+              ) : (
+                <Empty description="暂无审批记录" />
+              )}
+            </DetailCard>
+
+            {project ? (
+              <DetailCard title="关联项目">
+                <div className="flex items-start gap-3">
+                  <FolderKanban className="mt-1 text-blue-500" size={22} />
+                  <div className="min-w-0">
+                    <Link className="prototype-link font-medium" to={`/crm/projects/${project.id}`}>
+                      {project.projectName}
+                    </Link>
+                    <div className="mt-1 text-xs text-slate-500">
+                      {project.projectType} · 进度 {project.progressPercentage || 0}%
+                    </div>
+                  </div>
+                </div>
+              </DetailCard>
+            ) : null}
+          </aside>
+        </div>
+      </Spin>
+
+      <FilePreviewModal
+        open={Boolean(previewFile)}
+        file={previewFile}
+        bizType="crm_contract"
+        bizId={contract?.id}
+        onClose={() => setPreviewFile(null)}
+      />
+      <ApprovalDetailDrawer
+        open={approvalOpen}
+        instanceId={approvalInstanceId}
+        onClose={() => {
+          setApprovalOpen(false);
+          setApprovalInstanceId(undefined);
+        }}
+      />
+    </div>
+  );
+}
+
+export default ContractDetailPage;

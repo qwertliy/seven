@@ -1,5 +1,6 @@
+import dayjs, { type Dayjs } from "dayjs";
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
+import { Button, DatePicker, Empty, Form, Input, Modal, Space, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
@@ -9,9 +10,11 @@ import StatusTag from "@/components/StatusTag";
 import { submitOnEnter } from "@/utils/form";
 import {
   assignCLead,
+  confirmCDeal,
   createCLeadFollowRecord,
   fetchCFieldOptions,
   releaseCLead,
+  updateCLeadReminder,
   updateCLead,
   type CLeadFormPayload,
   type CLeadDetailResponse,
@@ -23,7 +26,7 @@ import {
 } from "@/api/crm";
 import "@/styles/common.css";
 import "../detail.css";
-import { LeadFormModal, dateTimeOrDash, enumLabel, textOrDash, userOptions } from "../cCrmShared";
+import { ConfirmDealModal, LeadFormModal, dateTimeOrDash, enumLabel, regionOrDash, textOrDash, userOptions } from "../cCrmShared";
 
 type InfoItem = {
   label: string;
@@ -108,10 +111,14 @@ function LeadDetailPage() {
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [dealOpen, setDealOpen] = useState(false);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
+  const [reminderForm] = Form.useForm<{ nextFollowTime?: Dayjs; reminderContent?: string }>();
   const lead = detail?.lead;
+  const leadRegion = regionOrDash(lead?.city);
 
   const loadData = async () => {
     if (!id) return;
@@ -170,6 +177,33 @@ function LeadDetailPage() {
     }
   };
 
+  const openReminder = () => {
+    reminderForm.setFieldsValue({
+      nextFollowTime: lead?.nextFollowTime ? dayjs(lead.nextFollowTime) : undefined,
+      reminderContent: lead?.reminderContent,
+    });
+    setReminderOpen(true);
+  };
+
+  const submitReminder = async () => {
+    if (!lead) return;
+    const values = await reminderForm.validateFields();
+    setSubmitting(true);
+    try {
+      await updateCLeadReminder(lead.id, {
+        nextFollowTime: values.nextFollowTime!.format("YYYY-MM-DD HH:mm:ss"),
+        reminderContent: values.reminderContent!,
+      });
+      messageApi.success("提醒时间已设置");
+      setReminderOpen(false);
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "设置提醒失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -206,9 +240,11 @@ function LeadDetailPage() {
                 退回公海
               </Button>
             </PermissionControl>
-            <Button disabled title="成交模块将在后续接入" icon={<i className="bi bi-check-circle" />}>
-              确认成交
-            </Button>
+            <PermissionControl permission="crm:c-deal:create">
+              <Button type="primary" icon={<i className="bi bi-check-circle" />} onClick={() => setDealOpen(true)}>
+                确认成交
+              </Button>
+            </PermissionControl>
           </Space>
         }
       />
@@ -225,9 +261,11 @@ function LeadDetailPage() {
             添加跟进
           </Button>
         </PermissionControl>
-        <Button icon={<i className="bi bi-calendar" />} onClick={() => setFollowOpen(true)}>
-          设置提醒
-        </Button>
+        <PermissionControl permission="crm:c-lead:reminder">
+          <Button icon={<i className="bi bi-calendar" />} onClick={openReminder}>
+            设置提醒
+          </Button>
+        </PermissionControl>
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
@@ -250,7 +288,7 @@ function LeadDetailPage() {
                 { label: "微信号", value: lead?.wechat },
                 { label: "性别", value: enumLabel(fieldOptions, "SEX", lead?.sex) },
                 { label: "年龄", value: lead?.age ? `${lead.age}岁` : undefined },
-                { label: "所在地区", value: lead?.city || lead?.address },
+                { label: "所在地区", value: leadRegion !== "-" ? leadRegion : lead?.address },
                 { label: "工作单位", value: lead?.companyName },
                 { label: "职务", value: lead?.profession },
               ]}
@@ -335,6 +373,31 @@ function LeadDetailPage() {
         }}
       />
 
+      <Modal
+        destroyOnHidden
+        open={reminderOpen}
+        title="设置提醒"
+        confirmLoading={submitting}
+        onCancel={() => setReminderOpen(false)}
+        onOk={submitReminder}
+      >
+        <Form form={reminderForm} layout="vertical" onKeyDown={submitOnEnter(submitReminder)}>
+          <Form.Item label="提醒时间" name="nextFollowTime" rules={[{ required: true, message: "请选择提醒时间" }]}>
+            <DatePicker className="w-full" showTime format="YYYY-MM-DD HH:mm" placeholder="请选择提醒时间" />
+          </Form.Item>
+          <Form.Item
+            label="提醒内容"
+            name="reminderContent"
+            rules={[
+              { required: true, message: "请输入提醒内容" },
+              { max: 1000, message: "提醒内容不能超过 1000 个字符" },
+            ]}
+          >
+            <Input.TextArea rows={4} placeholder="请输入提醒内容" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       <LeadFormModal
         open={editOpen}
         loading={submitting}
@@ -346,6 +409,39 @@ function LeadDetailPage() {
         onCancel={() => setEditOpen(false)}
         onSubmit={submitEdit}
       />
+      {lead ? (
+        <ConfirmDealModal
+          open={dealOpen}
+          loading={submitting}
+          sourceType="lead"
+          sourceId={lead.id}
+          fieldOptions={fieldOptions}
+          initialValues={{
+            customerName: lead.leadName,
+            phone: lead.phone,
+            wechat: lead.wechat,
+            education: lead.education,
+            city: lead.city,
+            address: lead.address,
+            productName: lead.profession,
+            certificateType: lead.profession,
+          }}
+          onCancel={() => setDealOpen(false)}
+          onSubmit={async (payload) => {
+            setSubmitting(true);
+            try {
+              const result = await confirmCDeal(payload);
+              messageApi.success(result.requiresApproval ? "成交已确认，合同待审批" : "成交已确认，电子合同已生成");
+              setDealOpen(false);
+              await loadData();
+            } catch (error) {
+              messageApi.error(error instanceof Error ? error.message : "确认成交失败");
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        />
+      ) : null}
 
       <Modal
         destroyOnHidden

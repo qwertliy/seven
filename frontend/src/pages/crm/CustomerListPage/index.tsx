@@ -14,13 +14,15 @@ import {
   type OptionItem,
 } from "@/api/crm";
 import PermissionControl from "@/components/auth/PermissionControl";
+import CityCascader from "@/components/CityCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
+import { type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
-import { CustomerFormModal, dateTimeOrDash, enumLabel, textOrDash, userOptions } from "../cCrmShared";
+import { CustomerFormModal, dateTimeOrDash, enumLabel, regionOrDash, textOrDash, userOptions } from "../cCrmShared";
 
 function CustomerListPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -39,6 +41,7 @@ function CustomerListPage() {
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [city, setCity] = useState<RegionCodePath>();
   const [editingItem, setEditingItem] = useState<CCustomerItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [followCustomer, setFollowCustomer] = useState<CCustomerItem | null>(null);
@@ -65,6 +68,7 @@ function CustomerListPage() {
         keyword: keyword || undefined,
         status,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        city: city?.at(-1),
         page,
         pageSize,
       });
@@ -98,7 +102,7 @@ function CustomerListPage() {
       { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
       { title: "微信", dataIndex: "wechat", width: 140, render: textOrDash },
       { title: "学历", dataIndex: "education", width: 120, render: (value?: string) => enumLabel(fieldOptions, "EDUCATION", value) },
-      { title: "城市", dataIndex: "city", width: 120, render: textOrDash },
+      { title: "城市", dataIndex: "city", width: 180, render: regionOrDash },
       { title: "客户状态", dataIndex: "status", width: 120, render: (value?: string) => enumLabel(fieldOptions, "CUSTOMER_STATUS", value) },
       { title: "负责人", dataIndex: "ownerName", width: 120, render: textOrDash },
       { title: "最近跟进", dataIndex: "lastFollowTime", width: 180, render: dateTimeOrDash },
@@ -153,6 +157,7 @@ function CustomerListPage() {
     setKeyword("");
     setStatus(undefined);
     setOwnerId(undefined);
+    setCity(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
@@ -196,6 +201,10 @@ function CustomerListPage() {
               <Select allowClear options={userOptions(users)} value={ownerId} onChange={setOwnerId} placeholder="全部负责人" />
             </div>
           ) : null}
+          <div>
+            <label className="prototype-filter-label">所在城市</label>
+            <CityCascader placeholder="全部城市" value={city} onChange={setCity} />
+          </div>
         </div>
         <div className="mt-4 flex gap-3">
           <Button type="primary" onClick={search}>查询</Button>

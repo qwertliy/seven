@@ -25,6 +25,10 @@ from app.models.auth import (
 )
 from app.models.business import (
     BiddingLibrary,
+    CContract,
+    CContractTemplate,
+    COrder,
+    CPaymentRecord,
     Contract,
     Customer,
     EnterpriseContact,
@@ -54,6 +58,10 @@ __all__ = [
     "ApprovalTrigger",
     "Certificate",
     "BiddingLibrary",
+    "CContract",
+    "CContractTemplate",
+    "COrder",
+    "CPaymentRecord",
     "Contract",
     "Customer",
     "CrmLeadRule",

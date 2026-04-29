@@ -48,6 +48,10 @@ C_CRM_PERMISSIONS = [
         "crm:c-customer",
         3,
     ),
+    ("crm:c-deal", "成交管理", "MENU", None, None, None, 13),
+    ("crm:c-deal:list", "成交列表", "MENU", "/crm/deals", "CrmCDealList", "crm:c-deal", 1),
+    ("crm:c-contract:list", "合同管理", "MENU", "/crm/c-contracts", "CrmCContractList", "crm:c-deal", 2),
+    ("crm:c-payment:list", "收款记录", "MENU", "/crm/c-payments", "CrmCPaymentList", "crm:c-deal", 3),
     ("settings:crm-lead-rule", "系统设置", "MENU", "/settings", "SystemSettings", None, 52),
     ("settings:field", "数据字典", "MENU", "/settings?tab=dictionary", "SystemDictionary", "settings:crm-lead-rule", 53),
     ("crm:c-lead:create", "新建线索", "BUTTON", None, None, "crm:c-lead:list", 1),
@@ -63,6 +67,14 @@ C_CRM_PERMISSIONS = [
     ("crm:c-customer:import", "导入客户", "BUTTON", None, None, "crm:c-customer:list", 3),
     ("crm:c-customer:export", "导出客户", "BUTTON", None, None, "crm:c-customer:list", 4),
     ("crm:c-customer:follow", "新增跟进", "BUTTON", None, None, "crm:c-customer:list", 5),
+    ("crm:c-deal:create", "确认成交", "BUTTON", None, None, "crm:c-deal:list", 1),
+    ("crm:c-deal:export", "导出成交", "BUTTON", None, None, "crm:c-deal:list", 2),
+    ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
+    ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
+    ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),
+    ("crm:c-contract:template:update", "编辑合同模板", "BUTTON", None, None, "crm:c-contract:list", 4),
+    ("crm:c-payment:create", "登记收款", "BUTTON", None, None, "crm:c-payment:list", 1),
+    ("crm:c-payment:export", "导出收款", "BUTTON", None, None, "crm:c-payment:list", 2),
     ("settings:crm-lead-rule:update", "编辑线索规则", "BUTTON", None, None, "settings:crm-lead-rule", 1),
     ("settings:field:create", "新增字段", "BUTTON", None, None, "settings:field", 1),
     ("settings:field:update", "编辑字段", "BUTTON", None, None, "settings:field", 2),
@@ -388,6 +400,126 @@ def upgrade() -> None:
         )
     )
 
+    if not _table_exists(connection, "c_contract_templates"):
+        op.create_table(
+            "c_contract_templates",
+            sa.Column("template_code", sa.String(length=64), nullable=False),
+            sa.Column("template_name", sa.String(length=128), nullable=False),
+            sa.Column("content", sa.Text(), nullable=False),
+            sa.Column("is_default", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="ACTIVE"),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("template_code"),
+        )
+
+    if not _table_exists(connection, "c_orders"):
+        op.create_table(
+            "c_orders",
+            sa.Column("order_no", sa.String(length=64), nullable=False),
+            sa.Column("customer_id", sa.Integer(), nullable=False),
+            sa.Column("lead_id", sa.Integer(), nullable=True),
+            sa.Column("owner_id", sa.Integer(), nullable=True),
+            sa.Column("customer_name", sa.String(length=128), nullable=False),
+            sa.Column("phone", sa.String(length=32), nullable=True),
+            sa.Column("product_name", sa.String(length=200), nullable=False),
+            sa.Column("course_name", sa.String(length=200), nullable=True),
+            sa.Column("certificate_type", sa.String(length=128), nullable=True),
+            sa.Column("amount", sa.Numeric(18, 2), nullable=False),
+            sa.Column("paid_amount", sa.Numeric(18, 2), nullable=False, server_default="0"),
+            sa.Column("payment_status", sa.String(length=32), nullable=False, server_default="UNPAID"),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="PENDING_PAY"),
+            sa.Column("source_type", sa.String(length=32), nullable=True),
+            sa.Column("source_id", sa.Integer(), nullable=True),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.ForeignKeyConstraint(["customer_id"], ["customers.id"]),
+            sa.ForeignKeyConstraint(["lead_id"], ["leads.id"]),
+            sa.UniqueConstraint("order_no"),
+        )
+        op.create_index("ix_c_orders_customer_id", "c_orders", ["customer_id"])
+        op.create_index("ix_c_orders_lead_id", "c_orders", ["lead_id"])
+        op.create_index("ix_c_orders_owner_id", "c_orders", ["owner_id"])
+        op.create_index("ix_c_orders_phone", "c_orders", ["phone"])
+
+    if not _table_exists(connection, "c_contracts"):
+        op.create_table(
+            "c_contracts",
+            sa.Column("contract_no", sa.String(length=64), nullable=False),
+            sa.Column("contract_name", sa.String(length=200), nullable=False),
+            sa.Column("order_id", sa.Integer(), nullable=False),
+            sa.Column("customer_id", sa.Integer(), nullable=False),
+            sa.Column("lead_id", sa.Integer(), nullable=True),
+            sa.Column("template_id", sa.Integer(), nullable=True),
+            sa.Column("owner_id", sa.Integer(), nullable=True),
+            sa.Column("amount", sa.Numeric(18, 2), nullable=False),
+            sa.Column("standard_amount", sa.Numeric(18, 2), nullable=True),
+            sa.Column("has_special_terms", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("special_terms", sa.Text(), nullable=True),
+            sa.Column("content", sa.Text(), nullable=False),
+            sa.Column("sign_method", sa.String(length=32), nullable=False, server_default="E_SIGN"),
+            sa.Column("sign_status", sa.String(length=32), nullable=False, server_default="UNSIGNED"),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="DRAFT"),
+            sa.Column("approved_at", sa.String(length=64), nullable=True),
+            sa.Column("signed_at", sa.String(length=64), nullable=True),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.ForeignKeyConstraint(["order_id"], ["c_orders.id"]),
+            sa.ForeignKeyConstraint(["customer_id"], ["customers.id"]),
+            sa.ForeignKeyConstraint(["lead_id"], ["leads.id"]),
+            sa.ForeignKeyConstraint(["template_id"], ["c_contract_templates.id"]),
+            sa.UniqueConstraint("contract_no"),
+        )
+        op.create_index("ix_c_contracts_order_id", "c_contracts", ["order_id"])
+        op.create_index("ix_c_contracts_customer_id", "c_contracts", ["customer_id"])
+        op.create_index("ix_c_contracts_lead_id", "c_contracts", ["lead_id"])
+        op.create_index("ix_c_contracts_owner_id", "c_contracts", ["owner_id"])
+
+    if not _table_exists(connection, "c_payment_records"):
+        op.create_table(
+            "c_payment_records",
+            sa.Column("payment_no", sa.String(length=64), nullable=False),
+            sa.Column("order_id", sa.Integer(), nullable=False),
+            sa.Column("customer_id", sa.Integer(), nullable=False),
+            sa.Column("contract_id", sa.Integer(), nullable=True),
+            sa.Column("owner_id", sa.Integer(), nullable=True),
+            sa.Column("amount", sa.Numeric(18, 2), nullable=False),
+            sa.Column("pay_method", sa.String(length=32), nullable=True),
+            sa.Column("transaction_no", sa.String(length=128), nullable=True),
+            sa.Column("paid_at", sa.String(length=64), nullable=True),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="PAID"),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.ForeignKeyConstraint(["order_id"], ["c_orders.id"]),
+            sa.ForeignKeyConstraint(["customer_id"], ["customers.id"]),
+            sa.ForeignKeyConstraint(["contract_id"], ["c_contracts.id"]),
+            sa.UniqueConstraint("payment_no"),
+        )
+        op.create_index("ix_c_payment_records_order_id", "c_payment_records", ["order_id"])
+        op.create_index("ix_c_payment_records_customer_id", "c_payment_records", ["customer_id"])
+        op.create_index("ix_c_payment_records_contract_id", "c_payment_records", ["contract_id"])
+        op.create_index("ix_c_payment_records_owner_id", "c_payment_records", ["owner_id"])
+
     _seed_permissions(connection)
 
 
@@ -407,6 +539,6 @@ def downgrade() -> None:
             {"permission_id": permission_id},
         )
 
-    for table_name in ["crm_lead_rules", "field_options", "field_definitions", "lead_assignment_records"]:
+    for table_name in ["c_payment_records", "c_contracts", "c_orders", "c_contract_templates", "crm_lead_rules", "field_options", "field_definitions", "lead_assignment_records"]:
         if _table_exists(connection, table_name):
             op.drop_table(table_name)

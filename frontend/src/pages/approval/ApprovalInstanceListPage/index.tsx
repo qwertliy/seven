@@ -123,6 +123,7 @@ function ApprovalInstanceListPage() {
               onChange={setBizType}
               options={[
                 { label: "合同审批", value: "crm_contract" },
+                { label: "C端合同审批", value: "crm_c_contract" },
                 { label: "费用审批", value: "finance_expense" },
               ]}
             />

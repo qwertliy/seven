@@ -5,6 +5,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import StatusTag from "@/components/StatusTag";
 import {
+  confirmCDeal,
   createCCustomerFollowRecord,
   fetchCFieldOptions,
   fetchCCustomerDetail,
@@ -15,7 +16,7 @@ import {
 } from "@/api/crm";
 import "@/styles/common.css";
 import "../detail.css";
-import { ClueLevelBadge, dateTimeOrDash, enumLabel, textOrDash } from "../cCrmShared";
+import { ClueLevelBadge, ConfirmDealModal, dateTimeOrDash, enumLabel, regionOrDash, textOrDash } from "../cCrmShared";
 
 type InfoItem = {
   label: string;
@@ -105,8 +106,11 @@ function CustomerDetailPage() {
   const [detail, setDetail] = useState<CCustomerDetailResponse | null>(null);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [followOpen, setFollowOpen] = useState(false);
+  const [dealOpen, setDealOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState("follow");
   const customer = detail?.customer;
+  const customerRegion = regionOrDash(customer?.city);
 
   const loadData = async () => {
     if (!id) return;
@@ -133,7 +137,7 @@ function CustomerDetailPage() {
       { label: "手机号", value: customer?.phone },
       { label: "微信号", value: customer?.wechat },
       { label: "来源渠道", value: enumLabel(fieldOptions, "CLUE_SOURCE", customer?.sourceCode) },
-      { label: "所在地区", value: customer?.city || customer?.address },
+      { label: "所在地区", value: customerRegion !== "-" ? customerRegion : customer?.address },
       { label: "意向证书", value: "-" },
       { label: "意向班型", value: "-" },
       { label: "预算范围", value: "-" },
@@ -141,7 +145,7 @@ function CustomerDetailPage() {
       { label: "预计成交金额", value: "-" },
       { label: "创建时间", value: dateTimeOrDash(customer?.createdAt) },
     ],
-    [customer, fieldOptions],
+    [customer, customerRegion, fieldOptions],
   );
 
   return (
@@ -174,7 +178,7 @@ function CustomerDetailPage() {
             </span>
             <span>
               <i className="bi bi-geo-alt mr-1" />
-              {textOrDash(customer?.city)}
+              {regionOrDash(customer?.city)}
             </span>
             <span>
               <i className="bi bi-clock mr-1" />
@@ -188,9 +192,11 @@ function CustomerDetailPage() {
               添加跟进
             </Button>
           </PermissionControl>
-          <Button disabled title="成交模块将在后续接入" icon={<i className="bi bi-check-circle" />}>
-            确认成交
-          </Button>
+          <PermissionControl permission="crm:c-deal:create">
+            <Button type="primary" icon={<i className="bi bi-check-circle" />} onClick={() => setDealOpen(true)}>
+              确认成交
+            </Button>
+          </PermissionControl>
           <Button icon={<i className="bi bi-telephone" />} disabled={!customer?.phone}>
             拨打电话
           </Button>
@@ -279,6 +285,37 @@ function CustomerDetailPage() {
           await loadData();
         }}
       />
+      {customer ? (
+        <ConfirmDealModal
+          open={dealOpen}
+          loading={submitting}
+          sourceType="customer"
+          sourceId={customer.id}
+          fieldOptions={fieldOptions}
+          initialValues={{
+            customerName: customer.customerName,
+            phone: customer.phone,
+            wechat: customer.wechat,
+            education: customer.education,
+            city: customer.city,
+            address: customer.address,
+          }}
+          onCancel={() => setDealOpen(false)}
+          onSubmit={async (payload) => {
+            setSubmitting(true);
+            try {
+              const result = await confirmCDeal(payload);
+              messageApi.success(result.requiresApproval ? "成交已确认，合同待审批" : "成交已确认，电子合同已生成");
+              setDealOpen(false);
+              await loadData();
+            } catch (error) {
+              messageApi.error(error instanceof Error ? error.message : "确认成交失败");
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }
