@@ -14,7 +14,9 @@ function CertificateSelect({
   ...props
 }: CertificateSelectProps) {
   const [messageApi, contextHolder] = message.useMessage();
-  const [options, setOptions] = useState<Array<{ label: string; value: number }>>([]);
+  const [options, setOptions] = useState<
+    Array<{ label: string; value: number }>
+  >([]);
 
   useEffect(() => {
     let alive = true;
@@ -22,14 +24,13 @@ function CertificateSelect({
       .then((items) => {
         if (!alive) return;
         setOptions(
-          items.map((item) => ({
-            label: item.certificateName,
-            value: item.id,
-          })),
+          items.map((item) => ({ label: item.certificateName, value: item.id }))
         );
       })
       .catch((error) => {
-        messageApi.error(error instanceof Error ? error.message : "加载证书选项失败");
+        messageApi.error(
+          error instanceof Error ? error.message : "加载证书选项失败"
+        );
       });
     return () => {
       alive = false;

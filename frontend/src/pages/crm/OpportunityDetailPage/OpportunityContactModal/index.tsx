@@ -47,10 +47,7 @@ function OpportunityContactModal({
             isInsideSource: initialValues.isInsideSource,
             intelligenceNote: initialValues.intelligenceNote,
           }
-        : {
-            isKeyPerson: false,
-            isInsideSource: false,
-          },
+        : { isKeyPerson: false, isInsideSource: false }
     );
   }, [form, initialValues, open]);
 
@@ -87,7 +84,11 @@ function OpportunityContactModal({
             <div className="text-xs leading-5 text-slate-500">
               联系人不在列表里时，可先直接新增企业联系人，再继续补充关键人/内线信息。
             </div>
-            <Button size="small" type="link" onClick={onCreateEnterpriseContact}>
+            <Button
+              size="small"
+              type="link"
+              onClick={onCreateEnterpriseContact}
+            >
               新增企业联系人
             </Button>
           </div>

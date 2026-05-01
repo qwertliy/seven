@@ -35,7 +35,9 @@ function FollowRecordModal({
     const values = await form.validateFields();
     await onSubmit({
       ...values,
-      nextFollowTime: values.nextFollowTime ? values.nextFollowTime.format("YYYY-MM-DD HH:mm:ss") : undefined,
+      nextFollowTime: values.nextFollowTime
+        ? values.nextFollowTime.format("YYYY-MM-DD HH:mm:ss")
+        : undefined,
     });
   };
 
@@ -56,8 +58,16 @@ function FollowRecordModal({
       onOk={submit}
     >
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
-        <Form.Item label="跟进方式" name="followWay" rules={[{ required: true, message: "请选择跟进方式" }]}>
-          <Select options={followWayOptions} placeholder="请选择跟进方式" searchMode="off" />
+        <Form.Item
+          label="跟进方式"
+          name="followWay"
+          rules={[{ required: true, message: "请选择跟进方式" }]}
+        >
+          <Select
+            options={followWayOptions}
+            placeholder="请选择跟进方式"
+            searchMode="off"
+          />
         </Form.Item>
         <Form.Item
           label="跟进内容"
@@ -70,11 +80,20 @@ function FollowRecordModal({
         >
           <Input.TextArea rows={4} placeholder="请输入本次跟进内容" />
         </Form.Item>
-        <Form.Item label="下一步动作" name="nextAction" rules={[{ max: 1000, message: "下一步动作不能超过 1000 个字符" }]}>
+        <Form.Item
+          label="下一步动作"
+          name="nextAction"
+          rules={[{ max: 1000, message: "下一步动作不能超过 1000 个字符" }]}
+        >
           <Input.TextArea rows={3} placeholder="请输入下一步动作" />
         </Form.Item>
         <Form.Item label="下次跟进时间" name="nextFollowTime">
-          <DatePicker className="w-full" showTime format="YYYY-MM-DD HH:mm" placeholder="请选择下次跟进时间" />
+          <DatePicker
+            className="w-full"
+            showTime
+            format="YYYY-MM-DD HH:mm"
+            placeholder="请选择下次跟进时间"
+          />
         </Form.Item>
       </Form>
     </Modal>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Input, message, type TableColumnsType } from "antd";
 import {
   createBiddingLibrary,
   fetchBiddingLibrary,
@@ -40,7 +41,9 @@ function BiddingLibraryPage() {
   const [projectType, setProjectType] = useState<string>();
   const [queryKey, setQueryKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<BiddingLibraryItem | null>(null);
+  const [editingItem, setEditingItem] = useState<BiddingLibraryItem | null>(
+    null
+  );
 
   const loadData = async () => {
     setLoading(true);
@@ -63,7 +66,9 @@ function BiddingLibraryPage() {
       setStats(response.stats);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载招标库失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载招标库失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -86,11 +91,7 @@ function BiddingLibraryPage() {
       width: 180,
       render: (value?: string) => value || "-",
     },
-    {
-      title: "招标项目类型",
-      dataIndex: "projectType",
-      width: 140,
-    },
+    { title: "招标项目类型", dataIndex: "projectType", width: 140 },
     {
       title: "招标周期",
       dataIndex: "biddingCycleLabel",
@@ -128,7 +129,9 @@ function BiddingLibraryPage() {
       render: (_, record) => (
         <div className="text-[12px] leading-5 text-slate-600">
           <div>提前{record.reminderDaysAdvance}天</div>
-          <div className="text-slate-900">{record.reminderRecipientNames.join("、") || "-"}</div>
+          <div className="text-slate-900">
+            {record.reminderRecipientNames.join("、") || "-"}
+          </div>
         </div>
       ),
     },
@@ -173,14 +176,18 @@ function BiddingLibraryPage() {
       setEditingItem(null);
       setQueryKey((previous) => previous + 1);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "招标库保存失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "招标库保存失败"
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   const projectTypeOptions = useMemo(() => {
-    const values = new Set(items.map((item) => item.projectType).filter(Boolean));
+    const values = new Set(
+      items.map((item) => item.projectType).filter(Boolean)
+    );
     return [...values].map((item) => ({ label: item, value: item }));
   }, [items]);
 
@@ -220,10 +227,15 @@ function BiddingLibraryPage() {
                 <div className="text-sm text-slate-700">
                   <i className="bi bi-alarm text-amber-500 mr-2" />
                   <strong>{item.enterpriseName}</strong> - 预计
-                  {item.historicalBiddingMonths?.[0] ? `${item.historicalBiddingMonths[0]}月` : "近期"}招标（{item.projectType}）
+                  {item.historicalBiddingMonths?.[0]
+                    ? `${item.historicalBiddingMonths[0]}月`
+                    : "近期"}
+                  招标（{item.projectType}）
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-semibold text-rose-600">提前{item.reminderDaysAdvance}天提醒</span>
+                  <span className="font-semibold text-rose-600">
+                    提前{item.reminderDaysAdvance}天提醒
+                  </span>
                   <Button size="small" type="primary">
                     查看详情
                   </Button>
@@ -231,19 +243,43 @@ function BiddingLibraryPage() {
               </div>
             ))
           ) : (
-            <div className="rounded-[6px] bg-white px-4 py-3 text-sm text-slate-500">暂无即将到来的招标提醒</div>
+            <div className="rounded-[6px] bg-white px-4 py-3 text-sm text-slate-500">
+              暂无即将到来的招标提醒
+            </div>
           )}
         </div>
       </div>
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard value={`${stats.total}`} label="招标库总数" valueClassName="text-[18px] font-bold" />
-        <MetricCard value={`${stats.yearlyCount}`} label="年度周期" valueClassName="text-[18px] font-bold text-blue-600" />
-        <MetricCard value={`${stats.biYearlyCount}`} label="半年周期" valueClassName="text-[18px] font-bold text-emerald-600" />
-        <MetricCard value={`${stats.focusThisMonthCount}`} label="本月需关注" valueClassName="text-[18px] font-bold text-amber-600" />
+        <MetricCard
+          value={`${stats.total}`}
+          label="招标库总数"
+          valueClassName="text-[18px] font-bold"
+        />
+        <MetricCard
+          value={`${stats.yearlyCount}`}
+          label="年度周期"
+          valueClassName="text-[18px] font-bold text-blue-600"
+        />
+        <MetricCard
+          value={`${stats.biYearlyCount}`}
+          label="半年周期"
+          valueClassName="text-[18px] font-bold text-emerald-600"
+        />
+        <MetricCard
+          value={`${stats.focusThisMonthCount}`}
+          label="本月需关注"
+          valueClassName="text-[18px] font-bold text-amber-600"
+        />
       </div>
 
-      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => { setPage(1); setQueryKey((previous) => previous + 1); })}>
+      <div
+        className="prototype-filter-card"
+        onKeyDown={submitOnEnter(() => {
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        })}
+      >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
             <label className="prototype-filter-label">关键词</label>
@@ -306,18 +342,13 @@ function BiddingLibraryPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<BiddingLibraryItem>
+        <DataTable<BiddingLibraryItem>
           rowKey="id"
           className="prototype-ant-table crm-project-table"
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-          }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           scroll={{ x: 1560 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

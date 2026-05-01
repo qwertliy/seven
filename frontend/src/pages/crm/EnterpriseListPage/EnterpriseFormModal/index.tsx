@@ -50,9 +50,7 @@ function EnterpriseFormModal({
             status: initialValues.status,
             remark: initialValues.remark,
           }
-        : {
-            status: "ACTIVE",
-          },
+        : { status: "ACTIVE" }
     );
   }, [form, initialValues, open]);
 
@@ -101,7 +99,10 @@ function EnterpriseFormModal({
           <Form.Item label="负责人" name="ownerId">
             <Select
               allowClear
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>

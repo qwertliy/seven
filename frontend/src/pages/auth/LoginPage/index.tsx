@@ -5,14 +5,9 @@ import { login } from "@/api/auth";
 import { persistAuthSession } from "@/components/auth/authStorage";
 import "./index.css";
 
-type LoginLocationState = {
-  from?: string;
-};
+type LoginLocationState = { from?: string };
 
-type LoginFormValues = {
-  username: string;
-  password: string;
-};
+type LoginFormValues = { username: string; password: string };
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -37,10 +32,7 @@ function LoginPage() {
     setErrorMessage("");
 
     try {
-      const data = await login({
-        username,
-        password,
-      });
+      const data = await login({ username, password });
 
       persistAuthSession({
         accessToken: data.token.accessToken,
@@ -97,7 +89,12 @@ function LoginPage() {
             />
           </Form.Item>
           {errorMessage ? (
-            <Alert className="mb-3" type="error" message={errorMessage} showIcon />
+            <Alert
+              className="mb-3"
+              type="error"
+              message={errorMessage}
+              showIcon
+            />
           ) : null}
           <Button
             type="primary"

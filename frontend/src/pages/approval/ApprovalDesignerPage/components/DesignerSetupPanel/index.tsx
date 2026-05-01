@@ -5,7 +5,10 @@ import type {
   ApprovalDefinitionUpdatePayload,
 } from "@/api/approval";
 import Select from "@/components/Select";
-import type { ApprovalDesignerDocument, ApprovalDesignerVariable } from "../../designerTypes";
+import type {
+  ApprovalDesignerDocument,
+  ApprovalDesignerVariable,
+} from "../../designerTypes";
 
 type DesignerSetupPanelProps = {
   tab: "basic" | "fields" | "settings";
@@ -15,7 +18,9 @@ type DesignerSetupPanelProps = {
   onUpdateStart: (patch: Partial<ApprovalDesignerDocument["start"]>) => void;
   onUpdateEnd: (patch: Partial<ApprovalDesignerDocument["end"]>) => void;
   onVariablesChange: (variables: ApprovalDesignerVariable[]) => void;
-  onSettingsChange: (patch: Partial<ApprovalDesignerDocument["settings"]>) => void;
+  onSettingsChange: (
+    patch: Partial<ApprovalDesignerDocument["settings"]>
+  ) => void;
 };
 
 const VARIABLE_TYPE_OPTIONS = [
@@ -143,13 +148,15 @@ function DesignerSetupPanel({
                 onChange={(patch) =>
                   onVariablesChange(
                     document.variables.map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, ...patch } : item,
-                    ),
+                      itemIndex === index ? { ...item, ...patch } : item
+                    )
                   )
                 }
                 onDelete={() =>
                   onVariablesChange(
-                    document.variables.filter((_, itemIndex) => itemIndex !== index),
+                    document.variables.filter(
+                      (_, itemIndex) => itemIndex !== index
+                    )
                   )
                 }
               />
@@ -274,13 +281,7 @@ function InfoCard({
   );
 }
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="space-y-4">
       <div className="text-sm font-semibold text-slate-800">{title}</div>
@@ -289,13 +290,7 @@ function Section({
   );
 }
 
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-slate-500">{label}</div>
@@ -325,7 +320,7 @@ function ToggleField({
  * Build one definition update payload from the local editable state.
  */
 export function buildDefinitionUpdatePayload(
-  definition: ApprovalDefinitionItem,
+  definition: ApprovalDefinitionItem
 ): ApprovalDefinitionUpdatePayload {
   return {
     name: definition.name,

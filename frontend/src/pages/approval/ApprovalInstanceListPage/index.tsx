@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Button, Input, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Input, message, type TableColumnsType } from "antd";
 import {
   fetchApprovalInstances,
   fetchApprovalInstanceStats,
@@ -48,7 +49,9 @@ function ApprovalInstanceListPage() {
       setItems(response.items);
       setStats(statsResponse);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载审批实例失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载审批实例失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -60,18 +63,48 @@ function ApprovalInstanceListPage() {
 
   const columns: TableColumnsType<ApprovalInstanceItem> = [
     { title: "审批标题", dataIndex: "title", width: 280 },
-    { title: "业务类型", dataIndex: "bizTypeLabel", width: 140, render: (_, record) => record.bizTypeLabel || record.bizType || "-" },
-    { title: "业务编号", dataIndex: "bizCode", width: 160, render: (value?: string) => value || "-" },
-    { title: "发起人", dataIndex: "applicantName", width: 120, render: (value?: string) => value || "-" },
-    { title: "当前节点", dataIndex: "currentNodeName", width: 160, render: (value?: string) => value || "-" },
-    { title: "待办数", dataIndex: "todoCount", width: 100, render: (value?: number) => value || 0 },
+    {
+      title: "业务类型",
+      dataIndex: "bizTypeLabel",
+      width: 140,
+      render: (_, record) => record.bizTypeLabel || record.bizType || "-",
+    },
+    {
+      title: "业务编号",
+      dataIndex: "bizCode",
+      width: 160,
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "发起人",
+      dataIndex: "applicantName",
+      width: 120,
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "当前节点",
+      dataIndex: "currentNodeName",
+      width: 160,
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "待办数",
+      dataIndex: "todoCount",
+      width: 100,
+      render: (value?: number) => value || 0,
+    },
     {
       title: "状态",
       dataIndex: "status",
       width: 120,
       render: (value: string) => <ApprovalStatusTag status={value} />,
     },
-    { title: "提交时间", dataIndex: "submittedAt", width: 220, render: (value?: string) => formatDateTime(value) },
+    {
+      title: "提交时间",
+      dataIndex: "submittedAt",
+      width: 220,
+      render: (value?: string) => formatDateTime(value),
+    },
     {
       title: "操作",
       key: "actions",
@@ -96,11 +129,31 @@ function ApprovalInstanceListPage() {
       <PageHeader title="审批实例" />
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <MetricCard value={`${stats.total}`} label="审批总数" valueClassName="text-[18px] font-bold" />
-        <MetricCard value={`${stats.runningCount}`} label="审批中" valueClassName="text-[18px] font-bold text-amber-600" />
-        <MetricCard value={`${stats.approvedCount}`} label="已通过" valueClassName="text-[18px] font-bold text-emerald-600" />
-        <MetricCard value={`${stats.rejectedCount}`} label="已驳回" valueClassName="text-[18px] font-bold text-rose-600" />
-        <MetricCard value={`${stats.canceledCount}`} label="已撤回" valueClassName="text-[18px] font-bold text-slate-600" />
+        <MetricCard
+          value={`${stats.total}`}
+          label="审批总数"
+          valueClassName="text-[18px] font-bold"
+        />
+        <MetricCard
+          value={`${stats.runningCount}`}
+          label="审批中"
+          valueClassName="text-[18px] font-bold text-amber-600"
+        />
+        <MetricCard
+          value={`${stats.approvedCount}`}
+          label="已通过"
+          valueClassName="text-[18px] font-bold text-emerald-600"
+        />
+        <MetricCard
+          value={`${stats.rejectedCount}`}
+          label="已驳回"
+          valueClassName="text-[18px] font-bold text-rose-600"
+        />
+        <MetricCard
+          value={`${stats.canceledCount}`}
+          label="已撤回"
+          valueClassName="text-[18px] font-bold text-slate-600"
+        />
       </div>
 
       <div className="prototype-filter-card">
@@ -162,7 +215,7 @@ function ApprovalInstanceListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<ApprovalInstanceItem>
+        <DataTable<ApprovalInstanceItem>
           rowKey="id"
           className="prototype-ant-table"
           columns={columns}

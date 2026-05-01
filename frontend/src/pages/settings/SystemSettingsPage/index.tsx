@@ -18,7 +18,12 @@ import FieldManagementPage from "@/pages/settings/FieldManagementPage";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 
-type SettingsTabKey = "basic" | "lead-rule" | "rebate" | "notification" | "dictionary";
+type SettingsTabKey =
+  | "basic"
+  | "lead-rule"
+  | "rebate"
+  | "notification"
+  | "dictionary";
 
 type SystemSettingsExtra = {
   companyName?: string;
@@ -47,7 +52,11 @@ const SETTINGS_TABS: Array<{
   { key: "basic", label: "基础设置", permission: "settings:crm-lead-rule" },
   { key: "lead-rule", label: "线索规则", permission: "settings:crm-lead-rule" },
   { key: "rebate", label: "返利规则", permission: "settings:crm-lead-rule" },
-  { key: "notification", label: "消息通知", permission: "settings:crm-lead-rule" },
+  {
+    key: "notification",
+    label: "消息通知",
+    permission: "settings:crm-lead-rule",
+  },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
 ];
 
@@ -68,14 +77,16 @@ const DEFAULT_EXTRA_SETTINGS: SystemSettingsExtra = {
   rebateSettleDays: 30,
 };
 
-const selectExtraSettings = (settings?: Record<string, unknown> | null): SystemSettingsExtra => ({
+const selectExtraSettings = (
+  settings?: Record<string, unknown> | null
+): SystemSettingsExtra => ({
   ...DEFAULT_EXTRA_SETTINGS,
   ...((settings || {}) as Partial<SystemSettingsExtra>),
 });
 
 const buildPayload = (
   values: SystemSettingsFormValues,
-  currentRule: CrmLeadRule | null,
+  currentRule: CrmLeadRule | null
 ): LeadRulePayload => {
   const extraSettings: SystemSettingsExtra = {
     companyName: values.companyName,
@@ -105,10 +116,7 @@ const buildPayload = (
     claimCooldownMinutes: values.claimCooldownMinutes,
     notifyEnabled: values.notifyEnabled,
     notifyBeforeMinutes: values.notifyBeforeMinutes,
-    settings: {
-      ...(currentRule?.settings || {}),
-      ...extraSettings,
-    },
+    settings: { ...(currentRule?.settings || {}), ...extraSettings },
     remark: values.remark,
   };
 };
@@ -116,7 +124,13 @@ const buildPayload = (
 /**
  * Render one section card in the unified system settings page.
  */
-function SettingsCard({ title, children }: { title: string; children: ReactNode }) {
+function SettingsCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <section className="mb-5 rounded-[8px] bg-white p-6 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
       <div className="mb-5 border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
@@ -143,7 +157,9 @@ function SettingsRow({
     <div className="flex flex-col gap-3 border-b border-slate-50 py-4 last:border-b-0 md:flex-row md:items-center">
       <div className="w-full shrink-0 md:w-[200px]">
         <div className="text-sm text-slate-900">{label}</div>
-        {description ? <div className="mt-1 text-xs text-slate-500">{description}</div> : null}
+        {description ? (
+          <div className="mt-1 text-xs text-slate-500">{description}</div>
+        ) : null}
       </div>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
@@ -190,7 +206,7 @@ function SystemSettingsPage() {
   const canUpdateRule = hasPermission(user, "settings:crm-lead-rule:update");
   const visibleTabs = useMemo(
     () => SETTINGS_TABS.filter((item) => hasPermission(user, item.permission)),
-    [user],
+    [user]
   );
   const requestedTab = searchParams.get("tab") as SettingsTabKey | null;
   const activeTab = visibleTabs.some((item) => item.key === requestedTab)
@@ -206,12 +222,11 @@ function SystemSettingsPage() {
       const rule = await fetchCrmLeadRule();
       const extraSettings = selectExtraSettings(rule.settings);
       setCurrentRule(rule);
-      form.setFieldsValue({
-        ...rule,
-        ...extraSettings,
-      });
+      form.setFieldsValue({ ...rule, ...extraSettings });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载系统设置失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载系统设置失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -234,11 +249,15 @@ function SystemSettingsPage() {
     setLoading(true);
     try {
       const values = await form.validateFields();
-      const nextRule = await updateCrmLeadRule(buildPayload(values, currentRule));
+      const nextRule = await updateCrmLeadRule(
+        buildPayload(values, currentRule)
+      );
       setCurrentRule(nextRule);
       messageApi.success("系统设置已保存");
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "保存系统设置失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "保存系统设置失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -249,7 +268,10 @@ function SystemSettingsPage() {
       <SettingsRow label="公司名称" description="显示在系统标题和合同中">
         <Form.Item
           name="companyName"
-          rules={[{ required: true, message: "请输入公司名称" }, { max: 100, message: "公司名称不能超过100个字符" }]}
+          rules={[
+            { required: true, message: "请输入公司名称" },
+            { max: 100, message: "公司名称不能超过100个字符" },
+          ]}
           className="mb-0 max-w-[360px]"
         >
           <Input placeholder="请输入公司名称" />
@@ -376,13 +398,26 @@ function SystemSettingsPage() {
   const renderRebateRules = () => (
     <SettingsCard title="返利规则">
       <SettingsRow label="启用返利">
-        <Form.Item name="rebateEnabled" valuePropName="checked" className="mb-0">
+        <Form.Item
+          name="rebateEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
           <Switch />
         </Form.Item>
       </SettingsRow>
-      <SettingsRow label="默认返利比例" description="用于后续合伙人返利模块的默认值">
+      <SettingsRow
+        label="默认返利比例"
+        description="用于后续合伙人返利模块的默认值"
+      >
         <Form.Item name="rebateRatio" className="mb-0 max-w-[240px]">
-          <InputNumber min={0} max={100} precision={2} addonAfter="%" className="w-full" />
+          <InputNumber
+            min={0}
+            max={100}
+            precision={2}
+            addonAfter="%"
+            className="w-full"
+          />
         </Form.Item>
       </SettingsRow>
       <SettingsRow label="结算周期" description="成交后默认可结算天数">
@@ -396,12 +431,20 @@ function SystemSettingsPage() {
   const renderNotifications = () => (
     <SettingsCard title="通知设置">
       <SettingsRow label="线索分配通知" description="线索分配给销售时发送通知">
-        <Form.Item name="assignNoticeEnabled" valuePropName="checked" className="mb-0">
+        <Form.Item
+          name="assignNoticeEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
           <Switch />
         </Form.Item>
       </SettingsRow>
       <SettingsRow label="跟进提醒通知" description="到达跟进时间时发送提醒">
-        <Form.Item name="notifyEnabled" valuePropName="checked" className="mb-0">
+        <Form.Item
+          name="notifyEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
           <Switch />
         </Form.Item>
       </SettingsRow>
@@ -415,12 +458,20 @@ function SystemSettingsPage() {
         </Form.Item>
       </SettingsRow>
       <SettingsRow label="超时预警通知" description="线索超时未跟进时通知主管">
-        <Form.Item name="timeoutNoticeEnabled" valuePropName="checked" className="mb-0">
+        <Form.Item
+          name="timeoutNoticeEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
           <Switch />
         </Form.Item>
       </SettingsRow>
       <SettingsRow label="成交通知" description="新成交时通知相关人员">
-        <Form.Item name="dealNoticeEnabled" valuePropName="checked" className="mb-0">
+        <Form.Item
+          name="dealNoticeEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
           <Switch />
         </Form.Item>
       </SettingsRow>

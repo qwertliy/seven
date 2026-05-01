@@ -10,7 +10,7 @@ export function hasPermission(user: AuthUser | null, permissionCode: string) {
 
 export function hasAnyPermission(
   user: AuthUser | null,
-  permissionCodes: string[],
+  permissionCodes: string[]
 ) {
   if (permissionCodes.length === 0) {
     return true;
@@ -110,7 +110,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "auth:permission");
   }
 
-  if (normalizedPath === "/settings" || normalizedPath.startsWith("/settings/")) {
+  if (
+    normalizedPath === "/settings" ||
+    normalizedPath.startsWith("/settings/")
+  ) {
     return hasAnyPermission(user, ["settings:crm-lead-rule", "settings:field"]);
   }
 
@@ -146,12 +149,20 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "certificate-basic-config:menu");
   }
 
+  if (normalizedPath.startsWith("/education/product-skus")) {
+    return hasPermission(user, "product:sku:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/course-products")) {
+    return hasPermission(user, "product:package:menu");
+  }
+
   return true;
 }
 
 export function canAccessUserRow(
   user: AuthUser | null,
-  row: { id: number; roleCodes?: string[]; status?: string },
+  row: { id: number; roleCodes?: string[]; status?: string }
 ) {
   if (!user) {
     return false;
@@ -166,7 +177,7 @@ export function canAccessUserRow(
 
 export function canResetUserPassword(
   user: AuthUser | null,
-  row: { id: number; roleCodes?: string[] },
+  row: { id: number; roleCodes?: string[] }
 ) {
   if (!hasPermission(user, "auth:user:reset-password")) {
     return false;

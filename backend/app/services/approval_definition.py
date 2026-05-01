@@ -116,6 +116,8 @@ def _seed_default_definition(
         "edges": [
             {"source": "start_1", "target": "approve_manager"},
             {"source": "approve_manager", "target": "condition_amount"},
+            {"source": "condition_amount", "target": "approve_general_manager"},
+            {"source": "condition_amount", "target": "cc_finance"},
             {"source": "approve_general_manager", "target": "cc_finance"},
             {"source": "cc_finance", "target": "end_1"},
         ],

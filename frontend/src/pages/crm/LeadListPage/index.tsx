@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Badge,
   Button,
@@ -6,7 +7,6 @@ import {
   Input,
   Modal,
   Space,
-  Table,
   Tabs,
   Tooltip,
   message,
@@ -22,6 +22,7 @@ import {
   fetchCCrmMetaOptions,
   releaseCLead,
   updateCLead,
+  updateCLeadStage,
   type CLeadFormPayload,
   type CLeadItem,
   type FieldOptionGroups,
@@ -29,7 +30,9 @@ import {
 } from "@/api/crm";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
-import CertificateDimensionCascader, { type CertificateDimensionPath } from "@/components/CertificateDimensionCascader";
+import CertificateDimensionCascader, {
+  type CertificateDimensionPath,
+} from "@/components/CertificateDimensionCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import CityCascader from "@/components/CityCascader";
@@ -44,6 +47,7 @@ import {
   LeadFormModal,
   dateTimeOrDash,
   enumLabel,
+  optionMeta,
   optionItems,
   textOrDash,
   userOptions,
@@ -59,7 +63,11 @@ const EMPTY_CHANNEL_STATS = {
 };
 
 function certificateDimensionParams(value?: CertificateDimensionPath) {
-  const params: { workTypeId?: number; workLevelId?: number; workDirectionId?: number } = {};
+  const params: {
+    workTypeId?: number;
+    workLevelId?: number;
+    workDirectionId?: number;
+  } = {};
   value?.forEach((item) => {
     const [type, id] = item.split(":");
     const numericId = Number(id);
@@ -105,7 +113,8 @@ function LeadListPage() {
   const [followStatus, setFollowStatus] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [city, setCity] = useState<RegionCodePath>();
-  const [certificateDimension, setCertificateDimension] = useState<CertificateDimensionPath>();
+  const [certificateDimension, setCertificateDimension] =
+    useState<CertificateDimensionPath>();
   const [editingItem, setEditingItem] = useState<CLeadItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [followLead, setFollowLead] = useState<CLeadItem | null>(null);
@@ -124,7 +133,7 @@ function LeadListPage() {
       setFieldOptions(options);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "加载基础选项失败",
+        error instanceof Error ? error.message : "加载基础选项失败"
       );
     }
   };
@@ -187,14 +196,22 @@ function LeadListPage() {
           </Link>
         ),
       },
-      { title: "联系电话", dataIndex: "phone", width: 140, fixed: "left", render: textOrDash },
+      {
+        title: "联系电话",
+        dataIndex: "phone",
+        width: 140,
+        fixed: "left",
+        render: textOrDash,
+      },
       {
         title: "意向证书",
         dataIndex: "certificateName",
         width: 180,
         render: (value?: string) => (
           <Tooltip title={textOrDash(value)}>
-            <span className="block truncate whitespace-nowrap">{textOrDash(value)}</span>
+            <span className="block truncate whitespace-nowrap">
+              {textOrDash(value)}
+            </span>
           </Tooltip>
         ),
       },
@@ -208,24 +225,61 @@ function LeadListPage() {
             label={enumLabel(
               fieldOptions,
               "CLUE_CHANNEL",
-              record.channel || record.sourceCode,
+              record.channel || record.sourceCode
             )}
           />
         ),
       },
       {
         title: "阶段",
-        width: 120,
-        render: (_, record) =>
-          enumLabel(fieldOptions, "CLUE_STAGE", record.stage),
+        width: 160,
+        render: (_, record) => {
+          return (
+            <PermissionControl
+              permission="crm:c-lead:update"
+              fallback={
+                <StatusTag
+                  variant="info"
+                  label={enumLabel(fieldOptions, "CLUE_STAGE", record.stage)}
+                />
+              }
+            >
+              <Select
+                size="small"
+                className="min-w-[128px] [&_.ant-select-selector]:!border-0 [&_.ant-select-selector]:!bg-transparent [&_.ant-select-selector]:!shadow-none"
+                searchMode="off"
+                value={record.stage}
+                options={optionItems(fieldOptions, "CLUE_STAGE").map((item) => ({
+                  ...item,
+                  label: (
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="inline-block h-2 w-2 rounded-full"
+                        style={{ background: optionMeta(fieldOptions, "CLUE_STAGE", item.value)?.color || "#94a3b8" }}
+                      />
+                      {item.label}
+                    </span>
+                  ),
+                }))}
+                onChange={async (nextStage) => {
+                  await updateCLeadStage(record.id, nextStage);
+                  messageApi.success("阶段已更新");
+                  setQueryKey((previous) => previous + 1);
+                }}
+                suffixIcon={<i className="bi bi-chevron-down text-[10px]" />}
+              />
+            </PermissionControl>
+          );
+        },
       },
       {
         title: "意向度",
         width: 120,
         render: (_, record) => {
-          const label =
-            enumLabel(fieldOptions, "CLUE_LEVEL", record.clueLevel) ||
-            textOrDash(record.intentionLevel);
+          const label = record.clueLevel
+            ? enumLabel(fieldOptions, "CLUE_LEVEL", record.clueLevel)
+            : textOrDash(record.intentionLevel);
+          if (label === "-") return "-";
           return (
             <ClueLevelBadge value={record.clueLevel} label={String(label)} />
           );
@@ -236,11 +290,13 @@ function LeadListPage() {
         width: 130,
         render: (_, record) => (
           <StatusTag
-            variant={record.followStatus === "in_progress" ? "success" : "warning"}
+            variant={
+              record.followStatus === "in_progress" ? "success" : "warning"
+            }
             label={enumLabel(
               fieldOptions,
               "FOLLOW_STATUS",
-              record.followStatus || "pending",
+              record.followStatus || "pending"
             )}
           />
         ),
@@ -267,8 +323,11 @@ function LeadListPage() {
         title: "最新跟进",
         width: 260,
         render: (_, record) => {
-          const followContent = record.latestFollowRecord?.content || "暂无跟进记录";
-          const followTime = dateTimeOrDash(record.latestFollowRecord?.createdAt || record.lastFollowTime);
+          const followContent =
+            record.latestFollowRecord?.content || "暂无跟进记录";
+          const followTime = dateTimeOrDash(
+            record.latestFollowRecord?.createdAt || record.lastFollowTime
+          );
           return (
             <div className="flex items-start gap-2">
               <Tooltip
@@ -340,7 +399,10 @@ function LeadListPage() {
                 variant="filled"
                 onClick={() => {
                   setSelectedLeadIds([record.id]);
-                  assignForm.setFieldsValue({ ownerId: record.ownerId, reason: "" });
+                  assignForm.setFieldsValue({
+                    ownerId: record.ownerId,
+                    reason: "",
+                  });
                   setAssignOpen(true);
                 }}
               >
@@ -367,7 +429,7 @@ function LeadListPage() {
         ),
       },
     ],
-    [assignForm, fieldOptions, messageApi],
+    [assignForm, fieldOptions, messageApi]
   );
 
   const channelTabs = useMemo(
@@ -375,7 +437,7 @@ function LeadListPage() {
       { key: "all", label: "全部" },
       ...optionItems(fieldOptions, "CLUE_CHANNEL").map((option) => {
         const summary = channelSummary.find(
-          (item) => String(item.channel) === String(option.value),
+          (item) => String(item.channel) === String(option.value)
         );
         return {
           key: String(option.value),
@@ -394,13 +456,15 @@ function LeadListPage() {
         };
       }),
     ],
-    [channelSummary, fieldOptions],
+    [channelSummary, fieldOptions]
   );
 
   const submitForm = async (payload: CLeadFormPayload) => {
     setSubmitting(true);
     try {
-      const submitPayload = editingItem ? payload : { ...payload, channel: payload.channel || activeChannel };
+      const submitPayload = editingItem
+        ? payload
+        : { ...payload, channel: payload.channel || activeChannel };
       if (editingItem) {
         await updateCLead(editingItem.id, submitPayload);
         messageApi.success("线索已更新");
@@ -596,11 +660,18 @@ function LeadListPage() {
           </div>
           <div>
             <label className="prototype-filter-label">意向证书</label>
-            <CertificateDimensionCascader value={certificateDimension} onChange={setCertificateDimension} />
+            <CertificateDimensionCascader
+              value={certificateDimension}
+              onChange={setCertificateDimension}
+            />
           </div>
           <div>
             <label className="prototype-filter-label">所在城市</label>
-            <CityCascader placeholder="全部城市" value={city} onChange={setCity} />
+            <CityCascader
+              placeholder="全部城市"
+              value={city}
+              onChange={setCity}
+            />
           </div>
           <div>
             <label className="prototype-filter-label">跟进状态</label>
@@ -634,17 +705,22 @@ function LeadListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<CLeadItem>
+        <DataTable<CLeadItem>
           rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
           columns={columns}
           dataSource={items}
           loading={tableLoading || loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          rowSelection={canAssign ? {
-            selectedRowKeys: selectedLeadIds,
-            onChange: (keys) => setSelectedLeadIds(keys.map((key) => Number(key))),
-          } : undefined}
+          rowSelection={
+            canAssign
+              ? {
+                  selectedRowKeys: selectedLeadIds,
+                  onChange: (keys) =>
+                    setSelectedLeadIds(keys.map((key) => Number(key))),
+                }
+              : undefined
+          }
           scroll={{ x: 2140 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
@@ -690,16 +766,32 @@ function LeadListPage() {
       <Modal
         destroyOnHidden
         open={assignOpen}
-        title={selectedLeadIds.length > 1 ? `批量分配 ${selectedLeadIds.length} 条线索` : "分配线索"}
+        title={
+          selectedLeadIds.length > 1
+            ? `批量分配 ${selectedLeadIds.length} 条线索`
+            : "分配线索"
+        }
         confirmLoading={submitting}
         onCancel={() => setAssignOpen(false)}
         onOk={submitAssign}
       >
-        <Form form={assignForm} layout="vertical" onKeyDown={submitOnEnter(submitAssign)}>
-          <Form.Item label="接收销售" name="ownerId" rules={[{ required: true, message: "请选择接收销售" }]}>
+        <Form
+          form={assignForm}
+          layout="vertical"
+          onKeyDown={submitOnEnter(submitAssign)}
+        >
+          <Form.Item
+            label="接收销售"
+            name="ownerId"
+            rules={[{ required: true, message: "请选择接收销售" }]}
+          >
             <Select options={userOptions(users)} placeholder="请选择接收销售" />
           </Form.Item>
-          <Form.Item label="分配说明" name="reason" rules={[{ max: 500, message: "分配说明不能超过 500 个字符" }]}>
+          <Form.Item
+            label="分配说明"
+            name="reason"
+            rules={[{ max: 500, message: "分配说明不能超过 500 个字符" }]}
+          >
             <Input.TextArea rows={3} placeholder="请输入分配说明" />
           </Form.Item>
         </Form>

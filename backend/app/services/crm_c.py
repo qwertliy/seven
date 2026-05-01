@@ -20,6 +20,7 @@ from app.models.business import (
     LeadAssignmentRecord,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProduct
 from app.schemas.crm import (
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
@@ -30,12 +31,14 @@ from app.schemas.crm import (
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
+    CLeadStageUpdateRequest,
     CLeadUpdateRequest,
     CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
     FieldDefinitionCreateRequest,
     FieldDefinitionUpdateRequest,
     FieldOptionCreateRequest,
+    FieldOptionSortRequest,
     FieldOptionUpdateRequest,
     FollowRecordCreateRequest,
 )
@@ -539,6 +542,7 @@ def serialize_c_order(
         "ownerName": owner_name,
         "customerName": item.customer_name,
         "phone": item.phone,
+        "productId": item.product_id,
         "productName": item.product_name,
         "courseName": item.course_name,
         "certificateType": item.certificate_type,
@@ -579,6 +583,7 @@ def serialize_c_contract(
         "templateId": item.template_id,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
+        "productId": item.product_id,
         "amount": _money(item.amount),
         "standardAmount": _as_float(item.standard_amount),
         "hasSpecialTerms": item.has_special_terms,
@@ -820,8 +825,8 @@ def update_lead_reminder(db: Session, lead_id: int, payload: CLeadReminderUpdate
     return item
 
 
-def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> dict:
-    """Return C-end lead detail with follow and operation records."""
+def update_lead_stage(db: Session, lead_id: int, payload: CLeadStageUpdateRequest, current_user: UnifiedUser) -> Lead:
+    """Update only the stage of one visible C-end lead."""
     item = _get_lead_or_404(db, lead_id)
     _assert_related_access(
         db=db,
@@ -830,6 +835,31 @@ def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> d
         owner_id=item.owner_id,
         created_by=item.created_by,
     )
+    if not _field_option_exists(db, "CLUE_STAGE", payload.stage):
+        raise AppError("CRM-C-LEAD-STAGE-001", "线索阶段不合法", 400)
+    item.stage = payload.stage
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> dict:
+    """Return C-end lead detail with follow and operation records."""
+    item = _get_lead_or_404(db, lead_id)
+    if item.in_public_pool:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead_pool"])
+        if visible_user_ids is not None and current_user.id not in visible_user_ids:
+            raise AppError("AUTH-FORBIDDEN-003", "无权访问该线索", 403)
+    else:
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
     labels = _option_label_map(db)
     owner_map = _get_user_profile_map(db, {item.owner_id, item.created_by} - {None})
     certificate_map = _certificate_map(db, {item.certificate_id})
@@ -842,6 +872,8 @@ def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> d
         .limit(20)
         .all()
     )
+    deal_orders = _lead_deal_orders(db, item, current_user)
+    deal_contracts = _lead_contracts(db, item, current_user)
     return {
         "lead": serialize_c_lead(item, labels, owner_map.get(item.owner_id, {}).get("name"), certificate_map.get(item.certificate_id)),
         "followRecords": [
@@ -853,6 +885,8 @@ def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> d
             for row in follow_rows
         ],
         "assignmentRecords": [serialize_assignment_record(row, item) for row in operation_rows],
+        "dealOrders": deal_orders,
+        "contracts": deal_contracts,
         "confirmDealEnabled": False,
     }
 
@@ -1180,6 +1214,8 @@ def get_c_customer_detail(db: Session, customer_id: int, current_user: UnifiedUs
     follow_rows = _recent_follow_records(db, "customer", customer_id)
     creator_map = _get_user_profile_map(db, {row.created_by for row in follow_rows})
     related_leads = _related_customer_leads(db, item, current_user, labels)
+    contracts = _customer_contracts(db, item, current_user)
+    deal_orders = _customer_deal_orders(db, item, current_user)
     return {
         "customer": serialize_c_customer(item, labels, owner_map.get(item.owner_id, {}).get("name")),
         "followRecords": [
@@ -1191,6 +1227,8 @@ def get_c_customer_detail(db: Session, customer_id: int, current_user: UnifiedUs
             for row in follow_rows
         ],
         "relatedLeads": related_leads,
+        "contracts": contracts,
+        "dealOrders": deal_orders,
         "confirmDealEnabled": False,
     }
 
@@ -1514,9 +1552,7 @@ def update_field_option(
     current_user: UnifiedUser,
 ) -> dict:
     """Update one field option."""
-    item = db.query(FieldOption).filter(FieldOption.id == option_id, FieldOption.is_deleted.is_(False)).first()
-    if item is None:
-        raise AppError("CRM-FIELD-OPTION-NOT_FOUND-001", "字段选项不存在", 404)
+    item = _get_field_option_or_404(db, option_id)
     _ensure_option_value_unique(db, item.field_definition_id, payload.option_value, option_id)
     item.option_value = payload.option_value
     item.option_label = payload.option_label
@@ -1530,6 +1566,62 @@ def update_field_option(
     db.commit()
     db.refresh(item)
     return serialize_field_option(item)
+
+
+def delete_field_option(db: Session, option_id: int, current_user: UnifiedUser) -> None:
+    """Soft delete one field option."""
+    item = _get_field_option_or_404(db, option_id)
+    delete_suffix = f"__deleted_{item.id}"
+    item.is_deleted = True
+    item.updated_by = current_user.id
+    item.option_value = f"{item.option_value[:128 - len(delete_suffix)]}{delete_suffix}"
+    db.add(item)
+    db.commit()
+
+
+def sort_field_options(
+    db: Session,
+    field_id: int,
+    payload: FieldOptionSortRequest,
+    current_user: UnifiedUser,
+) -> list[dict]:
+    """Persist field option order by the submitted id sequence."""
+    _get_field_definition_or_404(db, field_id)
+    option_ids = list(dict.fromkeys(payload.option_ids))
+    if len(option_ids) != len(payload.option_ids):
+        raise AppError("CRM-FIELD-OPTION-SORT-INVALID-001", "选项排序包含重复数据", 400)
+    options = (
+        db.query(FieldOption)
+        .filter(
+            FieldOption.field_definition_id == field_id,
+            FieldOption.id.in_(option_ids),
+            FieldOption.is_deleted.is_(False),
+        )
+        .all()
+    )
+    option_map = {item.id: item for item in options}
+    if len(option_map) != len(option_ids):
+        raise AppError("CRM-FIELD-OPTION-SORT-INVALID-002", "选项排序数据不完整", 400)
+    active_count = (
+        db.query(FieldOption.id)
+        .filter(FieldOption.field_definition_id == field_id, FieldOption.is_deleted.is_(False))
+        .count()
+    )
+    if active_count != len(option_ids):
+        raise AppError("CRM-FIELD-OPTION-SORT-INVALID-003", "选项排序数据不完整", 400)
+    for index, option_id in enumerate(option_ids, start=1):
+        item = option_map[option_id]
+        item.sort = index
+        item.updated_by = current_user.id
+        db.add(item)
+    db.commit()
+    ordered_options = (
+        db.query(FieldOption)
+        .filter(FieldOption.field_definition_id == field_id, FieldOption.is_deleted.is_(False))
+        .order_by(FieldOption.sort.asc(), FieldOption.id.asc())
+        .all()
+    )
+    return [serialize_field_option(item) for item in ordered_options]
 
 
 def _apply_city_filter(query, column, city: str | None):
@@ -1672,11 +1764,14 @@ def _related_customer_leads(
     current_user: UnifiedUser,
     labels: dict[str, dict[str, str]],
 ) -> list[dict]:
-    """Return visible leads associated with a customer by phone."""
+    """Return visible leads associated with a customer by conversion id or phone."""
     phone = _normalize_phone(customer.phone)
-    if not phone:
+    conditions = [Lead.converted_customer_id == customer.id]
+    if phone:
+        conditions.append(Lead.phone == phone)
+    if not conditions:
         return []
-    query = db.query(Lead).filter(Lead.is_deleted.is_(False), Lead.phone == phone)
+    query = db.query(Lead).filter(Lead.is_deleted.is_(False), or_(*conditions))
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
     query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
     rows = query.order_by(Lead.created_at.desc(), Lead.id.desc()).limit(20).all()
@@ -1684,6 +1779,67 @@ def _related_customer_leads(
     certificate_map = _certificate_map(db, {row.certificate_id for row in rows})
     return [
         serialize_c_lead(row, labels, owner_map.get(row.owner_id, {}).get("name"), certificate_map.get(row.certificate_id))
+        for row in rows
+    ]
+
+
+def _customer_deal_orders(db: Session, customer: Customer, current_user: UnifiedUser) -> list[dict]:
+    """Return visible deal orders for one customer."""
+    query = db.query(COrder).filter(COrder.customer_id == customer.id, COrder.is_deleted.is_(False))
+    query = _apply_c_order_scope(query, current_user, db)
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(20).all()
+    contract_map = {
+        item.order_id: item
+        for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
+    }
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name")) for row in rows]
+
+
+def _customer_contracts(db: Session, customer: Customer, current_user: UnifiedUser) -> list[dict]:
+    """Return visible contracts for one customer."""
+    query = db.query(CContract).filter(CContract.customer_id == customer.id, CContract.is_deleted.is_(False))
+    query = _apply_c_contract_scope(query, current_user, db)
+    rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).limit(20).all()
+    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
+    return [
+        serialize_c_contract(row, order_map.get(row.order_id), customer, owner_map.get(row.owner_id, {}).get("name"), approval_map.get(row.id))
+        for row in rows
+    ]
+
+
+def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> list[dict]:
+    """Return visible deal orders for one lead."""
+    query = db.query(COrder).filter(COrder.lead_id == lead.id, COrder.is_deleted.is_(False))
+    query = _apply_c_order_scope(query, current_user, db)
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(20).all()
+    contract_map = {
+        item.order_id: item
+        for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
+    }
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name")) for row in rows]
+
+
+def _lead_contracts(db: Session, lead: Lead, current_user: UnifiedUser) -> list[dict]:
+    """Return visible contracts for one lead."""
+    query = db.query(CContract).filter(CContract.lead_id == lead.id, CContract.is_deleted.is_(False))
+    query = _apply_c_contract_scope(query, current_user, db)
+    rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).limit(20).all()
+    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
+    return [
+        serialize_c_contract(
+            row,
+            order_map.get(row.order_id),
+            customer_map.get(row.customer_id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            approval_map.get(row.id),
+        )
         for row in rows
     ]
 
@@ -1884,6 +2040,14 @@ def _get_field_definition_or_404(db: Session, field_id: int) -> FieldDefinition:
     return item
 
 
+def _get_field_option_or_404(db: Session, option_id: int) -> FieldOption:
+    """Return one field option or raise an error."""
+    item = db.query(FieldOption).filter(FieldOption.id == option_id, FieldOption.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-FIELD-OPTION-NOT_FOUND-001", "字段选项不存在", 404)
+    return item
+
+
 def _ensure_option_value_unique(db: Session, field_id: int, option_value: str, current_id: int | None = None) -> None:
     """Ensure one option value is unique inside a field definition."""
     query = db.query(FieldOption.id).filter(
@@ -1895,6 +2059,41 @@ def _ensure_option_value_unique(db: Session, field_id: int, option_value: str, c
         query = query.filter(FieldOption.id != current_id)
     if query.first():
         raise AppError("CRM-FIELD-OPTION-CONFLICT-001", "字段选项值已存在", 409)
+
+
+def _field_option_exists(db: Session, field_code: str, option_value: str) -> bool:
+    """Return whether an active option value exists under a field code."""
+    return (
+        db.query(FieldOption.id)
+        .join(FieldDefinition, FieldDefinition.id == FieldOption.field_definition_id)
+        .filter(
+            FieldDefinition.field_code == field_code,
+            FieldDefinition.is_deleted.is_(False),
+            FieldOption.option_value == option_value,
+            FieldOption.status == "ACTIVE",
+            FieldOption.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+
+
+def _field_option_value_by_labels(db: Session, field_code: str, labels: set[str]) -> str | None:
+    """Return the first active option value whose label is in the given labels."""
+    row = (
+        db.query(FieldOption.option_value)
+        .join(FieldDefinition, FieldDefinition.id == FieldOption.field_definition_id)
+        .filter(
+            FieldDefinition.field_code == field_code,
+            FieldDefinition.is_deleted.is_(False),
+            FieldOption.is_deleted.is_(False),
+            FieldOption.status == "ACTIVE",
+            FieldOption.option_label.in_(labels),
+        )
+        .order_by(FieldOption.sort.asc(), FieldOption.id.asc())
+        .first()
+    )
+    return row[0] if row else None
 
 
 def _option_map_for_definitions(db: Session, definition_ids: list[int]) -> dict[int, list[FieldOption]]:
@@ -1909,14 +2108,19 @@ def _option_map_for_definitions(db: Session, definition_ids: list[int]) -> dict[
     return option_map
 
 
-def _render_c_contract_content(template: CContractTemplate, payload: CConfirmDealRequest) -> str:
+def _render_c_contract_content(
+    template: CContractTemplate,
+    payload: CConfirmDealRequest,
+    product: CourseProduct,
+    certificate_name: str | None,
+) -> str:
     """Render the electronic contract content from the default template."""
     special_terms = _normalize_text(payload.special_terms)
     replacements = {
         "customerName": payload.customer_name,
         "phone": payload.phone,
-        "productName": payload.product_name,
-        "courseName": payload.course_name or payload.certificate_type or "-",
+        "productName": product.product_name,
+        "courseName": certificate_name or "-",
         "amount": f"{payload.amount:.2f}",
         "specialTerms": f"六、特殊约定：{special_terms}" if special_terms else "",
     }
@@ -1926,11 +2130,68 @@ def _render_c_contract_content(template: CContractTemplate, payload: CConfirmDea
     return content
 
 
-def _contract_requires_approval(payload: CConfirmDealRequest) -> bool:
+def _contract_requires_approval(payload: CConfirmDealRequest, product: CourseProduct) -> bool:
     """Return whether one C-end contract must enter approval."""
     has_special_terms = bool(_normalize_text(payload.special_terms))
-    price_changed = payload.standard_amount is not None and float(payload.amount) != float(payload.standard_amount)
+    price_changed = (
+        product.sale_price is not None
+        and not product.is_agreement_price
+        and float(payload.amount) != float(product.sale_price)
+    )
     return has_special_terms or price_changed
+
+
+def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
+    """Return one on-shelf product package and its certificate name."""
+    product = (
+        db.query(CourseProduct)
+        .filter(
+            CourseProduct.id == product_id,
+            CourseProduct.is_deleted.is_(False),
+            CourseProduct.status == "ON_SHELF",
+        )
+        .first()
+    )
+    if product is None:
+        raise AppError("CRM-C-DEAL-PRODUCT-001", "请选择已上架的产品套餐", 400)
+    certificate_name = (
+        db.query(Certificate.certificate_name)
+        .filter(Certificate.id == product.certificate_id)
+        .scalar()
+    )
+    return product, certificate_name
+
+
+def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50) -> list[dict]:
+    """List on-shelf product package options for C-end deal confirmation."""
+    normalized = _normalize_text(keyword)
+    query = db.query(CourseProduct).filter(
+        CourseProduct.is_deleted.is_(False),
+        CourseProduct.status == "ON_SHELF",
+    )
+    if normalized:
+        like = f"%{normalized}%"
+        query = query.filter(or_(CourseProduct.product_name.ilike(like), CourseProduct.product_code.ilike(like)))
+    rows = query.order_by(CourseProduct.created_at.desc(), CourseProduct.id.desc()).limit(limit).all()
+    certificate_names = {
+        row.id: row.name
+        for row in db.query(Certificate.id, Certificate.certificate_name.label("name"))
+        .filter(Certificate.id.in_([item.certificate_id for item in rows] or [-1]))
+        .all()
+    }
+    return [
+        {
+            "id": item.id,
+            "productCode": item.product_code,
+            "productName": item.product_name,
+            "certificateId": item.certificate_id,
+            "certificateName": certificate_names.get(item.certificate_id),
+            "salePrice": _as_float(item.sale_price),
+            "isAgreementPrice": item.is_agreement_price,
+            "status": item.status,
+        }
+        for item in rows
+    ]
 
 
 def _get_c_contract_latest_approval_summary(db: Session, contract_ids: list[int]) -> dict[int, dict]:
@@ -2019,6 +2280,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     phone = _normalize_phone(payload.phone)
     if not phone:
         raise AppError("CRM-C-DEAL-PHONE-001", "手机号不能为空", 400)
+    product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
 
     lead: Lead | None = None
     if payload.source_type == "lead":
@@ -2082,9 +2344,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         owner_id=owner_id,
         customer_name=customer.customer_name,
         phone=customer.phone,
-        product_name=payload.product_name.strip(),
-        course_name=_normalize_text(payload.course_name),
-        certificate_type=_normalize_text(payload.certificate_type),
+        product_id=product.id,
+        product_name=product.product_name,
+        course_name=product.product_name,
+        certificate_type=certificate_name,
         amount=payload.amount,
         paid_amount=0,
         payment_status="UNPAID",
@@ -2099,20 +2362,21 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.flush()
 
     template = _get_or_create_default_c_template(db, current_user)
-    requires_approval = _contract_requires_approval(payload)
+    requires_approval = _contract_requires_approval(payload, product)
     contract = CContract(
         contract_no=_generate_biz_no(db, CContract, "contract_no", "CC"),
-        contract_name=f"{payload.customer_name.strip()}-{payload.product_name.strip()}电子合同",
+        contract_name=f"{payload.customer_name.strip()}-{product.product_name}电子合同",
         order_id=order.id,
         customer_id=customer.id,
         lead_id=lead.id if lead else None,
         template_id=template.id,
         owner_id=owner_id,
+        product_id=product.id,
         amount=payload.amount,
-        standard_amount=payload.standard_amount,
+        standard_amount=product.sale_price,
         has_special_terms=bool(_normalize_text(payload.special_terms)),
         special_terms=_normalize_text(payload.special_terms),
-        content=_render_c_contract_content(template, payload),
+        content=_render_c_contract_content(template, payload, product, certificate_name),
         sign_method="E_SIGN",
         sign_status="UNSIGNED",
         status="PENDING_REVIEW" if requires_approval else "APPROVED",
@@ -2124,11 +2388,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.add(contract)
 
     if lead is not None:
+        deal_stage = _field_option_value_by_labels(db, "CLUE_STAGE", {"成交", "已成交"}) or lead.stage or "deal"
         lead.converted_customer_id = customer.id
         lead.converted_at = _now_iso()
         lead.conversion_status = "DEAL"
         lead.status = "DEAL"
-        lead.stage = "deal"
+        lead.stage = deal_stage
         lead.in_public_pool = False
         lead.owner_id = owner_id
         lead.updated_by = current_user.id

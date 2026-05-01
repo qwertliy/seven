@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, DatePicker, Input, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import {
+  Button,
+  DatePicker,
+  Input,
+  message,
+  type TableColumnsType,
+} from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { Link } from "react-router-dom";
 import {
@@ -88,7 +95,9 @@ function BiddingListPage() {
       setStats(response.stats);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载招投标列表失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载招投标列表失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -103,7 +112,8 @@ function BiddingListPage() {
       title: "项目编号",
       dataIndex: "projectCode",
       width: 120,
-      render: (_, record) => record.projectCode || `ZB${String(record.id).padStart(8, "0")}`,
+      render: (_, record) =>
+        record.projectCode || `ZB${String(record.id).padStart(8, "0")}`,
     },
     {
       title: "项目名称",
@@ -111,7 +121,10 @@ function BiddingListPage() {
       width: 260,
       fixed: "left",
       render: (_, record) => (
-        <Link className="prototype-link font-medium" to={`/crm/biddings/${record.id}`}>
+        <Link
+          className="prototype-link font-medium"
+          to={`/crm/biddings/${record.id}`}
+        >
           {record.biddingName}
         </Link>
       ),
@@ -120,7 +133,8 @@ function BiddingListPage() {
       title: "招标单位",
       dataIndex: "enterpriseName",
       width: 180,
-      render: (_, record) => record.enterpriseName || record.tenderCompany || "-",
+      render: (_, record) =>
+        record.enterpriseName || record.tenderCompany || "-",
     },
     {
       title: "项目类型",
@@ -138,14 +152,19 @@ function BiddingListPage() {
       title: "投标金额",
       dataIndex: "bidAmount",
       width: 130,
-      render: (value?: number) => <span className="font-semibold">{formatCurrency(value)}</span>,
+      render: (value?: number) => (
+        <span className="font-semibold">{formatCurrency(value)}</span>
+      ),
     },
     {
       title: "投标状态",
       dataIndex: "statusLabel",
       width: 120,
       render: (_, record) => (
-        <StageTag label={record.statusLabel || record.status} tone={getBiddingTone(record.status)} />
+        <StageTag
+          label={record.statusLabel || record.status}
+          tone={getBiddingTone(record.status)}
+        />
       ),
     },
     {
@@ -187,7 +206,13 @@ function BiddingListPage() {
           </Link>
           {record.status === "WON" ? (
             <Link
-              to={`/crm/contracts?enterpriseId=${record.enterpriseId || ""}&amount=${record.bidAmount || record.budgetAmount || ""}&name=${encodeURIComponent(record.biddingName)}&ownerId=${record.ownerId || ""}`}
+              to={`/crm/contracts?enterpriseId=${
+                record.enterpriseId || ""
+              }&amount=${
+                record.bidAmount || record.budgetAmount || ""
+              }&name=${encodeURIComponent(record.biddingName)}&ownerId=${
+                record.ownerId || ""
+              }`}
             >
               <Button size="small" color="default" variant="filled">
                 签合同
@@ -206,10 +231,11 @@ function BiddingListPage() {
 
   const ownerOptions = useMemo(
     () => users.map((item) => ({ label: item.name, value: item.id })),
-    [users],
+    [users]
   );
   const submitForm = async (payload: OpportunityBiddingFormPayload) => {
-    const targetOpportunityId = editingItem?.opportunityId || selectedOpportunityId;
+    const targetOpportunityId =
+      editingItem?.opportunityId || selectedOpportunityId;
     if (!targetOpportunityId) {
       messageApi.error("请选择关联商机后再保存");
       return;
@@ -228,7 +254,9 @@ function BiddingListPage() {
       setSelectedOpportunityId(undefined);
       setQueryKey((previous) => previous + 1);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "招投标保存失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "招投标保存失败"
+      );
     } finally {
       setSubmitting(false);
     }
@@ -260,14 +288,40 @@ function BiddingListPage() {
       />
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <MetricCard value={`${stats.total}`} label="投标项目" valueClassName="text-[18px] font-bold" />
-        <MetricCard value={`${stats.inProgressCount}`} label="进行中" valueClassName="text-[18px] font-bold text-amber-600" />
-        <MetricCard value={`${stats.wonCount}`} label="已中标" valueClassName="text-[18px] font-bold text-emerald-600" />
-        <MetricCard value={`${stats.wonRate}%`} label="中标率" valueClassName="text-[18px] font-bold text-blue-600" />
-        <MetricCard value={`${stats.lostCount}`} label="流失标" valueClassName="text-[18px] font-bold text-rose-600" />
+        <MetricCard
+          value={`${stats.total}`}
+          label="投标项目"
+          valueClassName="text-[18px] font-bold"
+        />
+        <MetricCard
+          value={`${stats.inProgressCount}`}
+          label="进行中"
+          valueClassName="text-[18px] font-bold text-amber-600"
+        />
+        <MetricCard
+          value={`${stats.wonCount}`}
+          label="已中标"
+          valueClassName="text-[18px] font-bold text-emerald-600"
+        />
+        <MetricCard
+          value={`${stats.wonRate}%`}
+          label="中标率"
+          valueClassName="text-[18px] font-bold text-blue-600"
+        />
+        <MetricCard
+          value={`${stats.lostCount}`}
+          label="流失标"
+          valueClassName="text-[18px] font-bold text-rose-600"
+        />
       </div>
 
-      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => { setPage(1); setQueryKey((previous) => previous + 1); })}>
+      <div
+        className="prototype-filter-card"
+        onKeyDown={submitOnEnter(() => {
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        })}
+      >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>
@@ -317,7 +371,9 @@ function BiddingListPage() {
               className="w-full"
               placeholder="年 / 月 / 日"
               value={bidDeadline ? dayjs(bidDeadline) : null}
-              onChange={(value: Dayjs | null) => setBidDeadline(value?.format("YYYY-MM-DD"))}
+              onChange={(value: Dayjs | null) =>
+                setBidDeadline(value?.format("YYYY-MM-DD"))
+              }
             />
           </div>
           <div>
@@ -359,18 +415,13 @@ function BiddingListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<BiddingListItem>
+        <DataTable<BiddingListItem>
           rowKey="id"
           className="prototype-ant-table crm-project-table"
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-          }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           scroll={{ x: 1600 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

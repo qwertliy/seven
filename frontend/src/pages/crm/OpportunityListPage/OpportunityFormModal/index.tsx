@@ -52,9 +52,7 @@ function OpportunityFormModal({
             biddingStatus: initialValues.biddingStatus,
             remark: initialValues.remark,
           }
-        : {
-            needBidding: false,
-          },
+        : { needBidding: false }
     );
   }, [form, initialValues, open]);
 
@@ -88,7 +86,10 @@ function OpportunityFormModal({
             rules={[{ required: true, message: "请选择企业" }]}
           >
             <Select
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择企业"
             />
           </Form.Item>
@@ -98,7 +99,10 @@ function OpportunityFormModal({
             rules={[{ required: true, message: "请选择负责人" }]}
           >
             <Select
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>

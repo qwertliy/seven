@@ -1,0 +1,180 @@
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency, require_permission
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.auth import UnifiedUser
+from app.schemas.product import (
+    CourseProductCreateRequest,
+    CourseProductSkuReplaceRequest,
+    CourseProductUpdateRequest,
+)
+from app.services.course_products import (
+    certificate_name_map,
+    copy_product,
+    create_product,
+    delivery_preview,
+    get_product_or_404,
+    get_product_stats,
+    list_products as list_products_service,
+    product_sku_map,
+    replace_product_skus,
+    serialize_product,
+    update_product,
+    update_product_status,
+)
+
+router = APIRouter()
+
+
+@router.get("/course-products")
+def list_products(
+    keyword: str | None = Query(default=None),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    product_type: str | None = Query(default=None, alias="productType"),
+    sales_channel: str | None = Query(default=None, alias="salesChannel"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+):
+    """List course products with backend pagination."""
+    rows, total = list_products_service(
+        db,
+        keyword=keyword,
+        certificate_id=certificate_id,
+        product_type=product_type,
+        sales_channel=sales_channel,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    sku_map = product_sku_map(db, [item.id for item in rows])
+    name_map = certificate_name_map(db, {item.certificate_id for item in rows})
+    return success_response(
+        {
+            "items": [serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])) for item in rows],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
+
+
+@router.get("/course-products/stats")
+def get_product_stats_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+):
+    """Return product summary statistics."""
+    return success_response(get_product_stats(db), get_request_id())
+
+
+@router.get("/course-products/{product_id}")
+def get_product_detail_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+):
+    """Fetch one product detail."""
+    item = get_product_or_404(db, product_id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+
+
+@router.post("/course-products")
+def create_product_route(
+    payload: CourseProductCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:create")),
+):
+    """Create a course product."""
+    item = create_product(db, payload, current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/course-products/{product_id}")
+def update_product_route(
+    product_id: int,
+    payload: CourseProductUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:update")),
+):
+    """Update course product base information."""
+    item = update_product(db, product_id, payload, current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+
+
+@router.put("/course-products/{product_id}/skus")
+def replace_product_skus_route(
+    product_id: int,
+    payload: CourseProductSkuReplaceRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:update")),
+):
+    """Replace course product SKU combination."""
+    item = replace_product_skus(db, product_id, payload, current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+
+
+@router.post("/course-products/{product_id}/copy")
+def copy_product_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:copy")),
+):
+    """Copy one course product into a draft."""
+    item = copy_product(db, product_id, current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id(), status_code=201)
+
+
+@router.post("/course-products/{product_id}/delivery-preview")
+def preview_product_delivery_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:preview")),
+):
+    """Preview delivery steps for current product configuration."""
+    return success_response(delivery_preview(db, product_id), get_request_id())
+
+
+@router.put("/course-products/{product_id}/on-shelf")
+def on_shelf_product_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:on-shelf")),
+):
+    """Put a course product on shelf."""
+    item = update_product_status(db, product_id, "ON_SHELF", current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+
+
+@router.put("/course-products/{product_id}/off-shelf")
+def off_shelf_product_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:off-shelf")),
+):
+    """Take a course product off shelf."""
+    item = update_product_status(db, product_id, "OFF_SHELF", current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())

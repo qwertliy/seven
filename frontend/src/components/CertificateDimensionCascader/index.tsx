@@ -1,6 +1,9 @@
 import { Cascader, type CascaderProps } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { fetchWorkDimensionTree, type WorkDimensionTreeNode } from "@/api/certificates";
+import {
+  fetchWorkDimensionTree,
+  type WorkDimensionTreeNode,
+} from "@/api/certificates";
 
 export type CertificateDimensionPath = string[];
 
@@ -26,7 +29,10 @@ function buildOptions(tree: WorkDimensionTreeNode[]) {
     }));
     const levelIds = new Set(workType.levels.map((level) => level.id));
     const directChildren = workType.directions
-      .filter((direction) => !direction.workLevelId || !levelIds.has(direction.workLevelId))
+      .filter(
+        (direction) =>
+          !direction.workLevelId || !levelIds.has(direction.workLevelId)
+      )
       .map((direction) => ({
         label: direction.name,
         value: `direction:${direction.id}`,
@@ -77,7 +83,9 @@ function CertificateDimensionCascader({
       showSearch
       value={value}
       onChange={(nextValue) => {
-        const values = Array.isArray(nextValue) ? nextValue.map((item) => String(item)) : undefined;
+        const values = Array.isArray(nextValue)
+          ? nextValue.map((item) => String(item))
+          : undefined;
         onChange?.(values?.length ? values : undefined);
       }}
     />

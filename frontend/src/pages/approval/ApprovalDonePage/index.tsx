@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Button, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, message, type TableColumnsType } from "antd";
 import { fetchApprovalDoneTasks, type ApprovalTaskItem } from "@/api/approval";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
@@ -32,12 +33,37 @@ function ApprovalDonePage() {
   }, []);
 
   const columns: TableColumnsType<ApprovalTaskItem> = [
-    { title: "审批标题", dataIndex: ["instance", "title"], width: 280, render: (_, record) => record.instance?.title || "-" },
-    { title: "业务类型", dataIndex: ["instance", "bizTypeLabel"], width: 140, render: (_, record) => record.instance?.bizTypeLabel || record.instance?.bizType || "-" },
+    {
+      title: "审批标题",
+      dataIndex: ["instance", "title"],
+      width: 280,
+      render: (_, record) => record.instance?.title || "-",
+    },
+    {
+      title: "业务类型",
+      dataIndex: ["instance", "bizTypeLabel"],
+      width: 140,
+      render: (_, record) =>
+        record.instance?.bizTypeLabel || record.instance?.bizType || "-",
+    },
     { title: "节点", dataIndex: "nodeName", width: 180 },
-    { title: "处理结果", dataIndex: "status", width: 120, render: (value: string) => <ApprovalStatusTag status={value} /> },
-    { title: "审批意见", dataIndex: "actionComment", render: (value?: string) => value || "-" },
-    { title: "处理时间", dataIndex: "actedAt", width: 220, render: (value?: string) => formatDateTime(value) },
+    {
+      title: "处理结果",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => <ApprovalStatusTag status={value} />,
+    },
+    {
+      title: "审批意见",
+      dataIndex: "actionComment",
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "处理时间",
+      dataIndex: "actedAt",
+      width: 220,
+      render: (value?: string) => formatDateTime(value),
+    },
     {
       title: "操作",
       key: "actions",
@@ -64,7 +90,7 @@ function ApprovalDonePage() {
       {contextHolder}
       <PageHeader title="我的已办" />
       <div className="prototype-table-card">
-        <Table<ApprovalTaskItem>
+        <DataTable<ApprovalTaskItem>
           rowKey="id"
           className="prototype-ant-table"
           columns={columns}

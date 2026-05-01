@@ -2,11 +2,7 @@ import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
-import type {
-  OptionItem,
-  ProjectFormPayload,
-  ProjectItem,
-} from "@/api/crm";
+import type { OptionItem, ProjectFormPayload, ProjectItem } from "@/api/crm";
 
 type ProjectFormModalProps = {
   open: boolean;
@@ -75,7 +71,7 @@ function ProjectFormModal({
             deliverables: [],
             progressPercentage: 0,
             ...initialPayload,
-          },
+          }
     );
   }, [form, initialPayload, initialValues, open]);
 
@@ -112,7 +108,10 @@ function ProjectFormModal({
             rules={[{ required: true, message: "请选择企业" }]}
           >
             <Select
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择企业"
             />
           </Form.Item>
@@ -122,7 +121,10 @@ function ProjectFormModal({
             rules={[{ required: true, message: "请选择负责人" }]}
           >
             <Select
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>
@@ -137,7 +139,10 @@ function ProjectFormModal({
             <Select
               mode="multiple"
               allowClear
-              options={opportunities.map((item) => ({ label: item.name, value: item.id }))}
+              options={opportunities.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择来源商机"
             />
           </Form.Item>
@@ -191,7 +196,10 @@ function ProjectFormModal({
             <Select
               mode="multiple"
               allowClear
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择团队成员"
             />
           </Form.Item>

@@ -1,12 +1,12 @@
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import { Link } from "react-router-dom";
 import {
   Button,
   DatePicker,
   Drawer,
   Input,
-  Table,
   Tooltip,
   message,
   type TableColumnsType,
@@ -61,7 +61,8 @@ function followResultVariant(value?: string) {
 
 function followIconClass(value?: string) {
   if (value === "wechat") return "bi bi-wechat text-success";
-  if (value === "visit" || value === "legacy_visit") return "bi bi-people text-warning";
+  if (value === "visit" || value === "legacy_visit")
+    return "bi bi-people text-warning";
   if (value === "online") return "bi bi-chat-dots text-info";
   return "bi bi-telephone text-primary";
 }
@@ -88,7 +89,9 @@ function FollowRecordListPage() {
   const [resultStatus, setResultStatus] = useState<string>();
   const [followDate, setFollowDate] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
-  const [detailRecord, setDetailRecord] = useState<FollowRecordItem | null>(null);
+  const [detailRecord, setDetailRecord] = useState<FollowRecordItem | null>(
+    null
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -104,7 +107,9 @@ function FollowRecordListPage() {
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载基础选项失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载基础选项失败"
+      );
     }
   };
 
@@ -125,7 +130,9 @@ function FollowRecordListPage() {
       setStats(response.stats);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载跟进记录失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载跟进记录失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -152,13 +159,21 @@ function FollowRecordListPage() {
         title: "客户姓名",
         dataIndex: "bizName",
         width: 150,
-        render: (value: string | undefined, record) => (
+        render: (value: string | undefined, record) =>
           record.bizId ? (
-            <Link className="prototype-link" to={record.bizType === "lead" ? `/crm/leads/${record.bizId}` : `/crm/customers/${record.bizId}`}>
+            <Link
+              className="prototype-link"
+              to={
+                record.bizType === "lead"
+                  ? `/crm/leads/${record.bizId}`
+                  : `/crm/customers/${record.bizId}`
+              }
+            >
               {textOrDash(value)}
             </Link>
-          ) : textOrDash(value)
-        ),
+          ) : (
+            textOrDash(value)
+          ),
       },
       { title: "联系电话", dataIndex: "phone", width: 140, render: textOrDash },
       {
@@ -181,7 +196,9 @@ function FollowRecordListPage() {
         width: 320,
         render: (value?: string) => (
           <Tooltip title={value}>
-            <span className="block max-w-[300px] truncate">{textOrDash(value)}</span>
+            <span className="block max-w-[300px] truncate">
+              {textOrDash(value)}
+            </span>
           </Tooltip>
         ),
       },
@@ -192,13 +209,31 @@ function FollowRecordListPage() {
         render: (value?: string) => (
           <StatusTag
             variant={followResultVariant(value)}
-            label={recordTypeOptions.find((item) => item.value === value)?.label || String(textOrDash(value))}
+            label={
+              recordTypeOptions.find((item) => item.value === value)?.label ||
+              String(textOrDash(value))
+            }
           />
         ),
       },
-      { title: "下次跟进", dataIndex: "nextFollowTime", width: 180, render: dateTimeOrDash },
-      { title: "跟进人", dataIndex: "creatorName", width: 120, render: textOrDash },
-      { title: "跟进时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
+      {
+        title: "下次跟进",
+        dataIndex: "nextFollowTime",
+        width: 180,
+        render: dateTimeOrDash,
+      },
+      {
+        title: "跟进人",
+        dataIndex: "creatorName",
+        width: 120,
+        render: textOrDash,
+      },
+      {
+        title: "跟进时间",
+        dataIndex: "createdAt",
+        width: 180,
+        render: dateTimeOrDash,
+      },
       {
         title: "操作",
         key: "actions",
@@ -206,12 +241,14 @@ function FollowRecordListPage() {
         width: 96,
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button size="small" onClick={() => setDetailRecord(record)}>详情</Button>
+            <Button size="small" onClick={() => setDetailRecord(record)}>
+              详情
+            </Button>
           </div>
         ),
       },
     ],
-    [],
+    []
   );
 
   const search = () => {
@@ -239,51 +276,102 @@ function FollowRecordListPage() {
       />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.monthCount}`} label="本月跟进次数" />
-        <MetricCard value={`${stats.todayCount}`} label="今日跟进" accent="text-blue-600" />
-        <MetricCard value={`平均${stats.avgCustomerFollowCount}次`} label="客户跟进频次" accent="text-emerald-600" />
-        <MetricCard value={`${stats.phoneRate}%`} label="电话跟进占比" accent="text-amber-600" />
+        <MetricCard
+          value={`${stats.todayCount}`}
+          label="今日跟进"
+          accent="text-blue-600"
+        />
+        <MetricCard
+          value={`平均${stats.avgCustomerFollowCount}次`}
+          label="客户跟进频次"
+          accent="text-emerald-600"
+        />
+        <MetricCard
+          value={`${stats.phoneRate}%`}
+          label="电话跟进占比"
+          accent="text-amber-600"
+        />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>
-            <Input allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="客户姓名 / 电话 / 内容" />
+            <Input
+              allowClear
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="客户姓名 / 电话 / 内容"
+            />
           </div>
           <div>
             <label className="prototype-filter-label">跟进方式</label>
-            <Select allowClear value={followWay} onChange={setFollowWay} options={followWayOptions()} placeholder="全部方式" />
+            <Select
+              allowClear
+              value={followWay}
+              onChange={setFollowWay}
+              options={followWayOptions()}
+              placeholder="全部方式"
+            />
           </div>
           <div>
             <label className="prototype-filter-label">跟进结果</label>
-            <Select allowClear searchMode="off" value={resultStatus} onChange={setResultStatus} options={recordTypeOptions} placeholder="全部结果" />
+            <Select
+              allowClear
+              searchMode="off"
+              value={resultStatus}
+              onChange={setResultStatus}
+              options={recordTypeOptions}
+              placeholder="全部结果"
+            />
           </div>
           <div>
             <label className="prototype-filter-label">跟进时间</label>
             <DatePicker
               className="w-full"
               value={followDate ? dayjs(followDate) : null}
-              onChange={(value: Dayjs | null) => setFollowDate(value?.format("YYYY-MM-DD"))}
+              onChange={(value: Dayjs | null) =>
+                setFollowDate(value?.format("YYYY-MM-DD"))
+              }
               placeholder="请选择日期"
             />
           </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">跟进人</label>
-              <Select allowClear value={ownerId} onChange={setOwnerId} options={userOptions(users)} placeholder="全部人员" />
+              <Select
+                allowClear
+                value={ownerId}
+                onChange={setOwnerId}
+                options={userOptions(users)}
+                placeholder="全部人员"
+              />
             </div>
           ) : null}
           <div>
             <label className="prototype-filter-label">对象类型</label>
-            <Select allowClear searchMode="off" value={bizType} onChange={setBizType} options={bizTypeOptions} placeholder="全部类型" />
+            <Select
+              allowClear
+              searchMode="off"
+              value={bizType}
+              onChange={setBizType}
+              options={bizTypeOptions}
+              placeholder="全部类型"
+            />
           </div>
         </div>
         <div className="mt-4 flex gap-3">
-          <Button type="primary" icon={<i className="bi bi-search" />} onClick={search}>查询</Button>
+          <Button
+            type="primary"
+            icon={<i className="bi bi-search" />}
+            onClick={search}
+          >
+            查询
+          </Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
-        <Table<FollowRecordItem>
+        <DataTable<FollowRecordItem>
           rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
           columns={columns}
@@ -307,7 +395,9 @@ function FollowRecordListPage() {
           <div className="space-y-4 text-sm">
             <div>
               <div className="text-xs text-slate-500">客户姓名</div>
-              <div className="mt-1 font-medium">{textOrDash(detailRecord.bizName)}</div>
+              <div className="mt-1 font-medium">
+                {textOrDash(detailRecord.bizName)}
+              </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">联系电话</div>
@@ -315,28 +405,50 @@ function FollowRecordListPage() {
             </div>
             <div>
               <div className="text-xs text-slate-500">跟进方式</div>
-              <div className="mt-1">{enumLabel({}, "FOLLOW_WAY", detailRecord.followWay || detailRecord.recordType)}</div>
+              <div className="mt-1">
+                {enumLabel(
+                  {},
+                  "FOLLOW_WAY",
+                  detailRecord.followWay || detailRecord.recordType
+                )}
+              </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">客户状态</div>
-              <div className="mt-1">{enumLabel(fieldOptions, detailRecord.bizType === "lead" ? "FOLLOW_STATUS" : "CUSTOMER_STATUS", detailRecord.customerStatus)}</div>
+              <div className="mt-1">
+                {enumLabel(
+                  fieldOptions,
+                  detailRecord.bizType === "lead"
+                    ? "FOLLOW_STATUS"
+                    : "CUSTOMER_STATUS",
+                  detailRecord.customerStatus
+                )}
+              </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">跟进内容</div>
-              <div className="mt-1 whitespace-pre-wrap leading-6">{textOrDash(detailRecord.content)}</div>
+              <div className="mt-1 whitespace-pre-wrap leading-6">
+                {textOrDash(detailRecord.content)}
+              </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">下一步动作</div>
-              <div className="mt-1 whitespace-pre-wrap leading-6">{textOrDash(detailRecord.nextAction)}</div>
+              <div className="mt-1 whitespace-pre-wrap leading-6">
+                {textOrDash(detailRecord.nextAction)}
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <div className="text-xs text-slate-500">下次跟进</div>
-                <div className="mt-1">{dateTimeOrDash(detailRecord.nextFollowTime)}</div>
+                <div className="mt-1">
+                  {dateTimeOrDash(detailRecord.nextFollowTime)}
+                </div>
               </div>
               <div>
                 <div className="text-xs text-slate-500">跟进时间</div>
-                <div className="mt-1">{dateTimeOrDash(detailRecord.createdAt)}</div>
+                <div className="mt-1">
+                  {dateTimeOrDash(detailRecord.createdAt)}
+                </div>
               </div>
             </div>
             <div>

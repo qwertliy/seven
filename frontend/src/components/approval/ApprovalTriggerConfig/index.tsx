@@ -1,5 +1,8 @@
 import { Form, Input, InputNumber, Modal, Switch } from "antd";
-import type { ApprovalTriggerItem, ApprovalTriggerPayload } from "@/api/approval";
+import type {
+  ApprovalTriggerItem,
+  ApprovalTriggerPayload,
+} from "@/api/approval";
 import Select from "@/components/Select";
 
 type ApprovalTriggerConfigProps = {

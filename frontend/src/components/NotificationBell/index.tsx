@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { Badge, Button, Empty, List, Popover, Spin, Typography, message } from "antd";
+import {
+  Badge,
+  Button,
+  Empty,
+  List,
+  Popover,
+  Spin,
+  Typography,
+  message,
+} from "antd";
 import { useNavigate } from "react-router-dom";
 import {
   fetchNotifications,
@@ -91,7 +100,12 @@ function NotificationBell() {
     <div className="notification-bell-panel">
       <div className="notification-bell-header">
         <Typography.Text strong>通知中心</Typography.Text>
-        <Button type="link" size="small" onClick={readAll} disabled={!unreadCount}>
+        <Button
+          type="link"
+          size="small"
+          onClick={readAll}
+          disabled={!unreadCount}
+        >
           全部已读
         </Button>
       </div>
@@ -100,19 +114,37 @@ function NotificationBell() {
           <List
             dataSource={items}
             renderItem={(item) => (
-              <List.Item className="notification-bell-item" onClick={() => void readOne(item)}>
-                  <div className="notification-bell-item-main">
+              <List.Item
+                className="notification-bell-item"
+                onClick={() => void readOne(item)}
+              >
+                <div className="notification-bell-item-main">
                   <div className="notification-bell-title-row">
                     <div className="notification-bell-title">
-                      {item.status === "UNREAD" ? <span className="notification-bell-dot" /> : null}
-                      <Typography.Text strong={item.status === "UNREAD"} ellipsis>{item.title}</Typography.Text>
+                      {item.status === "UNREAD" ? (
+                        <span className="notification-bell-dot" />
+                      ) : null}
+                      <Typography.Text
+                        strong={item.status === "UNREAD"}
+                        ellipsis
+                      >
+                        {item.title}
+                      </Typography.Text>
                     </div>
-                    <span className="notification-bell-type">{messageTypeLabelMap[item.messageType] || item.messageType}</span>
+                    <span className="notification-bell-type">
+                      {messageTypeLabelMap[item.messageType] ||
+                        item.messageType}
+                    </span>
                   </div>
-                  <Typography.Paragraph className="notification-bell-content" ellipsis={{ rows: 2 }}>
+                  <Typography.Paragraph
+                    className="notification-bell-content"
+                    ellipsis={{ rows: 2 }}
+                  >
                     {item.content}
                   </Typography.Paragraph>
-                  <div className="notification-bell-time">{formatDateTime(item.createdAt)}</div>
+                  <div className="notification-bell-time">
+                    {formatDateTime(item.createdAt)}
+                  </div>
                 </div>
               </List.Item>
             )}
@@ -122,7 +154,13 @@ function NotificationBell() {
         )}
       </Spin>
       <div className="notification-bell-footer">
-        <Button type="link" size="small" block className="notification-bell-all-link" onClick={openAllMessages}>
+        <Button
+          type="link"
+          size="small"
+          block
+          className="notification-bell-all-link"
+          onClick={openAllMessages}
+        >
           查看全部消息
         </Button>
       </div>
@@ -143,7 +181,11 @@ function NotificationBell() {
         content={content}
         overlayClassName="notification-bell-popover"
       >
-        <Button type="text" className="notification-bell-button" aria-label="通知中心">
+        <Button
+          type="text"
+          className="notification-bell-button"
+          aria-label="通知中心"
+        >
           <Badge count={unreadCount} size="small">
             <i className="bi bi-bell" />
           </Badge>

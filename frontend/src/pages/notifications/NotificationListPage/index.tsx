@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Table, Tag, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Tag, message, type TableColumnsType } from "antd";
 import { useNavigate } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
@@ -29,13 +30,10 @@ const statusOptions = [
 ];
 
 const messageTypeLabelMap: Record<string, string> = Object.fromEntries(
-  messageTypeOptions.map((item) => [item.value, item.label]),
+  messageTypeOptions.map((item) => [item.value, item.label])
 );
 
-const statusLabelMap: Record<string, string> = {
-  UNREAD: "未读",
-  READ: "已读",
-};
+const statusLabelMap: Record<string, string> = { UNREAD: "未读", READ: "已读" };
 
 /**
  * Render the full site notification list page.
@@ -110,7 +108,11 @@ function NotificationListPage() {
   const markAllRead = async () => {
     try {
       const result = await markAllNotificationsRead();
-      messageApi.success(result.updated > 0 ? `已标记 ${result.updated} 条消息` : "当前没有未读消息");
+      messageApi.success(
+        result.updated > 0
+          ? `已标记 ${result.updated} 条消息`
+          : "当前没有未读消息"
+      );
       await loadData();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "操作失败");
@@ -130,12 +132,22 @@ function NotificationListPage() {
             onClick={() => void openNotification(record)}
           >
             <div className="flex min-w-0 items-center gap-2">
-              {record.status === "UNREAD" ? <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" /> : null}
-              <span className={record.status === "UNREAD" ? "truncate font-medium text-slate-900 hover:text-blue-600" : "truncate text-slate-700 hover:text-blue-600"}>
+              {record.status === "UNREAD" ? (
+                <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+              ) : null}
+              <span
+                className={
+                  record.status === "UNREAD"
+                    ? "truncate font-medium text-slate-900 hover:text-blue-600"
+                    : "truncate text-slate-700 hover:text-blue-600"
+                }
+              >
                 {value || "-"}
               </span>
             </div>
-            <div className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{record.content}</div>
+            <div className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">
+              {record.content}
+            </div>
           </button>
         ),
       },
@@ -143,14 +155,18 @@ function NotificationListPage() {
         title: "类型",
         dataIndex: "messageType",
         width: 120,
-        render: (value: string) => <Tag color="blue">{messageTypeLabelMap[value] || value || "-"}</Tag>,
+        render: (value: string) => (
+          <Tag color="blue">{messageTypeLabelMap[value] || value || "-"}</Tag>
+        ),
       },
       {
         title: "状态",
         dataIndex: "status",
         width: 110,
         render: (value: string) => (
-          <Tag color={value === "UNREAD" ? "red" : "default"}>{statusLabelMap[value] || value || "-"}</Tag>
+          <Tag color={value === "UNREAD" ? "red" : "default"}>
+            {statusLabelMap[value] || value || "-"}
+          </Tag>
         ),
       },
       {
@@ -166,14 +182,19 @@ function NotificationListPage() {
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button size="small" type="link" className="px-0" onClick={() => void openNotification(record)}>
+            <Button
+              size="small"
+              type="link"
+              className="px-0"
+              onClick={() => void openNotification(record)}
+            >
               查看
             </Button>
           </div>
         ),
       },
     ],
-    [],
+    []
   );
 
   return (
@@ -181,30 +202,46 @@ function NotificationListPage() {
       {contextHolder}
       <PageHeader
         title="通知中心"
-        actions={(
-          <Button onClick={() => void markAllRead()}>
-            全部已读
-          </Button>
-        )}
+        actions={<Button onClick={() => void markAllRead()}>全部已读</Button>}
       />
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
             <label className="prototype-filter-label">阅读状态</label>
-            <Select allowClear searchMode="off" value={status} onChange={setStatus} options={statusOptions} placeholder="全部状态" />
+            <Select
+              allowClear
+              searchMode="off"
+              value={status}
+              onChange={setStatus}
+              options={statusOptions}
+              placeholder="全部状态"
+            />
           </div>
           <div>
             <label className="prototype-filter-label">消息类型</label>
-            <Select allowClear searchMode="off" value={messageType} onChange={setMessageType} options={messageTypeOptions} placeholder="全部类型" />
+            <Select
+              allowClear
+              searchMode="off"
+              value={messageType}
+              onChange={setMessageType}
+              options={messageTypeOptions}
+              placeholder="全部类型"
+            />
           </div>
         </div>
         <div className="mt-4 flex gap-3">
-          <Button type="primary" icon={<i className="bi bi-search" />} onClick={search}>查询</Button>
+          <Button
+            type="primary"
+            icon={<i className="bi bi-search" />}
+            onClick={search}
+          >
+            查询
+          </Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
-        <Table<NotificationItem>
+        <DataTable<NotificationItem>
           rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
           columns={columns}

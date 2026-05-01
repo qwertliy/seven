@@ -1,12 +1,12 @@
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import { Link } from "react-router-dom";
 import {
   Button,
   DatePicker,
   Form,
   Modal,
-  Table,
   Tooltip,
   message,
   type TableColumnsType,
@@ -85,11 +85,15 @@ function reminderTimeHint(record: FollowReminderItem) {
   const target = dayjs(record.nextFollowTime);
   if (!target.isValid()) return "-";
   if (record.reminderType === "overdue") {
-    const days = Math.max(0, dayjs().startOf("day").diff(target.startOf("day"), "day"));
+    const days = Math.max(
+      0,
+      dayjs().startOf("day").diff(target.startOf("day"), "day")
+    );
     return `已超时${days || 1}天`;
   }
   if (record.reminderType === "today") return `今日 ${target.format("HH:mm")}`;
-  if (record.reminderType === "tomorrow") return `明日 ${target.format("HH:mm")}`;
+  if (record.reminderType === "tomorrow")
+    return `明日 ${target.format("HH:mm")}`;
   return target.format("MM-DD HH:mm");
 }
 
@@ -117,8 +121,11 @@ function FollowReminderPage() {
   const [bizType, setBizType] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [reminderDate, setReminderDate] = useState<string>();
-  const [followTarget, setFollowTarget] = useState<FollowReminderItem | null>(null);
-  const [rescheduleTarget, setRescheduleTarget] = useState<FollowReminderItem | null>(null);
+  const [followTarget, setFollowTarget] = useState<FollowReminderItem | null>(
+    null
+  );
+  const [rescheduleTarget, setRescheduleTarget] =
+    useState<FollowReminderItem | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -134,7 +141,9 @@ function FollowReminderPage() {
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载基础选项失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载基础选项失败"
+      );
     }
   };
 
@@ -153,7 +162,9 @@ function FollowReminderPage() {
       setStats(response.stats);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载跟进提醒失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载跟进提醒失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -176,10 +187,24 @@ function FollowReminderPage() {
         width: 190,
         render: (value: string | undefined, record) => (
           <div>
-            <div className={record.reminderType === "overdue" ? "font-medium text-rose-600" : record.reminderType === "today" ? "font-medium text-amber-600" : "font-medium"}>
+            <div
+              className={
+                record.reminderType === "overdue"
+                  ? "font-medium text-rose-600"
+                  : record.reminderType === "today"
+                  ? "font-medium text-amber-600"
+                  : "font-medium"
+              }
+            >
               {dateTimeOrDash(value)}
             </div>
-            <div className={record.reminderType === "overdue" ? "mt-1 text-[11px] text-rose-600" : "mt-1 text-[11px] text-slate-500"}>
+            <div
+              className={
+                record.reminderType === "overdue"
+                  ? "mt-1 text-[11px] text-rose-600"
+                  : "mt-1 text-[11px] text-slate-500"
+              }
+            >
               {reminderTimeHint(record)}
             </div>
           </div>
@@ -190,7 +215,14 @@ function FollowReminderPage() {
         dataIndex: "bizName",
         width: 150,
         render: (value: string | undefined, record) => (
-          <Link className="prototype-link" to={record.bizType === "lead" ? `/crm/leads/${record.bizId}` : `/crm/customers/${record.bizId}`}>
+          <Link
+            className="prototype-link"
+            to={
+              record.bizType === "lead"
+                ? `/crm/leads/${record.bizId}`
+                : `/crm/customers/${record.bizId}`
+            }
+          >
             {textOrDash(value)}
           </Link>
         ),
@@ -201,7 +233,10 @@ function FollowReminderPage() {
         dataIndex: "bizType",
         width: 140,
         render: (value: string) => (
-          <StatusTag variant="warning" label={value === "lead" ? "线索跟进" : "客户跟进"} />
+          <StatusTag
+            variant="warning"
+            label={value === "lead" ? "线索跟进" : "客户跟进"}
+          />
         ),
       },
       {
@@ -223,18 +258,34 @@ function FollowReminderPage() {
         width: 130,
         render: (value: string | undefined, record) => (
           <StatusTag
-            variant={record.bizType === "lead" && value === "in_progress" ? "success" : "info"}
-            label={enumLabel(fieldOptions, record.bizType === "lead" ? "FOLLOW_STATUS" : "CUSTOMER_STATUS", value)}
+            variant={
+              record.bizType === "lead" && value === "in_progress"
+                ? "success"
+                : "info"
+            }
+            label={enumLabel(
+              fieldOptions,
+              record.bizType === "lead" ? "FOLLOW_STATUS" : "CUSTOMER_STATUS",
+              value
+            )}
           />
         ),
       },
-      { title: "归属销售", dataIndex: "ownerName", width: 120, render: textOrDash },
+      {
+        title: "归属销售",
+        dataIndex: "ownerName",
+        width: 120,
+        render: textOrDash,
+      },
       {
         title: "状态",
         dataIndex: "reminderType",
         width: 120,
         render: (value: string) => (
-          <StatusTag variant={reminderVariant(value)} label={reminderTypeLabelMap[value] || value || "-"} />
+          <StatusTag
+            variant={reminderVariant(value)}
+            label={reminderTypeLabelMap[value] || value || "-"}
+          />
         ),
       },
       {
@@ -244,15 +295,24 @@ function FollowReminderPage() {
         width: 230,
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button size="small" type="primary" onClick={() => setFollowTarget(record)}>
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => setFollowTarget(record)}
+            >
               {record.reminderType === "overdue" ? "立即跟进" : "跟进"}
             </Button>
-            <Button size="small" onClick={() => {
-              setRescheduleTarget(record);
-              rescheduleForm.setFieldsValue({
-                nextFollowTime: record.nextFollowTime ? dayjs(record.nextFollowTime) : undefined,
-              });
-            }}>
+            <Button
+              size="small"
+              onClick={() => {
+                setRescheduleTarget(record);
+                rescheduleForm.setFieldsValue({
+                  nextFollowTime: record.nextFollowTime
+                    ? dayjs(record.nextFollowTime)
+                    : undefined,
+                });
+              }}
+            >
               改期
             </Button>
             <Button size="small" onClick={() => void markDone(record)}>
@@ -265,7 +325,7 @@ function FollowReminderPage() {
         ),
       },
     ],
-    [fieldOptions, rescheduleForm],
+    [fieldOptions, rescheduleForm]
   );
 
   const search = () => {
@@ -282,7 +342,9 @@ function FollowReminderPage() {
     setQueryKey((previous) => previous + 1);
   };
 
-  const submitFollow = async (payload: Parameters<typeof createCLeadFollowRecord>[1]) => {
+  const submitFollow = async (
+    payload: Parameters<typeof createCLeadFollowRecord>[1]
+  ) => {
     if (!followTarget) return;
     setSubmitting(true);
     try {
@@ -308,8 +370,14 @@ function FollowReminderPage() {
     setSubmitting(true);
     try {
       await updateReminderTask(rescheduleTarget.id, {
-        title: rescheduleTarget.title || (rescheduleTarget.bizType === "lead" ? "线索跟进提醒" : "客户跟进提醒"),
-        content: rescheduleTarget.reminderContent || `请按计划跟进${rescheduleTarget.bizName || "客户"}`,
+        title:
+          rescheduleTarget.title ||
+          (rescheduleTarget.bizType === "lead"
+            ? "线索跟进提醒"
+            : "客户跟进提醒"),
+        content:
+          rescheduleTarget.reminderContent ||
+          `请按计划跟进${rescheduleTarget.bizName || "客户"}`,
         reminderTime: values.nextFollowTime!.format("YYYY-MM-DD HH:mm:ss"),
         receiverId: rescheduleTarget.ownerId,
         scheduleTypes: ["BEFORE_1_HOUR", "ON_TIME"],
@@ -352,25 +420,60 @@ function FollowReminderPage() {
         actions={<Button icon={<i className="bi bi-bell" />}>提醒设置</Button>}
       />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard value={`${stats.overdue}`} label="已超时提醒" accent="text-rose-600" className="border-l-[3px] border-rose-500" />
-        <MetricCard value={`${stats.today}`} label="今日待跟进" accent="text-amber-600" className="border-l-[3px] border-amber-500" />
-        <MetricCard value={`${stats.tomorrow}`} label="明日待跟进" accent="text-emerald-600" className="border-l-[3px] border-emerald-500" />
+        <MetricCard
+          value={`${stats.overdue}`}
+          label="已超时提醒"
+          accent="text-rose-600"
+          className="border-l-[3px] border-rose-500"
+        />
+        <MetricCard
+          value={`${stats.today}`}
+          label="今日待跟进"
+          accent="text-amber-600"
+          className="border-l-[3px] border-amber-500"
+        />
+        <MetricCard
+          value={`${stats.tomorrow}`}
+          label="明日待跟进"
+          accent="text-emerald-600"
+          className="border-l-[3px] border-emerald-500"
+        />
         <MetricCard value={`${stats.week}`} label="本周待跟进" />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
             <label className="prototype-filter-label">提醒状态</label>
-            <Select allowClear searchMode="off" value={reminderType} onChange={setReminderType} options={reminderTypeOptions} placeholder="全部状态" />
+            <Select
+              allowClear
+              searchMode="off"
+              value={reminderType}
+              onChange={setReminderType}
+              options={reminderTypeOptions}
+              placeholder="全部状态"
+            />
           </div>
           <div>
             <label className="prototype-filter-label">提醒类型</label>
-            <Select allowClear searchMode="off" value={bizType} onChange={setBizType} options={bizTypeOptions} placeholder="全部类型" />
+            <Select
+              allowClear
+              searchMode="off"
+              value={bizType}
+              onChange={setBizType}
+              options={bizTypeOptions}
+              placeholder="全部类型"
+            />
           </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">归属销售</label>
-              <Select allowClear value={ownerId} onChange={setOwnerId} options={userOptions(users)} placeholder="全部销售" />
+              <Select
+                allowClear
+                value={ownerId}
+                onChange={setOwnerId}
+                options={userOptions(users)}
+                placeholder="全部销售"
+              />
             </div>
           ) : null}
           <div>
@@ -378,18 +481,26 @@ function FollowReminderPage() {
             <DatePicker
               className="w-full"
               value={reminderDate ? dayjs(reminderDate) : null}
-              onChange={(value: Dayjs | null) => setReminderDate(value?.format("YYYY-MM-DD"))}
+              onChange={(value: Dayjs | null) =>
+                setReminderDate(value?.format("YYYY-MM-DD"))
+              }
               placeholder="请选择日期"
             />
           </div>
         </div>
         <div className="mt-4 flex gap-3">
-          <Button type="primary" icon={<i className="bi bi-search" />} onClick={search}>查询</Button>
+          <Button
+            type="primary"
+            icon={<i className="bi bi-search" />}
+            onClick={search}
+          >
+            查询
+          </Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
-        <Table<FollowReminderItem>
+        <DataTable<FollowReminderItem>
           rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
           columns={columns}
@@ -418,9 +529,22 @@ function FollowReminderPage() {
         onCancel={() => setRescheduleTarget(null)}
         onOk={submitReschedule}
       >
-        <Form form={rescheduleForm} layout="vertical" onKeyDown={submitOnEnter(submitReschedule)}>
-          <Form.Item label="下次跟进时间" name="nextFollowTime" rules={[{ required: true, message: "请选择下次跟进时间" }]}>
-            <DatePicker className="w-full" showTime format="YYYY-MM-DD HH:mm" placeholder="请选择下次跟进时间" />
+        <Form
+          form={rescheduleForm}
+          layout="vertical"
+          onKeyDown={submitOnEnter(submitReschedule)}
+        >
+          <Form.Item
+            label="下次跟进时间"
+            name="nextFollowTime"
+            rules={[{ required: true, message: "请选择下次跟进时间" }]}
+          >
+            <DatePicker
+              className="w-full"
+              showTime
+              format="YYYY-MM-DD HH:mm"
+              placeholder="请选择下次跟进时间"
+            />
           </Form.Item>
         </Form>
       </Modal>

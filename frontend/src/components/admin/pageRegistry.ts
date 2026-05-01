@@ -102,4 +102,10 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/certificate-basic-config": {
     title: "证书基础配置",
   },
+  "/education/product-skus": {
+    title: "SKU服务项",
+  },
+  "/education/course-products": {
+    title: "产品套餐",
+  },
 };

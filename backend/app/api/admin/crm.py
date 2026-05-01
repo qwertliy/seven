@@ -21,6 +21,7 @@ from app.schemas.crm import (
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
+    CLeadStageUpdateRequest,
     CLeadUpdateRequest,
     CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
@@ -31,6 +32,7 @@ from app.schemas.crm import (
     FieldDefinitionCreateRequest,
     FieldDefinitionUpdateRequest,
     FieldOptionCreateRequest,
+    FieldOptionSortRequest,
     FieldOptionUpdateRequest,
     FollowRecordCreateRequest,
     OpportunityBiddingCreateRequest,
@@ -54,6 +56,7 @@ from app.services.crm_c import (
     create_customer_follow_record,
     create_field_definition,
     create_field_option,
+    delete_field_option,
     create_lead_follow_record,
     get_c_customer_detail,
     get_c_contract_detail,
@@ -64,6 +67,7 @@ from app.services.crm_c import (
     list_c_contracts,
     list_c_follow_records,
     list_c_follow_reminders,
+    list_c_deal_product_options,
     list_c_leads,
     list_c_crm_meta_options,
     list_c_orders,
@@ -74,9 +78,11 @@ from app.services.crm_c import (
     release_c_lead,
     confirm_c_deal,
     sign_c_contract,
+    sort_field_options,
     update_c_customer,
     update_default_c_contract_template,
     update_c_lead,
+    update_lead_stage,
     update_lead_reminder,
     update_crm_lead_rule,
     update_field_definition,
@@ -250,7 +256,7 @@ def list_c_lead_assignments_route(
 def get_c_lead_detail_route(
     lead_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:list")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Fetch one C-end lead detail payload."""
     return success_response(get_c_lead_detail(db, lead_id, current_user), get_request_id())
@@ -276,6 +282,17 @@ def update_c_lead_reminder_route(
 ):
     """Update only the next follow reminder time for one C-end lead."""
     return success_response(serialize_c_lead(update_lead_reminder(db, lead_id, payload, current_user)), get_request_id())
+
+
+@router.put("/crm/c-leads/{lead_id}/stage")
+def update_c_lead_stage_route(
+    lead_id: int,
+    payload: CLeadStageUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:update")),
+):
+    """Update only one C-end lead stage."""
+    return success_response(serialize_c_lead(update_lead_stage(db, lead_id, payload, current_user)), get_request_id())
 
 
 @router.post("/crm/c-leads/{lead_id}/assign")
@@ -451,6 +468,17 @@ def confirm_c_deal_route(
 ):
     """Confirm one C-end deal and generate order plus electronic contract."""
     return success_response(confirm_c_deal(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/product-options")
+def list_c_deal_product_options_route(
+    keyword: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
+):
+    """List on-shelf product packages available for C-end deal confirmation."""
+    return success_response(list_c_deal_product_options(db, keyword=keyword, limit=limit), get_request_id())
 
 
 @router.get("/crm/c-deals")
@@ -631,6 +659,17 @@ def create_field_option_route(
     return success_response(create_field_option(db, field_id, payload, current_user), get_request_id(), status_code=201)
 
 
+@router.put("/settings/fields/{field_id}/options/sort")
+def sort_field_options_route(
+    field_id: int,
+    payload: FieldOptionSortRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field-option:sort")),
+):
+    """Sort configurable field options."""
+    return success_response(sort_field_options(db, field_id, payload, current_user), get_request_id())
+
+
 @router.put("/settings/fields/{field_id}/options/{option_id}")
 def update_field_option_route(
     field_id: int,
@@ -642,6 +681,19 @@ def update_field_option_route(
     """Update one configurable field option."""
     _ = field_id
     return success_response(update_field_option(db, option_id, payload, current_user), get_request_id())
+
+
+@router.delete("/settings/fields/{field_id}/options/{option_id}")
+def delete_field_option_route(
+    field_id: int,
+    option_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:field-option:delete")),
+):
+    """Delete one configurable field option."""
+    _ = field_id
+    delete_field_option(db, option_id, current_user)
+    return success_response({"deleted": True}, get_request_id())
 
 
 @router.get("/crm/meta-options")

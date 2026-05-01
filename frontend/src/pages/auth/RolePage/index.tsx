@@ -1,11 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  Input,
-  Space,
-  Table,
-  type TableColumnsType,
-} from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Input, Space, type TableColumnsType } from "antd";
 import { fetchRoles, type RoleListItem } from "@/api/auth";
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
@@ -41,7 +36,7 @@ function RolePage() {
         setRoles(roleData);
       } catch (error) {
         setErrorMessage(
-          error instanceof Error ? error.message : "角色数据加载失败",
+          error instanceof Error ? error.message : "角色数据加载失败"
         );
       } finally {
         setIsLoading(false);
@@ -60,11 +55,7 @@ function RolePage() {
   }, [codeKeyword, nameKeyword, roles, statusFilter]);
 
   const columns: TableColumnsType<RoleListItem> = [
-    {
-      title: "角色名称",
-      dataIndex: "name",
-      width: 180,
-    },
+    { title: "角色名称", dataIndex: "name", width: 180 },
     {
       title: "角色编码",
       dataIndex: "code",
@@ -140,10 +131,7 @@ function RolePage() {
         title="角色管理"
         actions={
           <PermissionControl permission="auth:role:create">
-            <Button
-              type="primary"
-              icon={<i className="bi bi-plus-lg" />}
-            >
+            <Button type="primary" icon={<i className="bi bi-plus-lg" />}>
               新增角色
             </Button>
           </PermissionControl>
@@ -210,7 +198,7 @@ function RolePage() {
       ) : null}
 
       <div className="prototype-table-card">
-        <Table<RoleListItem>
+        <DataTable<RoleListItem>
           className="prototype-ant-table"
           rowKey="id"
           columns={columns}

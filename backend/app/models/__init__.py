@@ -50,6 +50,7 @@ from app.models.business import (
     ReminderTaskSchedule,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 
 __all__ = [
     "ApprovalActionLog",

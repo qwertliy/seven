@@ -37,6 +37,9 @@ import ProjectListPage from "@/pages/crm/ProjectListPage";
 import DashboardPage from "@/pages/dashboard/DashboardPage";
 import CertificateBasicConfigPage from "@/pages/education/CertificateBasicConfigPage";
 import CertificatePage from "@/pages/education/CertificatePage";
+import CourseProductDetailPage from "@/pages/education/CourseProductDetailPage";
+import CourseProductPage from "@/pages/education/CourseProductPage";
+import ProductSkuPage from "@/pages/education/ProductSkuPage";
 import ForbiddenPage from "@/pages/exception/ForbiddenPage";
 import NotFoundPage from "@/pages/exception/NotFoundPage";
 import NotificationListPage from "@/pages/notifications/NotificationListPage";
@@ -223,6 +226,18 @@ function AppRouter() {
             {
               path: "education/certificate-basic-config",
               element: <CertificateBasicConfigPage />,
+            },
+            {
+              path: "education/product-skus",
+              element: <ProductSkuPage />,
+            },
+            {
+              path: "education/course-products",
+              element: <CourseProductPage />,
+            },
+            {
+              path: "education/course-products/:id",
+              element: <CourseProductDetailPage />,
             },
           ],
         },

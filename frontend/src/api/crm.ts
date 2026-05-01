@@ -146,6 +146,7 @@ export type COrderItem = {
   ownerName?: string;
   customerName: string;
   phone?: string;
+  productId?: number;
   productName: string;
   courseName?: string;
   certificateType?: string;
@@ -177,6 +178,7 @@ export type CContractItem = {
   templateId?: number;
   ownerId?: number;
   ownerName?: string;
+  productId?: number;
   amount: number;
   standardAmount?: number;
   hasSpecialTerms: boolean;
@@ -222,13 +224,21 @@ export type CConfirmDealPayload = {
   education?: string;
   city?: RegionCodePath;
   address?: string;
-  productName: string;
-  courseName?: string;
-  certificateType?: string;
+  productId: number;
   amount: number;
-  standardAmount?: number;
   specialTerms?: string;
   remark?: string;
+};
+
+export type CDealProductOption = {
+  id: number;
+  productCode: string;
+  productName: string;
+  certificateId: number;
+  certificateName?: string;
+  salePrice?: number;
+  isAgreementPrice: boolean;
+  status: string;
 };
 
 export type LeadAssignmentRecordItem = {
@@ -687,6 +697,8 @@ export type CLeadDetailResponse = {
   lead: CLeadItem;
   followRecords: FollowRecordItem[];
   assignmentRecords: LeadAssignmentRecordItem[];
+  dealOrders: COrderItem[];
+  contracts: CContractItem[];
   confirmDealEnabled: boolean;
 };
 
@@ -694,6 +706,8 @@ export type CCustomerDetailResponse = {
   customer: CCustomerItem;
   followRecords: FollowRecordItem[];
   relatedLeads: CLeadItem[];
+  dealOrders: COrderItem[];
+  contracts: CContractItem[];
   confirmDealEnabled: boolean;
 };
 
@@ -1077,7 +1091,7 @@ export type FieldDefinitionPayload = {
   fieldCode?: string;
   fieldName: string;
   bizType: string;
-  sourceType: string;
+  sourceType?: string;
   isSystem: boolean;
   sort: number;
   status: string;
@@ -1092,6 +1106,10 @@ export type FieldOptionPayload = {
   sort: number;
   status: string;
   remark?: string;
+};
+
+export type FieldOptionSortPayload = {
+  optionIds: number[];
 };
 
 export type CPaymentRecordPayload = {
@@ -1180,6 +1198,14 @@ export async function updateCLead(id: number, payload: CLeadFormPayload) {
   const response = await apiClient.put<ApiResponse<CLeadItem>>(
     `/api/admin/crm/c-leads/${id}`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function updateCLeadStage(id: number, stage: string) {
+  const response = await apiClient.put<ApiResponse<CLeadItem>>(
+    `/api/admin/crm/c-leads/${id}/stage`,
+    { stage },
   );
   return response.data.data;
 }
@@ -1338,6 +1364,14 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
   return response.data.data;
 }
 
+export async function fetchCDealProductOptions(params?: { keyword?: string; limit?: number }) {
+  const response = await apiClient.get<ApiResponse<CDealProductOption[]>>(
+    "/api/admin/crm/c-deals/product-options",
+    { params },
+  );
+  return response.data.data;
+}
+
 export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
@@ -1477,6 +1511,24 @@ export async function updateFieldOption(
 ) {
   const response = await apiClient.put<ApiResponse<FieldManagementOption>>(
     `/api/admin/settings/fields/${fieldId}/options/${optionId}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteFieldOption(fieldId: number, optionId: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/settings/fields/${fieldId}/options/${optionId}`,
+  );
+  return response.data.data;
+}
+
+export async function sortFieldOptions(
+  fieldId: number,
+  payload: FieldOptionSortPayload,
+) {
+  const response = await apiClient.put<ApiResponse<FieldManagementOption[]>>(
+    `/api/admin/settings/fields/${fieldId}/options/sort`,
     payload,
   );
   return response.data.data;

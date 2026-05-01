@@ -4,10 +4,7 @@ import Select from "@/components/Select";
 import { createReminderTask } from "@/api/reminders";
 import { submitOnEnter } from "@/utils/form";
 
-export type ReminderReceiverOption = {
-  id: number;
-  name: string;
-};
+export type ReminderReceiverOption = { id: number; name: string };
 
 type ReminderFormValues = {
   reminderTime?: Dayjs;
@@ -57,8 +54,11 @@ function ReminderModal({
 
   const resetWithDefaults = () => {
     form.setFieldsValue({
-      reminderTime: defaultReminderTime ? dayjs(defaultReminderTime) : undefined,
-      content: defaultContent || (bizTitle ? `请按计划跟进：${bizTitle}` : undefined),
+      reminderTime: defaultReminderTime
+        ? dayjs(defaultReminderTime)
+        : undefined,
+      content:
+        defaultContent || (bizTitle ? `请按计划跟进：${bizTitle}` : undefined),
       receiverId: defaultReceiverId,
       scheduleTypes: ["BEFORE_1_HOUR", "ON_TIME"],
     });
@@ -75,7 +75,9 @@ function ReminderModal({
       content: values.content!,
       reminderTime: values.reminderTime!.format("YYYY-MM-DD HH:mm:ss"),
       receiverId: values.receiverId,
-      scheduleTypes: values.scheduleTypes?.length ? values.scheduleTypes : ["ON_TIME"],
+      scheduleTypes: values.scheduleTypes?.length
+        ? values.scheduleTypes
+        : ["ON_TIME"],
       sourceModule: "crm_c",
     });
     messageApi.success("提醒已创建");
@@ -100,8 +102,17 @@ function ReminderModal({
     >
       {contextHolder}
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
-        <Form.Item label="提醒时间" name="reminderTime" rules={[{ required: true, message: "请选择提醒时间" }]}>
-          <DatePicker className="w-full" showTime format="YYYY-MM-DD HH:mm" placeholder="请选择提醒时间" />
+        <Form.Item
+          label="提醒时间"
+          name="reminderTime"
+          rules={[{ required: true, message: "请选择提醒时间" }]}
+        >
+          <DatePicker
+            className="w-full"
+            showTime
+            format="YYYY-MM-DD HH:mm"
+            placeholder="请选择提醒时间"
+          />
         </Form.Item>
         <Form.Item
           label="提醒内容"
@@ -114,14 +125,25 @@ function ReminderModal({
           <Input.TextArea rows={4} placeholder="请输入提醒内容" />
         </Form.Item>
         {receiverOptions.length ? (
-          <Form.Item label="提醒对象" name="receiverId" rules={[{ required: true, message: "请选择提醒对象" }]}>
+          <Form.Item
+            label="提醒对象"
+            name="receiverId"
+            rules={[{ required: true, message: "请选择提醒对象" }]}
+          >
             <Select
-              options={receiverOptions.map((item) => ({ label: item.name, value: item.id }))}
+              options={receiverOptions.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择提醒对象"
             />
           </Form.Item>
         ) : null}
-        <Form.Item label="通知时间" name="scheduleTypes" rules={[{ required: true, message: "请选择通知时间" }]}>
+        <Form.Item
+          label="通知时间"
+          name="scheduleTypes"
+          rules={[{ required: true, message: "请选择通知时间" }]}
+        >
           <Checkbox.Group options={scheduleOptions} />
         </Form.Item>
       </Form>

@@ -34,7 +34,13 @@ function getPreviewType(file?: FileAsset | null) {
   return "unsupported";
 }
 
-function FilePreviewModal({ open, file, bizType, bizId, onClose }: FilePreviewModalProps) {
+function FilePreviewModal({
+  open,
+  file,
+  bizType,
+  bizId,
+  onClose,
+}: FilePreviewModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [accessUrl, setAccessUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -57,7 +63,9 @@ function FilePreviewModal({ open, file, bizType, bizId, onClose }: FilePreviewMo
         });
         setAccessUrl(response.url);
       } catch (error) {
-        messageApi.error(error instanceof Error ? error.message : "获取文件访问地址失败");
+        messageApi.error(
+          error instanceof Error ? error.message : "获取文件访问地址失败"
+        );
       } finally {
         setLoading(false);
       }
@@ -77,7 +85,8 @@ function FilePreviewModal({ open, file, bizType, bizId, onClose }: FilePreviewMo
             {file?.name || "文件预览"}
           </div>
           <div className="mt-1 text-xs font-normal text-slate-500">
-            {getFileExtension(file)?.toUpperCase() || "文件"} · 私有文件短时效授权访问
+            {getFileExtension(file)?.toUpperCase() || "文件"} ·
+            私有文件短时效授权访问
           </div>
         </div>
       }
@@ -113,7 +122,11 @@ function FilePreviewModal({ open, file, bizType, bizId, onClose }: FilePreviewMo
           </div>
         ) : null}
         {!loading && accessUrl && previewType === "pdf" ? (
-          <iframe title={file?.name} src={accessUrl} className="h-full w-full border-0 bg-white" />
+          <iframe
+            title={file?.name}
+            src={accessUrl}
+            className="h-full w-full border-0 bg-white"
+          />
         ) : null}
         {!loading && (!accessUrl || !canInlinePreview) ? (
           <div className="flex h-full items-center justify-center px-6 text-center">

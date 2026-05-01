@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Input, Tooltip, message, type TableColumnsType } from "antd";
 import {
   fetchCCrmMetaOptions,
   fetchCDeals,
@@ -31,7 +32,13 @@ function CDealListPage() {
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
-  const [stats, setStats] = useState({ total: 0, paidCount: 0, unpaidCount: 0, totalAmount: 0, paidAmount: 0 });
+  const [stats, setStats] = useState({
+    total: 0,
+    paidCount: 0,
+    unpaidCount: 0,
+    totalAmount: 0,
+    paidAmount: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
@@ -48,7 +55,9 @@ function CDealListPage() {
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载基础选项失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载基础选项失败",
+      );
     }
   };
 
@@ -67,7 +76,9 @@ function CDealListPage() {
       setStats(response.stats);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载成交列表失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载成交列表失败",
+      );
     } finally {
       setLoading(false);
     }
@@ -83,19 +94,99 @@ function CDealListPage() {
 
   const columns: TableColumnsType<COrderItem> = useMemo(
     () => [
-      { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 150 },
-      { title: "客户姓名", dataIndex: "customerName", width: 130 },
+      { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 240 },
+      {
+        title: "客户姓名",
+        dataIndex: "customerName",
+        width: 130,
+        ellipsis: { showTitle: false },
+        render: (value?: string) => (
+          <Tooltip placement="topLeft" title={value || "-"}>
+            <span>{value || "-"}</span>
+          </Tooltip>
+        ),
+      },
       { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
-      { title: "报名项目", dataIndex: "productName", width: 180 },
-      { title: "成交金额", dataIndex: "amount", width: 130, render: (value?: number) => <span className="font-semibold text-emerald-600">{formatCurrency(value)}</span> },
-      { title: "已收金额", dataIndex: "paidAmount", width: 130, render: formatCurrency },
-      { title: "支付状态", dataIndex: "paymentStatus", width: 120, render: (value?: string) => <StatusTag variant={value === "PAID" ? "success" : value === "PARTIAL" ? "warning" : "info"} label={enumLabel({}, "C_PAYMENT_STATUS", value)} /> },
-      { title: "订单状态", dataIndex: "status", width: 120, render: (value?: string) => enumLabel({}, "C_ORDER_STATUS", value) },
-      { title: "合同编号", dataIndex: "contractNo", width: 150, render: textOrDash },
-      { title: "合同状态", dataIndex: "contractStatus", width: 120, render: (value?: string) => enumLabel({}, "C_CONTRACT_STATUS", value) },
-      { title: "签署状态", dataIndex: "signStatus", width: 120, render: (value?: string) => enumLabel({}, "C_SIGN_STATUS", value) },
-      { title: "负责人", dataIndex: "ownerName", width: 120, render: textOrDash },
-      { title: "创建时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
+      {
+        title: "报名项目",
+        dataIndex: "productName",
+        width: 240,
+        ellipsis: { showTitle: false },
+        render: (value?: string) => (
+          <Tooltip placement="topLeft" title={value || "-"}>
+            <span>{value || "-"}</span>
+          </Tooltip>
+        ),
+      },
+      {
+        title: "成交金额",
+        dataIndex: "amount",
+        width: 130,
+        render: (value?: number) => (
+          <span className="font-semibold text-emerald-600">
+            {formatCurrency(value)}
+          </span>
+        ),
+      },
+      {
+        title: "已收金额",
+        dataIndex: "paidAmount",
+        width: 130,
+        render: formatCurrency,
+      },
+      {
+        title: "支付状态",
+        dataIndex: "paymentStatus",
+        width: 120,
+        render: (value?: string) => (
+          <StatusTag
+            variant={
+              value === "PAID"
+                ? "success"
+                : value === "PARTIAL"
+                  ? "warning"
+                  : "info"
+            }
+            label={enumLabel({}, "C_PAYMENT_STATUS", value)}
+          />
+        ),
+      },
+      {
+        title: "订单状态",
+        dataIndex: "status",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "C_ORDER_STATUS", value),
+      },
+      {
+        title: "合同编号",
+        dataIndex: "contractNo",
+        width: 260,
+        render: textOrDash,
+      },
+      {
+        title: "合同状态",
+        dataIndex: "contractStatus",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "C_CONTRACT_STATUS", value),
+      },
+      {
+        title: "签署状态",
+        dataIndex: "signStatus",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "C_SIGN_STATUS", value),
+      },
+      {
+        title: "负责人",
+        dataIndex: "ownerName",
+        width: 120,
+        render: textOrDash,
+      },
+      {
+        title: "创建时间",
+        dataIndex: "createdAt",
+        width: 180,
+        render: dateTimeOrDash,
+      },
     ],
     [],
   );
@@ -127,45 +218,84 @@ function CDealListPage() {
       />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.total}`} label="成交订单" />
-        <MetricCard value={formatCurrency(stats.totalAmount)} label="成交金额" accent="text-emerald-600" />
-        <MetricCard value={formatCurrency(stats.paidAmount)} label="已收金额" accent="text-blue-600" />
-        <MetricCard value={`${stats.unpaidCount}`} label="待支付" accent="text-amber-600" />
+        <MetricCard
+          value={formatCurrency(stats.totalAmount)}
+          label="成交金额"
+          accent="text-emerald-600"
+        />
+        <MetricCard
+          value={formatCurrency(stats.paidAmount)}
+          label="已收金额"
+          accent="text-blue-600"
+        />
+        <MetricCard
+          value={`${stats.unpaidCount}`}
+          label="待支付"
+          accent="text-amber-600"
+        />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <div>
             <label className="prototype-filter-label">关键词</label>
-            <Input allowClear placeholder="订单号 / 姓名 / 手机号" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+            <Input
+              allowClear
+              placeholder="订单号 / 姓名 / 手机号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
           </div>
           <div>
             <label className="prototype-filter-label">订单状态</label>
-            <Select allowClear searchMode="off" placeholder="全部状态" value={status} onChange={setStatus} options={cOrderStatusOptions()} />
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部状态"
+              value={status}
+              onChange={setStatus}
+              options={cOrderStatusOptions()}
+            />
           </div>
           <div>
             <label className="prototype-filter-label">支付状态</label>
-            <Select allowClear searchMode="off" placeholder="全部支付状态" value={paymentStatus} onChange={setPaymentStatus} options={cPaymentStatusOptions()} />
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部支付状态"
+              value={paymentStatus}
+              onChange={setPaymentStatus}
+              options={cPaymentStatusOptions()}
+            />
           </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">负责人</label>
-              <Select allowClear placeholder="全部负责人" value={ownerId} onChange={setOwnerId} options={userOptions(users)} />
+              <Select
+                allowClear
+                placeholder="全部负责人"
+                value={ownerId}
+                onChange={setOwnerId}
+                options={userOptions(users)}
+              />
             </div>
           ) : null}
         </div>
         <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>查询</Button>
+          <Button type="primary" onClick={search}>
+            查询
+          </Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
-        <Table<COrderItem>
+        <DataTable<COrderItem>
           rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
           columns={columns}
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1680 }}
+          scroll={{ x: 1900 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);

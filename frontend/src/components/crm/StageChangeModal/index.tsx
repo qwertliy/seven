@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Form, Input, Modal,  Switch } from "antd";
+import { Form, Input, Modal, Switch } from "antd";
 import type { StageChangePayload, StageOption } from "../../../api/crm";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
@@ -58,7 +58,10 @@ function StageChangeModal({
           rules={[{ required: true, message: "请选择目标阶段" }]}
         >
           <Select
-            options={stages.map((item) => ({ label: item.label, value: item.code }))}
+            options={stages.map((item) => ({
+              label: item.label,
+              value: item.code,
+            }))}
             placeholder="请选择目标阶段"
             onChange={setTargetStage}
           />

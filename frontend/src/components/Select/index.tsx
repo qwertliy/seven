@@ -1,8 +1,5 @@
 import { useMemo } from "react";
-import {
-  Select as AntdSelect,
-  type SelectProps,
-} from "antd";
+import { Select as AntdSelect, type SelectProps } from "antd";
 import type {
   BaseOptionType,
   DefaultOptionType,
@@ -13,10 +10,8 @@ export type SearchMode = "local" | "remote" | "off";
 
 export type AppSelectProps<
   ValueType = unknown,
-  OptionType extends BaseOptionType | DefaultOptionType = DefaultOptionType,
-> = SelectProps<ValueType, OptionType> & {
-  searchMode?: SearchMode;
-};
+  OptionType extends BaseOptionType | DefaultOptionType = DefaultOptionType
+> = SelectProps<ValueType, OptionType> & { searchMode?: SearchMode };
 
 /**
  * 项目统一 Select 组件。
@@ -25,7 +20,7 @@ export type AppSelectProps<
  */
 function Select<
   ValueType = unknown,
-  OptionType extends BaseOptionType | DefaultOptionType = DefaultOptionType,
+  OptionType extends BaseOptionType | DefaultOptionType = DefaultOptionType
 >({
   searchMode = "local",
   options,
@@ -37,10 +32,10 @@ function Select<
     () =>
       searchMode === "local"
         ? buildSearchableOptions(
-            options as Array<BaseOptionType | DefaultOptionType> | undefined,
+            options as Array<BaseOptionType | DefaultOptionType> | undefined
           )
         : options,
-    [options, searchMode],
+    [options, searchMode]
   );
 
   const resolvedFilterOption = useMemo(() => {
@@ -61,7 +56,9 @@ function Select<
       if (!normalizedInput) return true;
 
       const searchText =
-        option && "searchText" in option && typeof option.searchText === "string"
+        option &&
+        "searchText" in option &&
+        typeof option.searchText === "string"
           ? option.searchText
           : "";
 
@@ -69,7 +66,7 @@ function Select<
     };
   }, [filterOption, searchMode]);
 
-  const resolvedShowSearch = searchMode === "off" ? false : (showSearch ?? true);
+  const resolvedShowSearch = searchMode === "off" ? false : showSearch ?? true;
 
   return (
     <AntdSelect<ValueType, OptionType>

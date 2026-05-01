@@ -1,6 +1,29 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Empty, Progress, Spin, Table, Tooltip, message, type TableColumnsType } from "antd";
-import { ArrowLeft, Building2, CalendarDays, Download, FileText, FolderKanban, UserRound } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import DataTable from "@/components/DataTable";
+import {
+  Button,
+  Empty,
+  Progress,
+  Spin,
+  Tooltip,
+  message,
+  type TableColumnsType,
+} from "antd";
+import {
+  ArrowLeft,
+  Building2,
+  CalendarDays,
+  Download,
+  FileText,
+  FolderKanban,
+  UserRound,
+} from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { submitBizApproval } from "@/api/approval";
 import {
@@ -18,12 +41,12 @@ import FilePreviewModal from "@/components/FilePreviewModal";
 import "@/styles/common.css";
 import "../detail.css";
 
-type DetailItem = {
-  label: string;
-  value?: ReactNode;
-};
+type DetailItem = { label: string; value?: ReactNode };
 
-const contractStatusToneMap: Record<string, "neutral" | "info" | "warning" | "success" | "danger"> = {
+const contractStatusToneMap: Record<
+  string,
+  "neutral" | "info" | "warning" | "success" | "danger"
+> = {
   DRAFT: "neutral",
   PENDING_REVIEW: "warning",
   APPROVED: "warning",
@@ -67,7 +90,9 @@ function buildContractPeriod(contract?: ContractItem | null) {
     return "-";
   }
   if (contract.startDate && contract.endDate) {
-    return `${dateOrDash(contract.startDate)} ~ ${dateOrDash(contract.endDate)}`;
+    return `${dateOrDash(contract.startDate)} ~ ${dateOrDash(
+      contract.endDate
+    )}`;
   }
   return dateOrDash(contract.startDate || contract.endDate);
 }
@@ -80,7 +105,10 @@ function getPaymentProgress(contract?: ContractItem | null) {
     return 0;
   }
   const paidAmount = contract.paidAmount || 0;
-  return Math.min(100, Math.max(0, Math.round((paidAmount / contract.amount) * 100)));
+  return Math.min(
+    100,
+    Math.max(0, Math.round((paidAmount / contract.amount) * 100))
+  );
 }
 
 /**
@@ -184,7 +212,9 @@ function ContractDetailPage() {
       const response = await fetchContractDetail(contractId);
       setDetail(response);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载合同详情失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载合同详情失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -215,43 +245,100 @@ function ContractDetailPage() {
     {
       title: "收款金额",
       dataIndex: "amount",
-      render: (value?: number) => <span className="font-semibold text-emerald-600">{formatCurrency(value)}</span>,
+      render: (value?: number) => (
+        <span className="font-semibold text-emerald-600">
+          {formatCurrency(value)}
+        </span>
+      ),
     },
     { title: "收款方式", dataIndex: "method" },
-    { title: "收款时间", dataIndex: "paidAt", render: (value?: string) => formatDateTime(value) },
-    { title: "状态", dataIndex: "status", render: (value: string) => <StageTag label={value} tone="success" /> },
+    {
+      title: "收款时间",
+      dataIndex: "paidAt",
+      render: (value?: string) => formatDateTime(value),
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      render: (value: string) => <StageTag label={value} tone="success" />,
+    },
   ];
 
-  const trainingColumns: TableColumnsType<NonNullable<ContractDetailResponse["project"]>> = [
-    { title: "培训项目", dataIndex: "projectName", render: (value?: string) => value || "-" },
-    { title: "培训人数", dataIndex: "actualPeople", render: (_, record) => `${record.actualPeople || record.estimatedPeople || 0}人` },
-    { title: "培训时间", render: (_, record) => record.startDate || record.plannedEndDate ? `${dateOrDash(record.startDate)} ~ ${dateOrDash(record.plannedEndDate)}` : "-" },
-    { title: "通过人数", dataIndex: "actualPeople", render: (value?: number) => (value ? `${value}人` : "-") },
-    { title: "状态", render: (_, record) => <StageTag label={record.projectStageLabel || record.projectStage} tone="info" /> },
+  const trainingColumns: TableColumnsType<
+    NonNullable<ContractDetailResponse["project"]>
+  > = [
+    {
+      title: "培训项目",
+      dataIndex: "projectName",
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "培训人数",
+      dataIndex: "actualPeople",
+      render: (_, record) =>
+        `${record.actualPeople || record.estimatedPeople || 0}人`,
+    },
+    {
+      title: "培训时间",
+      render: (_, record) =>
+        record.startDate || record.plannedEndDate
+          ? `${dateOrDash(record.startDate)} ~ ${dateOrDash(
+              record.plannedEndDate
+            )}`
+          : "-",
+    },
+    {
+      title: "通过人数",
+      dataIndex: "actualPeople",
+      render: (value?: number) => (value ? `${value}人` : "-"),
+    },
+    {
+      title: "状态",
+      render: (_, record) => (
+        <StageTag
+          label={record.projectStageLabel || record.projectStage}
+          tone="info"
+        />
+      ),
+    },
   ];
 
-  const approvalItems: DetailItem[] = (detail?.approvalRecords || []).map((item) => ({
-    label: item.instanceNo,
-    value: (
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-medium text-slate-800">{item.currentNodeName || item.title}</span>
-          <ApprovalStatusTag status={item.status} />
+  const approvalItems: DetailItem[] = (detail?.approvalRecords || []).map(
+    (item) => ({
+      label: item.instanceNo,
+      value: (
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-slate-800">
+              {item.currentNodeName || item.title}
+            </span>
+            <ApprovalStatusTag status={item.status} />
+          </div>
+          <span className="text-xs text-slate-500">
+            {formatDateTime(
+              item.latestActionAt ||
+                item.finishedAt ||
+                item.submittedAt ||
+                item.createdAt
+            )}
+            {" · "}
+            {approvalActionLabelMap[item.latestAction || ""] ||
+              approvalStatusLabelMap[item.status] ||
+              item.status}
+          </span>
         </div>
-        <span className="text-xs text-slate-500">
-          {formatDateTime(item.latestActionAt || item.finishedAt || item.submittedAt || item.createdAt)}
-          {" · "}
-          {approvalActionLabelMap[item.latestAction || ""] || approvalStatusLabelMap[item.status] || item.status}
-        </span>
-      </div>
-    ),
-  }));
+      ),
+    })
+  );
 
   return (
     <div className="prototype-page-shell crm-contract-detail-page">
       {contextHolder}
       <div className="mb-4">
-        <Link className="prototype-link inline-flex items-center gap-2 text-sm" to="/crm/contracts">
+        <Link
+          className="prototype-link inline-flex items-center gap-2 text-sm"
+          to="/crm/contracts"
+        >
           <ArrowLeft size={16} />
           返回合同列表
         </Link>
@@ -260,12 +347,18 @@ function ContractDetailPage() {
       <Spin spinning={loading}>
         <div className="crm-contract-hero">
           <div className="min-w-0 flex-1">
-            <div className="crm-contract-no">合同编号：{contract?.contractNo || "-"}</div>
-            <div className="crm-contract-name">{contract?.contractName || "合同详情"}</div>
+            <div className="crm-contract-no">
+              合同编号：{contract?.contractNo || "-"}
+            </div>
+            <div className="crm-contract-name">
+              {contract?.contractName || "合同详情"}
+            </div>
             <div className="crm-contract-meta">
               <span>
                 <Building2 size={16} />
-                {contract?.enterpriseName || enterprise?.enterpriseName || "未关联企业"}
+                {contract?.enterpriseName ||
+                  enterprise?.enterpriseName ||
+                  "未关联企业"}
               </span>
               <span>
                 <CalendarDays size={16} />
@@ -293,24 +386,38 @@ function ContractDetailPage() {
               审批详情
             </Button>
             <PermissionControl permission="crm:contract:submit-approval">
-              <Tooltip title={contract?.approvalSummary?.canSubmit === false ? "当前合同不可重复发起审批" : undefined}>
+              <Tooltip
+                title={
+                  contract?.approvalSummary?.canSubmit === false
+                    ? "当前合同不可重复发起审批"
+                    : undefined
+                }
+              >
                 <Button
                   type="primary"
-                  disabled={!contract || contract.approvalSummary?.canSubmit === false}
+                  disabled={
+                    !contract || contract.approvalSummary?.canSubmit === false
+                  }
                   onClick={async () => {
                     if (!contract) {
                       return;
                     }
                     try {
-                      await submitBizApproval("crm_contract", contract.id, { comment: "合同详情页提交审批" });
+                      await submitBizApproval("crm_contract", contract.id, {
+                        comment: "合同详情页提交审批",
+                      });
                       messageApi.success("合同已提交审批");
                       void loadData();
                     } catch (error) {
-                      messageApi.error(error instanceof Error ? error.message : "提交审批失败");
+                      messageApi.error(
+                        error instanceof Error ? error.message : "提交审批失败"
+                      );
                     }
                   }}
                 >
-                  {contract?.approvalSummary?.hasApproval ? "重新提交" : "提交审批"}
+                  {contract?.approvalSummary?.hasApproval
+                    ? "重新提交"
+                    : "提交审批"}
                 </Button>
               </Tooltip>
             </PermissionControl>
@@ -328,17 +435,24 @@ function ContractDetailPage() {
                     <p>
                       <strong>第一条 合同范围</strong>
                     </p>
-                    <p>本合同围绕企业培训服务、项目交付及双方约定事项执行，具体内容以合同附件和审批记录为准。</p>
+                    <p>
+                      本合同围绕企业培训服务、项目交付及双方约定事项执行，具体内容以合同附件和审批记录为准。
+                    </p>
                     <p>
                       <strong>第二条 金额及支付</strong>
                     </p>
                     <p>
-                      合同总金额为 {formatCurrency(contract?.amount)}，当前已收款 {formatCurrency(contract?.paidAmount)}，待收款 {formatCurrency(pendingAmount)}。
+                      合同总金额为 {formatCurrency(contract?.amount)}
+                      ，当前已收款 {formatCurrency(contract?.paidAmount)}
+                      ，待收款 {formatCurrency(pendingAmount)}。
                     </p>
                     <p>
                       <strong>第三条 有效期限</strong>
                     </p>
-                    <p>合同有效期为 {buildContractPeriod(contract)}，签署方式为 {contract?.signMethod || "未设置"}。</p>
+                    <p>
+                      合同有效期为 {buildContractPeriod(contract)}，签署方式为{" "}
+                      {contract?.signMethod || "未设置"}。
+                    </p>
                   </>
                 )}
               </div>
@@ -346,10 +460,19 @@ function ContractDetailPage() {
 
             <DetailCard
               title="收款记录"
-              action={<Button size="small" type="primary" icon={<i className="bi bi-plus" />} disabled>新增收款</Button>}
+              action={
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<i className="bi bi-plus" />}
+                  disabled
+                >
+                  新增收款
+                </Button>
+              }
             >
               {paymentRows.length ? (
-                <Table
+                <DataTable
                   rowKey="id"
                   className="prototype-ant-table"
                   columns={paymentColumns}
@@ -358,13 +481,19 @@ function ContractDetailPage() {
                   scroll={{ x: 760 }}
                 />
               ) : (
-                <Empty description={pendingAmount > 0 ? `暂无收款记录，待收款 ${formatCurrency(pendingAmount)}` : "暂无收款记录"} />
+                <Empty
+                  description={
+                    pendingAmount > 0
+                      ? `暂无收款记录，待收款 ${formatCurrency(pendingAmount)}`
+                      : "暂无收款记录"
+                  }
+                />
               )}
             </DetailCard>
 
             <DetailCard title="培训执行记录">
               {project ? (
-                <Table
+                <DataTable
                   rowKey="id"
                   className="prototype-ant-table"
                   columns={trainingColumns}
@@ -381,15 +510,25 @@ function ContractDetailPage() {
               {contract?.attachments?.length ? (
                 <div className="flex flex-col gap-2">
                   {contract.attachments.map((file) => (
-                    <div className="crm-contract-file" key={file.key || file.name}>
+                    <div
+                      className="crm-contract-file"
+                      key={file.key || file.name}
+                    >
                       <FileText className="text-rose-500" size={28} />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium text-slate-900">{file.name}</div>
+                        <div className="truncate font-medium text-slate-900">
+                          {file.name}
+                        </div>
                         <div className="text-xs text-slate-500">
-                          {formatFileSize(file.size)} · {file.uploadedAt ? `${formatDateTime(file.uploadedAt)}上传` : "上传时间未知"}
+                          {formatFileSize(file.size)} ·{" "}
+                          {file.uploadedAt
+                            ? `${formatDateTime(file.uploadedAt)}上传`
+                            : "上传时间未知"}
                         </div>
                       </div>
-                      <Button size="small" onClick={() => setPreviewFile(file)}>查看</Button>
+                      <Button size="small" onClick={() => setPreviewFile(file)}>
+                        查看
+                      </Button>
                       <Button
                         size="small"
                         icon={<Download size={14} />}
@@ -414,17 +553,25 @@ function ContractDetailPage() {
               </div>
               <div className="crm-contract-amount-row">
                 <span>已收款</span>
-                <strong className="text-emerald-600">{formatCurrency(paidAmount)}</strong>
+                <strong className="text-emerald-600">
+                  {formatCurrency(paidAmount)}
+                </strong>
               </div>
               <div className="crm-contract-amount-row">
                 <span>待收款</span>
-                <strong className="text-amber-600">{formatCurrency(pendingAmount)}</strong>
+                <strong className="text-amber-600">
+                  {formatCurrency(pendingAmount)}
+                </strong>
               </div>
               <div className="crm-contract-amount-row">
                 <span>收款进度</span>
                 <strong>{paymentProgress}%</strong>
               </div>
-              <Progress percent={paymentProgress} showInfo={false} strokeColor="#16a34a" />
+              <Progress
+                percent={paymentProgress}
+                showInfo={false}
+                strokeColor="#16a34a"
+              />
             </div>
 
             <DetailCard title="合同信息">
@@ -432,12 +579,30 @@ function ContractDetailPage() {
                 items={[
                   { label: "合同编号", value: contract?.contractNo },
                   { label: "合同类型", value: contract?.contractType },
-                  { label: "合同状态", value: <ContractStatusTag contract={contract} /> },
+                  {
+                    label: "合同状态",
+                    value: <ContractStatusTag contract={contract} />,
+                  },
                   { label: "签订日期", value: dateOrDash(contract?.signDate) },
                   { label: "生效日期", value: dateOrDash(contract?.startDate) },
                   { label: "到期日期", value: dateOrDash(contract?.endDate) },
-                  { label: "自动续约", value: contract?.autoRenew ? "是" : "否" },
-                  { label: "关联项目", value: project ? <Link className="prototype-link" to={`/crm/projects/${project.id}`}>{project.projectName}</Link> : "-" },
+                  {
+                    label: "自动续约",
+                    value: contract?.autoRenew ? "是" : "否",
+                  },
+                  {
+                    label: "关联项目",
+                    value: project ? (
+                      <Link
+                        className="prototype-link"
+                        to={`/crm/projects/${project.id}`}
+                      >
+                        {project.projectName}
+                      </Link>
+                    ) : (
+                      "-"
+                    ),
+                  },
                 ]}
               />
             </DetailCard>
@@ -445,9 +610,27 @@ function ContractDetailPage() {
             <DetailCard title="甲方信息">
               <DetailGrid
                 items={[
-                  { label: "企业名称", value: enterprise ? <Link className="prototype-link" to={`/crm/enterprises/${enterprise.id}`}>{enterprise.enterpriseName}</Link> : contract?.enterpriseName },
-                  { label: "联系人", value: primaryContact?.name || enterprise?.contactName },
-                  { label: "联系电话", value: primaryContact?.phone || enterprise?.contactPhone },
+                  {
+                    label: "企业名称",
+                    value: enterprise ? (
+                      <Link
+                        className="prototype-link"
+                        to={`/crm/enterprises/${enterprise.id}`}
+                      >
+                        {enterprise.enterpriseName}
+                      </Link>
+                    ) : (
+                      contract?.enterpriseName
+                    ),
+                  },
+                  {
+                    label: "联系人",
+                    value: primaryContact?.name || enterprise?.contactName,
+                  },
+                  {
+                    label: "联系电话",
+                    value: primaryContact?.phone || enterprise?.contactPhone,
+                  },
                   { label: "地址", value: enterprise?.address },
                 ]}
               />
@@ -466,11 +649,15 @@ function ContractDetailPage() {
                 <div className="flex items-start gap-3">
                   <FolderKanban className="mt-1 text-blue-500" size={22} />
                   <div className="min-w-0">
-                    <Link className="prototype-link font-medium" to={`/crm/projects/${project.id}`}>
+                    <Link
+                      className="prototype-link font-medium"
+                      to={`/crm/projects/${project.id}`}
+                    >
                       {project.projectName}
                     </Link>
                     <div className="mt-1 text-xs text-slate-500">
-                      {project.projectType} · 进度 {project.progressPercentage || 0}%
+                      {project.projectType} · 进度{" "}
+                      {project.progressPercentage || 0}%
                     </div>
                   </div>
                 </div>

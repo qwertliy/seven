@@ -114,6 +114,10 @@ class CLeadUpdateRequest(CLeadCreateRequest):
     pass
 
 
+class CLeadStageUpdateRequest(BaseModel):
+    stage: str = Field(min_length=1, max_length=64)
+
+
 class CLeadReminderUpdateRequest(BaseModel):
     next_follow_time: str = Field(alias="nextFollowTime", min_length=1, max_length=64)
     reminder_content: str = Field(alias="reminderContent", min_length=1, max_length=1000)
@@ -165,11 +169,8 @@ class CConfirmDealRequest(BaseModel):
     education: str | None = Field(default=None, max_length=64)
     city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
-    product_name: str = Field(alias="productName", min_length=1, max_length=200)
-    course_name: str | None = Field(default=None, alias="courseName", max_length=200)
-    certificate_type: str | None = Field(default=None, alias="certificateType", max_length=128)
+    product_id: int = Field(alias="productId")
     amount: float = Field(gt=0)
-    standard_amount: float | None = Field(default=None, alias="standardAmount", ge=0)
     special_terms: str | None = Field(default=None, alias="specialTerms")
     remark: str | None = None
 
@@ -238,6 +239,10 @@ class FieldOptionCreateRequest(BaseModel):
 
 class FieldOptionUpdateRequest(FieldOptionCreateRequest):
     pass
+
+
+class FieldOptionSortRequest(BaseModel):
+    option_ids: list[int] = Field(alias="optionIds", min_length=1)
 
 
 class OpportunityContactCreateRequest(BaseModel):
@@ -390,4 +395,3 @@ class BiddingLibraryFromBiddingRequest(BaseModel):
     reminder_days_advance: int = Field(default=30, alias="reminderDaysAdvance", ge=0)
     reminder_recipients: list[int] = Field(default_factory=list, alias="reminderRecipients")
     remark: str | None = None
-

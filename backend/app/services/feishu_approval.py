@@ -670,7 +670,11 @@ def sync_feishu_approval_definition(
     current_remote_code = (definition.feishu_approval_code or "").strip()
     if current_remote_code:
         if _check_feishu_external_approval_exists(current_remote_code):
-            remote_approval_code = current_remote_code
+            return {
+                "approval_code": current_remote_code,
+                "reused": True,
+                "message": "飞书审批定义已存在，本次发布复用已有定义",
+            }
         else:
             definition.feishu_approval_code = None
             db.add(definition)

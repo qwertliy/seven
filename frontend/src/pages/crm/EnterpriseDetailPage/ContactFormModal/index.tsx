@@ -13,7 +13,9 @@ type ContactFormModalProps = {
   loading?: boolean;
   onCancel: () => void;
   onSubmit: (
-    payload: EnterpriseContactFormPayload | Omit<EnterpriseContactFormPayload, "enterpriseId">,
+    payload:
+      | EnterpriseContactFormPayload
+      | Omit<EnterpriseContactFormPayload, "enterpriseId">
   ) => Promise<void>;
 };
 
@@ -47,11 +49,7 @@ function ContactFormModal({
             contactFrequency: initialValues.contactFrequency,
             remark: initialValues.remark,
           }
-        : {
-            enterpriseId,
-            isPrimary: false,
-            contactFrequency: 0,
-          },
+        : { enterpriseId, isPrimary: false, contactFrequency: 0 }
     );
   }, [enterpriseId, form, initialValues, open]);
 
@@ -62,10 +60,7 @@ function ContactFormModal({
       await onSubmit(rest);
       return;
     }
-    await onSubmit({
-      ...values,
-      enterpriseId,
-    });
+    await onSubmit({ ...values, enterpriseId });
   };
 
   return (

@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { Button, Form, Input, Modal, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import {
+  Button,
+  Form,
+  Input,
+  Modal,
+  message,
+  type TableColumnsType,
+} from "antd";
 import { useNavigate } from "react-router-dom";
 import {
   createApprovalDefinition,
@@ -112,7 +120,9 @@ function ApprovalDefinitionListPage() {
       });
       setItems(response.items);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载审批定义失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载审批定义失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -130,17 +140,15 @@ function ApprovalDefinitionListPage() {
       render: (value: string, record) => (
         <button
           className="text-left font-semibold text-slate-900 transition hover:text-sky-600"
-          onClick={() => navigate(`/approval/definitions/${record.id}/designer`)}
+          onClick={() =>
+            navigate(`/approval/definitions/${record.id}/designer`)
+          }
         >
           {value}
         </button>
       ),
     },
-    {
-      title: "定义编码",
-      dataIndex: "code",
-      width: 180,
-    },
+    { title: "定义编码", dataIndex: "code", width: 180 },
     {
       title: "业务类型",
       dataIndex: "bizTypeLabel",
@@ -176,7 +184,12 @@ function ApprovalDefinitionListPage() {
       width: 120,
       render: (_, record) => (
         <div className="flex flex-wrap gap-2">
-          <Button size="small" onClick={() => navigate(`/approval/definitions/${record.id}/designer`)}>
+          <Button
+            size="small"
+            onClick={() =>
+              navigate(`/approval/definitions/${record.id}/designer`)
+            }
+          >
             设计流程
           </Button>
         </div>
@@ -189,13 +202,17 @@ function ApprovalDefinitionListPage() {
       {contextHolder}
       <PageHeader
         title="审批定义"
-        actions={(
+        actions={
           <PermissionControl permission="approval:definition:create">
-            <Button type="primary" icon={<i className="bi bi-plus-lg" />} onClick={() => setModalOpen(true)}>
+            <Button
+              type="primary"
+              icon={<i className="bi bi-plus-lg" />}
+              onClick={() => setModalOpen(true)}
+            >
               新增审批定义
             </Button>
           </PermissionControl>
-        )}
+        }
       />
 
       <div className="prototype-filter-card">
@@ -256,7 +273,7 @@ function ApprovalDefinitionListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<ApprovalDefinitionItem>
+        <DataTable<ApprovalDefinitionItem>
           rowKey="id"
           className="prototype-ant-table"
           columns={columns}
@@ -279,7 +296,9 @@ function ApprovalDefinitionListPage() {
             setModalOpen(false);
             void loadData();
           } catch (error) {
-            messageApi.error(error instanceof Error ? error.message : "创建失败");
+            messageApi.error(
+              error instanceof Error ? error.message : "创建失败"
+            );
           } finally {
             setSubmitting(false);
           }

@@ -10,32 +10,95 @@ type ApprovalSnapshotDisplayItem = {
 
 const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicantName: "提交人",
+  applicant_name: "提交人",
+  ownerName: "负责人",
+  owner_name: "负责人",
   remark: "备注",
 };
 
 const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   contractNo: "合同编号",
+  contract_no: "合同编号",
   contractName: "合同名称",
+  contract_name: "合同名称",
   contractType: "合同类型",
+  contract_type: "合同类型",
   enterpriseName: "客户企业",
+  enterprise_name: "客户企业",
   projectName: "关联合同项目",
+  project_name: "关联合同项目",
   amount: "合同金额",
   currency: "币种",
   signMethod: "签约方式",
+  sign_method: "签约方式",
   signDate: "签订日期",
+  sign_date: "签订日期",
   startDate: "开始日期",
+  start_date: "开始日期",
   endDate: "结束日期",
+  end_date: "结束日期",
   ownerName: "负责人",
+  owner_name: "负责人",
   attachmentCount: "附件数量",
+  attachment_count: "附件数量",
+};
+
+const C_CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  contractNo: "合同编号",
+  contract_no: "合同编号",
+  contractName: "合同名称",
+  contract_name: "合同名称",
+  orderNo: "订单编号",
+  order_no: "订单编号",
+  customerName: "客户姓名",
+  customer_name: "客户姓名",
+  phone: "手机号",
+  productName: "产品名称",
+  product_name: "产品名称",
+  amount: "合同金额",
+  standardAmount: "标准金额",
+  standard_amount: "标准金额",
+  hasSpecialTerms: "是否有特殊条款",
+  has_special_terms: "是否有特殊条款",
+  specialTerms: "特殊条款",
+  special_terms: "特殊条款",
+  signMethod: "签约方式",
+  sign_method: "签约方式",
 };
 
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
+  crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
 };
 
-const DATE_FIELD_KEYS = new Set(["signDate", "startDate", "endDate", "submittedAt", "finishedAt"]);
-const CURRENCY_FIELD_KEYS = new Set(["amount"]);
-const COUNT_FIELD_KEYS = new Set(["attachmentCount"]);
+const DATE_FIELD_KEYS = new Set([
+  "signDate",
+  "sign_date",
+  "startDate",
+  "start_date",
+  "endDate",
+  "end_date",
+  "submittedAt",
+  "submitted_at",
+  "finishedAt",
+  "finished_at",
+]);
+const CURRENCY_FIELD_KEYS = new Set(["amount", "standardAmount", "standard_amount"]);
+const COUNT_FIELD_KEYS = new Set(["attachmentCount", "attachment_count"]);
+const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
+  signMethod: {
+    E_SIGN: "电子签",
+    PAPER: "纸质签署",
+    OFFLINE: "线下签署",
+    ONLINE: "线上签署",
+  },
+  sign_method: {
+    E_SIGN: "电子签",
+    PAPER: "纸质签署",
+    OFFLINE: "线下签署",
+    ONLINE: "线上签署",
+  },
+};
 
 function getSnapshotFieldLabel(bizType: string | undefined, fieldKey: string) {
   return (
@@ -60,6 +123,9 @@ function formatSnapshotPrimitive(fieldKey: string, value: string | number | bool
   }
   if (DATE_FIELD_KEYS.has(fieldKey)) {
     return formatDateTime(value).replace(" 00:00", "");
+  }
+  if (typeof value === "string") {
+    return FIELD_VALUE_LABELS[fieldKey]?.[value] || value || "-";
   }
   return value || "-";
 }
@@ -106,4 +172,3 @@ export function buildApprovalSnapshotDisplayItems(
     }))
     .filter((item) => item.value !== "-");
 }
-

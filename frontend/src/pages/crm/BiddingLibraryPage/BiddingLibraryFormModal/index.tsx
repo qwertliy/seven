@@ -1,6 +1,10 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
-import type { BiddingLibraryFormPayload, BiddingLibraryItem, OptionItem } from "@/api/crm";
+import type {
+  BiddingLibraryFormPayload,
+  BiddingLibraryItem,
+  OptionItem,
+} from "@/api/crm";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
 
@@ -49,7 +53,7 @@ function BiddingLibraryFormModal({
             reminderDaysAdvance: 30,
             reminderRecipients: [],
             relatedBids: [],
-          },
+          }
     );
   }, [form, initialValues, open]);
 
@@ -76,7 +80,10 @@ function BiddingLibraryFormModal({
             rules={[{ required: true, message: "请选择甲方企业" }]}
           >
             <Select
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择甲方企业"
             />
           </Form.Item>
@@ -133,7 +140,10 @@ function BiddingLibraryFormModal({
           <Form.Item label="提醒接收人" name="reminderRecipients">
             <Select
               mode="multiple"
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择提醒人"
             />
           </Form.Item>

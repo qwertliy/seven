@@ -23,9 +23,19 @@ import {
   type FollowRecordItem,
   type OptionItem,
 } from "@/api/crm";
+import { formatCurrency } from "@/components/crm/crmShared";
 import "@/styles/common.css";
 import "../detail.css";
-import { ConfirmDealModal, LeadFormModal, dateTimeOrDash, enumLabel, regionOrDash, textOrDash, userOptions } from "../cCrmShared";
+import {
+  ConfirmDealModal,
+  LeadFormModal,
+  dateTimeOrDash,
+  enumLabel,
+  optionMeta,
+  regionOrDash,
+  textOrDash,
+  userOptions,
+} from "../cCrmShared";
 
 type InfoItem = {
   label: string;
@@ -33,13 +43,25 @@ type InfoItem = {
   node?: ReactNode;
 };
 
-function InfoGrid({ items, columns = "four" }: { items: InfoItem[]; columns?: "one" | "two" | "four" }) {
+function InfoGrid({
+  items,
+  columns = "four",
+}: {
+  items: InfoItem[];
+  columns?: "one" | "two" | "four";
+}) {
   return (
-    <div className={`crm-info-grid ${columns === "one" ? "one" : columns === "two" ? "two" : ""}`}>
+    <div
+      className={`crm-info-grid ${
+        columns === "one" ? "one" : columns === "two" ? "two" : ""
+      }`}
+    >
       {items.map((item) => (
         <div key={item.label}>
           <div className="crm-info-label">{item.label}</div>
-          <div className="crm-info-value">{item.node ?? textOrDash(item.value)}</div>
+          <div className="crm-info-value">
+            {item.node ?? textOrDash(item.value)}
+          </div>
         </div>
       ))}
     </div>
@@ -82,16 +104,61 @@ function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
           <span className="crm-follow-dot" />
           <div className="crm-follow-content">
             <div className="crm-follow-header">
-              <StatusTag variant="info" label={enumLabel({}, "FOLLOW_WAY", record.followWay || record.recordType || "other")} />
+              <StatusTag
+                variant="info"
+                label={enumLabel(
+                  {},
+                  "FOLLOW_WAY",
+                  record.followWay || record.recordType || "other"
+                )}
+              />
               <span className="crm-follow-time">
-                {dateTimeOrDash(record.createdAt)} | {record.creatorName || "系统"}
+                {dateTimeOrDash(record.createdAt)} |{" "}
+                {record.creatorName || "系统"}
               </span>
             </div>
             <div className="crm-follow-text">{record.content}</div>
             <div className="crm-follow-meta">
-              {record.nextAction ? <span>下一步：{record.nextAction}</span> : null}
+              {record.nextAction ? (
+                <span>下一步：{record.nextAction}</span>
+              ) : null}
               <span>下次跟进：{dateTimeOrDash(record.nextFollowTime)}</span>
             </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DealSummary({ detail }: { detail: CLeadDetailResponse | null }) {
+  const orders = detail?.dealOrders ?? [];
+  const contracts = detail?.contracts ?? [];
+  if (!orders.length && !contracts.length) {
+    return <Empty description="暂无成交信息" />;
+  }
+  return (
+    <div className="space-y-3">
+      {orders.map((order) => (
+        <div key={order.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">{order.productName}</span>
+            <span className="font-semibold text-emerald-600">{formatCurrency(order.amount)}</span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+            <span>订单：{order.orderNo}</span>
+            <span>支付：{order.paymentStatus}</span>
+            <span>创建：{dateTimeOrDash(order.createdAt)}</span>
+          </div>
+        </div>
+      ))}
+      {contracts.map((contract) => (
+        <div key={contract.id} className="rounded-[8px] border border-slate-100 px-3 py-3">
+          <div className="font-semibold text-slate-800">{contract.contractName}</div>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+            <span>合同：{contract.contractNo}</span>
+            <span>状态：{contract.status}</span>
+            <span>金额：{formatCurrency(contract.amount)}</span>
           </div>
         </div>
       ))}
@@ -116,6 +183,8 @@ function LeadDetailPage() {
   const [dealOpen, setDealOpen] = useState(false);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
+  const stageMeta = optionMeta(fieldOptions, "CLUE_STAGE", lead?.stage);
+  const hasDealInfo = Boolean(detail?.dealOrders?.length || detail?.contracts?.length);
   const leadRegion = regionOrDash(lead?.city);
 
   const loadData = async () => {
@@ -133,7 +202,9 @@ function LeadDetailPage() {
       setOwnerScopeType(meta.leadOwnerScopeType);
       setFieldOptions(options);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载线索详情失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载线索详情失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -181,18 +252,26 @@ function LeadDetailPage() {
       <PageHeader
         title={
           <Space split={<span className="text-slate-300">|</span>} wrap>
-            <Link className="prototype-link inline-flex items-center gap-2 text-sm font-normal" to="/crm/leads">
+            <Link
+              className="prototype-link inline-flex items-center gap-2 text-sm font-normal"
+              to="/crm/leads"
+            >
               <i className="bi bi-arrow-left" />
               返回列表
             </Link>
             <span>线索详情</span>
-            <span className="text-sm font-normal text-slate-500">X{String(lead?.id || id || "").padStart(6, "0")}</span>
+            <span className="text-sm font-normal text-slate-500">
+              X{String(lead?.id || id || "").padStart(6, "0")}
+            </span>
           </Space>
         }
         actions={
           <Space wrap>
             <PermissionControl permission="crm:c-lead:assign-manage">
-              <Button icon={<i className="bi bi-arrow-repeat" />} onClick={() => setAssignOpen(true)}>
+              <Button
+                icon={<i className="bi bi-arrow-repeat" />}
+                onClick={() => setAssignOpen(true)}
+              >
                 转移
               </Button>
             </PermissionControl>
@@ -203,7 +282,10 @@ function LeadDetailPage() {
                 loading={loading}
                 onClick={async () => {
                   if (!lead) return;
-                  await releaseCLead(lead.id, { reason: "详情页手动退回公海", poolMethod: "returned" });
+                  await releaseCLead(lead.id, {
+                    reason: "详情页手动退回公海",
+                    poolMethod: "returned",
+                  });
                   messageApi.success("已退回公海");
                   await loadData();
                 }}
@@ -212,7 +294,11 @@ function LeadDetailPage() {
               </Button>
             </PermissionControl>
             <PermissionControl permission="crm:c-deal:create">
-              <Button type="primary" icon={<i className="bi bi-check-circle" />} onClick={() => setDealOpen(true)}>
+              <Button
+                type="primary"
+                icon={<i className="bi bi-check-circle" />}
+                onClick={() => setDealOpen(true)}
+              >
                 确认成交
               </Button>
             </PermissionControl>
@@ -221,19 +307,31 @@ function LeadDetailPage() {
       />
 
       <div className="crm-action-panel">
-        <Button type="primary" icon={<i className="bi bi-telephone" />} disabled={!lead?.phone}>
+        <Button
+          type="primary"
+          icon={<i className="bi bi-telephone" />}
+          disabled={!lead?.phone}
+        >
           拨打电话
         </Button>
         <Button icon={<i className="bi bi-wechat" />} disabled={!lead?.wechat}>
           添加微信
         </Button>
         <PermissionControl permission="crm:c-lead:follow">
-          <Button type="primary" ghost icon={<i className="bi bi-chat-dots" />} onClick={() => setFollowOpen(true)}>
+          <Button
+            type="primary"
+            ghost
+            icon={<i className="bi bi-chat-dots" />}
+            onClick={() => setFollowOpen(true)}
+          >
             添加跟进
           </Button>
         </PermissionControl>
         <PermissionControl permission="crm:c-lead:reminder">
-          <Button icon={<i className="bi bi-calendar" />} onClick={() => setReminderOpen(true)}>
+          <Button
+            icon={<i className="bi bi-calendar" />}
+            onClick={() => setReminderOpen(true)}
+          >
             设置提醒
           </Button>
         </PermissionControl>
@@ -246,7 +344,11 @@ function LeadDetailPage() {
             icon="bi bi-person"
             action={
               <PermissionControl permission="crm:c-lead:update">
-                <Button size="small" icon={<i className="bi bi-pencil" />} onClick={() => setEditOpen(true)}>
+                <Button
+                  size="small"
+                  icon={<i className="bi bi-pencil" />}
+                  onClick={() => setEditOpen(true)}
+                >
                   编辑
                 </Button>
               </PermissionControl>
@@ -257,9 +359,18 @@ function LeadDetailPage() {
                 { label: "客户姓名", value: lead?.leadName },
                 { label: "联系电话", value: lead?.phone },
                 { label: "微信号", value: lead?.wechat },
-                { label: "性别", value: enumLabel(fieldOptions, "SEX", lead?.sex) },
-                { label: "年龄", value: lead?.age ? `${lead.age}岁` : undefined },
-                { label: "所在地区", value: leadRegion !== "-" ? leadRegion : lead?.address },
+                {
+                  label: "性别",
+                  value: enumLabel(fieldOptions, "SEX", lead?.sex),
+                },
+                {
+                  label: "年龄",
+                  value: lead?.age ? `${lead.age}岁` : undefined,
+                },
+                {
+                  label: "所在地区",
+                  value: leadRegion !== "-" ? leadRegion : lead?.address,
+                },
                 { label: "工作单位", value: lead?.companyName },
                 { label: "职务", value: lead?.profession },
               ]}
@@ -270,16 +381,60 @@ function LeadDetailPage() {
             <InfoGrid
               items={[
                 { label: "意向证书", value: lead?.profession },
-                { label: "意向班型", value: enumLabel(fieldOptions, "MEDIA_SOURCE", lead?.mediaSource) },
+                {
+                  label: "意向班型",
+                  value: enumLabel(
+                    fieldOptions,
+                    "MEDIA_SOURCE",
+                    lead?.mediaSource
+                  ),
+                },
                 {
                   label: "意向度",
-                  node: <StatusTag variant="danger" label={enumLabel(fieldOptions, "CLUE_LEVEL", lead?.clueLevel) || String(textOrDash(lead?.intentionLevel))} />,
+                  node: (
+                    <StatusTag
+                      variant="danger"
+                      label={
+                        enumLabel(
+                          fieldOptions,
+                          "CLUE_LEVEL",
+                          lead?.clueLevel
+                        ) || String(textOrDash(lead?.intentionLevel))
+                      }
+                    />
+                  ),
                 },
-                { label: "客户类型", value: enumLabel(fieldOptions, "CLIENT_TYPE", lead?.customerType) },
+                {
+                  label: "客户类型",
+                  value: enumLabel(
+                    fieldOptions,
+                    "CLIENT_TYPE",
+                    lead?.customerType
+                  ),
+                },
                 { label: "预算范围", value: "-" },
                 { label: "决策因素", value: "-" },
-                { label: "来源渠道", node: <StatusTag variant="info" label={enumLabel(fieldOptions, "CLUE_CHANNEL", lead?.channel || lead?.sourceCode)} /> },
-                { label: "来源详情", value: enumLabel(fieldOptions, "CLUE_CHANNEL_DETAIL", lead?.channelDetail) },
+                {
+                  label: "来源渠道",
+                  node: (
+                    <StatusTag
+                      variant="info"
+                      label={enumLabel(
+                        fieldOptions,
+                        "CLUE_CHANNEL",
+                        lead?.channel || lead?.sourceCode
+                      )}
+                    />
+                  ),
+                },
+                {
+                  label: "来源详情",
+                  value: enumLabel(
+                    fieldOptions,
+                    "CLUE_CHANNEL_DETAIL",
+                    lead?.channelDetail
+                  ),
+                },
               ]}
             />
           </DetailSection>
@@ -289,7 +444,12 @@ function LeadDetailPage() {
             icon="bi bi-clock-history"
             action={
               <PermissionControl permission="crm:c-lead:follow">
-                <Button type="primary" size="small" icon={<i className="bi bi-plus" />} onClick={() => setFollowOpen(true)}>
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<i className="bi bi-plus" />}
+                  onClick={() => setFollowOpen(true)}
+                >
                   添加跟进
                 </Button>
               </PermissionControl>
@@ -304,30 +464,75 @@ function LeadDetailPage() {
             <InfoGrid
               columns="two"
               items={[
-                { label: "跟进状态", node: <StatusTag variant={lead?.followStatus === "in_progress" ? "success" : "warning"} label={enumLabel(fieldOptions, "FOLLOW_STATUS", lead?.followStatus || "pending")} /> },
+                {
+                  label: "线索阶段",
+                  node: (
+                    <span
+                      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                      style={{
+                        background: stageMeta?.color ? `${stageMeta.color}22` : "#eff6ff",
+                        color: stageMeta?.color || "#2563eb",
+                      }}
+                    >
+                      {enumLabel(fieldOptions, "CLUE_STAGE", lead?.stage)}
+                    </span>
+                  ),
+                },
+                {
+                  label: "跟进状态",
+                  node: (
+                    <StatusTag
+                      variant={
+                        lead?.followStatus === "in_progress"
+                          ? "success"
+                          : "warning"
+                      }
+                      label={enumLabel(
+                        fieldOptions,
+                        "FOLLOW_STATUS",
+                        lead?.followStatus || "pending"
+                      )}
+                    />
+                  ),
+                },
                 { label: "归属销售", value: lead?.ownerName },
                 { label: "创建时间", value: dateTimeOrDash(lead?.createdAt) },
-                { label: "最近跟进", value: dateTimeOrDash(lead?.lastFollowTime) },
-                { label: "跟进次数", value: lead?.followCount ? `${lead.followCount}次` : "0次" },
-                { label: "下次跟进", value: dateTimeOrDash(lead?.nextFollowTime) },
+                {
+                  label: "最近跟进",
+                  value: dateTimeOrDash(lead?.lastFollowTime),
+                },
+                {
+                  label: "跟进次数",
+                  value: lead?.followCount ? `${lead.followCount}次` : "0次",
+                },
+                {
+                  label: "下次跟进",
+                  value: dateTimeOrDash(lead?.nextFollowTime),
+                },
               ]}
             />
           </DetailSection>
 
-          <DetailSection title="预计成交" icon="bi bi-calculator">
-            <div className="py-4 text-center">
-              <div className="text-3xl font-bold text-emerald-600">-</div>
-              <div className="mt-1 text-sm text-slate-500">预计成交金额</div>
-            </div>
-            <InfoGrid columns="two" items={[{ label: "培训费", value: "-" }, { label: "鉴定费", value: "-" }]} />
-          </DetailSection>
+          {hasDealInfo ? (
+            <DetailSection title="成交信息" icon="bi bi-receipt">
+              <DealSummary detail={detail} />
+            </DetailSection>
+          ) : null}
 
           <DetailSection title="转介绍信息" icon="bi bi-share">
-            <InfoGrid columns="one" items={[{ label: "推荐人", value: "-" }, { label: "合伙人", value: "-" }]} />
+            <InfoGrid
+              columns="one"
+              items={[
+                { label: "推荐人", value: "-" },
+                { label: "合伙人", value: "-" },
+              ]}
+            />
           </DetailSection>
 
           <DetailSection title="备注" icon="bi bi-journal-text">
-            <div className="min-h-[64px] text-sm leading-7 text-slate-700">{textOrDash(lead?.remark)}</div>
+            <div className="min-h-[64px] text-sm leading-7 text-slate-700">
+              {textOrDash(lead?.remark)}
+            </div>
           </DetailSection>
         </aside>
       </div>
@@ -350,7 +555,10 @@ function LeadDetailPage() {
         bizId={lead?.id}
         bizTitle={lead?.leadName}
         title="线索跟进提醒"
-        defaultContent={lead?.reminderContent || (lead?.leadName ? `请按计划跟进线索：${lead.leadName}` : undefined)}
+        defaultContent={
+          lead?.reminderContent ||
+          (lead?.leadName ? `请按计划跟进线索：${lead.leadName}` : undefined)
+        }
         defaultReminderTime={lead?.nextFollowTime}
         defaultReceiverId={lead?.ownerId || currentUser?.id}
         receiverOptions={users}
@@ -383,19 +591,23 @@ function LeadDetailPage() {
             education: lead.education,
             city: lead.city,
             address: lead.address,
-            productName: lead.profession,
-            certificateType: lead.profession,
           }}
           onCancel={() => setDealOpen(false)}
           onSubmit={async (payload) => {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(result.requiresApproval ? "成交已确认，合同待审批" : "成交已确认，电子合同已生成");
+              messageApi.success(
+                result.requiresApproval
+                  ? "成交已确认，合同待审批"
+                  : "成交已确认，电子合同已生成"
+              );
               setDealOpen(false);
               await loadData();
             } catch (error) {
-              messageApi.error(error instanceof Error ? error.message : "确认成交失败");
+              messageApi.error(
+                error instanceof Error ? error.message : "确认成交失败"
+              );
             } finally {
               setSubmitting(false);
             }
@@ -411,8 +623,16 @@ function LeadDetailPage() {
         onCancel={() => setAssignOpen(false)}
         onOk={submitAssign}
       >
-        <Form form={assignForm} layout="vertical" onKeyDown={submitOnEnter(submitAssign)}>
-          <Form.Item label="接收销售" name="ownerId" rules={[{ required: true, message: "请选择接收销售" }]}>
+        <Form
+          form={assignForm}
+          layout="vertical"
+          onKeyDown={submitOnEnter(submitAssign)}
+        >
+          <Form.Item
+            label="接收销售"
+            name="ownerId"
+            rules={[{ required: true, message: "请选择接收销售" }]}
+          >
             <Select options={userOptions(users)} placeholder="请选择接收销售" />
           </Form.Item>
           <Form.Item label="转移说明" name="reason">

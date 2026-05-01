@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
@@ -9,11 +9,13 @@ import type {
   CConfirmDealPayload,
   CCustomerFormPayload,
   CCustomerItem,
+  CDealProductOption,
   CLeadFormPayload,
   CLeadItem,
   FieldOptionGroups,
   OptionItem,
 } from "@/api/crm";
+import { fetchCDealProductOptions } from "@/api/crm";
 import Select from "@/components/Select";
 
 export const actionTypeLabelMap: Record<string, string> = {
@@ -50,10 +52,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     REJECTED: "已驳回",
     VOID: "已作废",
   },
-  C_SIGN_STATUS: {
-    UNSIGNED: "待签署",
-    SIGNED: "已签署",
-  },
+  C_SIGN_STATUS: { UNSIGNED: "待签署", SIGNED: "已签署" },
   PAY_METHOD: {
     wechat: "微信",
     alipay: "支付宝",
@@ -79,6 +78,17 @@ export function optionItems(groups: FieldOptionGroups, code: string) {
     .map((item) => ({ label: item.label, value: item.value }));
 }
 
+export function optionMeta(groups: FieldOptionGroups, code: string, value?: string | number | null) {
+  if (value === undefined || value === null || value === "") return undefined;
+  return groups[code]?.find((item) => String(item.value) === String(value));
+}
+
+export function dictionaryTagColor(color?: string) {
+  if (!color) return undefined;
+  if (color.startsWith("#") || color.startsWith("rgb")) return color;
+  return color;
+}
+
 export function userOptions(users: OptionItem[]) {
   return users.map((item) => ({ label: item.name, value: item.id }));
 }
@@ -95,14 +105,21 @@ export function dateTimeOrDash(value?: string | null) {
   return formatDateTime(value);
 }
 
-export function enumLabel(groups: FieldOptionGroups, code: string, value?: string | number | null) {
+export function enumLabel(
+  groups: FieldOptionGroups,
+  code: string,
+  value?: string | number | null
+) {
   if (value === undefined || value === null || value === "") {
     return "-";
   }
   const normalizedValue = String(value);
-  return fixedEnumLabels[code]?.[normalizedValue]
-    ?? groups[code]?.find((item) => String(item.value) === normalizedValue)?.label
-    ?? normalizedValue;
+  return (
+    fixedEnumLabels[code]?.[normalizedValue] ??
+    groups[code]?.find((item) => String(item.value) === normalizedValue)
+      ?.label ??
+    normalizedValue
+  );
 }
 
 export function followWayOptions() {
@@ -116,30 +133,38 @@ export function followWayOptions() {
 }
 
 export function cOrderStatusOptions() {
-  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(([value, label]) => ({ label, value }));
+  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(
+    ([value, label]) => ({ label, value })
+  );
 }
 
 export function cPaymentStatusOptions() {
-  return Object.entries(fixedEnumLabels.C_PAYMENT_STATUS).map(([value, label]) => ({ label, value }));
+  return Object.entries(fixedEnumLabels.C_PAYMENT_STATUS).map(
+    ([value, label]) => ({ label, value })
+  );
 }
 
 export function cContractStatusOptions() {
-  return Object.entries(fixedEnumLabels.C_CONTRACT_STATUS).map(([value, label]) => ({ label, value }));
+  return Object.entries(fixedEnumLabels.C_CONTRACT_STATUS).map(
+    ([value, label]) => ({ label, value })
+  );
 }
 
 export function cSignStatusOptions() {
-  return Object.entries(fixedEnumLabels.C_SIGN_STATUS).map(([value, label]) => ({ label, value }));
+  return Object.entries(fixedEnumLabels.C_SIGN_STATUS).map(
+    ([value, label]) => ({ label, value })
+  );
 }
 
 export function payMethodOptions() {
-  return Object.entries(fixedEnumLabels.PAY_METHOD).map(([value, label]) => ({ label, value }));
+  return Object.entries(fixedEnumLabels.PAY_METHOD).map(([value, label]) => ({
+    label,
+    value,
+  }));
 }
 
 export const phoneRules = [
-  {
-    pattern: /^1\d{10}$/,
-    message: "请输入 11 位手机号",
-  },
+  { pattern: /^1\d{10}$/, message: "请输入 11 位手机号" },
 ];
 
 export function clueLevelTone(value?: string | number | null) {
@@ -167,7 +192,10 @@ export function ClueLevelBadge({
   label: string;
 }) {
   return (
-    <span className={`crm-clue-level-badge ${clueLevelTone(value)}`} title={label}>
+    <span
+      className={`crm-clue-level-badge ${clueLevelTone(value)}`}
+      title={label}
+    >
       {label === "-" ? "未" : label.slice(0, 1)}
     </span>
   );
@@ -239,42 +267,90 @@ export function LeadFormModal({
     >
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-          <Form.Item label="客户姓名" name="leadName" rules={[{ required: true, message: "请输入客户姓名" }, { max: 64, message: "客户姓名不能超过 64 个字符" }]}>
+          <Form.Item
+            label="客户姓名"
+            name="leadName"
+            rules={[
+              { required: true, message: "请输入客户姓名" },
+              { max: 64, message: "客户姓名不能超过 64 个字符" },
+            ]}
+          >
             <Input placeholder="请输入客户姓名" />
           </Form.Item>
           <Form.Item label="手机号" name="phone" rules={phoneRules}>
             <Input placeholder="请输入手机号" />
           </Form.Item>
           <Form.Item label="性别" name="sex">
-            <Select allowClear options={optionItems(fieldOptions, "SEX")} placeholder="请选择性别" searchMode="off" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "SEX")}
+              placeholder="请选择性别"
+              searchMode="off"
+            />
           </Form.Item>
           <Form.Item label="年龄" name="age">
             <InputNumber min={0} placeholder="请输入年龄" className="w-full" />
           </Form.Item>
           <Form.Item label="学历" name="education">
-            <Select allowClear options={optionItems(fieldOptions, "EDUCATION")} placeholder="请选择学历" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "EDUCATION")}
+              placeholder="请选择学历"
+            />
           </Form.Item>
-          <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
+          <Form.Item
+            label="微信"
+            name="wechat"
+            rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
+          >
             <Input placeholder="请输入微信号" />
           </Form.Item>
           <Form.Item label="来源" name="sourceCode">
-            <Select allowClear options={optionItems(fieldOptions, "CLUE_SOURCE")} placeholder="请选择来源" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "CLUE_SOURCE")}
+              placeholder="请选择来源"
+            />
           </Form.Item>
-          <Form.Item label="渠道" name="channel" rules={[{ required: true, message: "请选择渠道" }]}>
-            <Select allowClear options={optionItems(fieldOptions, "CLUE_CHANNEL")} placeholder="请选择渠道" />
+          <Form.Item
+            label="渠道"
+            name="channel"
+            rules={[{ required: true, message: "请选择渠道" }]}
+          >
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "CLUE_CHANNEL")}
+              placeholder="请选择渠道"
+            />
           </Form.Item>
           <Form.Item label="渠道详情" name="channelDetail">
-            <Select allowClear options={optionItems(fieldOptions, "CLUE_CHANNEL_DETAIL")} placeholder="请选择渠道详情" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "CLUE_CHANNEL_DETAIL")}
+              placeholder="请选择渠道详情"
+            />
           </Form.Item>
           <Form.Item label="阶段" name="stage">
-            <Select allowClear options={optionItems(fieldOptions, "CLUE_STAGE")} placeholder="请选择阶段" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "CLUE_STAGE")}
+              placeholder="请选择阶段"
+            />
           </Form.Item>
           <Form.Item label="线索等级" name="clueLevel">
-            <Select allowClear options={optionItems(fieldOptions, "CLUE_LEVEL")} placeholder="请选择线索等级" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "CLUE_LEVEL")}
+              placeholder="请选择线索等级"
+            />
           </Form.Item>
           {showOwnerSelect ? (
             <Form.Item label="负责人" name="ownerId">
-              <Select allowClear options={userOptions(users)} placeholder="不选则进入公海池" />
+              <Select
+                allowClear
+                options={userOptions(users)}
+                placeholder="不选则进入公海池"
+              />
             </Form.Item>
           ) : (
             <Form.Item label="负责人">
@@ -287,10 +363,20 @@ export function LeadFormModal({
           <Form.Item label="城市" name="city">
             <CityCascader />
           </Form.Item>
-          <Form.Item className="md:col-span-2" label="地址" name="address" rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}>
+          <Form.Item
+            className="md:col-span-2"
+            label="地址"
+            name="address"
+            rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}
+          >
             <Input placeholder="请输入地址" />
           </Form.Item>
-          <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+          <Form.Item
+            className="md:col-span-2"
+            label="备注"
+            name="remark"
+            rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}
+          >
             <Input.TextArea rows={3} placeholder="请输入备注" />
           </Form.Item>
         </div>
@@ -360,7 +446,14 @@ export function CustomerFormModal({
     >
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-          <Form.Item label="客户姓名" name="customerName" rules={[{ required: true, message: "请输入客户姓名" }, { max: 64, message: "客户姓名不能超过 64 个字符" }]}>
+          <Form.Item
+            label="客户姓名"
+            name="customerName"
+            rules={[
+              { required: true, message: "请输入客户姓名" },
+              { max: 64, message: "客户姓名不能超过 64 个字符" },
+            ]}
+          >
             <Input placeholder="请输入客户姓名" />
           </Form.Item>
           <Form.Item label="手机号" name="phone" rules={phoneRules}>
@@ -378,7 +471,11 @@ export function CustomerFormModal({
           </Form.Item>
           {showOwnerSelect ? (
             <Form.Item label="负责人" name="ownerId">
-              <Select allowClear options={userOptions(users)} placeholder="请选择负责人" />
+              <Select
+                allowClear
+                options={userOptions(users)}
+                placeholder="请选择负责人"
+              />
             </Form.Item>
           ) : (
             <Form.Item label="负责人">
@@ -386,18 +483,36 @@ export function CustomerFormModal({
             </Form.Item>
           )}
           <Form.Item label="性别" name="sex">
-            <Select allowClear options={optionItems(fieldOptions, "SEX")} placeholder="请选择性别" searchMode="off" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "SEX")}
+              placeholder="请选择性别"
+              searchMode="off"
+            />
           </Form.Item>
           <Form.Item label="学历" name="education">
-            <Select allowClear options={optionItems(fieldOptions, "EDUCATION")} placeholder="请选择学历" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "EDUCATION")}
+              placeholder="请选择学历"
+            />
           </Form.Item>
-          <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
+          <Form.Item
+            label="微信"
+            name="wechat"
+            rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
+          >
             <Input placeholder="请输入微信号" />
           </Form.Item>
           <Form.Item label="城市" name="city">
             <CityCascader />
           </Form.Item>
-          <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+          <Form.Item
+            className="md:col-span-2"
+            label="备注"
+            name="remark"
+            rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}
+          >
             <Input.TextArea rows={3} placeholder="请输入备注" />
           </Form.Item>
         </div>
@@ -428,17 +543,22 @@ export function ConfirmDealModal({
   onSubmit,
 }: ConfirmDealModalProps) {
   const [form] = Form.useForm<CConfirmDealPayload>();
+  const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const submit = async () => {
     const values = await form.validateFields();
-    await onSubmit({
-      ...values,
-      sourceType,
-      sourceId,
-    });
+    await onSubmit({ ...values, sourceType, sourceId });
   };
+
+  const selectedProductId = Form.useWatch("productId", form);
+  const selectedProduct = useMemo(
+    () => productOptions.find((item) => item.id === selectedProductId),
+    [productOptions, selectedProductId],
+  );
 
   useEffect(() => {
     if (!open) return;
+    fetchCDealProductOptions().then(setProductOptions).catch(() => setProductOptions([]));
+    form.resetFields();
     form.setFieldsValue({
       sourceType,
       sourceId,
@@ -448,11 +568,8 @@ export function ConfirmDealModal({
       education: initialValues?.education,
       city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
-      productName: initialValues?.productName || initialValues?.courseName || "",
-      courseName: initialValues?.courseName,
-      certificateType: initialValues?.certificateType,
+      productId: initialValues?.productId,
       amount: initialValues?.amount,
-      standardAmount: initialValues?.standardAmount,
       specialTerms: initialValues?.specialTerms,
       remark: initialValues?.remark,
     });
@@ -470,43 +587,121 @@ export function ConfirmDealModal({
     >
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-          <Form.Item label="真实姓名" name="customerName" rules={[{ required: true, message: "请输入真实姓名" }, { max: 64, message: "姓名不能超过 64 个字符" }]}>
+          <Form.Item
+            label="真实姓名"
+            name="customerName"
+            rules={[
+              { required: true, message: "请输入真实姓名" },
+              { max: 64, message: "姓名不能超过 64 个字符" },
+            ]}
+          >
             <Input placeholder="请输入真实姓名" />
           </Form.Item>
-          <Form.Item label="手机号" name="phone" rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}>
+          <Form.Item
+            label="手机号"
+            name="phone"
+            rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}
+          >
             <Input placeholder="请输入手机号" />
           </Form.Item>
-          <Form.Item label="微信" name="wechat" rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}>
+          <Form.Item
+            label="微信"
+            name="wechat"
+            rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
+          >
             <Input placeholder="请输入微信号" />
           </Form.Item>
           <Form.Item label="学历" name="education">
-            <Select allowClear options={optionItems(fieldOptions, "EDUCATION")} placeholder="请选择学历" />
+            <Select
+              allowClear
+              options={optionItems(fieldOptions, "EDUCATION")}
+              placeholder="请选择学历"
+            />
           </Form.Item>
           <Form.Item label="城市" name="city">
             <CityCascader />
           </Form.Item>
-          <Form.Item label="地址" name="address" rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}>
+          <Form.Item
+            label="地址"
+            name="address"
+            rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}
+          >
             <Input placeholder="请输入地址" />
           </Form.Item>
-          <Form.Item label="报名项目" name="productName" rules={[{ required: true, message: "请输入报名项目" }, { max: 120, message: "报名项目不能超过 120 个字符" }]}>
-            <Input placeholder="例如 低压电工培训" />
+          <Form.Item
+            className="md:col-span-2"
+            label="产品套餐"
+            name="productId"
+            rules={[{ required: true, message: "请选择产品套餐" }]}
+          >
+            <Select
+              searchMode="remote"
+              placeholder="请选择已上架产品套餐"
+              filterOption={false}
+              onSearch={(keyword) => {
+                fetchCDealProductOptions({ keyword })
+                  .then(setProductOptions)
+                  .catch(() => setProductOptions([]));
+              }}
+              onChange={(productId) => {
+                const product = productOptions.find((item) => item.id === productId);
+                if (!product?.isAgreementPrice && product?.salePrice) {
+                  form.setFieldValue("amount", product.salePrice);
+                }
+              }}
+              options={productOptions.map((item) => ({
+                value: item.id,
+                label: `${item.productName}（${item.productCode}）`,
+              }))}
+            />
           </Form.Item>
-          <Form.Item label="课程名称" name="courseName" rules={[{ max: 120, message: "课程名称不能超过 120 个字符" }]}>
-            <Input placeholder="请输入课程名称" />
+          {selectedProduct ? (
+            <div className="md:col-span-2 mb-3 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800">{selectedProduct.productName}</span>
+                <span className="font-semibold text-blue-700">{selectedProduct.productCode}</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+                <span>证书：{selectedProduct.certificateName || "-"}</span>
+                <span>
+                  套餐价格：
+                  {selectedProduct.isAgreementPrice
+                    ? "协议价"
+                    : `¥${selectedProduct.salePrice ?? 0}`}
+                </span>
+                <span>状态：已上架</span>
+              </div>
+            </div>
+          ) : null}
+          <Form.Item
+            label="成交金额"
+            name="amount"
+            rules={[{ required: true, message: "请输入成交金额" }]}
+          >
+            <InputNumber
+              min={0.01}
+              precision={2}
+              className="w-full"
+              placeholder="请输入成交金额"
+            />
           </Form.Item>
-          <Form.Item label="证书类型" name="certificateType" rules={[{ max: 120, message: "证书类型不能超过 120 个字符" }]}>
-            <Input placeholder="请输入证书类型" />
+          <Form.Item
+            className="md:col-span-2"
+            label="特殊条款"
+            name="specialTerms"
+            rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}
+          >
+            <Input.TextArea
+              rows={3}
+              placeholder="有特殊条款或价格变更时，将进入审批"
+            />
           </Form.Item>
-          <Form.Item label="标准价格" name="standardAmount">
-            <InputNumber min={0} precision={2} className="w-full" placeholder="请输入标准价格" />
-          </Form.Item>
-          <Form.Item label="成交金额" name="amount" rules={[{ required: true, message: "请输入成交金额" }]}>
-            <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入成交金额" />
-          </Form.Item>
-          <Form.Item className="md:col-span-2" label="特殊条款" name="specialTerms" rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}>
-            <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
-          </Form.Item>
-          <Form.Item className="md:col-span-2" label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+          <Form.Item
+            className="md:col-span-2"
+            label="备注"
+            name="remark"
+            rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}
+          >
             <Input.TextArea rows={3} placeholder="请输入备注" />
           </Form.Item>
         </div>

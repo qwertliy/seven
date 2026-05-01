@@ -24,19 +24,19 @@ type DesignerConfigPanelProps = {
   onUpdateEnd: (patch: Partial<ApprovalDesignerDocument["end"]>) => void;
   onUpdateStep: (
     stepId: string,
-    updater: (step: ApprovalDesignerStep) => ApprovalDesignerStep,
+    updater: (step: ApprovalDesignerStep) => ApprovalDesignerStep
   ) => void;
   onUpdateBranch: (
     branchId: string,
     updater: (
-      branch: ApprovalDesignerConditionBranch,
-    ) => ApprovalDesignerConditionBranch,
+      branch: ApprovalDesignerConditionBranch
+    ) => ApprovalDesignerConditionBranch
   ) => void;
   onAddBranch: (parentStepId: string) => void;
   onMoveBranch: (
     parentStepId: string,
     branchId: string,
-    offset: -1 | 1,
+    offset: -1 | 1
   ) => void;
 };
 
@@ -119,10 +119,10 @@ function DesignerConfigPanel({
           {selection.kind === "branch"
             ? "条件分支"
             : selection.kind === "step"
-              ? "流程节点"
-              : selection.kind === "start"
-                ? "开始节点"
-                : "结束节点"}
+            ? "流程节点"
+            : selection.kind === "start"
+            ? "开始节点"
+            : "结束节点"}
         </div>
       </div>
 
@@ -205,7 +205,7 @@ function StepEditor({
   userOptions: Array<{ value: number; label: string }>;
   roleOptions: Array<{ value: string; label: string }>;
   onUpdate: (
-    updater: (step: ApprovalDesignerStep) => ApprovalDesignerStep,
+    updater: (step: ApprovalDesignerStep) => ApprovalDesignerStep
   ) => void;
   onAddBranch: () => void;
 }) {
@@ -228,10 +228,7 @@ function StepEditor({
             value={approvalStep.approvalMode}
             options={APPROVAL_MODE_OPTIONS}
             onChange={(value) =>
-              onUpdate((current) => ({
-                ...current,
-                approvalMode: value,
-              }))
+              onUpdate((current) => ({ ...current, approvalMode: value }))
             }
           />
         </Field>
@@ -255,7 +252,7 @@ function StepEditor({
                       ...current,
                       actions: { ...current.actions, allowTransfer: checked },
                     }
-                  : current,
+                  : current
               )
             }
           />
@@ -269,7 +266,7 @@ function StepEditor({
                       ...current,
                       actions: { ...current.actions, allowReject: checked },
                     }
-                  : current,
+                  : current
               )
             }
           />
@@ -352,8 +349,8 @@ function BranchEditor({
   variables: ApprovalDesignerVariable[];
   onUpdate: (
     updater: (
-      branch: ApprovalDesignerConditionBranch,
-    ) => ApprovalDesignerConditionBranch,
+      branch: ApprovalDesignerConditionBranch
+    ) => ApprovalDesignerConditionBranch
   ) => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
@@ -373,7 +370,7 @@ function BranchEditor({
   ];
   const mergedFieldOptions = [...builtInFieldOptions, ...fieldOptions].filter(
     (option, index, source) =>
-      source.findIndex((item) => item.value === option.value) === index,
+      source.findIndex((item) => item.value === option.value) === index
   );
 
   return (
@@ -445,7 +442,7 @@ function BranchEditor({
                     conditionGroup: {
                       ...current.conditionGroup,
                       items: current.conditionGroup.items.map((entry) =>
-                        entry.id === nextItem.id ? nextItem : entry,
+                        entry.id === nextItem.id ? nextItem : entry
                       ),
                     },
                   }))
@@ -458,7 +455,7 @@ function BranchEditor({
                       items:
                         current.conditionGroup.items.length > 1
                           ? current.conditionGroup.items.filter(
-                              (entry) => entry.id !== item.id,
+                              (entry) => entry.id !== item.id
                             )
                           : current.conditionGroup.items,
                     },
@@ -575,16 +572,16 @@ function ConditionItemEditor({
   onDelete: () => void;
 }) {
   const selectedFieldMeta = fieldOptions.find(
-    (option) => option.value === item.field,
+    (option) => option.value === item.field
   );
   const operatorOptions = getOperatorOptionsByFieldType(
-    selectedFieldMeta?.type,
+    selectedFieldMeta?.type
   );
   const normalizedOperator = operatorOptions.some(
-    (option) => option.value === item.operator,
+    (option) => option.value === item.operator
   )
     ? item.operator
-    : (operatorOptions[0]?.value ?? "EQ");
+    : operatorOptions[0]?.value ?? "EQ";
   const multiValue =
     normalizedOperator === "IN" || normalizedOperator === "NOT_IN";
 
@@ -609,7 +606,7 @@ function ConditionItemEditor({
           placeholder="选择字段"
           onChange={(value) => {
             const nextFieldMeta = fieldOptions.find(
-              (option) => option.value === value,
+              (option) => option.value === value
             );
             const nextOperator =
               getOperatorOptionsByFieldType(nextFieldMeta?.type)[0]?.value ??
@@ -633,7 +630,7 @@ function ConditionItemEditor({
               operator: value as ConditionOperator,
               value: normalizeConditionEditorValue(
                 item.value,
-                value as ConditionOperator,
+                value as ConditionOperator
               ),
             })
           }
@@ -707,7 +704,7 @@ function ConditionValueEditor({
  * Map one variable type to the condition field type used by the editor.
  */
 function mapVariableTypeToConditionType(
-  type: string,
+  type: string
 ): ConditionFieldMeta["type"] {
   if (type === "number") {
     return "number";
@@ -725,29 +722,29 @@ function mapVariableTypeToConditionType(
  * Resolve operator options according to one field type.
  */
 function getOperatorOptionsByFieldType(
-  fieldType: ConditionFieldMeta["type"] | undefined,
+  fieldType: ConditionFieldMeta["type"] | undefined
 ) {
   if (fieldType === "number" || fieldType === "date") {
     return OPERATOR_OPTIONS.filter((option) =>
       ["EQ", "NE", "GT", "GTE", "LT", "LTE", "IN", "NOT_IN"].includes(
-        option.value,
-      ),
+        option.value
+      )
     );
   }
   if (fieldType === "user" || fieldType === "department") {
     return OPERATOR_OPTIONS.filter((option) =>
-      ["EQ", "NE", "IN", "NOT_IN"].includes(option.value),
+      ["EQ", "NE", "IN", "NOT_IN"].includes(option.value)
     );
   }
   if (fieldType === "boolean") {
     return OPERATOR_OPTIONS.filter((option) =>
-      ["EQ", "NE"].includes(option.value),
+      ["EQ", "NE"].includes(option.value)
     );
   }
   return OPERATOR_OPTIONS.filter((option) =>
     ["EQ", "NE", "CONTAINS", "NOT_CONTAINS", "IN", "NOT_IN"].includes(
-      option.value,
-    ),
+      option.value
+    )
   );
 }
 
@@ -788,7 +785,7 @@ function formatSelectValue(value: unknown) {
  */
 function normalizeConditionEditorValue(
   value: string,
-  operator: ConditionOperator,
+  operator: ConditionOperator
 ) {
   if (operator === "IN" || operator === "NOT_IN") {
     return value
