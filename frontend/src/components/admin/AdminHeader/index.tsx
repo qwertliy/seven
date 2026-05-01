@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { logout } from "../../../api/auth";
 import { clearAuthSession } from "../../auth/authStorage";
 import useAuth from "../../auth/useAuth";
+import NotificationBell from "../../NotificationBell";
 import "./index.css";
 
 type AdminHeaderProps = {
@@ -59,10 +60,7 @@ function AdminHeader({ title, onToggleSidebar }: AdminHeaderProps) {
         </div>
       </div>
       <div className="prototype-user-info">
-        <div className="prototype-notice-icon">
-          <i className="bi bi-bell" />
-          <span className="prototype-notice-badge">3</span>
-        </div>
+        <NotificationBell />
         <div className="prototype-user-summary">
           <div className="prototype-user-avatar">
             {user?.avatar ? (

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AuditMixin, Base
@@ -105,6 +105,77 @@ class LeadAssignmentRecord(AuditMixin, Base):
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
+
+
+class ReminderTask(AuditMixin, Base):
+    __tablename__ = "reminder_tasks"
+    __table_args__ = (UniqueConstraint("task_no", name="uq_reminder_tasks_task_no"),)
+
+    task_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    biz_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    biz_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    biz_title: Mapped[str | None] = mapped_column(String(255))
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    reminder_time: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    receiver_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    creator_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    done_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    canceled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    source_module: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class ReminderTaskSchedule(AuditMixin, Base):
+    __tablename__ = "reminder_task_schedules"
+    __table_args__ = (UniqueConstraint("reminder_task_id", "trigger_type", name="uq_reminder_task_schedule_type"),)
+
+    reminder_task_id: Mapped[int] = mapped_column(ForeignKey("reminder_tasks.id"), index=True, nullable=False)
+    trigger_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    trigger_time: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    site_notification_id: Mapped[int | None] = mapped_column(Integer)
+    feishu_notification_id: Mapped[int | None] = mapped_column(Integer)
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Notification(AuditMixin, Base):
+    __tablename__ = "notifications"
+
+    message_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    receiver_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    sender_id: Mapped[int | None] = mapped_column(Integer)
+    biz_type: Mapped[str | None] = mapped_column(String(64), index=True)
+    biz_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    link_url: Mapped[str | None] = mapped_column(String(500))
+    read_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(32), default="UNREAD", index=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class NotificationDeliveryLog(AuditMixin, Base):
+    __tablename__ = "notification_delivery_logs"
+
+    notification_id: Mapped[int] = mapped_column(ForeignKey("notifications.id"), index=True, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    send_status: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    receiver_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    external_receiver: Mapped[str | None] = mapped_column(String(255))
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    response: Mapped[dict | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class FieldDefinition(AuditMixin, Base):

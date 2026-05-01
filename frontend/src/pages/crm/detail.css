@@ -190,7 +190,10 @@
 .crm-customer-actions {
   display: flex;
   flex: none;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 

@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import suppress
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +17,25 @@ from app.db.base import Base
 from app.db.session import engine, SessionLocal
 from app.models import *  # noqa: F401,F403
 from app.services.bootstrap import seed_initial_data
+from app.services.reminder_scheduler import dispatch_due_reminder_schedules
+
+
+async def _run_reminder_scheduler(app: FastAPI) -> None:
+    """Run the lightweight reminder schedule dispatcher loop."""
+    settings = get_settings()
+    interval = max(10, settings.reminder_scheduler_interval_seconds)
+    while True:
+        await asyncio.sleep(interval)
+        db = SessionLocal()
+        try:
+            dispatch_due_reminder_schedules(
+                db,
+                batch_size=settings.reminder_scheduler_batch_size,
+            )
+        except Exception as exc:  # pragma: no cover - runtime safety guard.
+            app.state.reminder_scheduler_last_error = str(exc)
+        finally:
+            db.close()
 
 
 def create_app() -> FastAPI:
@@ -50,13 +72,25 @@ def create_app() -> FastAPI:
         )
 
     @app.on_event("startup")
-    def on_startup() -> None:
+    async def on_startup() -> None:
         Base.metadata.create_all(bind=engine)
         db = SessionLocal()
         try:
             seed_initial_data(db)
         finally:
             db.close()
+        if settings.reminder_scheduler_enabled:
+            app.state.reminder_scheduler_task = asyncio.create_task(
+                _run_reminder_scheduler(app)
+            )
+
+    @app.on_event("shutdown")
+    async def on_shutdown() -> None:
+        task = getattr(app.state, "reminder_scheduler_task", None)
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     @app.get("/health")
     def health():

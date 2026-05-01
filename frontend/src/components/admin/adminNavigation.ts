@@ -21,6 +21,11 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-grid-1x2",
         path: "/dashboard",
       },
+      {
+        label: "通知中心",
+        icon: "bi-bell",
+        path: "/notifications",
+      },
     ],
   },
   {

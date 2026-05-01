@@ -39,6 +39,7 @@ import CertificateBasicConfigPage from "@/pages/education/CertificateBasicConfig
 import CertificatePage from "@/pages/education/CertificatePage";
 import ForbiddenPage from "@/pages/exception/ForbiddenPage";
 import NotFoundPage from "@/pages/exception/NotFoundPage";
+import NotificationListPage from "@/pages/notifications/NotificationListPage";
 import SystemSettingsPage from "@/pages/settings/SystemSettingsPage";
 
 function AppRouter() {
@@ -178,6 +179,10 @@ function AppRouter() {
             {
               path: "settings",
               element: <SystemSettingsPage />,
+            },
+            {
+              path: "notifications",
+              element: <NotificationListPage />,
             },
             {
               path: "settings/crm-lead-rules",

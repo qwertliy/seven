@@ -40,6 +40,7 @@ from app.schemas.crm import (
     FollowRecordCreateRequest,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
+from app.services.notifications import create_notification, send_feishu_notification
 
 
 CRM_C_SCOPE_MODULES = {
@@ -878,6 +879,7 @@ def assign_c_lead(db: Session, lead_id: int, payload: CLeadAssignRequest, curren
     item.in_public_pool = False
     item.updated_by = current_user.id
     db.add(_build_assignment_record(item, "assign", previous_owner_id, payload.owner_id, payload.reason, current_user))
+    _create_lead_assignment_notification(db, item, payload.owner_id, current_user)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -909,6 +911,7 @@ def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_
         item.in_public_pool = False
         item.updated_by = current_user.id
         db.add(_build_assignment_record(item, "assign", previous_owner_id, payload.owner_id, payload.reason, current_user))
+        _create_lead_assignment_notification(db, item, payload.owner_id, current_user)
         db.add(item)
         assigned_count += 1
     db.commit()
@@ -961,6 +964,34 @@ def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, curr
     db.commit()
     db.refresh(item)
     return item
+
+
+def _create_lead_assignment_notification(
+    db: Session,
+    lead: Lead,
+    receiver_id: int | None,
+    current_user: UnifiedUser,
+) -> None:
+    """Create one site notification for C-end lead assignment."""
+    if receiver_id is None or receiver_id == current_user.id:
+        return
+    notification = create_notification(
+        db,
+        message_type="ASSIGNMENT",
+        title="你有一条新的线索分配",
+        content=f"线索 {lead.lead_name} 已分配给你，请及时跟进。",
+        receiver_id=receiver_id,
+        sender_id=current_user.id,
+        biz_type="c_lead",
+        biz_id=lead.id,
+        link_url=f"/crm/leads/{lead.id}",
+        operator_id=current_user.id,
+    )
+    try:
+        send_feishu_notification(db, notification)
+    except Exception:
+        # 飞书失败只进入发送日志，不阻断线索分配主流程。
+        return
 
 
 def list_lead_assignment_records(
@@ -1259,34 +1290,19 @@ def list_c_follow_reminders(
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
-    """List reminders from lead and customer next follow times."""
-    rows = _lead_reminder_rows(db, current_user) + _customer_reminder_rows(db, current_user)
-    now_text = _now_iso()
-    today_text = date.today().isoformat()
-    for row in rows:
-        _fill_reminder_type(row, now_text, today_text)
-    stats = {
-        "total": len(rows),
-        "overdue": sum(1 for row in rows if row["reminderType"] == "overdue"),
-        "today": sum(1 for row in rows if row["reminderType"] == "today"),
-        "tomorrow": sum(1 for row in rows if row["reminderType"] == "tomorrow"),
-        "future": sum(1 for row in rows if row["reminderType"] == "future"),
-        "week": sum(1 for row in rows if row.get("isThisWeek")),
-    }
-    if reminder_type:
-        rows = [row for row in rows if row["reminderType"] == reminder_type]
-    if biz_type:
-        rows = [row for row in rows if row["bizType"] == biz_type]
-    if owner_id:
-        rows = [row for row in rows if row["ownerId"] == owner_id]
-    if reminder_date:
-        rows = [row for row in rows if (row["nextFollowTime"] or "").startswith(reminder_date)]
-    rows.sort(key=lambda row: row["nextFollowTime"] or "")
-    total = len(rows)
-    owner_map = _get_user_profile_map(db, {row["ownerId"] for row in rows if row["ownerId"]})
-    for row in rows:
-        row["ownerName"] = owner_map.get(row["ownerId"], {}).get("name")
-    return rows[(page - 1) * page_size : page * page_size], total, stats
+    """List C-end follow reminders from the independent reminder module."""
+    from app.services.reminders import list_reminder_tasks_for_crm
+
+    return list_reminder_tasks_for_crm(
+        db,
+        current_user,
+        reminder_type=reminder_type,
+        biz_type=biz_type,
+        owner_id=owner_id,
+        reminder_date=reminder_date,
+        page=page,
+        page_size=page_size,
+    )
 
 
 def serialize_crm_lead_rule(item: CrmLeadRule) -> dict:

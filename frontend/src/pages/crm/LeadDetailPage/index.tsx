@@ -1,10 +1,10 @@
-import dayjs, { type Dayjs } from "dayjs";
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, DatePicker, Empty, Form, Input, Modal, Space, message } from "antd";
+import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import PageHeader from "@/components/PageHeader";
+import ReminderModal from "@/components/ReminderModal";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import { submitOnEnter } from "@/utils/form";
@@ -14,7 +14,6 @@ import {
   createCLeadFollowRecord,
   fetchCFieldOptions,
   releaseCLead,
-  updateCLeadReminder,
   updateCLead,
   type CLeadFormPayload,
   type CLeadDetailResponse,
@@ -116,7 +115,6 @@ function LeadDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
-  const [reminderForm] = Form.useForm<{ nextFollowTime?: Dayjs; reminderContent?: string }>();
   const lead = detail?.lead;
   const leadRegion = regionOrDash(lead?.city);
 
@@ -172,33 +170,6 @@ function LeadDetailPage() {
       await loadData();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "转移失败");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const openReminder = () => {
-    reminderForm.setFieldsValue({
-      nextFollowTime: lead?.nextFollowTime ? dayjs(lead.nextFollowTime) : undefined,
-      reminderContent: lead?.reminderContent,
-    });
-    setReminderOpen(true);
-  };
-
-  const submitReminder = async () => {
-    if (!lead) return;
-    const values = await reminderForm.validateFields();
-    setSubmitting(true);
-    try {
-      await updateCLeadReminder(lead.id, {
-        nextFollowTime: values.nextFollowTime!.format("YYYY-MM-DD HH:mm:ss"),
-        reminderContent: values.reminderContent!,
-      });
-      messageApi.success("提醒时间已设置");
-      setReminderOpen(false);
-      await loadData();
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "设置提醒失败");
     } finally {
       setSubmitting(false);
     }
@@ -262,7 +233,7 @@ function LeadDetailPage() {
           </Button>
         </PermissionControl>
         <PermissionControl permission="crm:c-lead:reminder">
-          <Button icon={<i className="bi bi-calendar" />} onClick={openReminder}>
+          <Button icon={<i className="bi bi-calendar" />} onClick={() => setReminderOpen(true)}>
             设置提醒
           </Button>
         </PermissionControl>
@@ -373,30 +344,19 @@ function LeadDetailPage() {
         }}
       />
 
-      <Modal
-        destroyOnHidden
+      <ReminderModal
         open={reminderOpen}
-        title="设置提醒"
-        confirmLoading={submitting}
+        bizType="c_lead"
+        bizId={lead?.id}
+        bizTitle={lead?.leadName}
+        title="线索跟进提醒"
+        defaultContent={lead?.reminderContent || (lead?.leadName ? `请按计划跟进线索：${lead.leadName}` : undefined)}
+        defaultReminderTime={lead?.nextFollowTime}
+        defaultReceiverId={lead?.ownerId || currentUser?.id}
+        receiverOptions={users}
         onCancel={() => setReminderOpen(false)}
-        onOk={submitReminder}
-      >
-        <Form form={reminderForm} layout="vertical" onKeyDown={submitOnEnter(submitReminder)}>
-          <Form.Item label="提醒时间" name="nextFollowTime" rules={[{ required: true, message: "请选择提醒时间" }]}>
-            <DatePicker className="w-full" showTime format="YYYY-MM-DD HH:mm" placeholder="请选择提醒时间" />
-          </Form.Item>
-          <Form.Item
-            label="提醒内容"
-            name="reminderContent"
-            rules={[
-              { required: true, message: "请输入提醒内容" },
-              { max: 1000, message: "提醒内容不能超过 1000 个字符" },
-            ]}
-          >
-            <Input.TextArea rows={4} placeholder="请输入提醒内容" />
-          </Form.Item>
-        </Form>
-      </Modal>
+        onSuccess={loadData}
+      />
 
       <LeadFormModal
         open={editOpen}

@@ -21,6 +21,11 @@ import {
   type FollowReminderItem,
   type OptionItem,
 } from "@/api/crm";
+import {
+  cancelReminderTask,
+  doneReminderTask,
+  updateReminderTask,
+} from "@/api/reminders";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
@@ -236,7 +241,7 @@ function FollowReminderPage() {
         title: "操作",
         key: "actions",
         fixed: "right",
-        width: 170,
+        width: 230,
         render: (_, record) => (
           <div className="prototype-table-actions">
             <Button size="small" type="primary" onClick={() => setFollowTarget(record)}>
@@ -249,6 +254,12 @@ function FollowReminderPage() {
               });
             }}>
               改期
+            </Button>
+            <Button size="small" onClick={() => void markDone(record)}>
+              完成
+            </Button>
+            <Button size="small" danger onClick={() => void cancelTask(record)}>
+              取消
             </Button>
           </div>
         ),
@@ -280,6 +291,7 @@ function FollowReminderPage() {
       } else {
         await createCCustomerFollowRecord(followTarget.bizId, payload);
       }
+      await doneReminderTask(followTarget.id);
       messageApi.success("跟进已记录");
       setFollowTarget(null);
       search();
@@ -295,16 +307,13 @@ function FollowReminderPage() {
     const values = await rescheduleForm.validateFields();
     setSubmitting(true);
     try {
-      const payload = {
-        followWay: "other",
-        content: "调整下次跟进时间",
-        nextFollowTime: values.nextFollowTime?.format("YYYY-MM-DD HH:mm:ss"),
-      };
-      if (rescheduleTarget.bizType === "lead") {
-        await createCLeadFollowRecord(rescheduleTarget.bizId, payload);
-      } else {
-        await createCCustomerFollowRecord(rescheduleTarget.bizId, payload);
-      }
+      await updateReminderTask(rescheduleTarget.id, {
+        title: rescheduleTarget.title || (rescheduleTarget.bizType === "lead" ? "线索跟进提醒" : "客户跟进提醒"),
+        content: rescheduleTarget.reminderContent || `请按计划跟进${rescheduleTarget.bizName || "客户"}`,
+        reminderTime: values.nextFollowTime!.format("YYYY-MM-DD HH:mm:ss"),
+        receiverId: rescheduleTarget.ownerId,
+        scheduleTypes: ["BEFORE_1_HOUR", "ON_TIME"],
+      });
       messageApi.success("提醒时间已调整");
       setRescheduleTarget(null);
       search();
@@ -312,6 +321,26 @@ function FollowReminderPage() {
       messageApi.error(error instanceof Error ? error.message : "调整提醒失败");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const markDone = async (record: FollowReminderItem) => {
+    try {
+      await doneReminderTask(record.id);
+      messageApi.success("提醒已完成");
+      search();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "操作失败");
+    }
+  };
+
+  const cancelTask = async (record: FollowReminderItem) => {
+    try {
+      await cancelReminderTask(record.id, "跟进提醒列表取消");
+      messageApi.success("提醒已取消");
+      search();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "取消失败");
     }
   };
 
@@ -361,7 +390,7 @@ function FollowReminderPage() {
       </div>
       <div className="prototype-table-card">
         <Table<FollowReminderItem>
-          rowKey={(record) => `${record.bizType}-${record.bizId}`}
+          rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
           columns={columns}
           dataSource={items}

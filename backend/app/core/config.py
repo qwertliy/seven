@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     qiniu_private_domain: str | None = Field(default=None, alias="QINIU_PRIVATE_DOMAIN")
     qiniu_base_dir: str = Field(default="jh-edu", alias="QINIU_BASE_DIR")
     qiniu_upload_url: str = Field(default="https://up-z2.qiniup.com", alias="QINIU_UPLOAD_URL")
+    reminder_scheduler_enabled: bool = Field(default=True, alias="REMINDER_SCHEDULER_ENABLED")
+    reminder_scheduler_interval_seconds: int = Field(default=60, alias="REMINDER_SCHEDULER_INTERVAL_SECONDS")
+    reminder_scheduler_batch_size: int = Field(default=50, alias="REMINDER_SCHEDULER_BATCH_SIZE")
 
     @property
     def cors_origins(self) -> list[str]:

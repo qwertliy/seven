@@ -390,3 +390,4 @@ class BiddingLibraryFromBiddingRequest(BaseModel):
     reminder_days_advance: int = Field(default=30, alias="reminderDaysAdvance", ge=0)
     reminder_recipients: list[int] = Field(default_factory=list, alias="reminderRecipients")
     remark: str | None = None
+

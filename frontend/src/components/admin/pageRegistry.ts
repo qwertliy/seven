@@ -75,6 +75,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/settings": {
     title: "系统设置",
   },
+  "/notifications": {
+    title: "通知中心",
+  },
   "/approval/definitions": {
     title: "审批定义",
   },

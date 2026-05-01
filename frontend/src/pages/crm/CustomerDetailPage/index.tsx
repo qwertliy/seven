@@ -3,16 +3,19 @@ import { Button, Empty, Tabs, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
+import ReminderModal from "@/components/ReminderModal";
 import StatusTag from "@/components/StatusTag";
 import {
   confirmCDeal,
   createCCustomerFollowRecord,
+  fetchCCrmMetaOptions,
   fetchCFieldOptions,
   fetchCCustomerDetail,
   type CCustomerDetailResponse,
   type FieldOptionGroups,
   type CLeadItem,
   type FollowRecordItem,
+  type OptionItem,
 } from "@/api/crm";
 import "@/styles/common.css";
 import "../detail.css";
@@ -105,7 +108,10 @@ function CustomerDetailPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [detail, setDetail] = useState<CCustomerDetailResponse | null>(null);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [users, setUsers] = useState<OptionItem[]>([]);
+  const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
   const [followOpen, setFollowOpen] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState("follow");
@@ -115,12 +121,15 @@ function CustomerDetailPage() {
   const loadData = async () => {
     if (!id) return;
     try {
-      const [detailResponse, options] = await Promise.all([
+      const [detailResponse, fieldOptionResponse, meta] = await Promise.all([
         fetchCCustomerDetail(Number(id)),
         fetchCFieldOptions(),
+        fetchCCrmMetaOptions(),
       ]);
       setDetail(detailResponse);
-      setFieldOptions(options);
+      setFieldOptions(fieldOptionResponse);
+      setUsers(meta.customerUsers);
+      setCurrentUser(meta.currentUser);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载客户详情失败");
     }
@@ -190,6 +199,11 @@ function CustomerDetailPage() {
           <PermissionControl permission="crm:c-customer:follow">
             <Button type="primary" icon={<i className="bi bi-chat-dots" />} onClick={() => setFollowOpen(true)}>
               添加跟进
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:c-customer:reminder">
+            <Button icon={<i className="bi bi-calendar" />} onClick={() => setReminderOpen(true)}>
+              设置提醒
             </Button>
           </PermissionControl>
           <PermissionControl permission="crm:c-deal:create">
@@ -284,6 +298,19 @@ function CustomerDetailPage() {
           setFollowOpen(false);
           await loadData();
         }}
+      />
+      <ReminderModal
+        open={reminderOpen}
+        bizType="c_customer"
+        bizId={customer?.id}
+        bizTitle={customer?.customerName}
+        title="客户跟进提醒"
+        defaultContent={customer?.customerName ? `请按计划跟进客户：${customer.customerName}` : undefined}
+        defaultReminderTime={customer?.nextFollowTime}
+        defaultReceiverId={customer?.ownerId || currentUser?.id}
+        receiverOptions={users}
+        onCancel={() => setReminderOpen(false)}
+        onSuccess={loadData}
       />
       {customer ? (
         <ConfirmDealModal

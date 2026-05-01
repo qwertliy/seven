@@ -114,6 +114,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasAnyPermission(user, ["settings:crm-lead-rule", "settings:field"]);
   }
 
+  if (normalizedPath.startsWith("/notifications")) {
+    return hasPermission(user, "notification:view");
+  }
+
   if (normalizedPath.startsWith("/approval/definitions")) {
     return hasPermission(user, "approval:definition");
   }

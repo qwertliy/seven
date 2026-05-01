@@ -698,9 +698,11 @@ export type CCustomerDetailResponse = {
 };
 
 export type FollowReminderItem = {
+  id: number;
   bizType: string;
   bizId: number;
   bizName: string;
+  title?: string;
   phone?: string;
   ownerId?: number;
   ownerName?: string;
