@@ -12,6 +12,7 @@ from app.schemas.product import (
 )
 from app.services.course_products import (
     certificate_name_map,
+    build_product_cascade_tree,
     copy_product,
     create_product,
     delivery_preview,
@@ -71,6 +72,15 @@ def get_product_stats_route(
 ):
     """Return product summary statistics."""
     return success_response(get_product_stats(db), get_request_id())
+
+
+@router.get("/course-products/cascade-tree")
+def get_product_cascade_tree_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+):
+    """Return active work dimension, certificate and on-shelf product cascade options."""
+    return success_response(build_product_cascade_tree(db), get_request_id())
 
 
 @router.get("/course-products/{product_id}")

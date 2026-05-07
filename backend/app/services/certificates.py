@@ -334,15 +334,14 @@ def build_work_dimension_tree(db: Session) -> list[dict]:
     """Build a work-type centered dimension tree for certificate forms and filters."""
     work_types = (
         db.query(WorkType)
-        .filter(WorkType.is_deleted.is_(False))
-        .order_by(_disabled_last_ordering(WorkType), WorkType.sort.asc(), WorkType.id.asc())
+        .filter(WorkType.is_deleted.is_(False), WorkType.status == "ACTIVE")
+        .order_by(WorkType.sort.asc(), WorkType.id.asc())
         .all()
     )
     work_levels = (
         db.query(WorkLevel)
-        .filter(WorkLevel.is_deleted.is_(False))
+        .filter(WorkLevel.is_deleted.is_(False), WorkLevel.status == "ACTIVE")
         .order_by(
-            _disabled_last_ordering(WorkLevel),
             WorkLevel.work_type_id.asc(),
             WorkLevel.sort.asc(),
             WorkLevel.id.asc(),
@@ -351,9 +350,8 @@ def build_work_dimension_tree(db: Session) -> list[dict]:
     )
     work_directions = (
         db.query(WorkDirection)
-        .filter(WorkDirection.is_deleted.is_(False))
+        .filter(WorkDirection.is_deleted.is_(False), WorkDirection.status == "ACTIVE")
         .order_by(
-            _disabled_last_ordering(WorkDirection),
             WorkDirection.work_type_id.asc(),
             WorkDirection.work_level_id.asc().nullsfirst(),
             WorkDirection.sort.asc(),
@@ -368,7 +366,13 @@ def build_work_dimension_tree(db: Session) -> list[dict]:
 
     directions_by_type: dict[int, list[WorkDirection]] = {}
     work_level_name_map = {item.id: item.name for item in work_levels}
+    active_work_type_ids = {item.id for item in work_types}
+    active_work_level_ids = {item.id for item in work_levels}
     for work_direction in work_directions:
+        if work_direction.work_type_id not in active_work_type_ids:
+            continue
+        if work_direction.work_level_id is not None and work_direction.work_level_id not in active_work_level_ids:
+            continue
         directions_by_type.setdefault(work_direction.work_type_id, []).append(work_direction)
 
     return [
@@ -407,6 +411,12 @@ def list_certificate_options(db: Session) -> list[dict]:
             Certificate.is_deleted.is_(False),
             Certificate.status == "ACTIVE",
             WorkType.is_deleted.is_(False),
+            WorkType.status == "ACTIVE",
+            ((WorkLevel.id.is_(None)) | ((WorkLevel.is_deleted.is_(False)) & (WorkLevel.status == "ACTIVE"))),
+            (
+                (WorkDirection.id.is_(None))
+                | ((WorkDirection.is_deleted.is_(False)) & (WorkDirection.status == "ACTIVE"))
+            ),
         )
         .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
         .all()

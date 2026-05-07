@@ -48,6 +48,7 @@ from app.models.business import (
     Project,
     ReminderTask,
     ReminderTaskSchedule,
+    Student,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
@@ -87,6 +88,7 @@ __all__ = [
     "Project",
     "ReminderTask",
     "ReminderTaskSchedule",
+    "Student",
     "SystemConfig",
     "SystemDict",
     "SystemLog",

@@ -1,0 +1,260 @@
+{
+  "version": "2026-05-07",
+  "source": {
+    "workTypes": "sync-service/json/word_class.json",
+    "workLevels": "sync-service/json/card_level_class.json",
+    "workDirections": "sync-service/json/word_direction_class.json",
+    "classes": "sync-service/json/class_class.json"
+  },
+  "description": "Maps legacy class_class dimension tuples to target certificate dimension tuples. Product migration must use the target tuple to find or create certificates.",
+  "mappings": [
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 29, "levelName": "初级", "directionLegacyId": 29, "directionName": "消防设施监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 29, "directionLegacyId": 29},
+      "classCount": 4,
+      "classIds": [28, 36, 39, 75],
+      "classNames": ["公共学校班", "同生原班", "国网初级基础班", "基础班"],
+      "remark": "标准初级监控"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 30, "levelName": "中级", "directionLegacyId": 27, "directionName": "消防设施监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 27},
+      "classCount": 8,
+      "classIds": [29, 30, 31, 37, 40, 59, 76, 114],
+      "classNames": ["公共学校班", "冲刺班", "同生原班", "国网中级基础班", "基础班", "基础班CS", "大V班", "强化班"],
+      "remark": "标准中级监控"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 30, "levelName": "中级", "directionLegacyId": 28, "directionName": "消防设施检测维修保养"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 28},
+      "classCount": 9,
+      "classIds": [32, 33, 38, 41, 60, 69, 77, 82, 115],
+      "classNames": ["中级维保实操集训班", "公共学校班", "冲刺班", "单独购买题库", "同生原班", "基础班CS", "大V班", "强化班", "普惠班"],
+      "remark": "标准中级维保"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 31, "levelName": "高级", "directionLegacyId": 89, "directionName": "消防设施检测维修保养"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 31, "directionLegacyId": 89},
+      "classCount": 1,
+      "classIds": [113],
+      "classNames": ["基础班"],
+      "remark": "标准高级维保"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 31, "levelName": "高级", "directionLegacyId": 90, "directionName": "消防设施监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 31, "directionLegacyId": 90},
+      "classCount": 1,
+      "classIds": [112],
+      "classNames": ["基础班"],
+      "remark": "标准高级监控"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 34, "levelName": "中级（合场）", "directionLegacyId": 34, "directionName": "中级监控"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 27},
+      "classCount": 6,
+      "classIds": [43, 44, 45, 46, 65, 66],
+      "classNames": ["10人班", "10人班加费", "1人班", "5人班", "强化班", "强化班加费"],
+      "remark": "合场监控归中级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 34, "levelName": "中级（合场）", "directionLegacyId": 35, "directionName": "中级维保"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 28},
+      "classCount": 4,
+      "classIds": [47, 48, 49, 50],
+      "classNames": ["10人班", "1人班", "5人班", "强化班"],
+      "remark": "合场维保归中级维保标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 40, "levelName": "消防演习", "directionLegacyId": 41, "directionName": "演习"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 29, "directionLegacyId": 29},
+      "classCount": 2,
+      "classIds": [56, 57],
+      "classNames": ["消防演习100人场次", "消防演习50人场次"],
+      "remark": "特殊服务归初级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 41, "levelName": "技能培训", "directionLegacyId": 42, "directionName": "控制室"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 29, "directionLegacyId": 29},
+      "classCount": 2,
+      "classIds": [58, 73],
+      "classNames": ["培训不考证", "消防控制室操作技能培训"],
+      "remark": "控制室培训归初级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 42, "levelName": "代报名", "directionLegacyId": 43, "directionName": "消防设施监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 27},
+      "classCount": 1,
+      "classIds": [61],
+      "classNames": ["代报抢号"],
+      "remark": "代报名监控归中级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 42, "levelName": "代报名", "directionLegacyId": 44, "directionName": "消防设施检测维修保养"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 28},
+      "classCount": 1,
+      "classIds": [62],
+      "classNames": ["代报抢号"],
+      "remark": "代报名维保归中级维保标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 43, "levelName": "初级（合场）", "directionLegacyId": 45, "directionName": "消防设施操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 29, "directionLegacyId": 29},
+      "classCount": 3,
+      "classIds": [63, 67, 68],
+      "classNames": ["初级合场1天", "初级合场1天和小程序", "初级合场半天"],
+      "remark": "初级合场归初级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 44, "levelName": "中级（理论）", "directionLegacyId": 46, "directionName": "消防设施监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 27},
+      "classCount": 1,
+      "classIds": [64],
+      "classNames": ["单独题库"],
+      "remark": "中级理论监控归中级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 44, "levelName": "中级（理论）", "directionLegacyId": 47, "directionName": "消防设施维保"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 28},
+      "classCount": 1,
+      "classIds": [70],
+      "classNames": ["单独购买题库"],
+      "remark": "中级理论维保归中级维保标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 46, "levelName": "初级（理论）", "directionLegacyId": 48, "directionName": "监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 29, "directionLegacyId": 29},
+      "classCount": 1,
+      "classIds": [71],
+      "classNames": ["基础班"],
+      "remark": "初级理论归初级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 29, "workTypeName": "消防设施操作员", "levelLegacyId": 47, "levelName": "结业证", "directionLegacyId": 49, "directionName": "监控操作"},
+      "target": {"workTypeLegacyId": 29, "levelLegacyId": 30, "directionLegacyId": 27},
+      "classCount": 1,
+      "classIds": [72],
+      "classNames": ["中级监控合场"],
+      "remark": "结业证监控归中级监控标准证书"
+    },
+    {
+      "old": {"workTypeLegacyId": 31, "workTypeName": "应急救援员", "levelLegacyId": 48, "levelName": "初级", "directionLegacyId": 53, "directionName": "应急救援"},
+      "target": {"workTypeLegacyId": 31, "levelLegacyId": 48, "directionLegacyId": 53},
+      "classCount": 2,
+      "classIds": [78, 83],
+      "classNames": ["单科理论", "基础班"],
+      "remark": "标准初级应急救援"
+    },
+    {
+      "old": {"workTypeLegacyId": 33, "workTypeName": "消防安全管理员", "levelLegacyId": 49, "levelName": "中级", "directionLegacyId": 54, "directionName": "消防安全管理员"},
+      "target": {"workTypeLegacyId": 33, "levelLegacyId": 49, "directionLegacyId": 54},
+      "classCount": 2,
+      "classIds": [84, 88],
+      "classNames": ["基础班贵阳", "基础班重庆"],
+      "remark": "标准中级消防安全管理员"
+    },
+    {
+      "old": {"workTypeLegacyId": 33, "workTypeName": "消防安全管理员", "levelLegacyId": 50, "levelName": "高级", "directionLegacyId": 55, "directionName": "消防安全管理员"},
+      "target": {"workTypeLegacyId": 33, "levelLegacyId": 50, "directionLegacyId": 55},
+      "classCount": 2,
+      "classIds": [85, 89],
+      "classNames": ["基础班贵阳", "基础班重庆"],
+      "remark": "标准高级消防安全管理员"
+    },
+    {
+      "old": {"workTypeLegacyId": 33, "workTypeName": "消防安全管理员", "levelLegacyId": 51, "levelName": "初级", "directionLegacyId": 56, "directionName": "消防安全管理费"},
+      "target": {"workTypeLegacyId": 33, "levelLegacyId": 51, "directionLegacyId": 56},
+      "classCount": 2,
+      "classIds": [86, 87],
+      "classNames": ["基础班贵阳", "基础班重庆"],
+      "remark": "标准初级消防安全管理员"
+    },
+    {
+      "old": {"workTypeLegacyId": 34, "workTypeName": "保安证", "levelLegacyId": 52, "levelName": "初级", "directionLegacyId": 57, "directionName": "保安"},
+      "target": {"workTypeLegacyId": 34, "levelLegacyId": 52, "directionLegacyId": 57},
+      "classCount": 1,
+      "classIds": [90],
+      "classNames": ["基础班"],
+      "remark": "标准保安证"
+    },
+    {
+      "old": {"workTypeLegacyId": 35, "workTypeName": "注册安全工程师", "levelLegacyId": 53, "levelName": "初级", "directionLegacyId": 58, "directionName": "其他安全"},
+      "target": {"workTypeLegacyId": 35, "levelLegacyId": 53, "directionLegacyId": 58},
+      "classCount": 3,
+      "classIds": [91, 92, 93],
+      "classNames": ["基础班1", "基础班2", "基础班3"],
+      "remark": "标准初级注册安全工程师"
+    },
+    {
+      "old": {"workTypeLegacyId": 35, "workTypeName": "注册安全工程师", "levelLegacyId": 57, "levelName": "中级", "directionLegacyId": 61, "directionName": "其他安全"},
+      "target": {"workTypeLegacyId": 35, "levelLegacyId": 57, "directionLegacyId": 61},
+      "classCount": 2,
+      "classIds": [96, 107],
+      "classNames": ["基础班1", "强化班"],
+      "remark": "标准中级注册安全工程师"
+    },
+    {
+      "old": {"workTypeLegacyId": 36, "workTypeName": "电工", "levelLegacyId": 54, "levelName": "操作证", "directionLegacyId": 59, "directionName": "低压电工"},
+      "target": {"workTypeLegacyId": 36, "levelLegacyId": 54, "directionLegacyId": 59},
+      "classCount": 2,
+      "classIds": [94, 104],
+      "classNames": ["基础班", "复审班"],
+      "remark": "标准低压电工"
+    },
+    {
+      "old": {"workTypeLegacyId": 36, "workTypeName": "电工", "levelLegacyId": 54, "levelName": "操作证", "directionLegacyId": 64, "directionName": "高压电工"},
+      "target": {"workTypeLegacyId": 36, "levelLegacyId": 54, "directionLegacyId": 64},
+      "classCount": 2,
+      "classIds": [100, 105],
+      "classNames": ["基础班", "复审班"],
+      "remark": "标准高压电工"
+    },
+    {
+      "old": {"workTypeLegacyId": 37, "workTypeName": "高处作业", "levelLegacyId": 56, "levelName": "操作证", "directionLegacyId": 60, "directionName": "高处作业和高处安装维护拆除"},
+      "target": {"workTypeLegacyId": 37, "levelLegacyId": 56, "directionLegacyId": 60},
+      "classCount": 2,
+      "classIds": [95, 103],
+      "classNames": ["基础班", "复审班"],
+      "remark": "标准高处作业"
+    },
+    {
+      "old": {"workTypeLegacyId": 39, "workTypeName": "注册消防工程师", "levelLegacyId": 59, "levelName": "一级", "directionLegacyId": 63, "directionName": "注册消防工程师"},
+      "target": {"workTypeLegacyId": 39, "levelLegacyId": 59, "directionLegacyId": 63},
+      "classCount": 3,
+      "classIds": [97, 98, 99],
+      "classNames": ["冲刺班", "基础班", "强化班"],
+      "remark": "标准一级注册消防工程师"
+    },
+    {
+      "old": {"workTypeLegacyId": 40, "workTypeName": "焊接与热切割", "levelLegacyId": 60, "levelName": "操作证", "directionLegacyId": 65, "directionName": "焊接与热切割"},
+      "target": {"workTypeLegacyId": 40, "levelLegacyId": 60, "directionLegacyId": 65},
+      "classCount": 1,
+      "classIds": [101],
+      "classNames": ["基础班"],
+      "remark": "标准焊接与热切割"
+    },
+    {
+      "old": {"workTypeLegacyId": 41, "workTypeName": "特种设备1", "levelLegacyId": 61, "levelName": "特种设备安全管理（A证）", "directionLegacyId": 66, "directionName": "特种设备安全管理"},
+      "target": {"workTypeLegacyId": 41, "levelLegacyId": 61, "directionLegacyId": 66},
+      "classCount": 1,
+      "classIds": [102],
+      "classNames": ["基础班"],
+      "remark": "标准特种设备安全管理"
+    },
+    {
+      "old": {"workTypeLegacyId": 41, "workTypeName": "特种设备1", "levelLegacyId": 62, "levelName": "电梯维修维保(T证)", "directionLegacyId": 67, "directionName": "电梯维修维保"},
+      "target": {"workTypeLegacyId": 41, "levelLegacyId": 62, "directionLegacyId": 67},
+      "classCount": 1,
+      "classIds": [106],
+      "classNames": ["基础班"],
+      "remark": "标准电梯维修维保"
+    },
+    {
+      "old": {"workTypeLegacyId": 42, "workTypeName": "无人机", "levelLegacyId": 64, "levelName": "超视距", "directionLegacyId": 78, "directionName": "中型多旋翼"},
+      "target": {"workTypeLegacyId": 42, "levelLegacyId": 64, "directionLegacyId": 78},
+      "classCount": 1,
+      "classIds": [111],
+      "classNames": ["基础班"],
+      "remark": "标准无人机超视距中型多旋翼"
+    }
+  ]
+}

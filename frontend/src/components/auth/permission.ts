@@ -157,6 +157,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "product:package:menu");
   }
 
+  if (normalizedPath.startsWith("/education/students")) {
+    return hasPermission(user, "education:student:menu");
+  }
+
   return true;
 }
 

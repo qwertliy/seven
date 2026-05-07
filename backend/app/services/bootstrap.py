@@ -323,6 +323,26 @@ def seed_initial_data(db: Session) -> None:
             44,
         ),
         ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
+        ("education:menu", "教务管理", "MENU", None, None, None, 46),
+        ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
+        (
+            "education:student:menu",
+            "学员列表",
+            "MENU",
+            "/education/students",
+            "StudentList",
+            "education:student:group",
+            1,
+        ),
+        (
+            "education:student-order:menu",
+            "订单管理",
+            "MENU",
+            "/education/student-orders",
+            "StudentOrderList",
+            "education:student:group",
+            2,
+        ),
         # ── auth:user button children ─────────────────────────────────
         ("auth:user:create",          "新增用户", "BUTTON", None, None, "auth:user", 1),
         ("auth:user:update",          "编辑用户", "BUTTON", None, None, "auth:user", 2),
@@ -497,6 +517,12 @@ def seed_initial_data(db: Session) -> None:
         ("product:package:copy", "复制产品", "BUTTON", None, None, "product:package:menu", 5),
         ("product:package:export", "导出产品", "BUTTON", None, None, "product:package:menu", 6),
         ("product:package:preview", "交付预览", "BUTTON", None, None, "product:package:menu", 7),
+        ("education:student:create", "新增学员", "BUTTON", None, None, "education:student:menu", 1),
+        ("education:student:update", "编辑学员", "BUTTON", None, None, "education:student:menu", 2),
+        ("education:student:detail", "学员详情", "BUTTON", None, None, "education:student:menu", 3),
+        ("education:student:export", "导出学员", "BUTTON", None, None, "education:student:menu", 4),
+        ("education:student-order:detail", "订单详情", "BUTTON", None, None, "education:student-order:menu", 1),
+        ("education:student-order:export", "导出订单", "BUTTON", None, None, "education:student-order:menu", 2),
     ]
 
     for legacy_code, target_code in LEGACY_PERMISSION_CODE_MAPPING.items():

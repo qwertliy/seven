@@ -46,6 +46,7 @@ class CourseProduct(AuditMixin, Base):
     certificate_id: Mapped[int] = mapped_column(ForeignKey("certificates.id"), nullable=False, index=True)
     product_type: Mapped[str] = mapped_column(String(32), nullable=False)
     class_tag: Mapped[str | None] = mapped_column(String(32))
+    class_rule_id: Mapped[int | None] = mapped_column(Integer)
     sales_channel: Mapped[str] = mapped_column(String(32), nullable=False)
     sale_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
     original_price: Mapped[float | None] = mapped_column(Numeric(12, 2))

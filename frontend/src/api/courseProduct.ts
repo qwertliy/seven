@@ -114,10 +114,23 @@ export type DeliveryPreviewResponse = {
   steps: DeliveryPreviewStep[];
 };
 
+export type ProductCascadeNode = {
+  label: string;
+  value: string;
+  children?: ProductCascadeNode[];
+};
+
 export async function fetchCourseProducts(params: CourseProductQuery) {
   const response = await apiClient.get<ApiResponse<CourseProductListResponse>>(
     "/api/admin/course-products",
     { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCourseProductCascadeTree() {
+  const response = await apiClient.get<ApiResponse<ProductCascadeNode[]>>(
+    "/api/admin/course-products/cascade-tree",
   );
   return response.data.data;
 }

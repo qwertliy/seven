@@ -4,6 +4,7 @@ from app.reconciliation.runner import (
     print_c_crm_summary,
     print_c_crm_verify,
     print_source_summary,
+    print_student_summary,
     print_sync_plan,
     run_auth_sync,
     run_c_crm_clear,
@@ -14,6 +15,9 @@ from app.reconciliation.runner import (
     run_c_crm_lead_sync,
     run_c_crm_order_sync,
     run_certificate_dimension_sync,
+    run_class_product_sync,
+    run_student_sync,
+    print_class_product_summary,
 )
 
 
@@ -27,6 +31,14 @@ if __name__ == "__main__":
         run_auth_sync()
     elif command == "sync-certificate-dimensions":
         run_certificate_dimension_sync()
+    elif command == "summary-class-products":
+        print_class_product_summary()
+    elif command == "sync-class-products":
+        run_class_product_sync()
+    elif command == "summary-students":
+        print_student_summary()
+    elif command == "sync-students":
+        run_student_sync()
     elif command == "summary-c-crm":
         print_c_crm_summary()
     elif command == "clear-c-crm":

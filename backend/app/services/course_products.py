@@ -5,7 +5,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
-from app.models.certificate import Certificate
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.schemas.product import (
     CourseProductCreateRequest,
@@ -191,6 +191,84 @@ def get_product_stats(db: Session) -> dict:
         "availableSku": available_sku_count,
         "incompleteDeliveryRule": len(product_ids - product_ids_with_sku),
     }
+
+
+def build_product_cascade_tree(db: Session) -> list[dict]:
+    """Build work dimension, certificate and product cascade options."""
+    rows = (
+        db.query(CourseProduct, Certificate, WorkType, WorkLevel, WorkDirection)
+        .join(Certificate, CourseProduct.certificate_id == Certificate.id)
+        .join(WorkType, Certificate.work_type_id == WorkType.id)
+        .outerjoin(WorkLevel, Certificate.work_level_id == WorkLevel.id)
+        .outerjoin(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
+        .filter(
+            CourseProduct.is_deleted.is_(False),
+            CourseProduct.status == "ON_SHELF",
+            Certificate.is_deleted.is_(False),
+            Certificate.status == "ACTIVE",
+            WorkType.is_deleted.is_(False),
+            WorkType.status == "ACTIVE",
+            ((WorkLevel.id.is_(None)) | ((WorkLevel.is_deleted.is_(False)) & (WorkLevel.status == "ACTIVE"))),
+            (
+                (WorkDirection.id.is_(None))
+                | ((WorkDirection.is_deleted.is_(False)) & (WorkDirection.status == "ACTIVE"))
+            ),
+        )
+        .order_by(
+            WorkType.sort.asc(),
+            WorkType.id.asc(),
+            WorkLevel.sort.asc().nullsfirst(),
+            WorkLevel.id.asc().nullsfirst(),
+            WorkDirection.sort.asc().nullsfirst(),
+            WorkDirection.id.asc().nullsfirst(),
+            Certificate.certificate_name.asc(),
+            CourseProduct.product_name.asc(),
+        )
+        .all()
+    )
+    type_nodes: dict[int, dict] = {}
+    level_nodes: dict[tuple[int, int], dict] = {}
+    direction_nodes: dict[tuple[int, str, int], dict] = {}
+
+    for product, certificate, work_type, work_level, work_direction in rows:
+        type_node = type_nodes.setdefault(
+            work_type.id,
+            {"label": work_type.name, "value": f"type:{work_type.id}", "children": []},
+        )
+        parent_node = type_node
+        level_key = "none"
+        direction_parent_key = f"type:{work_type.id}"
+
+        if work_level is not None:
+            level_key = str(work_level.id)
+            level_node = level_nodes.setdefault(
+                (work_type.id, work_level.id),
+                {"label": work_level.name, "value": f"level:{work_level.id}", "children": []},
+            )
+            if level_node not in type_node["children"]:
+                type_node["children"].append(level_node)
+            parent_node = level_node
+            direction_parent_key = f"level:{work_level.id}"
+
+        direction_key = "none"
+        if work_direction is not None:
+            direction_key = str(work_direction.id)
+            direction_node = direction_nodes.setdefault(
+                (work_type.id, direction_parent_key, work_direction.id),
+                {"label": work_direction.name, "value": f"direction:{work_direction.id}", "children": []},
+            )
+            if direction_node not in parent_node["children"]:
+                parent_node["children"].append(direction_node)
+            parent_node = direction_node
+
+        parent_node["children"].append(
+            {
+                "label": product.product_name,
+                "value": f"product:{product.id}",
+            }
+        )
+
+    return list(type_nodes.values())
 
 
 def get_product_or_404(db: Session, product_id: int) -> CourseProduct:

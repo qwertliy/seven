@@ -2236,6 +2236,7 @@ def _get_c_contract_latest_approval_summary(db: Session, contract_ids: list[int]
 def _apply_c_order_scope(query, current_user: UnifiedUser, db: Session):
     """Apply C-end order related-user data scope."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["deal"])
+    query = query.filter(or_(COrder.source_type.is_(None), COrder.source_type != "legacy_student"))
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 

@@ -1,0 +1,522 @@
+[
+  {
+    "id": 27,
+    "name": "消防设施监控操作",
+    "status": 1,
+    "created_at": "2022-01-14 11:31:15",
+    "updated_at": "2022-04-23 15:12:07",
+    "deleted_at": null,
+    "card_level_class_id": 30,
+    "word_class_id": 29
+  },
+  {
+    "id": 28,
+    "name": "消防设施检测维修保养",
+    "status": 1,
+    "created_at": "2022-01-14 11:31:30",
+    "updated_at": "2022-04-23 15:12:12",
+    "deleted_at": null,
+    "card_level_class_id": 30,
+    "word_class_id": 29
+  },
+  {
+    "id": 29,
+    "name": "消防设施监控操作",
+    "status": 1,
+    "created_at": "2022-01-14 11:39:28",
+    "updated_at": "2022-09-06 14:20:42",
+    "deleted_at": null,
+    "card_level_class_id": 29,
+    "word_class_id": 29
+  },
+  {
+    "id": 34,
+    "name": "中级监控",
+    "status": 1,
+    "created_at": "2022-02-22 11:22:09",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 34,
+    "word_class_id": 29
+  },
+  {
+    "id": 35,
+    "name": "中级维保",
+    "status": 1,
+    "created_at": "2022-02-22 11:22:22",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 34,
+    "word_class_id": 29
+  },
+  {
+    "id": 41,
+    "name": "演习",
+    "status": 1,
+    "created_at": "2022-04-09 14:39:29",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 40,
+    "word_class_id": 29
+  },
+  {
+    "id": 42,
+    "name": "控制室",
+    "status": 1,
+    "created_at": "2022-04-09 14:48:50",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 41,
+    "word_class_id": 29
+  },
+  {
+    "id": 43,
+    "name": "消防设施监控操作",
+    "status": 1,
+    "created_at": "2022-04-29 13:36:23",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 42,
+    "word_class_id": 29
+  },
+  {
+    "id": 44,
+    "name": "消防设施检测维修保养",
+    "status": 1,
+    "created_at": "2022-04-29 13:36:37",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 42,
+    "word_class_id": 29
+  },
+  {
+    "id": 45,
+    "name": "消防设施操作",
+    "status": 1,
+    "created_at": "2022-04-29 14:06:11",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 43,
+    "word_class_id": 29
+  },
+  {
+    "id": 46,
+    "name": "消防设施监控操作",
+    "status": 1,
+    "created_at": "2022-04-29 14:14:04",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 44,
+    "word_class_id": 29
+  },
+  {
+    "id": 47,
+    "name": "消防设施维保",
+    "status": 1,
+    "created_at": "2022-09-05 15:12:22",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 44,
+    "word_class_id": 29
+  },
+  {
+    "id": 48,
+    "name": "监控操作",
+    "status": 1,
+    "created_at": "2023-04-17 15:26:45",
+    "updated_at": "2023-04-17 15:51:38",
+    "deleted_at": null,
+    "card_level_class_id": 46,
+    "word_class_id": 29
+  },
+  {
+    "id": 49,
+    "name": "监控操作",
+    "status": 1,
+    "created_at": "2023-05-31 13:55:37",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 47,
+    "word_class_id": 29
+  },
+  {
+    "id": 50,
+    "name": "普惠班",
+    "status": 1,
+    "created_at": "2024-04-08 16:08:25",
+    "updated_at": "2024-04-08 16:09:00",
+    "deleted_at": "2024-04-08 16:09:00",
+    "card_level_class_id": 30,
+    "word_class_id": 29
+  },
+  {
+    "id": 51,
+    "name": "中级维保普惠班",
+    "status": 1,
+    "created_at": "2024-04-12 10:04:42",
+    "updated_at": "2024-04-12 10:05:32",
+    "deleted_at": "2024-04-12 10:05:32",
+    "card_level_class_id": 30,
+    "word_class_id": 29
+  },
+  {
+    "id": 52,
+    "name": "维保普惠班",
+    "status": 1,
+    "created_at": "2024-04-12 10:07:25",
+    "updated_at": "2024-04-12 10:08:19",
+    "deleted_at": "2024-04-12 10:08:19",
+    "card_level_class_id": 30,
+    "word_class_id": 29
+  },
+  {
+    "id": 53,
+    "name": "应急救援",
+    "status": 1,
+    "created_at": "2024-05-24 10:02:34",
+    "updated_at": "2024-05-24 10:05:17",
+    "deleted_at": null,
+    "card_level_class_id": 48,
+    "word_class_id": 31
+  },
+  {
+    "id": 54,
+    "name": "消防安全管理员",
+    "status": 1,
+    "created_at": "2024-10-28 16:33:41",
+    "updated_at": "2024-10-28 16:34:17",
+    "deleted_at": null,
+    "card_level_class_id": 49,
+    "word_class_id": 33
+  },
+  {
+    "id": 55,
+    "name": "消防安全管理员",
+    "status": 1,
+    "created_at": "2024-10-30 16:42:17",
+    "updated_at": "2024-11-22 10:01:40",
+    "deleted_at": null,
+    "card_level_class_id": 50,
+    "word_class_id": 33
+  },
+  {
+    "id": 56,
+    "name": "消防安全管理费",
+    "status": 1,
+    "created_at": "2024-11-22 10:03:12",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 51,
+    "word_class_id": 33
+  },
+  {
+    "id": 57,
+    "name": "保安",
+    "status": 1,
+    "created_at": "2024-12-25 16:40:20",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 52,
+    "word_class_id": 34
+  },
+  {
+    "id": 58,
+    "name": "其他安全",
+    "status": 1,
+    "created_at": "2025-02-19 10:51:28",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 53,
+    "word_class_id": 35
+  },
+  {
+    "id": 59,
+    "name": "低压电工",
+    "status": 1,
+    "created_at": "2025-02-27 16:21:05",
+    "updated_at": "2025-02-28 13:43:07",
+    "deleted_at": null,
+    "card_level_class_id": 54,
+    "word_class_id": 36
+  },
+  {
+    "id": 60,
+    "name": "高处作业和高处安装维护拆除",
+    "status": 1,
+    "created_at": "2025-02-27 16:21:21",
+    "updated_at": "2025-02-28 16:06:21",
+    "deleted_at": null,
+    "card_level_class_id": 56,
+    "word_class_id": 37
+  },
+  {
+    "id": 61,
+    "name": "其他安全",
+    "status": 1,
+    "created_at": "2025-03-26 09:18:05",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 57,
+    "word_class_id": 35
+  },
+  {
+    "id": 62,
+    "name": "应急",
+    "status": 1,
+    "created_at": "2025-03-28 16:26:03",
+    "updated_at": "2025-03-28 16:41:28",
+    "deleted_at": "2025-03-28 16:41:28",
+    "card_level_class_id": 58,
+    "word_class_id": 38
+  },
+  {
+    "id": 63,
+    "name": "注册消防工程师",
+    "status": 1,
+    "created_at": "2025-04-01 10:06:25",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 59,
+    "word_class_id": 39
+  },
+  {
+    "id": 64,
+    "name": "高压电工",
+    "status": 1,
+    "created_at": "2025-04-17 10:59:12",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 54,
+    "word_class_id": 36
+  },
+  {
+    "id": 65,
+    "name": "焊接与热切割",
+    "status": 1,
+    "created_at": "2025-04-30 10:12:08",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 60,
+    "word_class_id": 40
+  },
+  {
+    "id": 66,
+    "name": "特种设备安全管理",
+    "status": 1,
+    "created_at": "2025-05-28 11:45:44",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 61,
+    "word_class_id": 41
+  },
+  {
+    "id": 67,
+    "name": "电梯维修维保",
+    "status": 1,
+    "created_at": "2025-07-14 08:55:00",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 62,
+    "word_class_id": 41
+  },
+  {
+    "id": 68,
+    "name": "小型多旋翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:34:32",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 63,
+    "word_class_id": 42
+  },
+  {
+    "id": 69,
+    "name": "小型多旋翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:34:57",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 64,
+    "word_class_id": 42
+  },
+  {
+    "id": 70,
+    "name": "小型多旋翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:35:07",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 65,
+    "word_class_id": 42
+  },
+  {
+    "id": 71,
+    "name": "小型直升机",
+    "status": 1,
+    "created_at": "2025-12-05 14:35:27",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 63,
+    "word_class_id": 42
+  },
+  {
+    "id": 72,
+    "name": "小型直升机",
+    "status": 1,
+    "created_at": "2025-12-05 14:35:36",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 64,
+    "word_class_id": 42
+  },
+  {
+    "id": 73,
+    "name": "小型直升机",
+    "status": 1,
+    "created_at": "2025-12-05 14:35:45",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 65,
+    "word_class_id": 42
+  },
+  {
+    "id": 74,
+    "name": "小型垂直起降固定翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:36:07",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 63,
+    "word_class_id": 42
+  },
+  {
+    "id": 75,
+    "name": "小型垂直起降固定翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:36:16",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 64,
+    "word_class_id": 42
+  },
+  {
+    "id": 76,
+    "name": "小型垂直起降固定翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:36:29",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 65,
+    "word_class_id": 42
+  },
+  {
+    "id": 77,
+    "name": "中型多旋翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:36:50",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 63,
+    "word_class_id": 42
+  },
+  {
+    "id": 78,
+    "name": "中型多旋翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:37:02",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 64,
+    "word_class_id": 42
+  },
+  {
+    "id": 79,
+    "name": "中型多旋翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:37:11",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 65,
+    "word_class_id": 42
+  },
+  {
+    "id": 80,
+    "name": "中型直升机",
+    "status": 1,
+    "created_at": "2025-12-05 14:37:28",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 63,
+    "word_class_id": 42
+  },
+  {
+    "id": 81,
+    "name": "中型直升机",
+    "status": 1,
+    "created_at": "2025-12-05 14:37:37",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 64,
+    "word_class_id": 42
+  },
+  {
+    "id": 82,
+    "name": "中型直升机",
+    "status": 1,
+    "created_at": "2025-12-05 14:37:50",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 65,
+    "word_class_id": 42
+  },
+  {
+    "id": 83,
+    "name": "中型垂直起降固定翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:38:56",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 63,
+    "word_class_id": 42
+  },
+  {
+    "id": 84,
+    "name": "中型垂直起降固定翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:39:13",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 64,
+    "word_class_id": 42
+  },
+  {
+    "id": 85,
+    "name": "中型垂直起降固定翼",
+    "status": 1,
+    "created_at": "2025-12-05 14:39:22",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 65,
+    "word_class_id": 42
+  },
+  {
+    "id": 89,
+    "name": "消防设施检测维修保养",
+    "status": 1,
+    "created_at": "2026-03-03 13:33:49",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 31,
+    "word_class_id": 29
+  },
+  {
+    "id": 90,
+    "name": "消防设施监控操作",
+    "status": 1,
+    "created_at": "2026-03-03 13:34:06",
+    "updated_at": null,
+    "deleted_at": null,
+    "card_level_class_id": 31,
+    "word_class_id": 29
+  }
+]

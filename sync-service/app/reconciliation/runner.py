@@ -1,4 +1,5 @@
 from app.reconciliation.certificate_migrator import sync_certificate_dimensions
+from app.reconciliation.class_product_migrator import print_class_product_plan, sync_class_products
 from app.reconciliation.c_crm_migrator import (
     clear_c_crm_data,
     get_c_crm_source_counts,
@@ -10,6 +11,7 @@ from app.reconciliation.c_crm_migrator import (
     verify_c_crm_migration,
 )
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
+from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
 
 
 def print_sync_plan() -> None:
@@ -44,6 +46,27 @@ def run_auth_sync() -> None:
 def run_certificate_dimension_sync() -> None:
     sync_certificate_dimensions()
     print("Certificate dimension sync completed.")
+
+
+def print_class_product_summary() -> None:
+    """Print local JSON class product migration summary."""
+    print_class_product_plan()
+
+
+def run_class_product_sync() -> None:
+    """Sync clean dimensions, certificates and products from legacy class JSON files."""
+    result = sync_class_products()
+    print("Class product migration completed.")
+    print(f"- mappings: {result.mappings}")
+    print(f"- active classes: {result.active_classes}")
+    print(f"- target work types: {result.target_work_types}")
+    print(f"- target work levels: {result.target_work_levels}")
+    print(f"- target work directions: {result.target_work_directions}")
+    print(f"- work types upserted: {result.work_types_upserted}")
+    print(f"- work levels upserted: {result.work_levels_upserted}")
+    print(f"- work directions upserted: {result.work_directions_upserted}")
+    print(f"- certificates upserted: {result.certificates_upserted}")
+    print(f"- products upserted: {result.products_upserted}")
 
 
 def print_c_crm_summary() -> None:
@@ -124,3 +147,36 @@ def print_c_crm_verify() -> None:
     print(f"- source follow records: {result['source']['followRecords']}")
     print(f"- target follow records: {result['target']['followRecords']}")
     print(f"- target lead assignments: {result['target']['leadAssignments']}")
+
+
+def print_student_summary() -> None:
+    """Print legacy student migration source counts."""
+    counts = get_student_source_counts()
+    print("Legacy student source summary:")
+    print(f"- total students: {counts.source_total}")
+    print(f"- not deleted students: {counts.source_not_deleted}")
+    print(f"- distinct phones: {counts.source_distinct_phones}")
+
+
+def run_student_sync() -> None:
+    """Sync legacy students into normalized students and unified orders."""
+    result = sync_students_and_orders()
+    print("Student/order migration completed.")
+    print(f"- source total: {result.source_total}")
+    print(f"- source not deleted: {result.source_not_deleted}")
+    print(f"- source distinct phones: {result.source_distinct_phones}")
+    print(f"- students upserted: {result.students_upserted}")
+    print(f"- orders upserted: {result.orders_upserted}")
+    print(f"- customers upserted: {result.customers_upserted}")
+    print(f"- matched products: {result.matched_products}")
+    print(f"- unmatched product class ids: {len(result.unmatched_products)}")
+    for class_id, student_ids in list(sorted(result.unmatched_products.items()))[:20]:
+        print(f"  - class {class_id}: {student_ids[:10]}")
+    print(f"- matched source owners: {result.matched_source_owners}")
+    print(f"- unmatched source owners: {len(result.unmatched_source_owners)}")
+    for item in result.unmatched_source_owners[:20]:
+        print(f"  - source_user_id {item['sourceUserId']}: legacy student {item['legacyStudentId']}")
+    print(f"- enrollment statuses: {result.enrollment_status_counts}")
+    print(f"- payment statuses: {result.payment_status_counts}")
+    print(f"- refund statuses: {result.refund_status_counts}")
+    print(f"- samples: {result.sample_mappings}")
