@@ -1,0 +1,159 @@
+import { useEffect, useState } from "react";
+import { Form, Input, InputNumber, Modal, message } from "antd";
+import Select from "@/components/Select";
+import {
+  updateStudent,
+  type StudentDetail,
+  type StudentListItem,
+  type StudentStatus,
+  type StudentUpdatePayload,
+} from "@/api/students";
+
+type StudentEditable = Partial<StudentDetail & StudentListItem> & {
+  id: number;
+};
+
+type StudentFormValues = StudentUpdatePayload;
+
+const STUDENT_STATUS_OPTIONS: { label: string; value: StudentStatus }[] = [
+  { label: "在学", value: "ACTIVE" },
+  { label: "待确认", value: "PENDING" },
+  { label: "已完成", value: "COMPLETED" },
+  { label: "已退费", value: "REFUNDED" },
+];
+
+const GENDER_OPTIONS = [
+  { label: "未知", value: "UNKNOWN" },
+  { label: "男", value: "MALE" },
+  { label: "女", value: "FEMALE" },
+];
+
+function normalizePayload(values: StudentFormValues): StudentUpdatePayload {
+  return {
+    ...values,
+    studentName: values.studentName.trim(),
+    phone: values.phone.trim(),
+    idCardNo: values.idCardNo?.trim() || undefined,
+    wechat: values.wechat?.trim() || undefined,
+    educationLevel: values.educationLevel?.trim() || undefined,
+    region: values.region?.trim() || undefined,
+    companyName: values.companyName?.trim() || undefined,
+    companyPost: values.companyPost?.trim() || undefined,
+    contactAddress: values.contactAddress?.trim() || undefined,
+    remark: values.remark?.trim() || undefined,
+  };
+}
+
+/**
+ * Shared student profile edit modal for list and detail pages.
+ */
+function StudentFormModal({
+  student,
+  onClose,
+  onSaved,
+}: {
+  student: StudentEditable;
+  onClose: () => void;
+  onSaved: (student: StudentDetail) => void;
+}) {
+  const [form] = Form.useForm<StudentFormValues>();
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    form.setFieldsValue({
+      studentName: student.studentName,
+      phone: student.phone,
+      idCardNo: student.idCardNo,
+      gender: student.gender || "UNKNOWN",
+      age: student.age,
+      wechat: student.wechat,
+      educationLevel: student.educationLevel,
+      region: student.region,
+      companyName: student.companyName,
+      companyPost: student.companyPost,
+      contactAddress: student.contactAddress,
+      studentStatus: student.studentStatus || "ACTIVE",
+    });
+  }, [form, student]);
+
+  async function handleSubmit() {
+    const values = await form.validateFields();
+    setSaving(true);
+    try {
+      const saved = await updateStudent(student.id, normalizePayload(values));
+      message.success("学员信息已更新");
+      onSaved(saved);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "学员信息更新失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      width={760}
+      title="编辑学员信息"
+      okText="保存"
+      cancelText="取消"
+      confirmLoading={saving}
+      onOk={handleSubmit}
+      onCancel={onClose}
+    >
+      <Form form={form} layout="vertical">
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+          <Form.Item
+            label="学员姓名"
+            name="studentName"
+            rules={[{ required: true, message: "请输入学员姓名" }, { max: 64, message: "最多64个字符" }]}
+          >
+            <Input placeholder="请输入学员姓名" />
+          </Form.Item>
+          <Form.Item
+            label="联系电话"
+            name="phone"
+            rules={[
+              { required: true, message: "请输入联系电话" },
+              { pattern: /^1\d{10}$|^[0-9\-+\s]{6,32}$/, message: "请输入正确的联系电话" },
+            ]}
+          >
+            <Input placeholder="请输入联系电话" />
+          </Form.Item>
+          <Form.Item label="身份证号" name="idCardNo" rules={[{ max: 32, message: "最多32个字符" }]}>
+            <Input placeholder="请输入身份证号" />
+          </Form.Item>
+          <Form.Item label="微信号" name="wechat" rules={[{ max: 128, message: "最多128个字符" }]}>
+            <Input placeholder="请输入微信号" />
+          </Form.Item>
+          <Form.Item label="性别" name="gender" rules={[{ required: true, message: "请选择性别" }]}>
+            <Select options={GENDER_OPTIONS} searchMode="off" />
+          </Form.Item>
+          <Form.Item label="年龄" name="age" rules={[{ type: "number", min: 0, max: 120, message: "年龄范围为0-120" }]}>
+            <InputNumber className="w-full" placeholder="请输入年龄" />
+          </Form.Item>
+          <Form.Item label="学员状态" name="studentStatus" rules={[{ required: true, message: "请选择学员状态" }]}>
+            <Select options={STUDENT_STATUS_OPTIONS} searchMode="off" />
+          </Form.Item>
+          <Form.Item label="学历" name="educationLevel" rules={[{ max: 64, message: "最多64个字符" }]}>
+            <Input placeholder="请输入学历" />
+          </Form.Item>
+          <Form.Item label="所在地区" name="region" rules={[{ max: 255, message: "最多255个字符" }]}>
+            <Input placeholder="请输入所在地区" />
+          </Form.Item>
+          <Form.Item label="工作单位" name="companyName" rules={[{ max: 128, message: "最多128个字符" }]}>
+            <Input placeholder="请输入工作单位" />
+          </Form.Item>
+          <Form.Item label="职务" name="companyPost" rules={[{ max: 128, message: "最多128个字符" }]}>
+            <Input placeholder="请输入职务" />
+          </Form.Item>
+          <Form.Item label="联系地址" name="contactAddress" rules={[{ max: 255, message: "最多255个字符" }]}>
+            <Input placeholder="请输入联系地址" />
+          </Form.Item>
+        </div>
+      </Form>
+    </Modal>
+  );
+}
+
+export default StudentFormModal;

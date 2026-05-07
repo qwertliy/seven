@@ -14,6 +14,7 @@ import {
   type TableColumnsType,
 } from "antd";
 import { DownloadOutlined, PlusOutlined, SearchOutlined, ReloadOutlined } from "@ant-design/icons";
+import { useNavigate } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
@@ -21,10 +22,12 @@ import ProductCascadeSelector, {
 } from "@/components/ProductCascadeSelector";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
+import StudentFormModal from "@/pages/education/StudentFormModal";
 import {
   fetchStudents,
   type StudentListItem,
   type StudentListStats,
+  type StudentDetail,
   type StudentOrderPreview,
   type StudentStatus,
 } from "@/api/students";
@@ -119,9 +122,11 @@ function renderOrderPreview(order: StudentOrderPreview) {
  */
 function StudentListPage() {
   const [form] = Form.useForm<FilterValues>();
+  const navigate = useNavigate();
   const [items, setItems] = useState<StudentListItem[]>([]);
   const [stats, setStats] = useState<StudentListStats>(defaultStats);
   const [selectedStudent, setSelectedStudent] = useState<StudentListItem | null>(null);
+  const [editingStudent, setEditingStudent] = useState<StudentListItem | null>(null);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -170,7 +175,11 @@ function StudentListPage() {
       width: 130,
       render: (value, record) => (
         <div>
-          <button className="prototype-link border-0 bg-transparent p-0 text-left" type="button">
+          <button
+            className="prototype-link border-0 bg-transparent p-0 text-left"
+            type="button"
+            onClick={() => navigate(`/education/students/${record.id}`)}
+          >
             {value}
           </button>
           <div className="text-xs text-slate-400">{record.studentNo}</div>
@@ -265,11 +274,26 @@ function StudentListPage() {
       title: "操作",
       key: "actions",
       width: 150,
-      render: () => (
+      render: (_, record) => (
         <div className="prototype-table-actions">
           <PermissionControl permission="education:student:detail">
-            <Button size="small" color="default" variant="filled">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => navigate(`/education/students/${record.id}`)}
+            >
               详情
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="education:student:update">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => setEditingStudent(record)}
+            >
+              编辑
             </Button>
           </PermissionControl>
           <Button size="small" color="default" variant="filled" disabled>
@@ -421,6 +445,34 @@ function StudentListPage() {
           pagination={false}
         />
       </Drawer>
+
+      {editingStudent ? (
+        <StudentFormModal
+          student={editingStudent}
+          onClose={() => setEditingStudent(null)}
+          onSaved={(saved: StudentDetail) => {
+            setEditingStudent(null);
+            setItems((prevItems) =>
+              prevItems.map((item) =>
+                item.id === saved.id
+                  ? {
+                      ...item,
+                      studentName: saved.studentName,
+                      phone: saved.phone,
+                      idCardNo: saved.idCardNo,
+                      gender: saved.gender,
+                      age: saved.age,
+                      wechat: saved.wechat,
+                      studentStatus: saved.studentStatus,
+                      updatedAt: saved.updatedAt,
+                    }
+                  : item,
+              ),
+            );
+            loadStudents(page, pageSize);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

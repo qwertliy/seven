@@ -40,6 +40,7 @@ import CertificatePage from "@/pages/education/CertificatePage";
 import CourseProductDetailPage from "@/pages/education/CourseProductDetailPage";
 import CourseProductPage from "@/pages/education/CourseProductPage";
 import ProductSkuPage from "@/pages/education/ProductSkuPage";
+import StudentDetailPage from "@/pages/education/StudentDetailPage";
 import StudentListPage from "@/pages/education/StudentListPage";
 import ForbiddenPage from "@/pages/exception/ForbiddenPage";
 import NotFoundPage from "@/pages/exception/NotFoundPage";
@@ -243,6 +244,10 @@ function AppRouter() {
             {
               path: "education/students",
               element: <StudentListPage />,
+            },
+            {
+              path: "education/students/:id",
+              element: <StudentDetailPage />,
             },
           ],
         },

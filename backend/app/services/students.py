@@ -3,13 +3,17 @@ from datetime import datetime
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import AppError
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, Student
 from app.models.certificate import Certificate
+from app.schemas.students import StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
 
 STUDENT_SCOPE_MODULE = "education:student:menu"
+STUDENT_STATUSES = {"ACTIVE", "PENDING", "COMPLETED", "REFUNDED"}
+GENDERS = {"MALE", "FEMALE", "UNKNOWN"}
 
 
 def _money(value: object | None) -> float:
@@ -24,6 +28,20 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def _normalize_text(value: str | None) -> str | None:
+    """Trim text and convert blank strings to None."""
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _normalize_phone(value: str) -> str:
+    """Normalize phone for uniqueness checks."""
+    digits = "".join(ch for ch in value if ch.isdigit())
+    return digits or value.strip()
 
 
 def _apply_student_scope(query, visible_user_ids: set[int] | None):
@@ -41,6 +59,21 @@ def _apply_student_scope(query, visible_user_ids: set[int] | None):
             Student.created_by.in_(sorted_ids),
         )
     )
+
+
+def _can_access_student(student: Student, visible_user_ids: set[int] | None) -> bool:
+    """Return whether one student is visible under the current data scope."""
+    if visible_user_ids is None:
+        return True
+    if not visible_user_ids:
+        return False
+    related_ids = {
+        student.owner_id,
+        student.source_owner_id,
+        student.recruiter_id,
+        student.created_by,
+    }
+    return any(user_id in visible_user_ids for user_id in related_ids if user_id is not None)
 
 
 def _student_order_counts(db: Session, student_ids: list[int]) -> dict[int, int]:
@@ -104,6 +137,85 @@ def serialize_student_order_preview(item: COrder) -> dict:
         "examStatus": item.exam_status,
         "refundStatus": item.refund_status,
         "createdAt": _serialize_timestamp(item.created_at),
+    }
+
+
+def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:
+    """Build certificate summaries from student orders."""
+    grouped: dict[int, dict] = {}
+    for order in orders:
+        if order.certificate_id is None:
+            continue
+        item = grouped.setdefault(
+            order.certificate_id,
+            {
+                "certificateId": order.certificate_id,
+                "certificateName": order.certificate_name,
+                "certificateNumber": order.certificate_number,
+                "latestExamStatus": order.exam_status,
+                "latestCertificateStatus": order.certificate_status,
+                "latestOrderId": order.id,
+                "orderCount": 0,
+            },
+        )
+        item["orderCount"] += 1
+        if order.certificate_number:
+            item["certificateNumber"] = order.certificate_number
+        item["latestExamStatus"] = order.exam_status or item["latestExamStatus"]
+        item["latestCertificateStatus"] = order.certificate_status or item["latestCertificateStatus"]
+        item["latestOrderId"] = order.id
+    return list(grouped.values())
+
+
+def serialize_student_detail(
+    item: Student,
+    orders: list[COrder],
+    owner_name: str | None,
+    source_owner_name: str | None,
+    recruiter_name: str | None,
+) -> dict:
+    """Serialize one student detail page payload."""
+    latest_order = orders[0] if orders else None
+    return {
+        "id": item.id,
+        "studentNo": item.student_no,
+        "studentName": item.student_name,
+        "phone": item.phone,
+        "idCardNo": item.id_card_no,
+        "gender": item.gender,
+        "age": item.age,
+        "wechat": item.wechat,
+        "educationLevel": item.education_level,
+        "region": item.region,
+        "companyName": item.company_name,
+        "companyPost": item.company_post,
+        "contactAddress": item.contact_address,
+        "studentStatus": item.student_status,
+        "orderCount": len(orders),
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "sourceOwnerId": item.source_owner_id,
+        "sourceOwnerName": source_owner_name,
+        "recruiterId": item.recruiter_id,
+        "recruiterName": recruiter_name,
+        "sourceType": item.source_type,
+        "sourceDetail": item.source_detail,
+        "latestOrderId": latest_order.id if latest_order else None,
+        "latestProductName": latest_order.product_name if latest_order else None,
+        "firstEnrolledAt": _serialize_timestamp(item.first_enrolled_at),
+        "lastEnrolledAt": _serialize_timestamp(item.last_enrolled_at),
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+        "orders": [serialize_student_order_preview(order) for order in orders],
+        "certificates": _certificate_summary_from_orders(orders),
+        "learningCourses": [],
+        "learningRecords": [],
+        "learningStats": {
+            "learningDays": 0,
+            "lessonHours": 0,
+            "learningDurationHours": 0,
+            "averageScore": 0,
+        },
     }
 
 
@@ -239,3 +351,69 @@ def list_students(
         )
         for item in rows
     ], total, stats
+
+
+def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) -> dict:
+    """Fetch one student detail with orders and related summaries."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, STUDENT_SCOPE_MODULE)
+    item = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(item, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权查看该学员", 403)
+    orders = (
+        db.query(COrder)
+        .filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
+        .order_by(COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+    user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id}
+    owner_map = _get_user_profile_map(db, {user_id for user_id in user_ids if user_id})
+    return serialize_student_detail(
+        item,
+        orders,
+        owner_map.get(item.owner_id or -1, {}).get("name"),
+        owner_map.get(item.source_owner_id or -1, {}).get("name"),
+        owner_map.get(item.recruiter_id or -1, {}).get("name"),
+    )
+
+
+def update_student(db: Session, current_user: UnifiedUser, student_id: int, payload: StudentUpdateRequest) -> dict:
+    """Update one student master profile and return the refreshed detail."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, STUDENT_SCOPE_MODULE)
+    item = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(item, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权编辑该学员", 403)
+    if payload.student_status not in STUDENT_STATUSES:
+        raise AppError("STUDENT-STATUS-INVALID", "学员状态不正确", 400)
+    if payload.gender not in GENDERS:
+        raise AppError("STUDENT-GENDER-INVALID", "性别不正确", 400)
+
+    normalized_phone = _normalize_phone(payload.phone)
+    duplicated = (
+        db.query(Student.id)
+        .filter(Student.phone == normalized_phone, Student.id != student_id, Student.is_deleted.is_(False))
+        .first()
+    )
+    if duplicated is not None:
+        raise AppError("STUDENT-PHONE-DUPLICATED", "手机号已被其他学员使用", 400)
+
+    item.student_name = payload.student_name.strip()
+    item.phone = normalized_phone
+    item.id_card_no = _normalize_text(payload.id_card_no)
+    item.gender = payload.gender
+    item.age = payload.age
+    item.wechat = _normalize_text(payload.wechat)
+    item.education_level = _normalize_text(payload.education_level)
+    item.region = _normalize_text(payload.region)
+    item.company_name = _normalize_text(payload.company_name)
+    item.company_post = _normalize_text(payload.company_post)
+    item.contact_address = _normalize_text(payload.contact_address)
+    item.student_status = payload.student_status
+    item.remark = _normalize_text(payload.remark)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    return get_student_detail(db, current_user, student_id)

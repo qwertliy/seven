@@ -108,4 +108,10 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/course-products": {
     title: "产品套餐",
   },
+  "/education/students": {
+    title: "学员列表",
+  },
+  "/education/students/:id": {
+    title: "学员详情",
+  },
 };

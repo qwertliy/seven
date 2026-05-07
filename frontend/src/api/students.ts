@@ -45,6 +45,40 @@ export type StudentListItem = {
   updatedAt?: string;
 };
 
+export type StudentLearningStats = {
+  learningDays: number;
+  lessonHours: number;
+  learningDurationHours: number;
+  averageScore: number;
+};
+
+export type StudentCertificateSummary = {
+  certificateId: number;
+  certificateName?: string;
+  certificateNumber?: string;
+  latestExamStatus?: string;
+  latestCertificateStatus?: string;
+  latestOrderId?: number;
+  orderCount: number;
+};
+
+export type StudentDetail = StudentListItem & {
+  educationLevel?: string;
+  region?: string;
+  companyName?: string;
+  companyPost?: string;
+  contactAddress?: string;
+  recruiterId?: number;
+  recruiterName?: string;
+  sourceType?: string;
+  sourceDetail?: string;
+  orders: StudentOrderPreview[];
+  certificates: StudentCertificateSummary[];
+  learningCourses: unknown[];
+  learningRecords: unknown[];
+  learningStats: StudentLearningStats;
+};
+
 export type StudentOrderPreview = {
   id: number;
   orderNo: string;
@@ -92,10 +126,41 @@ export type StudentQuery = {
   pageSize?: number;
 };
 
+export type StudentUpdatePayload = {
+  studentName: string;
+  phone: string;
+  idCardNo?: string;
+  gender: string;
+  age?: number;
+  wechat?: string;
+  educationLevel?: string;
+  region?: string;
+  companyName?: string;
+  companyPost?: string;
+  contactAddress?: string;
+  studentStatus: StudentStatus;
+  remark?: string;
+};
+
 export async function fetchStudents(params: StudentQuery) {
   const response = await apiClient.get<ApiResponse<StudentListResponse>>(
     "/api/admin/students",
     { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchStudentDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<StudentDetail>>(
+    `/api/admin/students/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function updateStudent(id: number, payload: StudentUpdatePayload) {
+  const response = await apiClient.put<ApiResponse<StudentDetail>>(
+    `/api/admin/students/${id}`,
+    payload,
   );
   return response.data.data;
 }

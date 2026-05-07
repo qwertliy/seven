@@ -5,7 +5,8 @@ from app.api.deps import db_dependency, require_permission
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.services.students import list_students
+from app.schemas.students import StudentUpdateRequest
+from app.services.students import get_student_detail, list_students, update_student
 
 
 router = APIRouter()
@@ -47,3 +48,24 @@ def list_students_route(
         {"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats},
         get_request_id(),
     )
+
+
+@router.get("/students/{student_id}")
+def get_student_detail_route(
+    student_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:detail")),
+):
+    """Fetch one student detail page payload."""
+    return success_response(get_student_detail(db, current_user, student_id), get_request_id())
+
+
+@router.put("/students/{student_id}")
+def update_student_route(
+    student_id: int,
+    payload: StudentUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:update")),
+):
+    """Update one student master profile."""
+    return success_response(update_student(db, current_user, student_id, payload), get_request_id())
