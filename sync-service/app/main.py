@@ -16,6 +16,8 @@ from app.reconciliation.runner import (
     run_c_crm_order_sync,
     run_certificate_dimension_sync,
     run_class_product_sync,
+    run_legacy_course_order_cleanup,
+    run_order_student_link_sync,
     run_student_sync,
     print_class_product_summary,
 )
@@ -55,6 +57,10 @@ if __name__ == "__main__":
         run_c_crm_follow_sync()
     elif command == "sync-c-crm-orders":
         run_c_crm_order_sync()
+    elif command == "sync-order-student-links":
+        run_order_student_link_sync()
+    elif command == "cleanup-legacy-course-orders":
+        run_legacy_course_order_cleanup()
     elif command == "verify-c-crm":
         print_c_crm_verify()
     else:

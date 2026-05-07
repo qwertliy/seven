@@ -3,7 +3,8 @@ from __future__ import annotations
 from html import escape
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import HTMLResponse, ORJSONResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -150,7 +151,7 @@ def submit_feishu_public_approval_action(
             get_request_id(),
         )
     except AppError as exc:
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=exc.status_code,
-            content=error_payload(exc.code, exc.message, get_request_id(), exc.details),
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
         )

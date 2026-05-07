@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
@@ -601,7 +601,7 @@ async def handle_feishu_approval_callback_route(
         raw_payload = {}
     challenge = raw_payload.get("challenge")
     if challenge:
-        return ORJSONResponse({"challenge": challenge})
+        return JSONResponse({"challenge": challenge})
 
     payload = ApprovalFeishuCallbackRequest.model_validate(raw_payload)
     data = handle_feishu_approval_callback(
@@ -615,5 +615,5 @@ async def handle_feishu_approval_callback_route(
         payload=raw_payload,
     )
     if isinstance(data, dict) and data.get("challenge"):
-        return ORJSONResponse({"challenge": data["challenge"]})
+        return JSONResponse({"challenge": data["challenge"]})
     return success_response(data, get_request_id())

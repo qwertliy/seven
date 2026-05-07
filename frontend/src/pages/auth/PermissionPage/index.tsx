@@ -119,6 +119,18 @@ const BUSINESS_MODULES = [
     icon: "bi-people-fill",
     color: "#6366f1",
   },
+  {
+    code: "education:student:menu",
+    name: "学员列表",
+    icon: "bi-mortarboard-fill",
+    color: "#0d9488",
+  },
+  {
+    code: "education:student-order:menu",
+    name: "学员订单",
+    icon: "bi-receipt-cutoff",
+    color: "#db2777",
+  },
 ];
 
 const GROUP_COLORS: Array<{ icon: string; color: string }> = [

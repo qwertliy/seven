@@ -125,6 +125,7 @@ class StudentMigrationSummary:
     enrollment_status_counts: dict[str, int] = field(default_factory=dict)
     payment_status_counts: dict[str, int] = field(default_factory=dict)
     refund_status_counts: dict[str, int] = field(default_factory=dict)
+    existing_orders_linked: int = 0
     sample_mappings: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -428,6 +429,8 @@ def sync_students_and_orders() -> StudentMigrationSummary:
             if len(order_sample) < 10:
                 order_sample.append({"phone": phone, "studentId": student_id, "orderIds": order_ids[:5]})
 
+        summary.existing_orders_linked = _link_legacy_orders_to_students(target)
+        _refresh_all_student_aggregates(target)
         summary.sample_mappings = order_sample
 
     return summary
@@ -767,6 +770,70 @@ def _refresh_student_aggregate(target: Connection, student_id: int) -> None:
             """
         ),
         {"student_id": student_id},
+    )
+
+
+def _link_legacy_orders_to_students(target: Connection) -> int:
+    """Bind migrated legacy orders from all old systems to students by normalized phone."""
+    result = target.execute(
+        text(
+            """
+            UPDATE c_orders co
+            SET student_id = s.id,
+                updated_at = NOW()
+            FROM students s
+            WHERE co.is_deleted = FALSE
+              AND s.is_deleted = FALSE
+              AND co.source_type IN ('legacy_student', 'legacy_course_order')
+              AND co.phone IS NOT NULL
+              AND co.phone <> ''
+              AND regexp_replace(co.phone, '\\D', '', 'g') = s.phone
+              AND (co.student_id IS DISTINCT FROM s.id)
+            """
+        )
+    )
+    return int(result.rowcount or 0)
+
+
+def _refresh_all_student_aggregates(target: Connection) -> None:
+    """Refresh order aggregates for every active student after cross-system order binding."""
+    target.execute(
+        text(
+            """
+            UPDATE students s
+            SET latest_order_id = latest.id,
+                order_count = COALESCE(counts.order_count, 0),
+                owner_id = latest.owner_id,
+                recruiter_id = latest.recruiter_id,
+                source_owner_id = latest.source_owner_id,
+                first_enrolled_at = counts.first_enrolled_at,
+                last_enrolled_at = counts.last_enrolled_at,
+                updated_at = NOW()
+            FROM (
+                SELECT DISTINCT ON (student_id)
+                    student_id,
+                    id,
+                    owner_id,
+                    recruiter_id,
+                    source_owner_id
+                FROM c_orders
+                WHERE student_id IS NOT NULL AND is_deleted = FALSE
+                ORDER BY student_id, created_at DESC, id DESC
+            ) latest
+            JOIN (
+                SELECT
+                    student_id,
+                    COUNT(*) AS order_count,
+                    MIN(created_at) AS first_enrolled_at,
+                    MAX(created_at) AS last_enrolled_at
+                FROM c_orders
+                WHERE student_id IS NOT NULL AND is_deleted = FALSE
+                GROUP BY student_id
+            ) counts ON counts.student_id = latest.student_id
+            WHERE s.id = latest.student_id
+              AND s.is_deleted = FALSE
+            """
+        )
     )
 
 

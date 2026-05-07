@@ -3,6 +3,8 @@ from app.reconciliation.class_product_migrator import print_class_product_plan, 
 from app.reconciliation.c_crm_migrator import (
     clear_c_crm_data,
     get_c_crm_source_counts,
+    sync_legacy_course_order_cleanup,
+    sync_legacy_order_student_links,
     sync_c_crm_customers,
     sync_c_crm_fields,
     sync_c_crm_follow,
@@ -131,6 +133,22 @@ def run_c_crm_order_sync() -> None:
     print("C CRM order/payment sync completed.")
 
 
+def run_order_student_link_sync() -> None:
+    """Bind migrated old-system orders to normalized students by phone."""
+    linked_count = sync_legacy_order_student_links()
+    print("Legacy order student link sync completed.")
+    print(f"- orders linked by phone: {linked_count}")
+
+
+def run_legacy_course_order_cleanup() -> None:
+    """Backfill products, deduplicate and relink migrated legacy course orders."""
+    result = sync_legacy_course_order_cleanup()
+    print("Legacy course order cleanup completed.")
+    print(f"- products linked: {result['linkedProducts']}")
+    print(f"- duplicate orders removed: {result['deduplicatedOrders']}")
+    print(f"- student links refreshed: {result['linkedStudents']}")
+
+
 def print_c_crm_verify() -> None:
     result = verify_c_crm_migration()
     print("C CRM migration verification:")
@@ -179,4 +197,5 @@ def run_student_sync() -> None:
     print(f"- enrollment statuses: {result.enrollment_status_counts}")
     print(f"- payment statuses: {result.payment_status_counts}")
     print(f"- refund statuses: {result.refund_status_counts}")
+    print(f"- existing legacy orders linked by phone: {result.existing_orders_linked}")
     print(f"- samples: {result.sample_mappings}")

@@ -2,9 +2,10 @@ import asyncio
 from contextlib import suppress
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from app.api.routes_admin import router as admin_router
 from app.api.routes_auth import router as auth_router
@@ -58,17 +59,26 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError):
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=exc.status_code,
-            content=error_payload(exc.code, exc.message, set_request_id(request.headers.get(settings.request_id_header)), exc.details),
+            content=jsonable_encoder(
+                error_payload(exc.code, exc.message, set_request_id(request.headers.get(settings.request_id_header)), exc.details)
+            ),
         )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(request: Request, exc: RequestValidationError):
         details = {"errors": exc.errors()}
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=400,
-            content=error_payload("COMMON-VALIDATION-001", "请求参数校验失败", set_request_id(request.headers.get(settings.request_id_header)), details),
+            content=jsonable_encoder(
+                error_payload(
+                    "COMMON-VALIDATION-001",
+                    "请求参数校验失败",
+                    set_request_id(request.headers.get(settings.request_id_header)),
+                    details,
+                )
+            ),
         )
 
     @app.on_event("startup")
