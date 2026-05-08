@@ -187,6 +187,7 @@ def serialize_student_detail(
         "wechat": item.wechat,
         "educationLevel": item.education_level,
         "region": item.region,
+        "isEmployed": item.is_employed,
         "companyName": item.company_name,
         "companyPost": item.company_post,
         "contactAddress": item.contact_address,
@@ -237,6 +238,8 @@ def serialize_student_list_item(
         "gender": item.gender,
         "age": item.age,
         "wechat": item.wechat,
+        "region": item.region,
+        "isEmployed": item.is_employed,
         "studentStatus": item.student_status,
         "orderCount": order_count,
         "orderPreviews": order_previews,
@@ -390,7 +393,6 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
         raise AppError("STUDENT-STATUS-INVALID", "学员状态不正确", 400)
     if payload.gender not in GENDERS:
         raise AppError("STUDENT-GENDER-INVALID", "性别不正确", 400)
-
     normalized_phone = _normalize_phone(payload.phone)
     duplicated = (
         db.query(Student.id)
@@ -408,6 +410,7 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
     item.wechat = _normalize_text(payload.wechat)
     item.education_level = _normalize_text(payload.education_level)
     item.region = _normalize_text(payload.region)
+    item.is_employed = payload.is_employed
     item.company_name = _normalize_text(payload.company_name)
     item.company_post = _normalize_text(payload.company_post)
     item.contact_address = _normalize_text(payload.contact_address)

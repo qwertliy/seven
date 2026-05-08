@@ -165,11 +165,16 @@ class CConfirmDealRequest(BaseModel):
     source_id: int = Field(alias="sourceId")
     customer_name: str = Field(alias="customerName", min_length=1, max_length=128)
     phone: str = Field(min_length=1, max_length=32)
+    id_card_no: str = Field(alias="idCardNo", min_length=1, max_length=32)
+    sex: str = Field(min_length=1, max_length=16)
+    student_region_type: str = Field(alias="studentRegionType", min_length=1, max_length=32)
+    is_employed: bool = Field(alias="isEmployed")
     wechat: str | None = Field(default=None, max_length=100)
     education: str | None = Field(default=None, max_length=64)
     city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     product_id: int = Field(alias="productId")
+    contract_template_id: int | None = Field(default=None, alias="contractTemplateId")
     amount: float = Field(gt=0)
     special_terms: str | None = Field(default=None, alias="specialTerms")
     remark: str | None = None
@@ -177,9 +182,27 @@ class CConfirmDealRequest(BaseModel):
 
 class CContractTemplateSaveRequest(BaseModel):
     template_name: str = Field(alias="templateName", min_length=1, max_length=128)
+    template_code: str | None = Field(default=None, alias="templateCode", max_length=64)
     content: str = Field(min_length=1)
+    variables_schema: list[dict] | None = Field(default=None, alias="variablesSchema")
+    is_default: bool = Field(default=False, alias="isDefault")
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = None
+
+
+class CContractTemplateVariableRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    required: bool = False
+
+
+class CContractPublicSignRequest(BaseModel):
+    token: str = Field(min_length=16)
+    signer_name: str = Field(alias="signerName", min_length=1, max_length=128)
+    signature_type: str = Field(default="HANDWRITING", alias="signatureType", max_length=32)
+    signature_text: str | None = Field(default=None, alias="signatureText", max_length=128)
+    signature_image_url: str | None = Field(default=None, alias="signatureImageUrl", max_length=2000)
+    read_confirmed: bool = Field(alias="readConfirmed")
 
 
 class CPaymentRecordCreateRequest(BaseModel):

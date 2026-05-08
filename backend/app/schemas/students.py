@@ -10,6 +10,7 @@ class StudentUpdateRequest(BaseModel):
     wechat: str | None = Field(default=None, max_length=128)
     education_level: str | None = Field(default=None, alias="educationLevel", max_length=64)
     region: str | None = Field(default=None, max_length=255)
+    is_employed: bool | None = Field(default=None, alias="isEmployed")
     company_name: str | None = Field(default=None, alias="companyName", max_length=128)
     company_post: str | None = Field(default=None, alias="companyPost", max_length=128)
     contact_address: str | None = Field(default=None, alias="contactAddress", max_length=255)

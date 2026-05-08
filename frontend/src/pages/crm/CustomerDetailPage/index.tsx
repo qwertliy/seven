@@ -606,6 +606,7 @@ function CustomerDetailPage() {
           initialValues={{
             customerName: customer.customerName,
             phone: customer.phone,
+            sex: customer.sex,
             wechat: customer.wechat,
             education: customer.education,
             city: customer.city,

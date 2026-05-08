@@ -19,6 +19,8 @@ export type StudentListItem = {
   gender: string;
   age?: number;
   wechat?: string;
+  region?: string;
+  isEmployed?: boolean;
   studentStatus: StudentStatus;
   orderCount: number;
   orderPreviews: StudentOrderPreview[];
@@ -64,7 +66,7 @@ export type StudentCertificateSummary = {
 
 export type StudentDetail = StudentListItem & {
   educationLevel?: string;
-  region?: string;
+  isEmployed?: boolean;
   companyName?: string;
   companyPost?: string;
   contactAddress?: string;
@@ -135,6 +137,7 @@ export type StudentUpdatePayload = {
   wechat?: string;
   educationLevel?: string;
   region?: string;
+  isEmployed?: boolean;
   companyName?: string;
   companyPost?: string;
   contactAddress?: string;

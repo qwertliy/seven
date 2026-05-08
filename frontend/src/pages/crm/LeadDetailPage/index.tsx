@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
+import { Button, Drawer, Empty, Form, Input, Modal, Space, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
@@ -15,6 +15,8 @@ import {
   fetchCFieldOptions,
   releaseCLead,
   updateCLead,
+  type CContractItem,
+  type COrderItem,
   type CLeadFormPayload,
   type CLeadDetailResponse,
   fetchCLeadDetail,
@@ -131,38 +133,232 @@ function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
   );
 }
 
-function DealSummary({ detail }: { detail: CLeadDetailResponse | null }) {
-  const orders = detail?.dealOrders ?? [];
-  const contracts = detail?.contracts ?? [];
-  if (!orders.length && !contracts.length) {
-    return <Empty description="暂无成交信息" />;
+const genderLabels: Record<string, string> = {
+  MALE: "男",
+  FEMALE: "女",
+  UNKNOWN: "未知",
+  "1": "男",
+  "2": "女",
+  "0": "未知",
+};
+
+function LinkCard({
+  title,
+  meta,
+  to,
+  onClick,
+  extra,
+}: {
+  title: ReactNode;
+  meta: ReactNode;
+  to?: string;
+  onClick?: () => void;
+  extra?: ReactNode;
+}) {
+  const content = (
+    <div className="group rounded-[8px] border border-slate-100 bg-white px-3 py-3 transition hover:border-blue-200 hover:bg-blue-50/40">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-slate-800 group-hover:text-blue-600">{title}</span>
+        {extra}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">{meta}</div>
+    </div>
+  );
+  if (to) {
+    return (
+      <Link className="block" to={to}>
+        {content}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" className="block w-full text-left" onClick={onClick}>
+      {content}
+    </button>
+  );
+}
+
+function RelatedCustomerSection({ detail }: { detail: CLeadDetailResponse | null }) {
+  const customer = detail?.relatedCustomer;
+  if (!customer) return <Empty description="暂无关联客户" />;
+  return (
+    <LinkCard
+      to={`/crm/customers/${customer.id}`}
+      title={customer.customerName}
+      extra={<StatusTag variant="success" label={enumLabel({}, "CUSTOMER_STATUS", customer.status)} />}
+      meta={
+        <>
+          <span>手机号：{textOrDash(customer.phone)}</span>
+          <span>负责人：{textOrDash(customer.ownerName)}</span>
+          <span>成交时间：{dateTimeOrDash(detail?.lead.convertedAt)}</span>
+        </>
+      }
+    />
+  );
+}
+
+function RelatedStudentSection({ detail }: { detail: CLeadDetailResponse | null }) {
+  const students = detail?.relatedStudents ?? [];
+  if (!students.length) {
+    const hasPaidOrder = (detail?.dealOrders ?? []).some((order) => order.paymentStatus === "PAID");
+    return (
+      <Empty
+        description={
+          hasPaidOrder ? "暂无关联学员" : "订单支付后自动创建并关联学员"
+        }
+      />
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {students.map((student) => (
+        <LinkCard
+          key={student.id}
+          to={`/education/students/${student.id}`}
+          title={student.studentName}
+          extra={<span className="text-xs text-slate-400">{student.studentNo}</span>}
+          meta={
+            <>
+              <span>手机号：{textOrDash(student.phone)}</span>
+              <span>性别：{student.gender ? genderLabels[student.gender] || student.gender : "-"}</span>
+              <span>所在地区：{textOrDash(student.region)}</span>
+              <span>在职：{student.isEmployed === undefined || student.isEmployed === null ? "-" : student.isEmployed ? "是" : "否"}</span>
+            </>
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function DealOrderList({
+  orders,
+  onOpen,
+}: {
+  orders: COrderItem[];
+  onOpen: (order: COrderItem) => void;
+}) {
+  if (!orders.length) {
+    return <Empty description="暂无成交订单" />;
   }
   return (
     <div className="space-y-3">
       {orders.map((order) => (
-        <div key={order.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-800">{order.productName}</span>
-            <span className="font-semibold text-emerald-600">{formatCurrency(order.amount)}</span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-            <span>订单：{order.orderNo}</span>
-            <span>支付：{order.paymentStatus}</span>
-            <span>创建：{dateTimeOrDash(order.createdAt)}</span>
-          </div>
-        </div>
-      ))}
-      {contracts.map((contract) => (
-        <div key={contract.id} className="rounded-[8px] border border-slate-100 px-3 py-3">
-          <div className="font-semibold text-slate-800">{contract.contractName}</div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-            <span>合同：{contract.contractNo}</span>
-            <span>状态：{contract.status}</span>
-            <span>金额：{formatCurrency(contract.amount)}</span>
-          </div>
-        </div>
+        <LinkCard
+          key={order.id}
+          onClick={() => onOpen(order)}
+          title={order.productName}
+          extra={<span className="font-semibold text-emerald-600">{formatCurrency(order.amount)}</span>}
+          meta={
+            <>
+              <span>订单：{order.orderNo}</span>
+              <span>支付：{enumLabel({}, "C_PAYMENT_STATUS", order.paymentStatus)}</span>
+              <span>状态：{enumLabel({}, "C_ORDER_STATUS", order.status)}</span>
+              <span>创建：{dateTimeOrDash(order.createdAt)}</span>
+            </>
+          }
+        />
       ))}
     </div>
+  );
+}
+
+function ContractList({
+  contracts,
+  onOpen,
+}: {
+  contracts: CContractItem[];
+  onOpen: (contract: CContractItem) => void;
+}) {
+  if (!contracts.length) {
+    return <Empty description="暂无合同" />;
+  }
+  return (
+    <div className="space-y-3">
+      {contracts.map((contract) => (
+        <LinkCard
+          key={contract.id}
+          onClick={() => onOpen(contract)}
+          title={contract.contractName}
+          extra={
+            <StatusTag
+              variant={contract.status === "APPROVED" || contract.status === "ACTIVE" ? "success" : "warning"}
+              label={enumLabel({}, "C_CONTRACT_STATUS", contract.status)}
+            />
+          }
+          meta={
+            <>
+              <span>合同：{contract.contractNo}</span>
+              <span>订单：{contract.orderNo || "-"}</span>
+              <span>金额：{formatCurrency(contract.amount)}</span>
+              <span>签署：{enumLabel({}, "C_SIGN_STATUS", contract.signStatus)}</span>
+            </>
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function OrderDetailDrawer({
+  order,
+  onClose,
+}: {
+  order: COrderItem | null;
+  onClose: () => void;
+}) {
+  return (
+    <Drawer open={Boolean(order)} title="成交订单详情" width={560} onClose={onClose}>
+      <InfoGrid
+        columns="two"
+        items={[
+          { label: "订单编号", value: order?.orderNo },
+          { label: "客户姓名", value: order?.customerName },
+          { label: "手机号", value: order?.phone },
+          { label: "报名产品", value: order?.productName },
+          { label: "课程/证书", value: order?.courseName || order?.certificateType },
+          { label: "订单金额", value: formatCurrency(order?.amount) },
+          { label: "已付金额", value: formatCurrency(order?.paidAmount) },
+          { label: "支付状态", value: enumLabel({}, "C_PAYMENT_STATUS", order?.paymentStatus) },
+          { label: "订单状态", value: enumLabel({}, "C_ORDER_STATUS", order?.status) },
+          { label: "合同编号", value: order?.contractNo },
+          { label: "签署状态", value: enumLabel({}, "C_SIGN_STATUS", order?.signStatus) },
+          { label: "创建时间", value: dateTimeOrDash(order?.createdAt) },
+        ]}
+      />
+      <div className="mt-4 rounded-[8px] bg-slate-50 p-3 text-sm leading-7 text-slate-600">
+        {textOrDash(order?.remark)}
+      </div>
+    </Drawer>
+  );
+}
+
+function ContractDetailDrawer({
+  contract,
+  onClose,
+}: {
+  contract: CContractItem | null;
+  onClose: () => void;
+}) {
+  return (
+    <Drawer open={Boolean(contract)} title="电子合同详情" width={980} onClose={onClose}>
+      <InfoGrid
+        items={[
+          { label: "合同编号", value: contract?.contractNo },
+          { label: "合同名称", value: contract?.contractName },
+          { label: "订单编号", value: contract?.orderNo },
+          { label: "客户姓名", value: contract?.customerName },
+          { label: "合同金额", value: formatCurrency(contract?.amount) },
+          { label: "合同状态", value: enumLabel({}, "C_CONTRACT_STATUS", contract?.status) },
+          { label: "签署状态", value: enumLabel({}, "C_SIGN_STATUS", contract?.signStatus) },
+          { label: "签署时间", value: dateTimeOrDash(contract?.signedAt) },
+        ]}
+      />
+      <div
+        className="mx-auto mt-5 min-h-[1123px] w-full max-w-[794px] rounded-[4px] border border-slate-200 bg-white px-[40px] py-[48px] text-[16px] leading-8 text-slate-900 shadow-sm md:px-[72px] md:py-[74px]"
+        dangerouslySetInnerHTML={{ __html: contract?.content || "" }}
+      />
+    </Drawer>
   );
 }
 
@@ -181,10 +377,11 @@ function LeadDetailPage() {
   const [assignOpen, setAssignOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
+  const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
+  const [contractDetail, setContractDetail] = useState<CContractItem | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
   const stageMeta = optionMeta(fieldOptions, "CLUE_STAGE", lead?.stage);
-  const hasDealInfo = Boolean(detail?.dealOrders?.length || detail?.contracts?.length);
   const leadRegion = regionOrDash(lead?.city);
 
   const loadData = async () => {
@@ -307,16 +504,6 @@ function LeadDetailPage() {
       />
 
       <div className="crm-action-panel">
-        <Button
-          type="primary"
-          icon={<i className="bi bi-telephone" />}
-          disabled={!lead?.phone}
-        >
-          拨打电话
-        </Button>
-        <Button icon={<i className="bi bi-wechat" />} disabled={!lead?.wechat}>
-          添加微信
-        </Button>
         <PermissionControl permission="crm:c-lead:follow">
           <Button
             type="primary"
@@ -513,11 +700,21 @@ function LeadDetailPage() {
             />
           </DetailSection>
 
-          {hasDealInfo ? (
-            <DetailSection title="成交信息" icon="bi bi-receipt">
-              <DealSummary detail={detail} />
-            </DetailSection>
-          ) : null}
+          <DetailSection title="成交订单" icon="bi bi-receipt">
+            <DealOrderList orders={detail?.dealOrders ?? []} onOpen={setOrderDetail} />
+          </DetailSection>
+
+          <DetailSection title="合同" icon="bi bi-file-earmark-text">
+            <ContractList contracts={detail?.contracts ?? []} onOpen={setContractDetail} />
+          </DetailSection>
+
+          <DetailSection title="关联客户" icon="bi bi-person-check">
+            <RelatedCustomerSection detail={detail} />
+          </DetailSection>
+
+          <DetailSection title="关联学员" icon="bi bi-mortarboard">
+            <RelatedStudentSection detail={detail} />
+          </DetailSection>
 
           <DetailSection title="转介绍信息" icon="bi bi-share">
             <InfoGrid
@@ -548,6 +745,8 @@ function LeadDetailPage() {
           await loadData();
         }}
       />
+      <OrderDetailDrawer order={orderDetail} onClose={() => setOrderDetail(null)} />
+      <ContractDetailDrawer contract={contractDetail} onClose={() => setContractDetail(null)} />
 
       <ReminderModal
         open={reminderOpen}
@@ -587,6 +786,7 @@ function LeadDetailPage() {
           initialValues={{
             customerName: lead.leadName,
             phone: lead.phone,
+            sex: lead.sex,
             wechat: lead.wechat,
             education: lead.education,
             city: lead.city,

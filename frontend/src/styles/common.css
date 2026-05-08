@@ -219,7 +219,7 @@
 }
 
 .prototype-ant-table .ant-table-cell {
-  white-space: nowrap;
+  /* white-space: nowrap; */
 }
 
 .prototype-ant-table .ant-table-cell .prototype-table-actions,

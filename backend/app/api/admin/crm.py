@@ -16,6 +16,7 @@ from app.schemas.crm import (
     CCustomerUpdateRequest,
     CConfirmDealRequest,
     CContractTemplateSaveRequest,
+    CContractTemplateVariableRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
     CLeadCreateRequest,
@@ -47,12 +48,14 @@ from app.schemas.crm import (
     ProjectUpdateRequest,
 )
 from app.services.crm_c import (
+    add_c_contract_template_variable,
     assign_c_lead,
     batch_assign_c_leads,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
     create_c_payment_record,
+    create_c_contract_template,
     create_customer_follow_record,
     create_field_definition,
     create_field_option,
@@ -65,6 +68,11 @@ from app.services.crm_c import (
     get_crm_lead_rule,
     list_c_customers,
     list_c_contracts,
+    list_c_contract_templates,
+    list_c_contract_template_options,
+    list_c_contract_template_variable_fields,
+    list_c_contract_template_variables,
+    list_c_contract_template_versions,
     list_c_follow_records,
     list_c_follow_reminders,
     list_c_deal_product_options,
@@ -77,10 +85,13 @@ from app.services.crm_c import (
     list_lead_assignment_records,
     release_c_lead,
     confirm_c_deal,
-    sign_c_contract,
+    initiate_c_contract_signing,
+    simulate_c_order_payment,
     sort_field_options,
     update_c_customer,
     update_default_c_contract_template,
+    update_c_contract_template,
+    set_default_c_contract_template,
     update_c_lead,
     update_lead_stage,
     update_lead_reminder,
@@ -506,6 +517,16 @@ def list_c_orders_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
+@router.post("/crm/c-deals/{order_id}/simulate-payment")
+def simulate_c_order_payment_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+):
+    """Temporarily mark one C-end deal order as paid."""
+    return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
+
+
 @router.get("/crm/c-contracts")
 def list_c_contracts_route(
     keyword: str | None = Query(default=None),
@@ -529,6 +550,103 @@ def list_c_contracts_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-contract-templates")
+def list_c_contract_templates_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template")),
+):
+    """List C-end contract templates."""
+    _ = current_user
+    items, total = list_c_contract_templates(db, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/crm/c-contract-templates/options")
+def list_c_contract_template_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
+):
+    """List C-end contract templates for deal confirmation."""
+    _ = current_user
+    return success_response(list_c_contract_template_options(db), get_request_id())
+
+
+@router.get("/crm/c-contract-templates/variables")
+def list_c_contract_template_variables_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template")),
+):
+    """List C-end contract template variables."""
+    _ = current_user
+    return success_response(list_c_contract_template_variables(db), get_request_id())
+
+
+@router.get("/crm/c-contract-templates/variable-fields")
+def list_c_contract_template_variable_fields_route(
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template")),
+):
+    """List selectable C-end contract template variable fields."""
+    _ = current_user
+    return success_response(list_c_contract_template_variable_fields(), get_request_id())
+
+
+@router.post("/crm/c-contract-templates/variables")
+def add_c_contract_template_variable_route(
+    payload: CContractTemplateVariableRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template:update")),
+):
+    """Validate and return one custom C-end contract template variable."""
+    _ = current_user
+    return success_response(add_c_contract_template_variable(db, payload), get_request_id(), status_code=201)
+
+
+@router.post("/crm/c-contract-templates")
+def create_c_contract_template_route(
+    payload: CContractTemplateSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template:update")),
+):
+    """Create one C-end contract template."""
+    return success_response(create_c_contract_template(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-contract-templates/{template_id}/versions")
+def list_c_contract_template_versions_route(
+    template_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template")),
+):
+    """List C-end contract template versions."""
+    _ = current_user
+    return success_response(list_c_contract_template_versions(db, template_id), get_request_id())
+
+
+@router.put("/crm/c-contract-templates/{template_id}")
+def update_c_contract_template_route(
+    template_id: int,
+    payload: CContractTemplateSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template:update")),
+):
+    """Update one C-end contract template."""
+    return success_response(update_c_contract_template(db, template_id, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-contract-templates/{template_id}/default")
+def set_default_c_contract_template_route(
+    template_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:template:update")),
+):
+    """Set one C-end contract template as default."""
+    return success_response(set_default_c_contract_template(db, template_id, current_user), get_request_id())
 
 
 @router.get("/crm/c-contracts/template")
@@ -566,8 +684,8 @@ def sign_c_contract_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-contract:sign")),
 ):
-    """Mark one C-end electronic contract as signed."""
-    return success_response(sign_c_contract(db, contract_id, current_user), get_request_id())
+    """Create one public signing link for a C-end electronic contract."""
+    return success_response(initiate_c_contract_signing(db, contract_id, current_user), get_request_id())
 
 
 @router.get("/crm/c-payments")

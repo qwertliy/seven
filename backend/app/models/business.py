@@ -240,11 +240,29 @@ class CContractTemplate(AuditMixin, Base):
     template_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     template_name: Mapped[str] = mapped_column(String(128), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    variables_schema: Mapped[list[dict] | None] = mapped_column(JSON)
+    version_no: Mapped[str | None] = mapped_column(String(32))
+    published_at: Mapped[str | None] = mapped_column(String(64))
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContractTemplateVersion(AuditMixin, Base):
+    __tablename__ = "c_contract_template_versions"
+
+    template_id: Mapped[int] = mapped_column(ForeignKey("c_contract_templates.id"), index=True, nullable=False)
+    version_no: Mapped[str] = mapped_column(String(32), nullable=False)
+    template_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    variables_schema: Mapped[list[dict] | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    published_at: Mapped[str | None] = mapped_column(String(64))
+    published_by: Mapped[int | None] = mapped_column(Integer)
+    created_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
 
 
@@ -312,6 +330,7 @@ class Student(AuditMixin, Base):
     wechat: Mapped[str | None] = mapped_column(String(128))
     education_level: Mapped[str | None] = mapped_column(String(64))
     region: Mapped[str | None] = mapped_column(String(255))
+    is_employed: Mapped[bool | None] = mapped_column(Boolean)
     company_name: Mapped[str | None] = mapped_column(String(128))
     company_post: Mapped[str | None] = mapped_column(String(128))
     contact_address: Mapped[str | None] = mapped_column(String(255))
@@ -349,8 +368,12 @@ class CContract(AuditMixin, Base):
     has_special_terms: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     special_terms: Mapped[str | None] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str | None] = mapped_column(String(128))
     sign_method: Mapped[str] = mapped_column(String(32), default="E_SIGN", nullable=False)
     sign_status: Mapped[str] = mapped_column(String(32), default="UNSIGNED", nullable=False)
+    sign_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
+    sign_url_expires_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    sign_initiated_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
     approved_at: Mapped[str | None] = mapped_column(String(64))
     signed_at: Mapped[str | None] = mapped_column(String(64))
@@ -358,6 +381,48 @@ class CContract(AuditMixin, Base):
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContractSignature(AuditMixin, Base):
+    __tablename__ = "c_contract_signatures"
+
+    contract_id: Mapped[int] = mapped_column(ForeignKey("c_contracts.id"), index=True, nullable=False)
+    signer_type: Mapped[str] = mapped_column(String(32), default="STUDENT", nullable=False)
+    signer_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    signer_phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    signature_type: Mapped[str] = mapped_column(String(32), default="HANDWRITING", nullable=False)
+    signature_text: Mapped[str | None] = mapped_column(String(128))
+    signature_image_url: Mapped[str | None] = mapped_column(String(2000))
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    read_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    signed_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sign_ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(1000))
+
+
+class CContractAccessLog(AuditMixin, Base):
+    __tablename__ = "c_contract_access_logs"
+
+    contract_id: Mapped[int] = mapped_column(ForeignKey("c_contracts.id"), index=True, nullable=False)
+    access_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    access_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(1000))
+    extra: Mapped[dict | None] = mapped_column(JSON)
+
+
+class CContractFile(AuditMixin, Base):
+    __tablename__ = "c_contract_files"
+
+    contract_id: Mapped[int] = mapped_column(ForeignKey("c_contracts.id"), index=True, nullable=False)
+    file_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_provider: Mapped[str] = mapped_column(String(32), default="QINIU", nullable=False)
+    bucket_type: Mapped[str] = mapped_column(String(32), default="PRIVATE", nullable=False)
+    file_key: Mapped[str | None] = mapped_column(String(500))
+    file_url: Mapped[str | None] = mapped_column(String(500))
+    file_hash: Mapped[str | None] = mapped_column(String(128))
+    created_by: Mapped[int | None] = mapped_column(Integer)
 
 
 class CPaymentRecord(AuditMixin, Base):

@@ -4,6 +4,7 @@ import { Button, Input, Tooltip, message, type TableColumnsType } from "antd";
 import {
   fetchCCrmMetaOptions,
   fetchCDeals,
+  simulateCDealPayment,
   type COrderItem,
   type OptionItem,
 } from "@/api/crm";
@@ -187,6 +188,36 @@ function CDealListPage() {
         width: 180,
         render: dateTimeOrDash,
       },
+      {
+        title: "操作",
+        key: "actions",
+        width: 120,
+        fixed: "right",
+        render: (_, record) => (
+          <div className="prototype-table-actions">
+            <PermissionControl permission="crm:c-deal:pay">
+              <Button
+                size="small"
+                type="primary"
+                disabled={record.paymentStatus === "PAID"}
+                onClick={async () => {
+                  try {
+                    await simulateCDealPayment(record.id);
+                    messageApi.success("模拟支付成功，已创建学员");
+                    void loadData();
+                  } catch (error) {
+                    messageApi.error(
+                      error instanceof Error ? error.message : "支付失败",
+                    );
+                  }
+                }}
+              >
+                去支付
+              </Button>
+            </PermissionControl>
+          </div>
+        ),
+      },
     ],
     [],
   );
@@ -295,7 +326,7 @@ function CDealListPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1900 }}
+          scroll={{ x: 2020 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);

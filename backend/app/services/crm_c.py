@@ -1,14 +1,24 @@
 from datetime import UTC, date, datetime, timedelta
+from html.parser import HTMLParser
+import hashlib
 import json
+import re
+import secrets
+from urllib.parse import urlencode
 
 from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.models.auth import UnifiedUser
 from app.models.business import (
     CContract,
+    CContractAccessLog,
+    CContractFile,
+    CContractSignature,
     CContractTemplate,
+    CContractTemplateVersion,
     COrder,
     CPaymentRecord,
     CrmLeadRule,
@@ -18,6 +28,7 @@ from app.models.business import (
     FollowRecord,
     Lead,
     LeadAssignmentRecord,
+    Student,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
@@ -25,7 +36,9 @@ from app.schemas.crm import (
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
     CConfirmDealRequest,
+    CContractPublicSignRequest,
     CContractTemplateSaveRequest,
+    CContractTemplateVariableRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
     CLeadCreateRequest,
@@ -44,6 +57,7 @@ from app.schemas.crm import (
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
 from app.services.notifications import create_notification, send_feishu_notification
+from app.services.storage import create_private_access_url, create_upload_credential
 
 
 CRM_C_SCOPE_MODULES = {
@@ -53,6 +67,21 @@ CRM_C_SCOPE_MODULES = {
     "deal": "crm:c-deal:list",
     "contract": "crm:c-contract:list",
     "payment": "crm:c-payment:list",
+}
+
+STUDENT_REGION_LABELS = {
+    "MAIN_CITY": "主城",
+    "DISTRICT_COUNTY": "区县",
+    "OUT_OF_PROVINCE": "省外",
+}
+
+SEX_LABELS = {
+    "1": "男",
+    "2": "女",
+    "0": "未知",
+    "UNKNOWN": "未知",
+    "MALE": "男",
+    "FEMALE": "女",
 }
 
 DEFAULT_C_CONTRACT_TEMPLATE = """甲方（学员）：{{customerName}}
@@ -67,6 +96,148 @@ DEFAULT_C_CONTRACT_TEMPLATE = """甲方（学员）：{{customerName}}
 五、学员应按订单约定完成支付，乙方按课程安排提供培训服务。
 {{specialTerms}}
 """
+
+DEFAULT_C_CONTRACT_TEMPLATE_HTML = """
+<p><strong>重庆市公共消防职业培训学校</strong></p>
+<hr>
+<h1>重庆市公共消防职业培训学校</h1>
+<h1>培<br>训<br>协<br>议</h1>
+<p style="margin-top: 220px; text-align: center;"><strong>协议编号</strong>____________________</p>
+<p style="text-align: center;"><strong>签订日期</strong>______年______月______日</p>
+<div class="contract-page-break"></div>
+<p><strong>重庆市公共消防职业培训学校</strong></p>
+<hr>
+<h2>培训协议</h2>
+<p>甲方：{{customerName}} （下称甲方）</p>
+<p>身份证号码：</p>
+<p>通信地址：</p>
+<p>联系电话：{{phone}}</p>
+<p>乙方：重庆市公共消防职业培训学校（下称乙方）</p>
+<p>注册地址：重庆市北碚区安礼路98号综合楼1楼</p>
+<p>统一社会信用代码：52500000556796753P</p>
+<p>实训基地地址：重庆市奥林匹克体育中心13号门（九龙坡区奥体三支路）。</p>
+<p>乙双方本着诚实信用、公正公平的原则，依据《中华人民共和国民法典》，就甲方参加乙方组织的 {{courseName}} 培训、考证相关事宜，经友好协商，达成如下协议，双方共同遵守。</p>
+<p><strong>一、甲方责任与义务</strong></p>
+<p>1、甲方自愿参加乙方组织的培训学习，愿意接受乙方所提供的教学内容与培训费用。</p>
+<p>2、甲方必须保证提供的资料真实合法有效，并对提供资料的真实性、合法性负责。</p>
+<p>3、培训期间，甲方必须服从乙方的培训安排，按时参加国家职业资格鉴定考试。</p>
+<p><strong>二、乙方责任与义务</strong></p>
+<p>1、乙方负责提供教材及相关辅导资料，并统一组织甲方进行培训。</p>
+<p>2、乙方根据培训和考试进度，提前通知甲方参加培训。</p>
+<p><strong>三、培训费用及缴费方式</strong></p>
+<p>本次培训考试费用：共 {{amount}} 元/人。</p>
+<p>{{specialTerms}}</p>
+<div class="contract-page-break"></div>
+<p>（签署页）</p>
+<p style="margin-top: 80px;">甲方：{{signatureBlock}}</p>
+<p>乙方：重庆市公共消防职业培训学校</p>
+<p>签署日期：______年______月______日</p>
+"""
+
+DEFAULT_C_CONTRACT_VARIABLES = [
+    {"code": "contractNo", "name": "合同编号", "required": True},
+    {"code": "signDate", "name": "签订日期", "required": True},
+    {"code": "customerName", "name": "甲方姓名", "required": True},
+    {"code": "idCardNo", "name": "身份证号码", "required": False},
+    {"code": "sex", "name": "性别", "required": True},
+    {"code": "studentRegionType", "name": "所在地区", "required": True},
+    {"code": "isEmployed", "name": "是否在职", "required": True},
+    {"code": "phone", "name": "联系电话", "required": True},
+    {"code": "address", "name": "通信地址", "required": False},
+    {"code": "productName", "name": "培训项目", "required": True},
+    {"code": "courseName", "name": "课程/证书", "required": False},
+    {"code": "amount", "name": "合同金额", "required": True},
+    {"code": "specialTerms", "name": "特殊约定", "required": False},
+    {"code": "signatureBlock", "name": "签署区", "required": True},
+]
+
+C_CONTRACT_VARIABLE_FIELD_GROUPS = [
+    {
+        "group": "合同信息",
+        "fields": [
+            {"code": "contractNo", "name": "合同编号", "source": "contract.contract_no", "required": True},
+            {"code": "contractName", "name": "合同名称", "source": "contract.contract_name"},
+            {"code": "signDate", "name": "签订日期", "source": "system.today", "required": True},
+            {"code": "amount", "name": "合同金额", "source": "contract.amount", "required": True},
+            {"code": "standardAmount", "name": "标准金额", "source": "contract.standard_amount"},
+            {"code": "specialTerms", "name": "特殊约定", "source": "contract.special_terms"},
+            {"code": "signatureBlock", "name": "签署区", "source": "signature.block", "required": True},
+        ],
+    },
+    {
+        "group": "客户信息",
+        "fields": [
+            {"code": "customerName", "name": "客户姓名", "source": "customer.customer_name", "required": True},
+            {"code": "idCardNo", "name": "身份证号码", "source": "student.id_card_no"},
+            {"code": "sex", "name": "性别", "source": "customer.sex", "required": True},
+            {"code": "studentRegionType", "name": "所在地区", "source": "order.student_material_snapshot.studentRegionType", "required": True},
+            {"code": "isEmployed", "name": "是否在职", "source": "order.student_material_snapshot.isEmployed", "required": True},
+            {"code": "phone", "name": "手机号", "source": "customer.phone", "required": True},
+            {"code": "wechat", "name": "微信号", "source": "customer.wechat"},
+            {"code": "address", "name": "通讯地址", "source": "customer.address"},
+            {"code": "education", "name": "学历", "source": "customer.education"},
+            {"code": "email", "name": "邮箱", "source": "customer.email"},
+            {"code": "companyName", "name": "单位名称", "source": "customer.company_name"},
+        ],
+    },
+    {
+        "group": "订单信息",
+        "fields": [
+            {"code": "orderNo", "name": "订单编号", "source": "order.order_no"},
+            {"code": "paidAmount", "name": "已付金额", "source": "order.paid_amount"},
+            {"code": "unpaidAmount", "name": "未付金额", "source": "order.unpaid_amount"},
+            {"code": "paymentStatus", "name": "支付状态", "source": "order.payment_status"},
+        ],
+    },
+    {
+        "group": "产品信息",
+        "fields": [
+            {"code": "productName", "name": "产品名称", "source": "product.product_name", "required": True},
+            {"code": "courseName", "name": "课程/证书", "source": "order.course_name"},
+            {"code": "certificateName", "name": "证书名称", "source": "order.certificate_name"},
+            {"code": "certificateNumber", "name": "证书编号", "source": "order.certificate_number"},
+        ],
+    },
+]
+
+ALLOWED_CONTRACT_TAGS = {
+    "h1",
+    "h2",
+    "h3",
+    "p",
+    "br",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "u",
+    "ol",
+    "ul",
+    "li",
+    "blockquote",
+    "div",
+    "span",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "td",
+    "th",
+    "img",
+}
+
+ALLOWED_CONTRACT_ATTRS = {
+    "class",
+    "style",
+    "colspan",
+    "rowspan",
+    "src",
+    "alt",
+    "width",
+    "height",
+    "data-contract-signature-block",
+    "data-contract-signature-image",
+}
 
 CODE_FIXED_OPTIONS = {
     "SEX": [
@@ -131,12 +302,166 @@ def _normalize_phone(value: str | None) -> str | None:
     return digits or value.strip() or None
 
 
+def _normalize_id_card_no(value: str | None) -> str:
+    """Normalize and validate one resident identity card number."""
+    normalized = (value or "").strip().upper()
+    if not re.fullmatch(r"(^\d{15}$)|(^\d{17}[\dX]$)", normalized):
+        raise AppError("CRM-C-DEAL-IDCARD-001", "请输入正确的身份证号", 400)
+    return normalized
+
+
+def _student_region_label(value: str) -> str:
+    """Return the Chinese label for one student region type."""
+    if value not in STUDENT_REGION_LABELS:
+        raise AppError("CRM-C-DEAL-STUDENT-REGION-001", "请选择所在地区", 400)
+    return STUDENT_REGION_LABELS[value]
+
+
+def _sex_label(value: str | None) -> str:
+    """Return the Chinese label for one sex code."""
+    normalized = (value or "").strip()
+    return SEX_LABELS.get(normalized.upper()) or SEX_LABELS.get(normalized) or ""
+
+
 def _normalize_text(value: str | None) -> str | None:
     """Trim text and convert blank strings to None."""
     if value is None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+class _ContractHtmlSanitizer(HTMLParser):
+    """Allow only the contract editor HTML subset used by C-end templates."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Append allowed opening tags and safe attributes."""
+        from html import escape
+
+        normalized = tag.lower()
+        if normalized not in ALLOWED_CONTRACT_TAGS:
+            return
+        attr_text = ""
+        safe_attrs = []
+        for key, value in attrs:
+            attr_name = key.lower()
+            if attr_name not in ALLOWED_CONTRACT_ATTRS or value is None:
+                continue
+            attr_value = value.strip()
+            if attr_name == "src" and not attr_value.startswith(("data:image/", "http://", "https://")):
+                continue
+            if attr_name == "style" and re.search(r"expression|javascript:|url\\(", attr_value, re.I):
+                continue
+            safe_attrs.append(f'{attr_name}="{escape(attr_value, quote=True)}"')
+        if safe_attrs:
+            attr_text = " " + " ".join(safe_attrs)
+        self.parts.append(f"<{normalized}{attr_text}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        """Append allowed closing tags."""
+        normalized = tag.lower()
+        if normalized in ALLOWED_CONTRACT_TAGS and normalized != "br":
+            self.parts.append(f"</{normalized}>")
+
+    def handle_data(self, data: str) -> None:
+        """Append escaped text nodes."""
+        from html import escape
+
+        self.parts.append(escape(data))
+
+    def get_html(self) -> str:
+        """Return sanitized HTML."""
+        return "".join(self.parts).strip()
+
+
+def _sanitize_contract_html(content: str) -> str:
+    """Sanitize contract template HTML while preserving Word-like formatting."""
+    html = (content or "").strip()
+    if not html:
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-HTML-001", "合同模板内容不能为空", 400)
+    html = re.sub(r"<!--\[if[\s\S]*?<!\[endif\]-->", "", html, flags=re.I)
+    html = re.sub(r"<\s*(script|iframe|object|embed|link|meta)[^>]*>[\s\S]*?<\s*/\s*\1\s*>", "", html, flags=re.I)
+    html = re.sub(r"<\s*(script|iframe|object|embed|link|meta)[^>]*?/?>", "", html, flags=re.I)
+    html = re.sub(r"\s+on[a-zA-Z]+\s*=\s*(['\"])[\s\S]*?\1", "", html)
+    html = re.sub(r"\s+on[a-zA-Z]+\s*=\s*[^\s>]+", "", html)
+    html = re.sub(r"javascript\s*:", "", html, flags=re.I)
+    html = re.sub(r"expression\s*\(", "", html, flags=re.I)
+    return html
+
+
+def _content_hash(content: str) -> str:
+    """Return a stable SHA-256 hash for contract content."""
+    return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
+
+
+def _signature_image_src(signature_image_url: str) -> str:
+    """Return a browser-readable signature image source."""
+    value = signature_image_url.strip()
+    if value.startswith(("http://", "https://", "data:image/")):
+        return value
+    return create_private_access_url(key=value, visibility="PRIVATE", expires_seconds=3600)["url"]
+
+
+def _refresh_signature_image_sources(content: str) -> str:
+    """Refresh private signature image sources in public contract HTML."""
+    def replace_tag(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        key = match.group("key")
+        src = _signature_image_src(key)
+        if re.search(r'\ssrc="[^"]*"', tag, flags=re.I):
+            return re.sub(r'\ssrc="[^"]*"', f' src="{src}"', tag, count=1, flags=re.I)
+        return tag.replace("<img", f'<img src="{src}"', 1)
+
+    return re.sub(
+        r'<img(?=[^>]*data-contract-signature-image="(?P<key>[^"]+)")[^>]*>',
+        replace_tag,
+        content or "",
+        flags=re.I,
+    )
+
+
+def _apply_signature_to_contract_content(content: str, signature_image_url: str) -> str:
+    """Return contract HTML with the handwritten signature rendered in the signature block."""
+    from html import escape
+
+    image_key = signature_image_url.strip()
+    safe_url = _signature_image_src(signature_image_url)
+    signature_html = (
+        '<span class="contract-signature-result">'
+        f'<img src="{safe_url}" data-contract-signature-image="{escape(image_key, quote=True)}" alt="手写签名" '
+        'style="height:72px;max-width:220px;vertical-align:middle;object-fit:contain;" />'
+        "</span>"
+    )
+    signature_pattern = re.compile(r"\{\{\s*signatureBlock\s*\}\}")
+    if signature_pattern.search(content or ""):
+        return signature_pattern.sub(signature_html, content or "")
+    block_pattern = re.compile(
+        r"(<(?P<tag>span|div|p)[^>]*data-contract-signature-block[^>]*>)([\s\S]*?)(</(?P=tag)>)",
+        flags=re.I,
+    )
+    if block_pattern.search(content or ""):
+        return block_pattern.sub(lambda match: f"{match.group(1)}{signature_html}{match.group(4)}", content or "")
+    return f"{content or ''}<p style=\"margin-top:24px;\">甲方签名：{signature_html}</p>"
+
+
+def _hash_sign_token(token: str) -> str:
+    """Hash a public signing token before storage."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _strip_html(value: str) -> str:
+    """Return readable plain text from a small HTML fragment."""
+    without_tags = re.sub(r"<[^>]+>", "", value or "")
+    return re.sub(r"\s+", " ", without_tags).strip()
+
+
+def _serialize_dt(value: datetime | None) -> str | None:
+    """Serialize a datetime as an ISO string."""
+    return value.isoformat() if value else None
 
 
 def _normalize_region_codes(value: list[str] | None) -> list[str] | None:
@@ -202,6 +527,57 @@ def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
     column = getattr(model, field_name)
     count = db.query(model.id).filter(column.like(like_pattern)).count()
     return f"{prefix}{today}{count + 1:04d}"
+
+
+def _create_or_update_student_from_paid_order(db: Session, order: COrder, current_user: UnifiedUser) -> Student:
+    """Create or update the student record after one C-end order is paid."""
+    snapshot = order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
+    normalized_phone = _normalize_phone(order.phone) or order.phone
+    if not normalized_phone:
+        raise AppError("CRM-C-DEAL-PAY-STUDENT-001", "订单缺少手机号，无法创建学员", 400)
+    student = db.query(Student).filter(Student.phone == normalized_phone, Student.is_deleted.is_(False)).first()
+    now = datetime.now(UTC)
+    if student is None:
+        student = Student(
+            student_no=_generate_biz_no(db, Student, "student_no", "STU"),
+            student_name=order.customer_name,
+            phone=normalized_phone,
+            id_card_no=_normalize_text(snapshot.get("idCardNo")),
+            gender=snapshot.get("sex") or "UNKNOWN",
+            region=snapshot.get("studentRegionTypeLabel"),
+            is_employed=bool(snapshot.get("isEmployed")),
+            contact_address=None,
+            student_status="ACTIVE",
+            latest_order_id=order.id,
+            first_enrolled_at=now,
+            last_enrolled_at=now,
+            order_count=1,
+            owner_id=order.owner_id,
+            recruiter_id=current_user.id,
+            source_owner_id=order.owner_id,
+            source_type="CRM_C_DEAL",
+            source_detail=order.order_no,
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=f"模拟支付创建学员；在职：{snapshot.get('isEmployedLabel', '-')}",
+        )
+        db.add(student)
+        db.flush()
+        return student
+    student.student_name = order.customer_name or student.student_name
+    student.id_card_no = _normalize_text(snapshot.get("idCardNo")) or student.id_card_no
+    student.gender = snapshot.get("sex") or student.gender
+    student.region = snapshot.get("studentRegionTypeLabel") or student.region
+    student.is_employed = snapshot.get("isEmployed") if snapshot.get("isEmployed") is not None else student.is_employed
+    student.latest_order_id = order.id
+    student.last_enrolled_at = now
+    student.order_count = (student.order_count or 0) + (0 if order.student_id == student.id else 1)
+    student.owner_id = student.owner_id or order.owner_id
+    student.source_owner_id = student.source_owner_id or order.owner_id
+    student.updated_by = current_user.id
+    db.add(student)
+    db.flush()
+    return student
 
 
 def _serialize_jsonish(value: object | None) -> object | None:
@@ -311,7 +687,10 @@ def _get_or_create_default_c_template(db: Session, current_user: UnifiedUser | N
     item = CContractTemplate(
         template_code="DEFAULT_C_E_SIGN",
         template_name="C端培训电子合同默认模板",
-        content=DEFAULT_C_CONTRACT_TEMPLATE,
+        content=DEFAULT_C_CONTRACT_TEMPLATE_HTML,
+        variables_schema=DEFAULT_C_CONTRACT_VARIABLES,
+        version_no="v1.0",
+        published_at=_now_iso(),
         is_default=True,
         status="ACTIVE",
         created_by=operator_id,
@@ -319,6 +698,18 @@ def _get_or_create_default_c_template(db: Session, current_user: UnifiedUser | N
     )
     db.add(item)
     db.flush()
+    return item
+
+
+def _get_c_contract_template_or_404(db: Session, template_id: int) -> CContractTemplate:
+    """Return one active C-end contract template or raise an error."""
+    item = (
+        db.query(CContractTemplate)
+        .filter(CContractTemplate.id == template_id, CContractTemplate.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-NOT_FOUND-001", "合同模板不存在", 404)
     return item
 
 
@@ -527,6 +918,26 @@ def serialize_assignment_record(item: LeadAssignmentRecord, lead: Lead | None = 
     }
 
 
+def serialize_related_student(item: Student, owner_name: str | None = None) -> dict:
+    """Serialize one related student summary for CRM detail pages."""
+    return {
+        "id": item.id,
+        "studentNo": item.student_no,
+        "studentName": item.student_name,
+        "phone": item.phone,
+        "idCardNo": item.id_card_no,
+        "gender": item.gender,
+        "region": item.region,
+        "isEmployed": item.is_employed,
+        "studentStatus": item.student_status,
+        "latestOrderId": item.latest_order_id,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
 def serialize_c_order(
     item: COrder,
     contract: CContract | None = None,
@@ -538,6 +949,7 @@ def serialize_c_order(
         "orderNo": item.order_no,
         "customerId": item.customer_id,
         "leadId": item.lead_id,
+        "studentId": item.student_id,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "customerName": item.customer_name,
@@ -589,8 +1001,11 @@ def serialize_c_contract(
         "hasSpecialTerms": item.has_special_terms,
         "specialTerms": item.special_terms,
         "content": item.content,
+        "contentHash": item.content_hash,
         "signMethod": item.sign_method,
         "signStatus": item.sign_status,
+        "signUrlExpiresAt": _serialize_dt(item.sign_url_expires_at),
+        "signInitiatedAt": _serialize_dt(item.sign_initiated_at),
         "status": item.status,
         "approvedAt": item.approved_at,
         "signedAt": item.signed_at,
@@ -636,11 +1051,31 @@ def serialize_c_contract_template(item: CContractTemplate) -> dict:
         "templateCode": item.template_code,
         "templateName": item.template_name,
         "content": item.content,
+        "variablesSchema": item.variables_schema or DEFAULT_C_CONTRACT_VARIABLES,
+        "versionNo": item.version_no,
+        "publishedAt": item.published_at,
         "isDefault": item.is_default,
         "status": item.status,
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_contract_template_version(item: CContractTemplateVersion) -> dict:
+    """Serialize one C-end contract template version."""
+    return {
+        "id": item.id,
+        "templateId": item.template_id,
+        "versionNo": item.version_no,
+        "templateName": item.template_name,
+        "content": item.content,
+        "variablesSchema": item.variables_schema or [],
+        "status": item.status,
+        "publishedAt": item.published_at,
+        "publishedBy": item.published_by,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
     }
 
 
@@ -874,6 +1309,8 @@ def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> d
     )
     deal_orders = _lead_deal_orders(db, item, current_user)
     deal_contracts = _lead_contracts(db, item, current_user)
+    related_customer = _visible_related_customer_for_lead(db, item, deal_orders, current_user)
+    related_students = _lead_related_students(db, deal_orders, current_user)
     return {
         "lead": serialize_c_lead(item, labels, owner_map.get(item.owner_id, {}).get("name"), certificate_map.get(item.certificate_id)),
         "followRecords": [
@@ -885,6 +1322,8 @@ def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> d
             for row in follow_rows
         ],
         "assignmentRecords": [serialize_assignment_record(row, item) for row in operation_rows],
+        "relatedCustomer": related_customer,
+        "relatedStudents": related_students,
         "dealOrders": deal_orders,
         "contracts": deal_contracts,
         "confirmDealEnabled": False,
@@ -1796,6 +2235,60 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
     return [serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name")) for row in rows]
 
 
+def _visible_related_customer_for_lead(
+    db: Session,
+    lead: Lead,
+    orders: list[dict],
+    current_user: UnifiedUser,
+) -> dict | None:
+    """Return the visible customer converted from one lead or linked order."""
+    customer_ids = [lead.converted_customer_id] if lead.converted_customer_id else []
+    customer_ids.extend(int(order["customerId"]) for order in orders if order.get("customerId"))
+    customer_ids = list(dict.fromkeys(customer_ids))
+    if not customer_ids:
+        return None
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    query = db.query(Customer).filter(Customer.id.in_(customer_ids), Customer.is_deleted.is_(False))
+    query = _apply_related_scope(query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    rows = query.all()
+    customer_map = {row.id: row for row in rows}
+    customer = next((customer_map.get(customer_id) for customer_id in customer_ids if customer_map.get(customer_id)), None)
+    if customer is None:
+        return None
+    owner_map = _get_user_profile_map(db, {customer.owner_id} - {None})
+    return serialize_c_customer(customer, None, owner_map.get(customer.owner_id, {}).get("name"))
+
+
+def _lead_related_students(db: Session, orders: list[dict], current_user: UnifiedUser) -> list[dict]:
+    """Return visible students linked to the lead's deal orders."""
+    student_ids = sorted({int(order["studentId"]) for order in orders if order.get("studentId")})
+    phones = sorted({str(order["phone"]).strip() for order in orders if order.get("phone")})
+    if not student_ids and not phones:
+        return []
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    filters = []
+    if student_ids:
+        filters.append(Student.id.in_(student_ids))
+    if phones:
+        filters.append(Student.phone.in_(phones))
+    query = db.query(Student).filter(or_(*filters), Student.is_deleted.is_(False))
+    if visible_user_ids is not None:
+        if not visible_user_ids:
+            return []
+        sorted_ids = sorted(visible_user_ids)
+        query = query.filter(
+            or_(
+                Student.owner_id.in_(sorted_ids),
+                Student.source_owner_id.in_(sorted_ids),
+                Student.recruiter_id.in_(sorted_ids),
+                Student.created_by.in_(sorted_ids),
+            )
+        )
+    rows = query.order_by(Student.created_at.desc(), Student.id.desc()).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [serialize_related_student(row, owner_map.get(row.owner_id, {}).get("name")) for row in rows]
+
+
 def _customer_contracts(db: Session, customer: Customer, current_user: UnifiedUser) -> list[dict]:
     """Return visible contracts for one customer."""
     query = db.query(CContract).filter(CContract.customer_id == customer.id, CContract.is_deleted.is_(False))
@@ -2113,21 +2606,68 @@ def _render_c_contract_content(
     payload: CConfirmDealRequest,
     product: CourseProduct,
     certificate_name: str | None,
+    *,
+    contract_no: str,
+    customer: Customer | None = None,
+    order: COrder | None = None,
 ) -> str:
     """Render the electronic contract content from the default template."""
     special_terms = _normalize_text(payload.special_terms)
+    student_snapshot = order.student_material_snapshot if order and isinstance(order.student_material_snapshot, dict) else {}
     replacements = {
+        "contractNo": contract_no,
+        "contractName": f"{payload.customer_name.strip()}-{product.product_name}电子合同",
+        "signDate": date.today().isoformat(),
         "customerName": payload.customer_name,
+        "idCardNo": payload.id_card_no,
+        "sex": _sex_label(payload.sex),
+        "studentRegionType": student_snapshot.get("studentRegionTypeLabel") or _student_region_label(payload.student_region_type),
+        "isEmployed": "是" if payload.is_employed else "否",
         "phone": payload.phone,
+        "wechat": payload.wechat or (customer.wechat if customer else "") or "",
+        "address": payload.address or (customer.address if customer else "") or "",
+        "education": payload.education or (customer.education if customer else "") or "",
+        "email": customer.email if customer else "",
+        "companyName": customer.company_name if customer else "",
         "productName": product.product_name,
-        "courseName": certificate_name or "-",
+        "courseName": order.course_name if order and order.course_name else certificate_name or "-",
+        "certificateName": order.certificate_name if order and order.certificate_name else certificate_name or "",
+        "certificateNumber": order.certificate_number if order and order.certificate_number else "",
         "amount": f"{payload.amount:.2f}",
-        "specialTerms": f"六、特殊约定：{special_terms}" if special_terms else "",
+        "standardAmount": f"{product.sale_price:.2f}" if product.sale_price is not None else "",
+        "paidAmount": f"{float(order.paid_amount):.2f}" if order else "0.00",
+        "unpaidAmount": (
+            f"{float(order.unpaid_amount):.2f}"
+            if order and order.unpaid_amount is not None
+            else f"{payload.amount:.2f}"
+        ),
+        "paymentStatus": order.payment_status if order else "未支付",
+        "orderNo": order.order_no if order else "",
+        "specialTerms": f"特殊约定：{special_terms}" if special_terms else "",
+        "signatureBlock": '<span data-contract-signature-block="true" class="contract-signature-placeholder">待签署</span>',
     }
     content = template.content
     for key, value in replacements.items():
         content = content.replace(f"{{{{{key}}}}}", str(value))
     return content
+
+
+def _build_public_contract_payload(contract: CContract, order: COrder | None, customer: Customer | None) -> dict:
+    """Build the public C-end contract payload."""
+    content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    return {
+        "id": contract.id,
+        "contractNo": contract.contract_no,
+        "contractName": contract.contract_name,
+        "customerName": customer.customer_name if customer else order.customer_name if order else None,
+        "phone": customer.phone if customer else order.phone if order else None,
+        "content": content,
+        "contentHash": contract.content_hash or _content_hash(contract.content),
+        "status": contract.status,
+        "signStatus": contract.sign_status,
+        "signedAt": contract.signed_at,
+        "signUrlExpiresAt": _serialize_dt(contract.sign_url_expires_at),
+    }
 
 
 def _contract_requires_approval(payload: CConfirmDealRequest, product: CourseProduct) -> bool:
@@ -2192,6 +2732,186 @@ def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: 
         }
         for item in rows
     ]
+
+
+def list_c_contract_templates(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """List C-end contract templates."""
+    query = db.query(CContractTemplate).filter(CContractTemplate.is_deleted.is_(False))
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(or_(CContractTemplate.template_name.ilike(like), CContractTemplate.template_code.ilike(like)))
+    if status:
+        query = query.filter(CContractTemplate.status == status)
+    total = query.count()
+    rows = query.order_by(CContractTemplate.is_default.desc(), CContractTemplate.created_at.desc(), CContractTemplate.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return [serialize_c_contract_template(row) for row in rows], total
+
+
+def list_c_contract_template_options(db: Session) -> list[dict]:
+    """List active C-end contract templates for selectors."""
+    rows = (
+        db.query(CContractTemplate)
+        .filter(CContractTemplate.is_deleted.is_(False), CContractTemplate.status == "ACTIVE")
+        .order_by(CContractTemplate.is_default.desc(), CContractTemplate.created_at.desc(), CContractTemplate.id.desc())
+        .all()
+    )
+    return [
+        {
+            "id": item.id,
+            "name": f"{item.template_name}{'（默认）' if item.is_default else ''}",
+            "isDefault": item.is_default,
+        }
+        for item in rows
+    ]
+
+
+def list_c_contract_template_versions(db: Session, template_id: int) -> list[dict]:
+    """List versions of one C-end contract template."""
+    _get_c_contract_template_or_404(db, template_id)
+    rows = (
+        db.query(CContractTemplateVersion)
+        .filter(CContractTemplateVersion.template_id == template_id)
+        .order_by(CContractTemplateVersion.created_at.desc(), CContractTemplateVersion.id.desc())
+        .all()
+    )
+    return [serialize_c_contract_template_version(row) for row in rows]
+
+
+def _next_template_version_no(db: Session, template_id: int) -> str:
+    """Return next simple version number for one template."""
+    count = db.query(CContractTemplateVersion).filter(CContractTemplateVersion.template_id == template_id).count()
+    return f"v{count + 1}.0"
+
+
+def _snapshot_c_contract_template_version(db: Session, item: CContractTemplate, current_user: UnifiedUser) -> None:
+    """Persist one template version snapshot."""
+    version = CContractTemplateVersion(
+        template_id=item.id,
+        version_no=item.version_no or _next_template_version_no(db, item.id),
+        template_name=item.template_name,
+        content=item.content,
+        variables_schema=item.variables_schema,
+        status=item.status,
+        published_at=item.published_at,
+        published_by=current_user.id,
+        created_by=current_user.id,
+        remark=item.remark,
+    )
+    db.add(version)
+
+
+def create_c_contract_template(db: Session, payload: CContractTemplateSaveRequest, current_user: UnifiedUser) -> dict:
+    """Create one C-end contract template."""
+    template_code = _normalize_text(payload.template_code) or _generate_biz_no(db, CContractTemplate, "template_code", "CCT")
+    existing = db.query(CContractTemplate.id).filter(CContractTemplate.template_code == template_code).first()
+    if existing:
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-CODE-001", "模板编码已存在", 409)
+    if payload.is_default:
+        db.query(CContractTemplate).filter(CContractTemplate.is_default.is_(True)).update({CContractTemplate.is_default: False})
+    item = CContractTemplate(
+        template_code=template_code,
+        template_name=payload.template_name.strip(),
+        content=_sanitize_contract_html(payload.content),
+        variables_schema=payload.variables_schema or DEFAULT_C_CONTRACT_VARIABLES,
+        version_no="v1.0",
+        published_at=_now_iso(),
+        is_default=payload.is_default,
+        status=payload.status,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    _snapshot_c_contract_template_version(db, item, current_user)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_contract_template(item)
+
+
+def update_c_contract_template(db: Session, template_id: int, payload: CContractTemplateSaveRequest, current_user: UnifiedUser) -> dict:
+    """Update one C-end contract template and snapshot a new version."""
+    item = _get_c_contract_template_or_404(db, template_id)
+    if payload.is_default:
+        db.query(CContractTemplate).filter(CContractTemplate.id != item.id, CContractTemplate.is_default.is_(True)).update({CContractTemplate.is_default: False})
+    item.template_name = payload.template_name.strip()
+    item.content = _sanitize_contract_html(payload.content)
+    item.variables_schema = payload.variables_schema or []
+    item.is_default = payload.is_default
+    item.status = payload.status
+    item.version_no = _next_template_version_no(db, item.id)
+    item.published_at = _now_iso()
+    item.remark = _normalize_text(payload.remark)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.flush()
+    _snapshot_c_contract_template_version(db, item, current_user)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_contract_template(item)
+
+
+def set_default_c_contract_template(db: Session, template_id: int, current_user: UnifiedUser) -> dict:
+    """Set one C-end contract template as default."""
+    item = _get_c_contract_template_or_404(db, template_id)
+    if item.status != "ACTIVE":
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-DEFAULT-001", "只能设置启用模板为默认模板", 400)
+    db.query(CContractTemplate).filter(CContractTemplate.is_default.is_(True)).update({CContractTemplate.is_default: False})
+    item.is_default = True
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_contract_template(item)
+
+
+def list_c_contract_template_variables(db: Session) -> list[dict]:
+    """Return merged C-end contract template variables."""
+    rows = db.query(CContractTemplate.variables_schema).filter(CContractTemplate.is_deleted.is_(False)).all()
+    by_code = {
+        field["code"]: {
+            "code": field["code"],
+            "name": field["name"],
+            "required": bool(field.get("required")),
+            "source": field.get("source"),
+            "group": group["group"],
+        }
+        for group in C_CONTRACT_VARIABLE_FIELD_GROUPS
+        for field in group["fields"]
+    }
+    for item in DEFAULT_C_CONTRACT_VARIABLES:
+        by_code.setdefault(item["code"], item)
+    for row in rows:
+        for item in row[0] or []:
+            code = str(item.get("code") or "").strip()
+            name = str(item.get("name") or "").strip()
+            if code and name:
+                by_code[code] = {
+                    "code": code,
+                    "name": name,
+                    "required": bool(item.get("required")),
+                    "source": item.get("source"),
+                    "group": item.get("group") or "自定义变量",
+                }
+    return list(by_code.values())
+
+
+def add_c_contract_template_variable(db: Session, payload: CContractTemplateVariableRequest) -> dict:
+    """Return one validated custom variable definition."""
+    _ = db
+    return {"code": payload.code.strip(), "name": payload.name.strip(), "required": payload.required}
+
+
+def list_c_contract_template_variable_fields() -> list[dict]:
+    """Return selectable model fields for C-end contract template variables."""
+    return C_CONTRACT_VARIABLE_FIELD_GROUPS
 
 
 def _get_c_contract_latest_approval_summary(db: Session, contract_ids: list[int]) -> dict[int, dict]:
@@ -2280,6 +3000,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     phone = _normalize_phone(payload.phone)
     if not phone:
         raise AppError("CRM-C-DEAL-PHONE-001", "手机号不能为空", 400)
+    id_card_no = _normalize_id_card_no(payload.id_card_no)
+    student_region_type_label = _student_region_label(payload.student_region_type)
     product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
 
     lead: Lead | None = None
@@ -2309,6 +3031,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             phone=phone,
             owner_id=lead.owner_id if lead and lead.owner_id else current_user.id,
             customer_type=lead.customer_type if lead else None,
+            sex=payload.sex,
             wechat=payload.wechat,
             city=_normalize_region_codes(payload.city),
             address=payload.address,
@@ -2325,6 +3048,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     else:
         customer.customer_name = payload.customer_name.strip()
         customer.phone = phone
+        customer.sex = payload.sex
         customer.wechat = payload.wechat or customer.wechat
         customer.city = _normalize_region_codes(payload.city) or customer.city
         customer.address = payload.address or customer.address
@@ -2337,6 +3061,15 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.flush()
 
     owner_id = customer.owner_id or current_user.id
+    student_material_snapshot = {
+        "idCardNo": id_card_no,
+        "sex": payload.sex,
+        "sexLabel": _sex_label(payload.sex),
+        "studentRegionType": payload.student_region_type,
+        "studentRegionTypeLabel": student_region_type_label,
+        "isEmployed": payload.is_employed,
+        "isEmployedLabel": "是" if payload.is_employed else "否",
+    }
     order = COrder(
         order_no=_generate_biz_no(db, COrder, "order_no", "CO"),
         customer_id=customer.id,
@@ -2348,12 +3081,15 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         product_name=product.product_name,
         course_name=product.product_name,
         certificate_type=certificate_name,
+        certificate_id=product.certificate_id,
+        certificate_name=certificate_name,
         amount=payload.amount,
         paid_amount=0,
         payment_status="UNPAID",
         status="PENDING_PAY",
         source_type=payload.source_type,
         source_id=payload.source_id,
+        student_material_snapshot=student_material_snapshot,
         created_by=current_user.id,
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
@@ -2361,10 +3097,26 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.add(order)
     db.flush()
 
-    template = _get_or_create_default_c_template(db, current_user)
+    template = (
+        _get_c_contract_template_or_404(db, payload.contract_template_id)
+        if payload.contract_template_id
+        else _get_or_create_default_c_template(db, current_user)
+    )
+    if template.status != "ACTIVE":
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
     requires_approval = _contract_requires_approval(payload, product)
+    contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
+    content = _render_c_contract_content(
+        template,
+        payload,
+        product,
+        certificate_name,
+        contract_no=contract_no,
+        customer=customer,
+        order=order,
+    )
     contract = CContract(
-        contract_no=_generate_biz_no(db, CContract, "contract_no", "CC"),
+        contract_no=contract_no,
         contract_name=f"{payload.customer_name.strip()}-{product.product_name}电子合同",
         order_id=order.id,
         customer_id=customer.id,
@@ -2376,7 +3128,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         standard_amount=product.sale_price,
         has_special_terms=bool(_normalize_text(payload.special_terms)),
         special_terms=_normalize_text(payload.special_terms),
-        content=_render_c_contract_content(template, payload, product, certificate_name),
+        content=content,
         sign_method="E_SIGN",
         sign_status="UNSIGNED",
         status="PENDING_REVIEW" if requires_approval else "APPROVED",
@@ -2385,6 +3137,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
     )
+    contract.content_hash = _content_hash(contract.content)
     db.add(contract)
 
     if lead is not None:
@@ -2513,20 +3266,170 @@ def get_c_contract_detail(db: Session, contract_id: int, current_user: UnifiedUs
     return serialize_c_contract(contract, order, customer, owner_map.get(contract.owner_id, {}).get("name"), approval)
 
 
-def sign_c_contract(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
-    """Mark a C-end electronic contract as signed."""
+def initiate_c_contract_signing(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
+    """Create or refresh one public signing link for a C-end contract."""
     contract = _get_c_contract_or_404(db, contract_id)
     _assert_c_contract_access(db, current_user, contract)
     if contract.status not in {"APPROVED", "ACTIVE"}:
-        raise AppError("CRM-C-CONTRACT-SIGN-001", "合同未通过审批，不能签署", 409)
-    contract.sign_status = "SIGNED"
-    contract.status = "ACTIVE"
-    contract.signed_at = _now_iso()
+        raise AppError("CRM-C-CONTRACT-SIGN-001", "合同未通过审批，不能发起签署", 409)
+    if contract.sign_status == "SIGNED":
+        raise AppError("CRM-C-CONTRACT-SIGN-002", "合同已签署，不能重复发起", 409)
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + timedelta(days=7)
+    contract.sign_token_hash = _hash_sign_token(token)
+    contract.sign_url_expires_at = expires_at
+    contract.sign_initiated_at = datetime.now(UTC)
+    contract.content_hash = contract.content_hash or _content_hash(contract.content)
     contract.updated_by = current_user.id
     db.add(contract)
     db.commit()
     db.refresh(contract)
-    return get_c_contract_detail(db, contract.id, current_user)
+    settings = get_settings()
+    base_url = (settings.contract_sign_base_url or "http://127.0.0.1:5173/public/contracts/sign").strip()
+    sign_url = f"{base_url}?{urlencode({'token': token})}"
+    return {
+        "contract": get_c_contract_detail(db, contract.id, current_user),
+        "signUrl": sign_url,
+        "expiresAt": _serialize_dt(expires_at),
+    }
+
+
+def _get_public_contract_by_token(db: Session, token: str) -> CContract:
+    """Return one C-end contract by public signing token."""
+    token_hash = _hash_sign_token(token)
+    contract = (
+        db.query(CContract)
+        .filter(
+            CContract.sign_token_hash == token_hash,
+            CContract.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if contract is None:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-001", "签署链接无效或已失效", 404)
+    if contract.sign_url_expires_at and contract.sign_url_expires_at < datetime.now(UTC):
+        raise AppError("CRM-C-CONTRACT-PUBLIC-002", "签署链接已过期，请联系工作人员重新发起", 410)
+    if contract.status == "VOID":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-003", "合同已作废，不能签署", 409)
+    return contract
+
+
+def record_c_contract_access(
+    db: Session,
+    *,
+    contract: CContract,
+    access_type: str,
+    ip: str | None = None,
+    user_agent: str | None = None,
+    extra: dict | None = None,
+) -> None:
+    """Record one public C-end contract access event."""
+    db.add(
+        CContractAccessLog(
+            contract_id=contract.id,
+            access_type=access_type,
+            access_at=datetime.now(UTC),
+            ip=ip,
+            user_agent=user_agent,
+            extra=extra,
+        )
+    )
+    db.commit()
+
+
+def create_public_c_contract_signature_upload_credential(db: Session, token: str, filename: str) -> dict:
+    """Create one Qiniu upload credential for a public contract signature image."""
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status == "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-UPLOAD-001", "合同已完成签署，不能继续上传签名", 409)
+    if contract.status not in {"APPROVED", "ACTIVE"}:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-UPLOAD-002", "合同当前状态不能上传签名", 409)
+    return create_upload_credential(
+        filename=filename,
+        biz_type=f"contract/signature/{contract.id}",
+        visibility="PRIVATE",
+    )
+
+
+def get_public_c_contract_signing(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict:
+    """Return one public C-end contract for signing."""
+    contract = _get_public_contract_by_token(db, token)
+    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
+    record_c_contract_access(db, contract=contract, access_type="VIEW", ip=ip, user_agent=user_agent)
+    return _build_public_contract_payload(contract, order, customer)
+
+
+def submit_public_c_contract_signature(
+    db: Session,
+    payload: CContractPublicSignRequest,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict:
+    """Submit one public C-end contract signature."""
+    contract = _get_public_contract_by_token(db, payload.token)
+    if contract.status not in {"APPROVED", "ACTIVE"}:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-004", "合同当前状态不能签署", 409)
+    if contract.sign_status == "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-005", "合同已完成签署", 409)
+    if not payload.read_confirmed:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-006", "请先确认已阅读并同意合同内容", 400)
+    signature_type = (payload.signature_type or "HANDWRITING").upper()
+    if signature_type != "HANDWRITING":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-008", "请使用手写签名完成签署", 400)
+    if not payload.signature_image_url:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-007", "请先完成手写签名", 400)
+
+    now = datetime.now(UTC)
+    next_content = _apply_signature_to_contract_content(
+        contract.content,
+        payload.signature_image_url,
+    )
+    content_hash = _content_hash(next_content)
+    signature = CContractSignature(
+        contract_id=contract.id,
+        signer_type="STUDENT",
+        signer_name=payload.signer_name.strip(),
+        signer_phone=db.query(Customer.phone).filter(Customer.id == contract.customer_id).scalar(),
+        signature_type=signature_type,
+        signature_text=_normalize_text(payload.signature_text) or payload.signer_name.strip(),
+        signature_image_url=_normalize_text(payload.signature_image_url),
+        content_hash=content_hash,
+        read_confirmed=payload.read_confirmed,
+        signed_at=now,
+        sign_ip=ip,
+        user_agent=user_agent,
+    )
+    contract.content = next_content
+    contract.content_hash = content_hash
+    contract.sign_status = "SIGNED"
+    contract.status = "ACTIVE"
+    contract.signed_at = now.isoformat()
+    contract.updated_by = contract.updated_by
+    db.add(signature)
+    db.add(contract)
+    db.add(
+        CContractAccessLog(
+            contract_id=contract.id,
+            access_type="SUBMIT_SIGN",
+            access_at=now,
+            ip=ip,
+            user_agent=user_agent,
+            extra={"signatureType": signature_type},
+        )
+    )
+    db.commit()
+    db.refresh(contract)
+    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
+    return _build_public_contract_payload(contract, order, customer)
 
 
 def list_c_payment_records(
@@ -2599,6 +3502,57 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)
 
 
+def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUser) -> dict:
+    """Temporarily mark one C-end order as paid and create the related student."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    if order.payment_status == "PAID":
+        raise AppError("CRM-C-DEAL-PAY-001", "订单已支付，无需重复支付", 409)
+    if order.product_id and not order.certificate_id:
+        product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
+        if product is not None:
+            order.certificate_id = product.certificate_id
+            order.certificate_name = (
+                db.query(Certificate.certificate_name)
+                .filter(Certificate.id == product.certificate_id)
+                .scalar()
+            )
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    payment = CPaymentRecord(
+        payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "CP"),
+        order_id=order.id,
+        customer_id=order.customer_id,
+        contract_id=contract.id if contract else None,
+        owner_id=order.owner_id,
+        amount=_money(order.amount) - _money(order.paid_amount),
+        pay_method="SIMULATED",
+        transaction_no=f"SIM-{order.order_no}",
+        paid_at=_now_iso(),
+        status="PAID",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark="临时模拟支付，后续接入真实支付后替换",
+    )
+    order.paid_amount = _money(order.amount)
+    order.unpaid_amount = 0
+    order.payment_status = "PAID"
+    order.status = "PAID"
+    order.updated_by = current_user.id
+    student = _create_or_update_student_from_paid_order(db, order, current_user)
+    order.student_id = student.id
+    db.add(payment)
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
+    return {
+        "order": serialize_c_order(order, contract, current_user.real_name),
+        "studentId": student.id,
+        "paymentId": payment.id,
+        "customer": serialize_c_customer(customer) if customer else None,
+    }
+
+
 def get_default_c_contract_template(db: Session, current_user: UnifiedUser) -> dict:
     """Return the default C-end electronic contract template."""
     return serialize_c_contract_template(_get_or_create_default_c_template(db, current_user))
@@ -2607,12 +3561,4 @@ def get_default_c_contract_template(db: Session, current_user: UnifiedUser) -> d
 def update_default_c_contract_template(db: Session, payload: CContractTemplateSaveRequest, current_user: UnifiedUser) -> dict:
     """Update the default C-end electronic contract template."""
     item = _get_or_create_default_c_template(db, current_user)
-    item.template_name = payload.template_name.strip()
-    item.content = payload.content
-    item.status = payload.status
-    item.remark = _normalize_text(payload.remark)
-    item.updated_by = current_user.id
-    db.add(item)
-    db.commit()
-    db.refresh(item)
-    return serialize_c_contract_template(item)
+    return update_c_contract_template(db, item.id, payload, current_user)

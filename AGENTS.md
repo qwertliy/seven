@@ -57,3 +57,11 @@
 - 表格无特殊说明默认使用 `frontend/src/components/DataTable`，保证单元格不换行、内容超出时横向滚动、左侧前两栏固定、操作栏右侧固定；如果已有明确固定列、滚动或特殊交互配置，不要为了套默认规则重复改动。操作栏按钮默认使用 `prototype-table-actions` 容器，按钮样式参考用户管理页面表格操作按钮（`size="small"`，默认操作使用 `color="default"` + `variant="filled"`，危险操作使用 `color="danger"` + `variant="filled"`）。
 - 表单字段必须按数据类型选用合适组件：时间字段使用 DatePicker/TimePicker，枚举字段使用 Select/Radio/Checkbox，数字字段使用 InputNumber，布尔字段使用 Switch/Checkbox，文件字段复用统一上传组件；不得为了省事把所有字段都做成普通 Input。
 - 表单必须配置必要的 `rules`，至少覆盖必填、长度、格式、范围等基础约束；手机号、邮箱、金额、日期等常见字段必须做格式或范围校验。
+
+## 前端检查与构建规则
+
+- 日常前端小改动完成后，不要默认执行 `npm run build` 或直接执行 `tsc -b` 做全量检测；优先按改动范围运行更轻量的局部检查、页面手工验证或 `npm run build:fast`。
+- 涉及类型定义、跨模块公共 API、路由配置、权限控制、构建配置、公共组件大改造时，再执行 `npm run typecheck`。
+- 准备发布、提交重要功能闭环、或修改可能影响全局运行时行为时，才执行完整 `npm run build`。
+- 长时间连续开发前端时，可在独立终端启动 `npm run typecheck:watch`，用增量监听替代每次手动全量 `tsc -b`。
+- 新增页面路由默认使用 `React.lazy` 懒加载，并通过统一的 Suspense fallback 包裹，避免所有页面被主入口一次性引入。

@@ -56,6 +56,15 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   AUXILIARY: "辅助数据",
 };
 
+const GENDER_LABELS: Record<string, string> = {
+  MALE: "男",
+  FEMALE: "女",
+  UNKNOWN: "未知",
+  "1": "男",
+  "2": "女",
+  "0": "未知",
+};
+
 const ORDER_STATUS_LABELS: Record<string, string> = {
   DRAFT: "草稿",
   PENDING_PAY: "待支付",
@@ -193,9 +202,21 @@ function StudentListPage() {
       render: (value) => maskPhone(value),
     },
     {
-      title: "微信号",
-      dataIndex: "wechat",
-      width: 120,
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 190,
+      render: (value) => value || "-",
+    },
+    {
+      title: "性别",
+      dataIndex: "gender",
+      width: 80,
+      render: (value) => GENDER_LABELS[value] ?? "-",
+    },
+    {
+      title: "所在地区",
+      dataIndex: "region",
+      width: 110,
       render: (value) => value || "-",
     },
     {

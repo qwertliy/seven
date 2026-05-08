@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { FileAsset } from "./storage";
+import type { FileAsset, UploadCredential } from "./storage";
 
 type ApiResponse<T> = {
   code: string;
@@ -125,6 +125,23 @@ export type CCustomerItem = {
   updatedAt?: string;
 };
 
+export type CRelatedStudentItem = {
+  id: number;
+  studentNo: string;
+  studentName: string;
+  phone?: string;
+  idCardNo?: string;
+  gender?: string;
+  region?: string;
+  isEmployed?: boolean;
+  studentStatus?: string;
+  latestOrderId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type ApprovalSummary = {
   hasApproval: boolean;
   instance?: {
@@ -163,6 +180,7 @@ export type COrderItem = {
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+  studentId?: number;
 };
 
 export type CContractItem = {
@@ -184,8 +202,11 @@ export type CContractItem = {
   hasSpecialTerms: boolean;
   specialTerms?: string;
   content: string;
+  contentHash?: string;
   signMethod: string;
   signStatus: string;
+  signUrlExpiresAt?: string;
+  signInitiatedAt?: string;
   status: string;
   approvedAt?: string;
   signedAt?: string;
@@ -220,11 +241,16 @@ export type CConfirmDealPayload = {
   sourceId: number;
   customerName: string;
   phone: string;
+  idCardNo: string;
+  sex: string;
+  studentRegionType: "MAIN_CITY" | "DISTRICT_COUNTY" | "OUT_OF_PROVINCE";
+  isEmployed: boolean;
   wechat?: string;
   education?: string;
   city?: RegionCodePath;
   address?: string;
   productId: number;
+  contractTemplateId?: number;
   amount: number;
   specialTerms?: string;
   remark?: string;
@@ -686,6 +712,9 @@ export type CContractTemplateItem = {
   templateCode: string;
   templateName: string;
   content: string;
+  variablesSchema?: Array<{ code: string; name: string; required?: boolean }>;
+  versionNo?: string;
+  publishedAt?: string;
   isDefault: boolean;
   status: string;
   remark?: string;
@@ -693,10 +722,46 @@ export type CContractTemplateItem = {
   updatedAt?: string;
 };
 
+export type CContractTemplateListResponse = {
+  items: CContractTemplateItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type CContractTemplateVersionItem = {
+  id: number;
+  templateId: number;
+  versionNo: string;
+  templateName: string;
+  content: string;
+  variablesSchema?: Array<{ code: string; name: string; required?: boolean }>;
+  status: string;
+  publishedAt?: string;
+  publishedBy?: number;
+  remark?: string;
+  createdAt?: string;
+};
+
+export type CContractTemplateVariable = {
+  code: string;
+  name: string;
+  required?: boolean;
+  source?: string;
+  group?: string;
+};
+
+export type CContractTemplateVariableFieldGroup = {
+  group: string;
+  fields: CContractTemplateVariable[];
+};
+
 export type CLeadDetailResponse = {
   lead: CLeadItem;
   followRecords: FollowRecordItem[];
   assignmentRecords: LeadAssignmentRecordItem[];
+  relatedCustomer?: CCustomerItem | null;
+  relatedStudents: CRelatedStudentItem[];
   dealOrders: COrderItem[];
   contracts: CContractItem[];
   confirmDealEnabled: boolean;
@@ -1123,9 +1188,32 @@ export type CPaymentRecordPayload = {
 
 export type CContractTemplatePayload = {
   templateName: string;
+  templateCode?: string;
   content: string;
+  variablesSchema?: CContractTemplateVariable[];
+  isDefault?: boolean;
   status: string;
   remark?: string;
+};
+
+export type CContractSignInitiation = {
+  contract: CContractItem;
+  signUrl: string;
+  expiresAt?: string;
+};
+
+export type PublicCContractSigning = {
+  id: number;
+  contractNo: string;
+  contractName: string;
+  customerName?: string;
+  phone?: string;
+  content: string;
+  contentHash: string;
+  status: string;
+  signStatus: string;
+  signedAt?: string;
+  signUrlExpiresAt?: string;
 };
 
 export async function fetchCrmMetaOptions() {
@@ -1387,6 +1475,15 @@ export async function fetchCDeals(params?: {
   return response.data.data;
 }
 
+export async function simulateCDealPayment(id: number) {
+  const response = await apiClient.post<ApiResponse<{
+    order: COrderItem;
+    studentId: number;
+    paymentId: number;
+  }>>(`/api/admin/crm/c-deals/${id}/simulate-payment`);
+  return response.data.data;
+}
+
 export async function fetchCContracts(params?: {
   keyword?: string;
   status?: string;
@@ -1410,7 +1507,7 @@ export async function fetchCContractDetail(id: number) {
 }
 
 export async function signCContract(id: number) {
-  const response = await apiClient.post<ApiResponse<CContractItem>>(
+  const response = await apiClient.post<ApiResponse<CContractSignInitiation>>(
     `/api/admin/crm/c-contracts/${id}/sign`,
   );
   return response.data.data;
@@ -1423,9 +1520,123 @@ export async function fetchCContractTemplate() {
   return response.data.data;
 }
 
+export async function fetchCContractTemplates(params?: {
+  keyword?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<CContractTemplateListResponse>>(
+    "/api/admin/crm/c-contract-templates",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCContractTemplateOptions() {
+  const response = await apiClient.get<ApiResponse<Array<{ id: number; name: string; isDefault?: boolean }>>>(
+    "/api/admin/crm/c-contract-templates/options",
+  );
+  return response.data.data;
+}
+
+export async function fetchCContractTemplateVariables() {
+  const response = await apiClient.get<ApiResponse<CContractTemplateVariable[]>>(
+    "/api/admin/crm/c-contract-templates/variables",
+  );
+  return response.data.data;
+}
+
+export async function fetchCContractTemplateVariableFields() {
+  const response = await apiClient.get<ApiResponse<CContractTemplateVariableFieldGroup[]>>(
+    "/api/admin/crm/c-contract-templates/variable-fields",
+  );
+  return response.data.data;
+}
+
+export async function createCContractTemplateVariable(payload: CContractTemplateVariable) {
+  const response = await apiClient.post<ApiResponse<CContractTemplateVariable>>(
+    "/api/admin/crm/c-contract-templates/variables",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function createCContractTemplate(payload: CContractTemplatePayload) {
+  const response = await apiClient.post<ApiResponse<CContractTemplateItem>>(
+    "/api/admin/crm/c-contract-templates",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateCContractTemplateById(id: number, payload: CContractTemplatePayload) {
+  const response = await apiClient.put<ApiResponse<CContractTemplateItem>>(
+    `/api/admin/crm/c-contract-templates/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function setDefaultCContractTemplate(id: number) {
+  const response = await apiClient.post<ApiResponse<CContractTemplateItem>>(
+    `/api/admin/crm/c-contract-templates/${id}/default`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCContractTemplateVersions(id: number) {
+  const response = await apiClient.get<ApiResponse<CContractTemplateVersionItem[]>>(
+    `/api/admin/crm/c-contract-templates/${id}/versions`,
+  );
+  return response.data.data;
+}
+
 export async function updateCContractTemplate(payload: CContractTemplatePayload) {
   const response = await apiClient.put<ApiResponse<CContractTemplateItem>>(
     "/api/admin/crm/c-contracts/template",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchPublicCContractSigning(token: string) {
+  const response = await apiClient.get<ApiResponse<PublicCContractSigning>>(
+    "/api/public/contracts/signing",
+    { params: { token } },
+  );
+  return response.data.data;
+}
+
+export async function recordPublicCContractScroll(token: string) {
+  const response = await apiClient.post<ApiResponse<{ ok: boolean }>>(
+    "/api/public/contracts/signing/scroll-bottom",
+    { token },
+  );
+  return response.data.data;
+}
+
+export async function fetchPublicCContractSignatureUploadCredential(payload: {
+  token: string;
+  filename: string;
+}) {
+  const response = await apiClient.post<ApiResponse<UploadCredential>>(
+    "/api/public/contracts/signing/upload-credential",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function submitPublicCContractSignature(payload: {
+  token: string;
+  signerName: string;
+  signatureType: "HANDWRITING";
+  signatureText?: string;
+  signatureImageUrl?: string;
+  readConfirmed: boolean;
+}) {
+  const response = await apiClient.post<ApiResponse<PublicCContractSigning>>(
+    "/api/public/contracts/signing/submit",
     payload,
   );
   return response.data.data;

@@ -15,7 +15,7 @@ import type {
   FieldOptionGroups,
   OptionItem,
 } from "@/api/crm";
-import { fetchCDealProductOptions } from "@/api/crm";
+import { fetchCContractTemplateOptions, fetchCDealProductOptions } from "@/api/crm";
 import Select from "@/components/Select";
 
 export const actionTypeLabelMap: Record<string, string> = {
@@ -52,7 +52,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     REJECTED: "已驳回",
     VOID: "已作废",
   },
-  C_SIGN_STATUS: { UNSIGNED: "待签署", SIGNED: "已签署" },
+  C_SIGN_STATUS: { UNSIGNED: "待签署", PENDING_SIGN: "签署中", SIGNED: "已签署" },
   PAY_METHOD: {
     wechat: "微信",
     alipay: "支付宝",
@@ -71,6 +71,17 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     legacy_latest: "历史跟进",
   },
 };
+
+const studentRegionTypeOptions = [
+  { label: "主城", value: "MAIN_CITY" },
+  { label: "区县", value: "DISTRICT_COUNTY" },
+  { label: "省外", value: "OUT_OF_PROVINCE" },
+];
+
+const employmentOptions = [
+  { label: "在职", value: true },
+  { label: "未在职", value: false },
+];
 
 export function optionItems(groups: FieldOptionGroups, code: string) {
   return (groups[code] ?? [])
@@ -544,6 +555,7 @@ export function ConfirmDealModal({
 }: ConfirmDealModalProps) {
   const [form] = Form.useForm<CConfirmDealPayload>();
   const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
+  const [templateOptions, setTemplateOptions] = useState<Array<{ id: number; name: string; isDefault?: boolean }>>([]);
   const submit = async () => {
     const values = await form.validateFields();
     await onSubmit({ ...values, sourceType, sourceId });
@@ -557,22 +569,36 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
-    fetchCDealProductOptions().then(setProductOptions).catch(() => setProductOptions([]));
     form.resetFields();
     form.setFieldsValue({
       sourceType,
       sourceId,
       customerName: initialValues?.customerName || "",
       phone: initialValues?.phone || "",
+      idCardNo: initialValues?.idCardNo,
+      sex: initialValues?.sex,
+      studentRegionType: initialValues?.studentRegionType,
+      isEmployed: initialValues?.isEmployed,
       wechat: initialValues?.wechat,
       education: initialValues?.education,
       city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
       productId: initialValues?.productId,
+      contractTemplateId: initialValues?.contractTemplateId,
       amount: initialValues?.amount,
       specialTerms: initialValues?.specialTerms,
       remark: initialValues?.remark,
     });
+    fetchCDealProductOptions().then(setProductOptions).catch(() => setProductOptions([]));
+    fetchCContractTemplateOptions()
+      .then((options) => {
+        setTemplateOptions(options);
+        const defaultTemplate = options.find((item) => item.isDefault) || options[0];
+        if (defaultTemplate && !initialValues?.contractTemplateId) {
+          form.setFieldValue("contractTemplateId", defaultTemplate.id);
+        }
+      })
+      .catch(() => setTemplateOptions([]));
   }, [fieldOptions, form, initialValues, open, sourceId, sourceType]);
 
   return (
@@ -603,6 +629,48 @@ export function ConfirmDealModal({
             rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}
           >
             <Input placeholder="请输入手机号" />
+          </Form.Item>
+          <Form.Item
+            label="身份证号"
+            name="idCardNo"
+            rules={[
+              { required: true, message: "请输入身份证号" },
+              {
+                pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/,
+                message: "请输入正确的身份证号",
+              },
+            ]}
+          >
+            <Input maxLength={18} placeholder="请输入身份证号" />
+          </Form.Item>
+          <Form.Item label="性别" name="sex" rules={[{ required: true, message: "请选择性别" }]}>
+            <Select
+              searchMode="off"
+              placeholder="请选择性别"
+              options={optionItems(fieldOptions, "SEX")}
+            />
+          </Form.Item>
+          <Form.Item
+            label="所在地区"
+            name="studentRegionType"
+            rules={[{ required: true, message: "请选择所在地区" }]}
+          >
+            <Select
+              searchMode="off"
+              placeholder="请选择所在地区"
+              options={studentRegionTypeOptions}
+            />
+          </Form.Item>
+          <Form.Item
+            label="是否在职"
+            name="isEmployed"
+            rules={[{ required: true, message: "请选择是否在职" }]}
+          >
+            <Select
+              searchMode="off"
+              placeholder="请选择是否在职"
+              options={employmentOptions}
+            />
           </Form.Item>
           <Form.Item
             label="微信"
@@ -652,6 +720,21 @@ export function ConfirmDealModal({
               options={productOptions.map((item) => ({
                 value: item.id,
                 label: `${item.productName}（${item.productCode}）`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item
+            className="md:col-span-2"
+            label="合同模板"
+            name="contractTemplateId"
+            rules={[{ required: true, message: "请选择合同模板" }]}
+          >
+            <Select
+              showSearch
+              placeholder="请选择本次成交使用的合同模板"
+              options={templateOptions.map((item) => ({
+                value: item.id,
+                label: item.name,
               }))}
             />
           </Form.Item>

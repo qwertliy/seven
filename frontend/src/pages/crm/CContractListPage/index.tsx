@@ -3,9 +3,7 @@ import DataTable from "@/components/DataTable";
 import {
   Button,
   Drawer,
-  Form,
   Input,
-  Modal,
   Tooltip,
   message,
   type TableColumnsType,
@@ -14,11 +12,9 @@ import { submitBizApproval } from "@/api/approval";
 import {
   fetchCCrmMetaOptions,
   fetchCContracts,
-  fetchCContractTemplate,
   signCContract,
-  updateCContractTemplate,
   type CContractItem,
-  type CContractTemplateItem,
+  type CContractSignInitiation,
   type OptionItem,
 } from "@/api/crm";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
@@ -40,6 +36,8 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
+import ContractTemplateManager from "./ContractTemplateManager";
+import SignInitiationModal from "./SignInitiationModal";
 
 /**
  * Render C-end electronic contract management page.
@@ -73,15 +71,9 @@ function CContractListPage() {
   );
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
-  const [templateOpen, setTemplateOpen] = useState(false);
-  const [templateLoading, setTemplateLoading] = useState(false);
-  const [template, setTemplate] = useState<CContractTemplateItem | null>(null);
-  const [templateForm] = Form.useForm<{
-    templateName: string;
-    content: string;
-    status: string;
-    remark?: string;
-  }>();
+  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
+  const [signInitiation, setSignInitiation] =
+    useState<CContractSignInitiation | null>(null);
 
   const loadMeta = async () => {
     try {
@@ -126,40 +118,8 @@ function CContractListPage() {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
 
-  const openTemplate = async () => {
-    setTemplateOpen(true);
-    setTemplateLoading(true);
-    try {
-      const response = await fetchCContractTemplate();
-      setTemplate(response);
-      templateForm.setFieldsValue({
-        templateName: response.templateName,
-        content: response.content,
-        status: response.status,
-        remark: response.remark,
-      });
-    } catch (error) {
-      messageApi.error(
-        error instanceof Error ? error.message : "加载合同模板失败",
-      );
-    } finally {
-      setTemplateLoading(false);
-    }
-  };
-
-  const submitTemplate = async () => {
-    setTemplateLoading(true);
-    try {
-      const values = await templateForm.validateFields();
-      const response = await updateCContractTemplate(values);
-      setTemplate(response);
-      messageApi.success("合同模板已保存");
-      setTemplateOpen(false);
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "保存模板失败");
-    } finally {
-      setTemplateLoading(false);
-    }
+  const openTemplateList = () => {
+    setTemplateDrawerOpen(true);
   };
 
   const columns: TableColumnsType<CContractItem> = useMemo(
@@ -318,8 +278,9 @@ function CContractListPage() {
                 }
                 onClick={async () => {
                   try {
-                    await signCContract(record.id);
-                    messageApi.success("合同已签署");
+                    const response = await signCContract(record.id);
+                    setSignInitiation(response);
+                    messageApi.success("签署链接已生成");
                     void loadData();
                   } catch (error) {
                     messageApi.error(
@@ -328,7 +289,7 @@ function CContractListPage() {
                   }
                 }}
               >
-                签署
+                发起签署
               </Button>
             </PermissionControl>
           </div>
@@ -361,7 +322,7 @@ function CContractListPage() {
           <PermissionControl permission="crm:c-contract:template">
             <Button
               icon={<i className="bi bi-file-earmark-text" />}
-              onClick={openTemplate}
+              onClick={openTemplateList}
             >
               电子合同模板
             </Button>
@@ -457,57 +418,23 @@ function CContractListPage() {
       <Drawer
         open={Boolean(previewContract)}
         title="电子合同预览"
-        width={720}
+        width={940}
         onClose={() => setPreviewContract(null)}
       >
-        <div className="whitespace-pre-wrap rounded-[8px] border border-slate-200 bg-slate-50 p-5 text-sm leading-7 text-slate-700">
-          {previewContract?.content}
-        </div>
+        <div
+          className="mx-auto min-h-[1123px] w-[794px] rounded-[4px] border border-slate-200 bg-white px-[72px] py-[74px] text-[16px] leading-8 text-slate-900 shadow-sm"
+          dangerouslySetInnerHTML={{ __html: previewContract?.content || "" }}
+        />
       </Drawer>
-      <Modal
-        destroyOnHidden
-        open={templateOpen}
-        width={840}
-        title="电子合同模板"
-        confirmLoading={templateLoading}
-        onCancel={() => setTemplateOpen(false)}
-        onOk={canUpdateTemplate ? submitTemplate : undefined}
-        okText="保存"
-        okButtonProps={{ disabled: !template || !canUpdateTemplate }}
-      >
-        <Form
-          form={templateForm}
-          layout="vertical"
-          onKeyDown={submitOnEnter(submitTemplate)}
-        >
-          <Form.Item
-            label="模板名称"
-            name="templateName"
-            rules={[{ required: true, message: "请输入模板名称" }]}
-          >
-            <Input />
-          </Form.Item>
-          <Form.Item
-            label="模板内容"
-            name="content"
-            rules={[{ required: true, message: "请输入模板内容" }]}
-          >
-            <Input.TextArea rows={12} />
-          </Form.Item>
-          <Form.Item label="状态" name="status">
-            <Select
-              searchMode="off"
-              options={[
-                { label: "启用", value: "ACTIVE" },
-                { label: "停用", value: "DISABLED" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item label="备注" name="remark">
-            <Input.TextArea rows={3} />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <ContractTemplateManager
+        open={templateDrawerOpen}
+        canUpdate={canUpdateTemplate}
+        onClose={() => setTemplateDrawerOpen(false)}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
+      />
       <ApprovalDetailDrawer
         open={approvalOpen}
         instanceId={approvalInstanceId}

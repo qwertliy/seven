@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from html import escape
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
@@ -12,7 +12,14 @@ from app.api.deps import db_dependency
 from app.core.request_context import get_request_id
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
+from app.schemas.crm import CContractPublicSignRequest
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
+from app.services.crm_c import (
+    create_public_c_contract_signature_upload_credential,
+    get_public_c_contract_signing,
+    record_c_contract_access,
+    submit_public_c_contract_signature,
+)
 from app.services.feishu_approval import find_local_user_by_feishu_identity
 from app.services.feishu_approval_view import (
     create_feishu_task_action_token,
@@ -30,6 +37,19 @@ class FeishuPublicApprovalActionRequest(BaseModel):
     token: str
     action: str
     comment: str | None = None
+
+
+class CContractScrollRequest(BaseModel):
+    """Validate one public contract scroll-bottom event."""
+
+    token: str
+
+
+class CContractSignatureUploadCredentialRequest(BaseModel):
+    """Validate one public contract signature upload credential request."""
+
+    token: str
+    filename: str
 
 
 def _render_error_html(message: str, status_code: int) -> HTMLResponse:
@@ -148,6 +168,99 @@ def submit_feishu_public_approval_action(
                 "status": task.status,
                 "actedAt": task.acted_at,
             },
+            get_request_id(),
+        )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.get("/contracts/signing")
+def get_public_c_contract_signing_route(
+    request: Request,
+    token: str = Query(min_length=16),
+    db: Session = Depends(db_dependency),
+):
+    """Return one public C-end contract for signing."""
+    try:
+        return success_response(
+            get_public_c_contract_signing(
+                db,
+                token,
+                ip=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent"),
+            ),
+            get_request_id(),
+        )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/contracts/signing/scroll-bottom")
+def record_public_c_contract_scroll_route(
+    request: Request,
+    payload: CContractScrollRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Record that a public signer reached the end of the contract."""
+    try:
+        detail = get_public_c_contract_signing(db, payload.token)
+        class _ContractRef:
+            id = detail["id"]
+
+        record_c_contract_access(
+            db,
+            contract=_ContractRef(),
+            access_type="SCROLL_BOTTOM",
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
+        return success_response({"ok": True}, get_request_id())
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/contracts/signing/upload-credential")
+def create_public_c_contract_signature_upload_credential_route(
+    payload: CContractSignatureUploadCredentialRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Create one direct-upload credential for a public contract signature image."""
+    try:
+        return success_response(
+            create_public_c_contract_signature_upload_credential(db, payload.token, payload.filename),
+            get_request_id(),
+        )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/contracts/signing/submit")
+def submit_public_c_contract_signature_route(
+    request: Request,
+    payload: CContractPublicSignRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Submit one public C-end contract signature."""
+    try:
+        return success_response(
+            submit_public_c_contract_signature(
+                db,
+                payload,
+                ip=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent"),
+            ),
             get_request_id(),
         )
     except AppError as exc:

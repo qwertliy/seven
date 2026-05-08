@@ -38,6 +38,9 @@ const GENDER_LABELS: Record<string, string> = {
   MALE: "男",
   FEMALE: "女",
   UNKNOWN: "未知",
+  "1": "男",
+  "2": "女",
+  "0": "未知",
 };
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -240,11 +243,13 @@ function StudentDetailPage() {
                 items={[
                   { label: "学员姓名", value: detail?.studentName },
                   { label: "联系电话", value: detail?.phone },
+                  { label: "身份证号", value: detail?.idCardNo },
                   { label: "微信号", value: detail?.wechat },
                   { label: "学员状态", node: statusTag(detail?.studentStatus) },
                   { label: "性别", value: detail?.gender ? GENDER_LABELS[detail.gender] : "-" },
                   { label: "年龄", value: detail?.age ? `${detail.age}岁` : "-" },
                   { label: "所在地区", value: detail?.region },
+                  { label: "是否在职", value: detail?.isEmployed === undefined || detail?.isEmployed === null ? "-" : detail.isEmployed ? "是" : "否" },
                   { label: "工作单位", value: detail?.companyName },
                   { label: "职务", value: detail?.companyPost },
                   { label: "联系地址", value: detail?.contactAddress },

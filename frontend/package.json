@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:fast": "vite build",
+    "typecheck": "tsc -b",
+    "typecheck:watch": "tsc -b --watch --preserveWatchOutput",
     "lint": "eslint .",
     "preview": "vite preview"
   },

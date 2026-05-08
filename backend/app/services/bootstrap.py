@@ -385,6 +385,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-customer:reminder", "设置提醒", "BUTTON", None, None, "crm:c-customer:list", 6),
         ("crm:c-deal:create", "确认成交", "BUTTON", None, None, "crm:c-deal:list", 1),
         ("crm:c-deal:export", "导出成交", "BUTTON", None, None, "crm:c-deal:list", 2),
+        ("crm:c-deal:pay", "订单支付", "BUTTON", None, None, "crm:c-deal:list", 3),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),

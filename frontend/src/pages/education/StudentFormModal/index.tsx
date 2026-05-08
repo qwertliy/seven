@@ -28,6 +28,11 @@ const GENDER_OPTIONS = [
   { label: "女", value: "FEMALE" },
 ];
 
+const EMPLOYMENT_OPTIONS = [
+  { label: "在职", value: true },
+  { label: "未在职", value: false },
+];
+
 function normalizePayload(values: StudentFormValues): StudentUpdatePayload {
   return {
     ...values,
@@ -69,6 +74,7 @@ function StudentFormModal({
       wechat: student.wechat,
       educationLevel: student.educationLevel,
       region: student.region,
+      isEmployed: student.isEmployed,
       companyName: student.companyName,
       companyPost: student.companyPost,
       contactAddress: student.contactAddress,
@@ -140,6 +146,14 @@ function StudentFormModal({
           </Form.Item>
           <Form.Item label="所在地区" name="region" rules={[{ max: 255, message: "最多255个字符" }]}>
             <Input placeholder="请输入所在地区" />
+          </Form.Item>
+          <Form.Item label="是否在职" name="isEmployed">
+            <Select
+              allowClear
+              options={EMPLOYMENT_OPTIONS}
+              placeholder="请选择是否在职"
+              searchMode="off"
+            />
           </Form.Item>
           <Form.Item label="工作单位" name="companyName" rules={[{ max: 128, message: "最多128个字符" }]}>
             <Input placeholder="请输入工作单位" />
