@@ -7,6 +7,7 @@ from app.api.admin.course_products import router as course_products_router
 from app.api.admin.crm import router as crm_router
 from app.api.admin.departments import router as departments_router
 from app.api.admin.notifications import router as notifications_router
+from app.api.admin.operation_logs import router as operation_logs_router
 from app.api.admin.permissions import router as permissions_router
 from app.api.admin.posts import router as posts_router
 from app.api.admin.product_skus import router as product_skus_router
@@ -24,6 +25,7 @@ router.include_router(roles_router)
 router.include_router(storage_router)
 router.include_router(reminders_router)
 router.include_router(notifications_router)
+router.include_router(operation_logs_router)
 router.include_router(permissions_router)
 router.include_router(approvals_router)
 router.include_router(companies_router)

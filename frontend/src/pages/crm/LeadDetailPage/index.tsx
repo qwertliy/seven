@@ -3,6 +3,7 @@ import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
+import OperationTypeTag from "@/components/OperationTypeTag";
 import PageHeader from "@/components/PageHeader";
 import ReminderModal from "@/components/ReminderModal";
 import Select from "@/components/Select";
@@ -24,6 +25,7 @@ import {
   type FollowRecordItem,
   type OptionItem,
 } from "@/api/crm";
+import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import "@/styles/common.css";
 import "../detail.css";
@@ -125,6 +127,38 @@ function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
                 <span>下一步：{record.nextAction}</span>
               ) : null}
               <span>下次跟进：{dateTimeOrDash(record.nextFollowTime)}</span>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OperationTimeline({ records }: { records: OperationLogItem[] }) {
+  if (!records.length) {
+    return <Empty description="暂无操作日志" />;
+  }
+  return (
+    <div className="crm-follow-timeline">
+      {records.map((record) => (
+        <div className="crm-follow-item" key={record.id}>
+          <span className="crm-follow-dot" />
+          <div className="crm-follow-content">
+            <div className="crm-follow-header">
+              {record.success === false ? (
+                <StatusTag variant="danger" label="失败" />
+              ) : (
+                <OperationTypeTag value={record.operationType} />
+              )}
+              <span className="crm-follow-time">
+                {dateTimeOrDash(record.createdAt)} | {record.operatorName || "系统"}
+              </span>
+            </div>
+            <div className="crm-follow-text">{record.content || "-"}</div>
+            <div className="crm-follow-meta">
+              <span>IP：{record.ip || "-"}</span>
+              <span>结果：{record.success === false ? "失败" : "成功"}</span>
             </div>
           </div>
         </div>
@@ -271,6 +305,7 @@ function LeadDetailPage() {
   const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
@@ -298,6 +333,17 @@ function LeadDetailPage() {
       setCurrentUser(meta.currentUser);
       setOwnerScopeType(meta.leadOwnerScopeType);
       setFieldOptions(options);
+      try {
+        const logResponse = await fetchTargetOperationLogs({
+          targetType: "crm_c_lead",
+          targetId: Number(id),
+          page: 1,
+          pageSize: 20,
+        });
+        setOperationLogs(logResponse.items);
+      } catch {
+        setOperationLogs([]);
+      }
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载线索详情失败"
@@ -535,6 +581,10 @@ function LeadDetailPage() {
             }
           >
             <FollowTimeline records={detail?.followRecords ?? []} />
+          </DetailSection>
+
+          <DetailSection title="操作日志" icon="bi bi-journal-check">
+            <OperationTimeline records={operationLogs} />
           </DetailSection>
         </div>
 

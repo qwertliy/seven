@@ -71,6 +71,9 @@ const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
+const OperationLogPage = lazy(
+  () => import("@/pages/system/OperationLogPage")
+);
 const SystemSettingsPage = lazy(
   () => import("@/pages/settings/SystemSettingsPage")
 );
@@ -231,6 +234,10 @@ function AppRouter() {
             {
               path: "notifications",
               element: renderPage(<NotificationListPage />),
+            },
+            {
+              path: "system/operation-logs",
+              element: renderPage(<OperationLogPage />),
             },
             {
               path: "settings/crm-lead-rules",

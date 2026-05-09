@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.schemas.students import StudentUpdateRequest
-from app.services.students import get_student_detail, list_students, update_student
+from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
+from app.services.students import create_student, get_student_detail, list_students, update_student
 
 
 router = APIRouter()
@@ -60,7 +61,31 @@ def get_student_detail_route(
     return success_response(get_student_detail(db, current_user, student_id), get_request_id())
 
 
+@router.post("/students")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:student:create",
+    default_content="新增学员",
+)
+def create_student_route(
+    payload: StudentSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:create")),
+):
+    """Create one student master profile."""
+    return success_response(create_student(db, current_user, payload), get_request_id(), status_code=201)
+
+
 @router.put("/students/{student_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:student:update",
+    default_content="修改学员",
+)
 def update_student_route(
     student_id: int,
     payload: StudentUpdateRequest,

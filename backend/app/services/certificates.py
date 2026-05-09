@@ -2,6 +2,7 @@ from sqlalchemy import case
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.schemas.certificates import (
     CertificateCreateRequest,
@@ -17,6 +18,43 @@ from app.schemas.certificates import (
 
 
 VALID_STATUSES = {"ACTIVE", "DISABLED"}
+STATUS_LABELS = {"ACTIVE": "启用", "DISABLED": "禁用"}
+
+
+def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
+    """Convert one audit value into readable text."""
+    if value is None or value == "":
+        return "空"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    text = str(value)
+    return labels.get(text, text) if labels else text
+
+
+def _audit_entity(target_type: str, item_id: int, name: str, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
+    """Set operation audit for a certificate hierarchy entity."""
+    set_audit_target(target_type, item_id, name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
+
+
+def _audit_diff(before: dict[str, object | None], after: dict[str, object | None], field_labels: list[tuple[str, str, dict[str, str] | None]]) -> list[dict[str, str]]:
+    """Build changed fields for audit details."""
+    changes: list[dict[str, str]] = []
+    for field_name, label, labels in field_labels:
+        old_value = before.get(field_name)
+        new_value = after.get(field_name)
+        if old_value != new_value:
+            changes.append(
+                {
+                    "field": field_name,
+                    "fieldName": label,
+                    "oldValue": _display_value(old_value, labels),
+                    "newValue": _display_value(new_value, labels),
+                }
+            )
+    return changes
 
 
 def _disabled_last_ordering(model: type):
@@ -235,6 +273,67 @@ def _build_scope_label(
     return " / ".join(parts)
 
 
+def _joined_scope_label(work_type_name: str | None, work_level_name: str | None, work_direction_name: str | None) -> str:
+    """Return a compact label for related work scope names."""
+    parts = [part for part in [work_type_name, work_level_name, work_direction_name] if part]
+    return " / ".join(parts) if parts else "全部"
+
+
+def _work_type_snapshot(item: WorkType) -> dict[str, object | None]:
+    """Return auditable work-type fields."""
+    return {
+        "code": item.code,
+        "name": item.name,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+    }
+
+
+def _work_level_snapshot(item: WorkLevel) -> dict[str, object | None]:
+    """Return auditable work-level fields."""
+    return {
+        "work_type_id": item.work_type_id,
+        "code": item.code,
+        "name": item.name,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+    }
+
+
+def _work_direction_snapshot(item: WorkDirection) -> dict[str, object | None]:
+    """Return auditable work-direction fields."""
+    return {
+        "work_type_id": item.work_type_id,
+        "work_level_id": item.work_level_id,
+        "code": item.code,
+        "name": item.name,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+    }
+
+
+def _certificate_snapshot(item: Certificate) -> dict[str, object | None]:
+    """Return auditable certificate fields."""
+    return {
+        "certificate_name": item.certificate_name,
+        "certificate_code": item.certificate_code,
+        "certificate_category": item.certificate_category,
+        "work_type_id": item.work_type_id,
+        "work_level_id": item.work_level_id,
+        "work_direction_id": item.work_direction_id,
+        "issuer": item.issuer,
+        "validity_period": item.validity_period,
+        "renewal_required": item.renewal_required,
+        "renewal_period": item.renewal_period,
+        "status": item.status,
+        "description": item.description,
+        "remark": item.remark,
+    }
+
+
 def serialize_work_type(work_type: WorkType) -> dict:
     return {
         "id": work_type.id,
@@ -443,12 +542,25 @@ def create_work_type(db: Session, payload: WorkTypeCreateRequest) -> WorkType:
     db.add(work_type)
     db.commit()
     db.refresh(work_type)
+    changes = _audit_diff(
+        {},
+        _work_type_snapshot(work_type),
+        [
+            ("code", "编码", None),
+            ("name", "名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity("education_work_type", work_type.id, work_type.name, f"新增工种【{work_type.name}】", changes)
     return work_type
 
 
 def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequest) -> WorkType:
     """Update an existing work type."""
     work_type = _get_work_type_or_404(db, work_type_id)
+    before = _work_type_snapshot(work_type)
     name = payload.name.strip()
     code = _normalize_optional_code(db, WorkType, payload.code, "WORK_TYPE", current_id=work_type_id)
     _ensure_unique_field(db, WorkType, "name", name, "工种名称已存在", current_id=work_type_id)
@@ -461,6 +573,20 @@ def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequ
     work_type.remark = _normalize_text(payload.remark)
     work_type.updated_by = 1
     db.add(work_type)
+    changes = _audit_diff(before, _work_type_snapshot(work_type), [
+        ("code", "编码", None),
+        ("name", "名称", None),
+        ("sort", "排序", None),
+        ("status", "状态", STATUS_LABELS),
+        ("remark", "备注", None),
+    ])
+    _audit_entity(
+        "education_work_type",
+        work_type.id,
+        work_type.name,
+        f"修改工种【{work_type.name}】" + ("；".join([f"{item['fieldName']}由【{item['oldValue']}】改为【{item['newValue']}】" for item in changes]) if changes else "，未变更字段"),
+        changes,
+    )
     db.commit()
     db.refresh(work_type)
     return work_type
@@ -469,9 +595,20 @@ def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequ
 def update_work_type_status(db: Session, work_type_id: int, payload: StatusUpdateRequest) -> WorkType:
     """Update the status of a work type."""
     work_type = _get_work_type_or_404(db, work_type_id)
+    before_status = work_type.status
     work_type.status = _normalize_status(payload.status)
     work_type.updated_by = 1
     db.add(work_type)
+    changes = [
+        {"field": "status", "fieldName": "状态", "oldValue": _display_value(before_status, STATUS_LABELS), "newValue": _display_value(work_type.status, STATUS_LABELS)},
+    ]
+    _audit_entity(
+        "education_work_type",
+        work_type.id,
+        work_type.name,
+        f"将工种【{work_type.name}】状态由【{_display_value(before_status, STATUS_LABELS)}】改为【{_display_value(work_type.status, STATUS_LABELS)}】",
+        changes,
+    )
     db.commit()
     db.refresh(work_type)
     return work_type
@@ -507,6 +644,27 @@ def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel
         updated_by=1,
     )
     db.add(work_level)
+    db.flush()
+    work_type = _get_work_type_or_404(db, work_level.work_type_id)
+    changes = _audit_diff(
+        {},
+        _work_level_snapshot(work_level),
+        [
+            ("work_type_id", "所属工种", None),
+            ("code", "编码", None),
+            ("name", "名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "education_work_level",
+        work_level.id,
+        work_level.name,
+        f"新增等级【{work_level.name}】（工种【{work_type.name}】）",
+        changes,
+    )
     db.commit()
     db.refresh(work_level)
     return work_level
@@ -515,6 +673,7 @@ def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel
 def update_work_level(db: Session, work_level_id: int, payload: WorkLevelUpdateRequest) -> WorkLevel:
     """Update an existing work level."""
     work_level = _get_work_level_or_404(db, work_level_id)
+    before = _work_level_snapshot(work_level)
     _get_work_type_or_404(db, payload.work_type_id)
 
     if work_level.work_type_id != payload.work_type_id:
@@ -572,17 +731,48 @@ def update_work_level(db: Session, work_level_id: int, payload: WorkLevelUpdateR
     db.add(work_level)
     db.commit()
     db.refresh(work_level)
+    work_type = _get_work_type_or_404(db, work_level.work_type_id)
+    changes = _audit_diff(
+        before,
+        _work_level_snapshot(work_level),
+        [
+            ("work_type_id", "所属工种", None),
+            ("code", "编码", None),
+            ("name", "名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "education_work_level",
+        work_level.id,
+        work_level.name,
+        f"修改等级【{work_level.name}】（工种【{work_type.name}】）",
+        changes,
+    )
     return work_level
 
 
 def update_work_level_status(db: Session, work_level_id: int, payload: StatusUpdateRequest) -> WorkLevel:
     """Update the status of a work level."""
     work_level = _get_work_level_or_404(db, work_level_id)
+    before_status = work_level.status
     work_level.status = _normalize_status(payload.status)
     work_level.updated_by = 1
     db.add(work_level)
     db.commit()
     db.refresh(work_level)
+    changes = [
+        {"field": "status", "fieldName": "状态", "oldValue": _display_value(before_status, STATUS_LABELS), "newValue": _display_value(work_level.status, STATUS_LABELS)},
+    ]
+    _audit_entity(
+        "education_work_level",
+        work_level.id,
+        work_level.name,
+        f"将等级【{work_level.name}】状态由【{_display_value(before_status, STATUS_LABELS)}】改为【{_display_value(work_level.status, STATUS_LABELS)}】",
+        changes,
+    )
     return work_level
 
 
@@ -610,6 +800,28 @@ def create_work_direction(db: Session, payload: WorkDirectionCreateRequest) -> W
     db.add(work_direction)
     db.commit()
     db.refresh(work_direction)
+    work_type = _get_work_type_or_404(db, work_direction.work_type_id)
+    work_level = _get_work_level_or_404(db, work_direction.work_level_id) if work_direction.work_level_id else None
+    changes = _audit_diff(
+        {},
+        _work_direction_snapshot(work_direction),
+        [
+            ("work_type_id", "所属工种", None),
+            ("work_level_id", "所属等级", None),
+            ("code", "编码", None),
+            ("name", "名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "education_work_direction",
+        work_direction.id,
+        work_direction.name,
+        f"新增方向【{work_direction.name}】（{_joined_scope_label(work_type.name, work_level.name if work_level else None, None)}）",
+        changes,
+    )
     return work_direction
 
 
@@ -620,6 +832,7 @@ def update_work_direction(
 ) -> WorkDirection:
     """Update an existing work direction."""
     work_direction = _get_work_direction_or_404(db, work_direction_id)
+    before = _work_direction_snapshot(work_direction)
     _get_work_type_or_404(db, payload.work_type_id)
     _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
 
@@ -674,6 +887,28 @@ def update_work_direction(
     db.add(work_direction)
     db.commit()
     db.refresh(work_direction)
+    work_type = _get_work_type_or_404(db, work_direction.work_type_id)
+    work_level = _get_work_level_or_404(db, work_direction.work_level_id) if work_direction.work_level_id else None
+    changes = _audit_diff(
+        before,
+        _work_direction_snapshot(work_direction),
+        [
+            ("work_type_id", "所属工种", None),
+            ("work_level_id", "所属等级", None),
+            ("code", "编码", None),
+            ("name", "名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "education_work_direction",
+        work_direction.id,
+        work_direction.name,
+        f"修改方向【{work_direction.name}】（{_joined_scope_label(work_type.name, work_level.name if work_level else None, None)}）",
+        changes,
+    )
     return work_direction
 
 
@@ -684,11 +919,24 @@ def update_work_direction_status(
 ) -> WorkDirection:
     """Update the status of a work direction."""
     work_direction = _get_work_direction_or_404(db, work_direction_id)
+    before_status = work_direction.status
     work_direction.status = _normalize_status(payload.status)
     work_direction.updated_by = 1
     db.add(work_direction)
     db.commit()
     db.refresh(work_direction)
+    work_type = _get_work_type_or_404(db, work_direction.work_type_id)
+    work_level = _get_work_level_or_404(db, work_direction.work_level_id) if work_direction.work_level_id else None
+    changes = [
+        {"field": "status", "fieldName": "状态", "oldValue": _display_value(before_status, STATUS_LABELS), "newValue": _display_value(work_direction.status, STATUS_LABELS)},
+    ]
+    _audit_entity(
+        "education_work_direction",
+        work_direction.id,
+        work_direction.name,
+        f"将方向【{work_direction.name}】状态由【{_display_value(before_status, STATUS_LABELS)}】改为【{_display_value(work_direction.status, STATUS_LABELS)}】（{_joined_scope_label(work_type.name, work_level.name if work_level else None, None)}）",
+        changes,
+    )
     return work_direction
 
 
@@ -736,6 +984,35 @@ def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certif
     db.add(certificate)
     db.commit()
     db.refresh(certificate)
+    work_type = _get_work_type_or_404(db, certificate.work_type_id)
+    work_level = _get_work_level_or_404(db, certificate.work_level_id) if certificate.work_level_id else None
+    work_direction = _get_work_direction_or_404(db, certificate.work_direction_id) if certificate.work_direction_id else None
+    changes = _audit_diff(
+        {},
+        _certificate_snapshot(certificate),
+        [
+            ("certificate_name", "证书名称", None),
+            ("certificate_code", "证书编码", None),
+            ("certificate_category", "证书类别", None),
+            ("work_type_id", "所属工种", None),
+            ("work_level_id", "所属等级", None),
+            ("work_direction_id", "所属方向", None),
+            ("issuer", "颁发机构", None),
+            ("validity_period", "有效期", None),
+            ("renewal_required", "是否续证", None),
+            ("renewal_period", "续证周期", None),
+            ("status", "状态", STATUS_LABELS),
+            ("description", "说明", None),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "education_certificate",
+        certificate.id,
+        certificate.certificate_name,
+        f"新增证书【{certificate.certificate_name}】（{_joined_scope_label(work_type.name, work_level.name if work_level else None, work_direction.name if work_direction else None)}）",
+        changes,
+    )
     return certificate
 
 
@@ -746,6 +1023,7 @@ def update_certificate(
 ) -> Certificate:
     """Update an existing certificate."""
     certificate = _get_certificate_or_404(db, certificate_id)
+    before = _certificate_snapshot(certificate)
     certificate_name = payload.certificate_name.strip()
     certificate_code = payload.certificate_code.strip()
     _get_work_type_or_404(db, payload.work_type_id)
@@ -793,6 +1071,35 @@ def update_certificate(
     db.add(certificate)
     db.commit()
     db.refresh(certificate)
+    work_type = _get_work_type_or_404(db, certificate.work_type_id)
+    work_level = _get_work_level_or_404(db, certificate.work_level_id) if certificate.work_level_id else None
+    work_direction = _get_work_direction_or_404(db, certificate.work_direction_id) if certificate.work_direction_id else None
+    changes = _audit_diff(
+        before,
+        _certificate_snapshot(certificate),
+        [
+            ("certificate_name", "证书名称", None),
+            ("certificate_code", "证书编码", None),
+            ("certificate_category", "证书类别", None),
+            ("work_type_id", "所属工种", None),
+            ("work_level_id", "所属等级", None),
+            ("work_direction_id", "所属方向", None),
+            ("issuer", "颁发机构", None),
+            ("validity_period", "有效期", None),
+            ("renewal_required", "是否续证", None),
+            ("renewal_period", "续证周期", None),
+            ("status", "状态", STATUS_LABELS),
+            ("description", "说明", None),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "education_certificate",
+        certificate.id,
+        certificate.certificate_name,
+        f"修改证书【{certificate.certificate_name}】（{_joined_scope_label(work_type.name, work_level.name if work_level else None, work_direction.name if work_direction else None)}）",
+        changes,
+    )
     return certificate
 
 
@@ -803,11 +1110,25 @@ def update_certificate_status(
 ) -> Certificate:
     """Update the status of a certificate."""
     certificate = _get_certificate_or_404(db, certificate_id)
+    before_status = certificate.status
     certificate.status = _normalize_status(payload.status)
     certificate.updated_by = 1
     db.add(certificate)
     db.commit()
     db.refresh(certificate)
+    work_type = _get_work_type_or_404(db, certificate.work_type_id)
+    work_level = _get_work_level_or_404(db, certificate.work_level_id) if certificate.work_level_id else None
+    work_direction = _get_work_direction_or_404(db, certificate.work_direction_id) if certificate.work_direction_id else None
+    changes = [
+        {"field": "status", "fieldName": "状态", "oldValue": _display_value(before_status, STATUS_LABELS), "newValue": _display_value(certificate.status, STATUS_LABELS)},
+    ]
+    _audit_entity(
+        "education_certificate",
+        certificate.id,
+        certificate.certificate_name,
+        f"将证书【{certificate.certificate_name}】状态由【{_display_value(before_status, STATUS_LABELS)}】改为【{_display_value(certificate.status, STATUS_LABELS)}】（{_joined_scope_label(work_type.name, work_level.name if work_level else None, work_direction.name if work_direction else None)}）",
+        changes,
+    )
     return certificate
 
 

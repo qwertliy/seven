@@ -268,6 +268,15 @@ def seed_initial_data(db: Session) -> None:
         ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       None,              22),
         ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", None,              30),
         (
+            "system:operation-log",
+            "操作日志",
+            "MENU",
+            "/system/operation-logs",
+            "OperationLogs",
+            None,
+            31,
+        ),
+        (
             "settings:crm-lead-rule",
             "系统设置",
             "MENU",
@@ -367,6 +376,9 @@ def seed_initial_data(db: Session) -> None:
         ("auth:permission:create",        "新增权限",   "BUTTON", None, None, "auth:permission", 6),
         ("auth:permission:update",        "编辑权限",   "BUTTON", None, None, "auth:permission", 7),
         ("auth:permission:delete",        "删除权限",   "BUTTON", None, None, "auth:permission", 8),
+        ("system:operation-log:detail", "日志详情", "BUTTON", None, None, "system:operation-log", 1),
+        ("system:operation-log:export", "导出日志", "BUTTON", None, None, "system:operation-log", 2),
+        ("system:operation-log:sensitive", "敏感详情", "BUTTON", None, None, "system:operation-log", 3),
         # ── C-end CRM button children ────────────────────────────────
         ("crm:c-lead:create", "新建线索", "BUTTON", None, None, "crm:c-lead:list", 1),
         ("crm:c-lead:update", "编辑线索", "BUTTON", None, None, "crm:c-lead:list", 2),

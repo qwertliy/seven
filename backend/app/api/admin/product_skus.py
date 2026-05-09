@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -83,6 +84,13 @@ def get_sku_options_route(
 
 
 @router.post("/product-skus")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:sku:create",
+    default_content="新增SKU",
+)
 def create_sku_route(
     payload: CourseSkuCreateRequest,
     db: Session = Depends(db_dependency),
@@ -95,6 +103,13 @@ def create_sku_route(
 
 
 @router.put("/product-skus/{sku_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:sku:update",
+    default_content="修改SKU",
+)
 def update_sku_route(
     sku_id: int,
     payload: CourseSkuUpdateRequest,
@@ -108,6 +123,13 @@ def update_sku_route(
 
 
 @router.put("/product-skus/{sku_id}/status")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:sku:update-status",
+    default_content="修改SKU状态",
+)
 def update_sku_status_route(
     sku_id: int,
     payload: ProductStatusUpdateRequest,

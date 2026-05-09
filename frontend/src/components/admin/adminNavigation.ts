@@ -202,7 +202,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-gear",
         path: "/settings",
       },
-      { label: "操作日志", icon: "bi-clock-history", disabled: true },
+      { label: "操作日志", icon: "bi-clock-history", path: "/system/operation-logs" },
     ],
   },
 ];

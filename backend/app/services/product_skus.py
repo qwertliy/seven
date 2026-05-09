@@ -6,6 +6,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.schemas.product import CourseSkuCreateRequest, CourseSkuUpdateRequest
@@ -37,6 +38,23 @@ RESOURCE_TYPES = {
     "EXAM_TEMPLATE",
     "TEACHER_POOL",
 }
+SKU_CATEGORY_LABELS = {
+    "CERT_SERVICE": "证书服务",
+    "ONLINE_COURSE": "线上课程",
+    "QUESTION_BANK": "题库",
+    "OFFLINE_PRACTICE": "线下实操",
+    "MOCK_EXAM": "模拟考试",
+    "ENTERPRISE_CUSTOM": "企业定制",
+}
+DELIVERY_TEMPLATE_LABELS = {
+    "IMMEDIATE_OPEN": "支付后立即开通",
+    "BEFORE_EXAM_OPEN": "考前开通",
+    "OFFLINE_BOOKING": "线下约课",
+    "MATERIAL_SERVICE": "资料服务",
+    "MANUAL_SERVICE": "人工服务",
+}
+SALE_MODE_LABELS = {"SINGLE_AND_BUNDLE": "单卖/组合卖", "BUNDLE_ONLY": "仅组合卖"}
+SKU_STATUS_LABELS = {"DRAFT": "草稿", "ACTIVE": "启用", "DISABLED": "停用"}
 
 
 def normalize_text(value: str | None) -> str | None:
@@ -57,6 +75,76 @@ def money_to_str(value: Decimal | float | None) -> str | None:
     if value is None:
         return None
     return f"{Decimal(value):.2f}"
+
+
+def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
+    """Convert one audit value into readable text."""
+    if value is None or value == "":
+        return "空"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    text = str(value)
+    return labels.get(text, text) if labels else text
+
+
+def _sku_snapshot(item: CourseSku) -> dict[str, object | None]:
+    """Return auditable SKU fields."""
+    return {
+        "sku_code": item.sku_code,
+        "sku_name": item.sku_name,
+        "category": item.category,
+        "delivery_template": item.delivery_template,
+        "activation_rule_type": item.activation_rule_type,
+        "sale_mode": item.sale_mode,
+        "base_price": money_to_str(item.base_price),
+        "status": item.status,
+        "owner_id": item.owner_id,
+        "remark": item.remark,
+    }
+
+
+def _sku_change_diff(before: dict[str, object | None], after: dict[str, object | None]) -> list[dict[str, str]]:
+    """Build changed SKU fields for operation audit."""
+    field_labels: list[tuple[str, str, dict[str, str] | None]] = [
+        ("sku_code", "SKU编码", None),
+        ("sku_name", "SKU名称", None),
+        ("category", "品类", SKU_CATEGORY_LABELS),
+        ("delivery_template", "交付模板", DELIVERY_TEMPLATE_LABELS),
+        ("activation_rule_type", "触发方式", None),
+        ("sale_mode", "售卖方式", SALE_MODE_LABELS),
+        ("base_price", "基础售价", None),
+        ("status", "状态", SKU_STATUS_LABELS),
+        ("owner_id", "负责人", None),
+        ("remark", "备注", None),
+    ]
+    changes: list[dict[str, str]] = []
+    for field_name, label, labels in field_labels:
+        old_value = before.get(field_name)
+        new_value = after.get(field_name)
+        if old_value != new_value:
+            changes.append(
+                {
+                    "field": field_name,
+                    "fieldName": label,
+                    "oldValue": _display_value(old_value, labels),
+                    "newValue": _display_value(new_value, labels),
+                }
+            )
+    return changes
+
+
+def _sku_cert_names(certificates: list[Certificate]) -> str:
+    """Return a compact certificate name list for audit messages."""
+    names = [item.certificate_name for item in certificates]
+    return "、".join(names) if names else "无"
+
+
+def _audit_sku(item: CourseSku, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
+    """Set operation audit for one SKU record."""
+    set_audit_target("education_course_sku", item.id, item.sku_name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
 
 
 def ensure_certificates_exist(db: Session, certificate_ids: list[int]) -> list[Certificate]:
@@ -285,7 +373,7 @@ def get_sku_or_404(db: Session, sku_id: int) -> CourseSku:
 def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | None = None) -> CourseSku:
     """Create a SKU and its certificate associations."""
     validate_sku_payload(payload)
-    ensure_certificates_exist(db, payload.certificate_ids)
+    certificates = ensure_certificates_exist(db, payload.certificate_ids)
     sku_code = normalize_code(payload.sku_code)
     exists = db.query(CourseSku.id).filter(CourseSku.sku_code == sku_code, CourseSku.is_deleted.is_(False)).first()
     if exists:
@@ -309,6 +397,11 @@ def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | 
     db.add(item)
     db.flush()
     _replace_sku_certificates(db, item.id, payload.certificate_ids, operator_id)
+    _audit_sku(
+        item,
+        f"新增SKU【{item.sku_name}】并关联证书【{_sku_cert_names(certificates)}】",
+        _sku_change_diff({}, _sku_snapshot(item)),
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -317,8 +410,15 @@ def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | 
 def update_sku(db: Session, sku_id: int, payload: CourseSkuUpdateRequest, operator_id: int | None = None) -> CourseSku:
     """Update a SKU and replace its certificate associations with protection checks."""
     validate_sku_payload(payload)
-    ensure_certificates_exist(db, payload.certificate_ids)
+    certificates = ensure_certificates_exist(db, payload.certificate_ids)
     item = get_sku_or_404(db, sku_id)
+    before = _sku_snapshot(item)
+    current_certificates = (
+        db.query(Certificate)
+        .join(CourseSkuCertificate, CourseSkuCertificate.certificate_id == Certificate.id)
+        .filter(CourseSkuCertificate.sku_id == sku_id, Certificate.is_deleted.is_(False))
+        .all()
+    )
     sku_code = normalize_code(payload.sku_code)
     exists = (
         db.query(CourseSku.id)
@@ -342,6 +442,22 @@ def update_sku(db: Session, sku_id: int, payload: CourseSkuUpdateRequest, operat
     item.updated_by = operator_id
     item.remark = normalize_text(payload.remark)
     _replace_sku_certificates(db, item.id, payload.certificate_ids, operator_id)
+    changes = _sku_change_diff(before, _sku_snapshot(item))
+    current_cert_name = _sku_cert_names(current_certificates)
+    next_cert_name = _sku_cert_names(certificates)
+    if current_cert_name != next_cert_name:
+        changes.append(
+            {
+                "field": "certificate_ids",
+                "fieldName": "适用证书",
+                "oldValue": current_cert_name,
+                "newValue": next_cert_name,
+            }
+        )
+    change_text = "；".join(
+        f"{change['fieldName']}由【{change['oldValue']}】改为【{change['newValue']}】" for change in changes
+    )
+    _audit_sku(item, f"修改SKU【{item.sku_name}】{change_text}" if change_text else f"修改SKU【{item.sku_name}】，未变更字段", changes)
     db.commit()
     db.refresh(item)
     return item
@@ -352,9 +468,22 @@ def update_sku_status(db: Session, sku_id: int, status: str, operator_id: int | 
     if status not in SKU_STATUSES:
         raise AppError("PRODUCT-SKU-STATUS-001", "SKU状态不正确", 400)
     item = get_sku_or_404(db, sku_id)
+    before_status = item.status
     item.status = status
     item.updated_by = operator_id
     db.add(item)
+    _audit_sku(
+        item,
+        f"将SKU【{item.sku_name}】状态由【{_display_value(before_status, SKU_STATUS_LABELS)}】改为【{_display_value(status, SKU_STATUS_LABELS)}】",
+        [
+            {
+                "field": "status",
+                "fieldName": "状态",
+                "oldValue": _display_value(before_status, SKU_STATUS_LABELS),
+                "newValue": _display_value(status, SKU_STATUS_LABELS),
+            }
+        ],
+    )
     db.commit()
     db.refresh(item)
     return item

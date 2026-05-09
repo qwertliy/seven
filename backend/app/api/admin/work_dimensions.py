@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -50,6 +51,13 @@ def list_work_types_route(
 
 
 @router.post("/work-types")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:work-type:create",
+    default_content="新增工种",
+)
 def create_work_type_route(
     payload: WorkTypeCreateRequest,
     db: Session = Depends(db_dependency),
@@ -61,6 +69,13 @@ def create_work_type_route(
 
 
 @router.put("/work-types/{work_type_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:work-type:update",
+    default_content="修改工种",
+)
 def update_work_type_route(
     work_type_id: int,
     payload: WorkTypeUpdateRequest,
@@ -73,6 +88,13 @@ def update_work_type_route(
 
 
 @router.put("/work-types/{work_type_id}/status")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:work-type:update-status",
+    default_content="修改工种状态",
+)
 def update_work_type_status_route(
     work_type_id: int,
     payload: StatusUpdateRequest,
@@ -104,6 +126,13 @@ def list_work_levels_route(
 
 
 @router.post("/work-levels")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:work-level:create",
+    default_content="新增等级",
+)
 def create_work_level_route(
     payload: WorkLevelCreateRequest,
     db: Session = Depends(db_dependency),
@@ -120,6 +149,13 @@ def create_work_level_route(
 
 
 @router.put("/work-levels/{work_level_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:work-level:update",
+    default_content="修改等级",
+)
 def update_work_level_route(
     work_level_id: int,
     payload: WorkLevelUpdateRequest,
@@ -133,6 +169,13 @@ def update_work_level_route(
 
 
 @router.put("/work-levels/{work_level_id}/status")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:work-level:update-status",
+    default_content="修改等级状态",
+)
 def update_work_level_status_route(
     work_level_id: int,
     payload: StatusUpdateRequest,
@@ -170,6 +213,13 @@ def list_work_directions_route(
 
 
 @router.post("/work-directions")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:work-direction:create",
+    default_content="新增方向",
+)
 def create_work_direction_route(
     payload: WorkDirectionCreateRequest,
     db: Session = Depends(db_dependency),
@@ -193,6 +243,13 @@ def create_work_direction_route(
 
 
 @router.put("/work-directions/{work_direction_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:work-direction:update",
+    default_content="修改方向",
+)
 def update_work_direction_route(
     work_direction_id: int,
     payload: WorkDirectionUpdateRequest,
@@ -216,6 +273,13 @@ def update_work_direction_route(
 
 
 @router.put("/work-directions/{work_direction_id}/status")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:work-direction:update-status",
+    default_content="修改方向状态",
+)
 def update_work_direction_status_route(
     work_direction_id: int,
     payload: StatusUpdateRequest,

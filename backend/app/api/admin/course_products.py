@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -97,6 +98,13 @@ def get_product_detail_route(
 
 
 @router.post("/course-products")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:course-product:create",
+    default_content="新增产品",
+)
 def create_product_route(
     payload: CourseProductCreateRequest,
     db: Session = Depends(db_dependency),
@@ -114,6 +122,13 @@ def create_product_route(
 
 
 @router.put("/course-products/{product_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:update",
+    default_content="修改产品",
+)
 def update_product_route(
     product_id: int,
     payload: CourseProductUpdateRequest,
@@ -128,6 +143,13 @@ def update_product_route(
 
 
 @router.put("/course-products/{product_id}/skus")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:update-skus",
+    default_content="修改产品SKU组合",
+)
 def replace_product_skus_route(
     product_id: int,
     payload: CourseProductSkuReplaceRequest,
@@ -142,6 +164,13 @@ def replace_product_skus_route(
 
 
 @router.post("/course-products/{product_id}/copy")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:course-product:copy",
+    default_content="复制产品",
+)
 def copy_product_route(
     product_id: int,
     db: Session = Depends(db_dependency),
@@ -165,6 +194,13 @@ def preview_product_delivery_route(
 
 
 @router.put("/course-products/{product_id}/on-shelf")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:on-shelf",
+    default_content="上架产品",
+)
 def on_shelf_product_route(
     product_id: int,
     db: Session = Depends(db_dependency),
@@ -178,6 +214,13 @@ def on_shelf_product_route(
 
 
 @router.put("/course-products/{product_id}/off-shelf")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:off-shelf",
+    default_content="下架产品",
+)
 def off_shelf_product_route(
     product_id: int,
     db: Session = Depends(db_dependency),

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Form, Input, InputNumber, Modal, message } from "antd";
 import Select from "@/components/Select";
 import {
+  createStudent,
   updateStudent,
   type StudentDetail,
   type StudentListItem,
@@ -10,7 +11,7 @@ import {
 } from "@/api/students";
 
 type StudentEditable = Partial<StudentDetail & StudentListItem> & {
-  id: number;
+  id?: number;
 };
 
 type StudentFormValues = StudentUpdatePayload;
@@ -33,12 +34,18 @@ const EMPLOYMENT_OPTIONS = [
   { label: "未在职", value: false },
 ];
 
+const REGION_OPTIONS = [
+  { label: "主城", value: "主城" },
+  { label: "区县", value: "区县" },
+  { label: "省外", value: "省外" },
+];
+
 function normalizePayload(values: StudentFormValues): StudentUpdatePayload {
   return {
     ...values,
     studentName: values.studentName.trim(),
     phone: values.phone.trim(),
-    idCardNo: values.idCardNo?.trim() || undefined,
+    idCardNo: values.idCardNo.trim().toUpperCase(),
     wechat: values.wechat?.trim() || undefined,
     educationLevel: values.educationLevel?.trim() || undefined,
     region: values.region?.trim() || undefined,
@@ -63,6 +70,7 @@ function StudentFormModal({
 }) {
   const [form] = Form.useForm<StudentFormValues>();
   const [saving, setSaving] = useState(false);
+  const isEdit = Boolean(student.id);
 
   useEffect(() => {
     form.setFieldsValue({
@@ -79,6 +87,7 @@ function StudentFormModal({
       companyPost: student.companyPost,
       contactAddress: student.contactAddress,
       studentStatus: student.studentStatus || "ACTIVE",
+      remark: student.remark,
     });
   }, [form, student]);
 
@@ -86,11 +95,12 @@ function StudentFormModal({
     const values = await form.validateFields();
     setSaving(true);
     try {
-      const saved = await updateStudent(student.id, normalizePayload(values));
-      message.success("学员信息已更新");
+      const payload = normalizePayload(values);
+      const saved = student.id ? await updateStudent(student.id, payload) : await createStudent(payload);
+      message.success(isEdit ? "学员信息已更新" : "学员已新增");
       onSaved(saved);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "学员信息更新失败");
+      message.error(error instanceof Error ? error.message : isEdit ? "学员信息更新失败" : "学员新增失败");
     } finally {
       setSaving(false);
     }
@@ -100,7 +110,7 @@ function StudentFormModal({
     <Modal
       open
       width={760}
-      title="编辑学员信息"
+      title={isEdit ? "编辑学员信息" : "新增学员"}
       okText="保存"
       cancelText="取消"
       confirmLoading={saving}
@@ -126,7 +136,14 @@ function StudentFormModal({
           >
             <Input placeholder="请输入联系电话" />
           </Form.Item>
-          <Form.Item label="身份证号" name="idCardNo" rules={[{ max: 32, message: "最多32个字符" }]}>
+          <Form.Item
+            label="身份证号"
+            name="idCardNo"
+            rules={[
+              { required: true, message: "请输入身份证号" },
+              { pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/, message: "请输入正确的身份证号" },
+            ]}
+          >
             <Input placeholder="请输入身份证号" />
           </Form.Item>
           <Form.Item label="微信号" name="wechat" rules={[{ max: 128, message: "最多128个字符" }]}>
@@ -144,8 +161,13 @@ function StudentFormModal({
           <Form.Item label="学历" name="educationLevel" rules={[{ max: 64, message: "最多64个字符" }]}>
             <Input placeholder="请输入学历" />
           </Form.Item>
-          <Form.Item label="所在地区" name="region" rules={[{ max: 255, message: "最多255个字符" }]}>
-            <Input placeholder="请输入所在地区" />
+          <Form.Item label="所在地区" name="region">
+            <Select
+              allowClear
+              options={REGION_OPTIONS}
+              placeholder="请选择所在地区"
+              searchMode="off"
+            />
           </Form.Item>
           <Form.Item label="是否在职" name="isEmployed">
             <Select
@@ -163,6 +185,14 @@ function StudentFormModal({
           </Form.Item>
           <Form.Item label="联系地址" name="contactAddress" rules={[{ max: 255, message: "最多255个字符" }]}>
             <Input placeholder="请输入联系地址" />
+          </Form.Item>
+          <Form.Item
+            className="md:col-span-2"
+            label="备注"
+            name="remark"
+            rules={[{ max: 1000, message: "最多1000个字符" }]}
+          >
+            <Input.TextArea rows={3} placeholder="请输入备注" />
           </Form.Item>
         </div>
       </Form>

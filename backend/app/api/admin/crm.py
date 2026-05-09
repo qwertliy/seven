@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -212,6 +213,7 @@ def list_c_leads_route(
 
 
 @router.post("/crm/c-leads")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-lead:create", default_content="新增C端线索")
 def create_c_lead_route(
     payload: CLeadCreateRequest,
     db: Session = Depends(db_dependency),
@@ -274,6 +276,7 @@ def get_c_lead_detail_route(
 
 
 @router.put("/crm/c-leads/{lead_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-lead:update", default_content="修改C端线索")
 def update_c_lead_route(
     lead_id: int,
     payload: CLeadUpdateRequest,
@@ -285,6 +288,7 @@ def update_c_lead_route(
 
 
 @router.put("/crm/c-leads/{lead_id}/reminder")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-lead:reminder", default_content="设置线索跟进提醒")
 def update_c_lead_reminder_route(
     lead_id: int,
     payload: CLeadReminderUpdateRequest,
@@ -296,6 +300,7 @@ def update_c_lead_reminder_route(
 
 
 @router.put("/crm/c-leads/{lead_id}/stage")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-lead:update", default_content="修改线索阶段")
 def update_c_lead_stage_route(
     lead_id: int,
     payload: CLeadStageUpdateRequest,
@@ -307,6 +312,7 @@ def update_c_lead_stage_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/assign")
+@audit_log(module="crm", module_name="CRM管理", operation_type="ASSIGN", action="crm:c-lead:assign", default_content="分配C端线索")
 def assign_c_lead_route(
     lead_id: int,
     payload: CLeadAssignRequest,
@@ -318,6 +324,7 @@ def assign_c_lead_route(
 
 
 @router.post("/crm/c-leads/batch-assign")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="批量分配C端线索")
 def batch_assign_c_leads_route(
     payload: CLeadBatchAssignRequest,
     db: Session = Depends(db_dependency),
@@ -328,6 +335,7 @@ def batch_assign_c_leads_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/claim")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CLAIM", action="crm:c-lead:claim", default_content="领取C端线索")
 def claim_c_lead_route(
     lead_id: int,
     db: Session = Depends(db_dependency),
@@ -338,6 +346,7 @@ def claim_c_lead_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/release")
+@audit_log(module="crm", module_name="CRM管理", operation_type="RELEASE", action="crm:c-lead:release", default_content="退回C端线索到公海")
 def release_c_lead_route(
     lead_id: int,
     payload: CLeadReleaseRequest,
@@ -349,6 +358,7 @@ def release_c_lead_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/follow-records")
+@audit_log(module="crm", module_name="CRM管理", operation_type="FOLLOW", action="crm:c-lead:follow", default_content="新增线索跟进记录")
 def create_c_lead_follow_record_route(
     lead_id: int,
     payload: FollowRecordCreateRequest,
@@ -376,6 +386,7 @@ def list_c_customers_route(
 
 
 @router.post("/crm/c-customers")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-customer:create", default_content="新增C端客户")
 def create_c_customer_route(
     payload: CCustomerCreateRequest,
     db: Session = Depends(db_dependency),
@@ -396,6 +407,7 @@ def get_c_customer_detail_route(
 
 
 @router.put("/crm/c-customers/{customer_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-customer:update", default_content="修改C端客户")
 def update_c_customer_route(
     customer_id: int,
     payload: CCustomerUpdateRequest,
@@ -407,6 +419,7 @@ def update_c_customer_route(
 
 
 @router.post("/crm/c-customers/{customer_id}/follow-records")
+@audit_log(module="crm", module_name="CRM管理", operation_type="FOLLOW", action="crm:c-customer:follow", default_content="新增客户跟进记录")
 def create_c_customer_follow_record_route(
     customer_id: int,
     payload: FollowRecordCreateRequest,
@@ -472,6 +485,7 @@ def list_c_follow_reminders_route(
 
 
 @router.post("/crm/c-deals/confirm")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:create", default_content="确认C端成交", is_sensitive=True)
 def confirm_c_deal_route(
     payload: CConfirmDealRequest,
     db: Session = Depends(db_dependency),

@@ -136,6 +136,7 @@ function StudentListPage() {
   const [stats, setStats] = useState<StudentListStats>(defaultStats);
   const [selectedStudent, setSelectedStudent] = useState<StudentListItem | null>(null);
   const [editingStudent, setEditingStudent] = useState<StudentListItem | null>(null);
+  const [creatingStudent, setCreatingStudent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -335,7 +336,7 @@ function StudentListPage() {
               <Button icon={<DownloadOutlined />}>导出</Button>
             </PermissionControl>
             <PermissionControl permission="education:student:create">
-              <Button type="primary" icon={<PlusOutlined />}>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreatingStudent(true)}>
                 新增学员
               </Button>
             </PermissionControl>
@@ -485,12 +486,24 @@ function StudentListPage() {
                       age: saved.age,
                       wechat: saved.wechat,
                       studentStatus: saved.studentStatus,
+                      remark: saved.remark,
                       updatedAt: saved.updatedAt,
                     }
                   : item,
               ),
             );
             loadStudents(page, pageSize);
+          }}
+        />
+      ) : null}
+
+      {creatingStudent ? (
+        <StudentFormModal
+          student={{}}
+          onClose={() => setCreatingStudent(false)}
+          onSaved={() => {
+            setCreatingStudent(false);
+            loadStudents(1, pageSize);
           }}
         />
       ) : null}

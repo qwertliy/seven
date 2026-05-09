@@ -15,7 +15,7 @@ export type StudentListItem = {
   studentNo: string;
   studentName: string;
   phone: string;
-  idCardNo?: string;
+  idCardNo: string;
   gender: string;
   age?: number;
   wechat?: string;
@@ -43,6 +43,7 @@ export type StudentListItem = {
   latestPaidAmount: number;
   firstEnrolledAt?: string;
   lastEnrolledAt?: string;
+  remark?: string;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -131,7 +132,7 @@ export type StudentQuery = {
 export type StudentUpdatePayload = {
   studentName: string;
   phone: string;
-  idCardNo?: string;
+  idCardNo: string;
   gender: string;
   age?: number;
   wechat?: string;
@@ -156,6 +157,14 @@ export async function fetchStudents(params: StudentQuery) {
 export async function fetchStudentDetail(id: number) {
   const response = await apiClient.get<ApiResponse<StudentDetail>>(
     `/api/admin/students/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createStudent(payload: StudentUpdatePayload) {
+  const response = await apiClient.post<ApiResponse<StudentDetail>>(
+    "/api/admin/students",
+    payload,
   );
   return response.data.data;
 }

@@ -1,10 +1,10 @@
 from pydantic import BaseModel, Field
 
 
-class StudentUpdateRequest(BaseModel):
+class StudentSaveRequest(BaseModel):
     student_name: str = Field(alias="studentName", min_length=1, max_length=64)
     phone: str = Field(min_length=1, max_length=32)
-    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    id_card_no: str = Field(alias="idCardNo", min_length=1, max_length=32)
     gender: str = Field(default="UNKNOWN", max_length=16)
     age: int | None = Field(default=None, ge=0, le=120)
     wechat: str | None = Field(default=None, max_length=128)
@@ -16,3 +16,7 @@ class StudentUpdateRequest(BaseModel):
     contact_address: str | None = Field(default=None, alias="contactAddress", max_length=255)
     student_status: str = Field(alias="studentStatus", max_length=32)
     remark: str | None = None
+
+
+class StudentUpdateRequest(StudentSaveRequest):
+    pass

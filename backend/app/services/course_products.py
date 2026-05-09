@@ -5,6 +5,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.schemas.product import (
@@ -20,6 +21,15 @@ PRODUCT_TYPES = {"STANDARD_CLASS", "SINGLE_SERVICE", "ENTERPRISE_CLASS", "BUNDLE
 SALES_CHANNELS = {"TO_C", "TO_B", "P_ENTERPRISE"}
 PRODUCT_STATUSES = {"DRAFT", "ON_SHELF", "OFF_SHELF"}
 SKU_ITEM_TYPES = {"STANDARD", "GIFT"}
+PRODUCT_TYPE_LABELS = {
+    "STANDARD_CLASS": "标准班",
+    "SINGLE_SERVICE": "单项服务",
+    "ENTERPRISE_CLASS": "企业班",
+    "BUNDLE": "套餐",
+}
+SALES_CHANNEL_LABELS = {"TO_C": "C端", "TO_B": "B端", "P_ENTERPRISE": "企业端"}
+PRODUCT_STATUS_LABELS = {"DRAFT": "草稿", "ON_SHELF": "已上架", "OFF_SHELF": "已下架"}
+SKU_ITEM_TYPE_LABELS = {"STANDARD": "标准项", "GIFT": "赠送项"}
 
 
 def validate_product_payload(payload: CourseProductCreateRequest | CourseProductUpdateRequest) -> None:
@@ -36,6 +46,89 @@ def validate_product_payload(payload: CourseProductCreateRequest | CourseProduct
         raise AppError("COURSE-PRODUCT-PRICE-002", "划线价不能小于销售价", 400)
     if payload.sale_scope is not None and len(payload.sale_scope) == 0:
         raise AppError("COURSE-PRODUCT-SALE-SCOPE-001", "至少选择一个可售范围", 400)
+
+
+def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
+    """Convert one audit value into readable text."""
+    if value is None or value == "":
+        return "空"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    text = str(value)
+    return labels.get(text, text) if labels else text
+
+
+def _product_snapshot(item: CourseProduct) -> dict[str, object | None]:
+    """Return auditable product fields."""
+    return {
+        "product_code": item.product_code,
+        "product_name": item.product_name,
+        "certificate_id": item.certificate_id,
+        "product_type": item.product_type,
+        "class_tag": item.class_tag,
+        "sales_channel": item.sales_channel,
+        "sale_price": str(item.sale_price) if item.sale_price is not None else None,
+        "original_price": str(item.original_price) if item.original_price is not None else None,
+        "is_agreement_price": item.is_agreement_price,
+        "validity_type": item.validity_type,
+        "validity_days": item.validity_days,
+        "sale_scope": item.sale_scope or [],
+        "delivery_summary": item.delivery_summary,
+        "status": item.status,
+        "owner_id": item.owner_id,
+        "remark": item.remark,
+    }
+
+
+def _product_change_diff(before: dict[str, object | None], after: dict[str, object | None]) -> list[dict[str, str]]:
+    """Build changed product fields for operation audit."""
+    field_labels: list[tuple[str, str, dict[str, str] | None]] = [
+        ("product_code", "产品编码", None),
+        ("product_name", "产品名称", None),
+        ("certificate_id", "主证书", None),
+        ("product_type", "产品类型", PRODUCT_TYPE_LABELS),
+        ("class_tag", "班型标签", None),
+        ("sales_channel", "销售渠道", SALES_CHANNEL_LABELS),
+        ("sale_price", "销售价", None),
+        ("original_price", "划线价", None),
+        ("is_agreement_price", "是否协议价", None),
+        ("validity_type", "有效期类型", None),
+        ("validity_days", "有效期天数", None),
+        ("sale_scope", "可售范围", None),
+        ("delivery_summary", "交付说明", None),
+        ("status", "状态", PRODUCT_STATUS_LABELS),
+        ("owner_id", "负责人", None),
+        ("remark", "备注", None),
+    ]
+    changes: list[dict[str, str]] = []
+    for field_name, label, labels in field_labels:
+        old_value = before.get(field_name)
+        new_value = after.get(field_name)
+        if old_value != new_value:
+            changes.append(
+                {
+                    "field": field_name,
+                    "fieldName": label,
+                    "oldValue": _display_value(old_value, labels),
+                    "newValue": _display_value(new_value, labels),
+                }
+            )
+    return changes
+
+
+def _product_sku_summary(sku_items: list[ProductSkuItemRequest]) -> str:
+    """Return a compact SKU summary for audit content."""
+    if not sku_items:
+        return "无SKU组合"
+    return "、".join(f"SKU#{item.sku_id}" for item in sku_items)
+
+
+def _audit_product(item: CourseProduct, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
+    """Set operation audit for one product record."""
+    set_audit_target("education_course_product", item.id, item.product_name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
 
 
 def ensure_certificate_exists(db: Session, certificate_id: int) -> Certificate:
@@ -307,6 +400,11 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     db.add(item)
     db.flush()
     _replace_product_skus(db, item.id, item.certificate_id, payload.sku_items, operator_id)
+    _audit_product(
+        item,
+        f"新增产品【{item.product_name}】并配置SKU组合【{_product_sku_summary(payload.sku_items)}】",
+        _product_change_diff({}, _product_snapshot(item)),
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -317,6 +415,7 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     validate_product_payload(payload)
     ensure_certificate_exists(db, payload.certificate_id)
     item = get_product_or_404(db, product_id)
+    before = _product_snapshot(item)
     _ensure_product_code_unique(db, payload.product_code, current_id=product_id)
     if item.certificate_id != payload.certificate_id:
         db.query(CourseProductSku).filter(CourseProductSku.product_id == item.id).delete(synchronize_session=False)
@@ -337,6 +436,13 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.owner_id = payload.owner_id
     item.updated_by = operator_id
     item.remark = normalize_text(payload.remark)
+    changes = _product_change_diff(before, _product_snapshot(item))
+    _audit_product(
+        item,
+        f"修改产品【{item.product_name}】"
+        + ("；".join([f"{change['fieldName']}由【{change['oldValue']}】改为【{change['newValue']}】" for change in changes]) if changes else "，未变更字段"),
+        changes,
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -350,9 +456,37 @@ def replace_product_skus(
 ) -> CourseProduct:
     """Replace a product SKU combination after validating certificate scope."""
     item = get_product_or_404(db, product_id)
+    before_summary = _product_sku_summary(
+        [
+            ProductSkuItemRequest(
+                sku_id=row.sku_id,
+                sort=row.sort,
+                quantity=row.quantity,
+                limit_count=row.limit_count,
+                sku_item_type=row.sku_item_type,
+                rule_override=row.rule_override,
+                display_name=row.display_name,
+                display_description=row.display_description,
+                is_required=row.is_required,
+            )
+            for row in db.query(CourseProductSku).filter(CourseProductSku.product_id == product_id).all()
+        ]
+    )
     _replace_product_skus(db, item.id, item.certificate_id, payload.sku_items, operator_id)
     item.updated_by = operator_id
     db.add(item)
+    _audit_product(
+        item,
+        f"修改产品【{item.product_name}】SKU组合，由【{before_summary}】调整为【{_product_sku_summary(payload.sku_items)}】",
+        [
+            {
+                "field": "sku_items",
+                "fieldName": "SKU组合",
+                "oldValue": before_summary,
+                "newValue": _product_sku_summary(payload.sku_items),
+            }
+        ],
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -409,6 +543,11 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
             )
         )
     db.commit()
+    _audit_product(
+        copied,
+        f"复制产品【{source.product_name}】为【{copied.product_name}】",
+        _product_change_diff({}, _product_snapshot(copied)),
+    )
     db.refresh(copied)
     return copied
 
@@ -420,9 +559,22 @@ def update_product_status(db: Session, product_id: int, status: str, operator_id
     item = get_product_or_404(db, product_id)
     if status == "ON_SHELF":
         validate_on_shelf(db, item)
+    before_status = item.status
     item.status = status
     item.updated_by = operator_id
     db.add(item)
+    _audit_product(
+        item,
+        f"将产品【{item.product_name}】状态由【{_display_value(before_status, PRODUCT_STATUS_LABELS)}】改为【{_display_value(status, PRODUCT_STATUS_LABELS)}】",
+        [
+            {
+                "field": "status",
+                "fieldName": "状态",
+                "oldValue": _display_value(before_status, PRODUCT_STATUS_LABELS),
+                "newValue": _display_value(status, PRODUCT_STATUS_LABELS),
+            }
+        ],
+    )
     db.commit()
     db.refresh(item)
     return item

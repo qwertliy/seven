@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from html.parser import HTMLParser
 import hashlib
 import json
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
 from app.models.business import (
     CContract,
@@ -84,6 +86,15 @@ SEX_LABELS = {
     "MALE": "男",
     "FEMALE": "女",
 }
+
+
+def _audit_target(target_type: str, target_id: int | str, target_name: str | None, content: str, diff_data=None) -> None:
+    """Set operation audit target and content for C-end CRM actions."""
+    set_audit_target(target_type, target_id, target_name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
+
 
 DEFAULT_C_CONTRACT_TEMPLATE = """甲方（学员）：{{customerName}}
 联系电话：{{phone}}
@@ -738,6 +749,7 @@ def _get_or_create_rule(db: Session) -> CrmLeadRule:
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"新增线索【{item.lead_name}】")
     return item
 
 
@@ -1207,6 +1219,13 @@ def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, curren
         created_by=item.created_by,
     )
     data = payload.model_dump(by_alias=False)
+    before = {
+        "leadName": item.lead_name,
+        "phone": item.phone,
+        "ownerId": item.owner_id,
+        "stage": item.stage,
+        "followStatus": item.follow_status,
+    }
     owner_id, _ = _resolve_lead_owner_for_payload(db, current_user, data.get("owner_id"))
     certificate_name = _resolve_certificate_name(db, data.get("certificate_id")) if data.get("certificate_id") else data.get("profession")
     for field in [
@@ -1243,6 +1262,22 @@ def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, curren
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target(
+        "crm_c_lead",
+        item.id,
+        item.lead_name,
+        f"修改线索【{item.lead_name}】：联系电话、归属销售、阶段、跟进状态",
+        {
+            "before": before,
+            "after": {
+                "leadName": item.lead_name,
+                "phone": item.phone,
+                "ownerId": item.owner_id,
+                "stage": item.stage,
+                "followStatus": item.follow_status,
+            },
+        },
+    )
     return item
 
 
@@ -1262,6 +1297,7 @@ def update_lead_reminder(db: Session, lead_id: int, payload: CLeadReminderUpdate
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"设置线索【{item.lead_name}】跟进提醒")
     return item
 
 
@@ -1282,6 +1318,7 @@ def update_lead_stage(db: Session, lead_id: int, payload: CLeadStageUpdateReques
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"修改线索【{item.lead_name}】阶段为【{payload.stage}】")
     return item
 
 
@@ -1361,6 +1398,8 @@ def assign_c_lead(db: Session, lead_id: int, payload: CLeadAssignRequest, curren
     db.add(item)
     db.commit()
     db.refresh(item)
+    owner_name = _get_user_profile_map(db, {payload.owner_id}).get(payload.owner_id, {}).get("name") or str(payload.owner_id)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"将线索【{item.lead_name}】分配给【{owner_name}】")
     return item
 
 
@@ -1393,6 +1432,14 @@ def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_
         db.add(item)
         assigned_count += 1
     db.commit()
+    owner_name = _get_user_profile_map(db, {payload.owner_id}).get(payload.owner_id, {}).get("name") or str(payload.owner_id)
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in unique_ids[:20]),
+        f"批量线索{assigned_count}条",
+        f"批量分配线索 {assigned_count} 条给【{owner_name}】",
+        {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count},
+    )
     return {"assignedCount": assigned_count}
 
 
@@ -1414,6 +1461,7 @@ def claim_c_lead(db: Session, lead_id: int, current_user: UnifiedUser) -> Lead:
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"从公海领取线索【{item.lead_name}】")
     return item
 
 
@@ -1441,6 +1489,7 @@ def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, curr
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"将线索【{item.lead_name}】退回公海")
     return item
 
 
@@ -1520,6 +1569,7 @@ def create_lead_follow_record(
     db.add(lead)
     db.commit()
     db.refresh(record)
+    _audit_target("crm_c_lead", lead.id, lead.lead_name, f"为线索【{lead.lead_name}】添加跟进记录")
     return record
 
 
@@ -1593,6 +1643,7 @@ def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target("crm_c_customer", item.id, item.customer_name, f"新增客户【{item.customer_name}】")
     return item
 
 
@@ -1616,6 +1667,12 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
         if exists:
             raise AppError("CRM-C-CUSTOMER-CONFLICT-001", "手机号已存在客户", 409)
     data = payload.model_dump(by_alias=False)
+    before = {
+        "customerName": item.customer_name,
+        "phone": item.phone,
+        "ownerId": item.owner_id,
+        "status": item.status,
+    }
     owner_id = _resolve_customer_owner_for_payload(db, current_user, data.get("owner_id"))
     for field in [
         "customer_name",
@@ -1640,6 +1697,21 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target(
+        "crm_c_customer",
+        item.id,
+        item.customer_name,
+        f"修改客户【{item.customer_name}】：客户姓名、联系电话、归属销售、状态",
+        {
+            "before": before,
+            "after": {
+                "customerName": item.customer_name,
+                "phone": item.phone,
+                "ownerId": item.owner_id,
+                "status": item.status,
+            },
+        },
+    )
     return item
 
 
@@ -1700,6 +1772,7 @@ def create_customer_follow_record(
     db.add(customer)
     db.commit()
     db.refresh(record)
+    _audit_target("crm_c_customer", customer.id, customer.customer_name, f"为客户【{customer.customer_name}】添加跟进记录")
     return record
 
 
@@ -3185,6 +3258,14 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.commit()
     db.refresh(order)
     db.refresh(contract)
+    source_name = lead.lead_name if lead else customer.customer_name
+    _audit_target(
+        "crm_c_deal",
+        order.id,
+        order.order_no,
+        f"{'线索' if lead else '客户'}【{source_name}】确认成交，生成订单【{order.order_no}】",
+        {"orderNo": order.order_no, "contractNo": contract.contract_no, "amount": str(order.amount)},
+    )
     return {
         "order": serialize_c_order(order, contract, current_user.real_name),
         "contract": serialize_c_contract(contract, order, customer, current_user.real_name),

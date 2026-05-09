@@ -12,6 +12,7 @@ from app.api.routes_auth import router as auth_router
 from app.api.routes_public import router as public_router
 from app.core.config import get_settings
 from app.core.exceptions import AppError
+from app.core.operation_audit import OperationAuditMiddleware
 from app.core.request_context import set_request_id
 from app.core.response import error_payload, success_response
 from app.db.base import Base
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(OperationAuditMiddleware)
 
     @app.middleware("http")
     async def attach_request_id(request: Request, call_next):

@@ -1,19 +1,30 @@
-from datetime import datetime
+from datetime import UTC, datetime
+import re
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, Student
 from app.models.certificate import Certificate
-from app.schemas.students import StudentUpdateRequest
+from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
 
 STUDENT_SCOPE_MODULE = "education:student:menu"
 STUDENT_STATUSES = {"ACTIVE", "PENDING", "COMPLETED", "REFUNDED"}
 GENDERS = {"MALE", "FEMALE", "UNKNOWN"}
+STUDENT_STATUS_LABELS = {
+    "ACTIVE": "在学",
+    "PENDING": "待入学",
+    "COMPLETED": "已结业",
+    "REFUNDED": "已退费",
+}
+GENDER_LABELS = {"MALE": "男", "FEMALE": "女", "UNKNOWN": "未知"}
+STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
+ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 
 
 def _money(value: object | None) -> float:
@@ -42,6 +53,118 @@ def _normalize_phone(value: str) -> str:
     """Normalize phone for uniqueness checks."""
     digits = "".join(ch for ch in value if ch.isdigit())
     return digits or value.strip()
+
+
+def _today_compact() -> str:
+    """Return current date as yyyymmdd for student numbers."""
+    return datetime.now(UTC).strftime("%Y%m%d")
+
+
+def _generate_student_no(db: Session) -> str:
+    """Generate one readable student number."""
+    prefix = f"STU{_today_compact()}"
+    count = db.query(Student.id).filter(Student.student_no.like(f"{prefix}%")).count()
+    return f"{prefix}{count + 1:04d}"
+
+
+def _validate_student_payload(db: Session, payload: StudentSaveRequest, student_id: int | None = None) -> str:
+    """Validate common student save fields and return normalized phone."""
+    if payload.student_status not in STUDENT_STATUSES:
+        raise AppError("STUDENT-STATUS-INVALID", "学员状态不正确", 400)
+    if payload.gender not in GENDERS:
+        raise AppError("STUDENT-GENDER-INVALID", "性别不正确", 400)
+    if payload.region and payload.region not in STUDENT_REGION_OPTIONS:
+        raise AppError("STUDENT-REGION-INVALID", "所在地区不正确", 400)
+    id_card_no = payload.id_card_no.strip().upper()
+    if not re.fullmatch(ID_CARD_PATTERN, id_card_no):
+        raise AppError("STUDENT-ID-CARD-INVALID", "请输入正确的身份证号", 400)
+    normalized_phone = _normalize_phone(payload.phone)
+    duplicated_query = db.query(Student.id).filter(Student.phone == normalized_phone, Student.is_deleted.is_(False))
+    if student_id is not None:
+        duplicated_query = duplicated_query.filter(Student.id != student_id)
+    if duplicated_query.first() is not None:
+        raise AppError("STUDENT-PHONE-DUPLICATED", "手机号已被其他学员使用", 400)
+    return normalized_phone
+
+
+def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
+    """Convert one audit value into readable Chinese text."""
+    if value is None or value == "":
+        return "空"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    text = str(value)
+    return labels.get(text, text) if labels else text
+
+
+def _student_change_diff(before: dict[str, object | None], after: dict[str, object | None]) -> list[dict[str, str]]:
+    """Build changed student fields for operation audit."""
+    field_labels: list[tuple[str, str, dict[str, str] | None]] = [
+        ("student_name", "姓名", None),
+        ("phone", "手机号", None),
+        ("id_card_no", "身份证号", None),
+        ("gender", "性别", GENDER_LABELS),
+        ("age", "年龄", None),
+        ("wechat", "微信", None),
+        ("education_level", "学历", None),
+        ("region", "地区", None),
+        ("is_employed", "是否在职", None),
+        ("company_name", "公司名称", None),
+        ("company_post", "岗位", None),
+        ("contact_address", "联系地址", None),
+        ("student_status", "学员状态", STUDENT_STATUS_LABELS),
+        ("remark", "备注", None),
+    ]
+    changes: list[dict[str, str]] = []
+    for field_name, label, labels in field_labels:
+        old_value = before.get(field_name)
+        new_value = after.get(field_name)
+        if old_value != new_value:
+            changes.append(
+                {
+                    "field": field_name,
+                    "fieldName": label,
+                    "oldValue": _display_value(old_value, labels),
+                    "newValue": _display_value(new_value, labels),
+                }
+            )
+    return changes
+
+
+def _student_snapshot(item: Student) -> dict[str, object | None]:
+    """Return auditable student fields."""
+    return {
+        "student_name": item.student_name,
+        "phone": item.phone,
+        "id_card_no": item.id_card_no,
+        "gender": item.gender,
+        "age": item.age,
+        "wechat": item.wechat,
+        "education_level": item.education_level,
+        "region": item.region,
+        "is_employed": item.is_employed,
+        "company_name": item.company_name,
+        "company_post": item.company_post,
+        "contact_address": item.contact_address,
+        "student_status": item.student_status,
+        "remark": item.remark,
+    }
+
+
+def _audit_student_update(item: Student, changes: list[dict[str, str]]) -> None:
+    """Set student update audit content and diff."""
+    set_audit_target("education_student", item.id, item.student_name)
+    if changes:
+        summary = "、".join(
+            f"{change['fieldName']}由【{change['oldValue']}】改为【{change['newValue']}】"
+            for change in changes[:6]
+        )
+        suffix = f"等{len(changes)}项" if len(changes) > 6 else ""
+        set_audit_content(f"修改学员【{item.student_name}】{summary}{suffix}")
+        set_audit_diff(changes)
+    else:
+        set_audit_content(f"编辑学员【{item.student_name}】，未变更字段")
+        set_audit_diff([])
 
 
 def _apply_student_scope(query, visible_user_ids: set[int] | None):
@@ -201,6 +324,7 @@ def serialize_student_detail(
         "recruiterName": recruiter_name,
         "sourceType": item.source_type,
         "sourceDetail": item.source_detail,
+        "remark": item.remark,
         "latestOrderId": latest_order.id if latest_order else None,
         "latestProductName": latest_order.product_name if latest_order else None,
         "firstEnrolledAt": _serialize_timestamp(item.first_enrolled_at),
@@ -247,6 +371,7 @@ def serialize_student_list_item(
         "ownerName": owner_name,
         "sourceOwnerId": item.source_owner_id,
         "sourceOwnerName": source_owner_name,
+        "remark": item.remark,
         "latestOrderId": latest_order.id if latest_order else None,
         "latestOrderNo": latest_order.order_no if latest_order else None,
         "latestProductId": latest_order.product_id if latest_order else None,
@@ -381,6 +506,45 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
     )
 
 
+def create_student(db: Session, current_user: UnifiedUser, payload: StudentSaveRequest) -> dict:
+    """Create one student master profile and return the detail payload."""
+    normalized_phone = _validate_student_payload(db, payload)
+    now = datetime.now(UTC)
+    item = Student(
+        student_no=_generate_student_no(db),
+        student_name=payload.student_name.strip(),
+        phone=normalized_phone,
+        id_card_no=payload.id_card_no.strip().upper(),
+        gender=payload.gender,
+        age=payload.age,
+        wechat=_normalize_text(payload.wechat),
+        education_level=_normalize_text(payload.education_level),
+        region=_normalize_text(payload.region),
+        is_employed=payload.is_employed,
+        company_name=_normalize_text(payload.company_name),
+        company_post=_normalize_text(payload.company_post),
+        contact_address=_normalize_text(payload.contact_address),
+        student_status=payload.student_status,
+        first_enrolled_at=now,
+        last_enrolled_at=now,
+        order_count=0,
+        owner_id=current_user.id,
+        source_owner_id=current_user.id,
+        recruiter_id=current_user.id,
+        source_type="MANUAL",
+        source_detail="手动新增",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    set_audit_target("education_student", None, item.student_name)
+    set_audit_content(f"新增学员：{item.student_name}")
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return get_student_detail(db, current_user, item.id)
+
+
 def update_student(db: Session, current_user: UnifiedUser, student_id: int, payload: StudentUpdateRequest) -> dict:
     """Update one student master profile and return the refreshed detail."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, STUDENT_SCOPE_MODULE)
@@ -389,22 +553,12 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
         raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
     if not _can_access_student(item, visible_user_ids):
         raise AppError("STUDENT-FORBIDDEN", "无权编辑该学员", 403)
-    if payload.student_status not in STUDENT_STATUSES:
-        raise AppError("STUDENT-STATUS-INVALID", "学员状态不正确", 400)
-    if payload.gender not in GENDERS:
-        raise AppError("STUDENT-GENDER-INVALID", "性别不正确", 400)
-    normalized_phone = _normalize_phone(payload.phone)
-    duplicated = (
-        db.query(Student.id)
-        .filter(Student.phone == normalized_phone, Student.id != student_id, Student.is_deleted.is_(False))
-        .first()
-    )
-    if duplicated is not None:
-        raise AppError("STUDENT-PHONE-DUPLICATED", "手机号已被其他学员使用", 400)
+    normalized_phone = _validate_student_payload(db, payload, student_id)
 
+    before = _student_snapshot(item)
     item.student_name = payload.student_name.strip()
     item.phone = normalized_phone
-    item.id_card_no = _normalize_text(payload.id_card_no)
+    item.id_card_no = payload.id_card_no.strip().upper()
     item.gender = payload.gender
     item.age = payload.age
     item.wechat = _normalize_text(payload.wechat)
@@ -417,6 +571,8 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
     item.student_status = payload.student_status
     item.remark = _normalize_text(payload.remark)
     item.updated_by = current_user.id
+    changes = _student_change_diff(before, _student_snapshot(item))
+    _audit_student_update(item, changes)
     db.add(item)
     db.commit()
     return get_student_detail(db, current_user, student_id)

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -74,6 +75,13 @@ def get_certificate_detail_route(
 
 
 @router.post("/certificates")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:certificate:create",
+    default_content="新增证书",
+)
 def create_certificate_route(
     payload: CertificateCreateRequest,
     db: Session = Depends(db_dependency),
@@ -96,6 +104,13 @@ def create_certificate_route(
 
 
 @router.put("/certificates/{certificate_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:certificate:update",
+    default_content="修改证书",
+)
 def update_certificate_route(
     certificate_id: int,
     payload: CertificateUpdateRequest,
@@ -118,6 +133,13 @@ def update_certificate_route(
 
 
 @router.put("/certificates/{certificate_id}/status")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:certificate:update-status",
+    default_content="修改证书状态",
+)
 def update_certificate_status_route(
     certificate_id: int,
     payload: StatusUpdateRequest,
