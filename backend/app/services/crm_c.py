@@ -32,6 +32,7 @@ from app.models.business import (
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
+from app.services.course_products import product_sku_map, serialize_product
 from app.schemas.crm import (
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
@@ -942,6 +943,7 @@ def serialize_c_order(
     item: COrder,
     contract: CContract | None = None,
     owner_name: str | None = None,
+    product_detail: dict | None = None,
 ) -> dict:
     """Serialize one C-end deal order."""
     return {
@@ -958,6 +960,9 @@ def serialize_c_order(
         "productName": item.product_name,
         "courseName": item.course_name,
         "certificateType": item.certificate_type,
+        "certificateId": item.certificate_id,
+        "certificateName": item.certificate_name,
+        "productDetail": product_detail,
         "amount": _money(item.amount),
         "paidAmount": _money(item.paid_amount),
         "paymentStatus": item.payment_status,
@@ -2232,7 +2237,29 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
         for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name")) for row in rows]
+    product_map = _c_order_product_detail_map(db, rows)
+    return [
+        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        for row in rows
+    ]
+
+
+def _c_order_product_detail_map(db: Session, rows: list[COrder]) -> dict[int, dict]:
+    """Return product details with SKU items keyed by product id for C-end orders."""
+    product_ids = [row.product_id for row in rows if row.product_id]
+    if not product_ids:
+        return {}
+    products = db.query(CourseProduct).filter(CourseProduct.id.in_(product_ids)).all()
+    sku_map = product_sku_map(db, [item.id for item in products])
+    certificate_names = _certificate_map(db, {item.certificate_id for item in products})
+    return {
+        item.id: serialize_product(
+            item,
+            certificate_names.get(item.certificate_id).certificate_name if certificate_names.get(item.certificate_id) else None,
+            sku_map.get(item.id, []),
+        )
+        for item in products
+    }
 
 
 def _visible_related_customer_for_lead(
@@ -2313,7 +2340,11 @@ def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> lis
         for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name")) for row in rows]
+    product_map = _c_order_product_detail_map(db, rows)
+    return [
+        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        for row in rows
+    ]
 
 
 def _lead_contracts(db: Session, lead: Lead, current_user: UnifiedUser) -> list[dict]:
@@ -3196,6 +3227,7 @@ def list_c_orders(
         for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    product_map = _c_order_product_detail_map(db, rows)
     stats = {
         "total": summary_query.count(),
         "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
@@ -3204,7 +3236,7 @@ def list_c_orders(
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
     }
     return [
-        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"))
+        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
         for row in rows
     ], total, stats
 

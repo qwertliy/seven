@@ -249,7 +249,6 @@ export function LeadFormModal({
       age: initialValues?.age,
       education: initialValues?.education,
       wechat: initialValues?.wechat,
-      customerType: initialValues?.customerType,
       city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
       sourceCode: initialValues?.sourceCode,

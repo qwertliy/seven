@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, Drawer, Empty, Form, Input, Modal, Space, message } from "antd";
+import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
 import { Link, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
@@ -15,7 +15,6 @@ import {
   fetchCFieldOptions,
   releaseCLead,
   updateCLead,
-  type CContractItem,
   type COrderItem,
   type CLeadFormPayload,
   type CLeadDetailResponse,
@@ -25,7 +24,7 @@ import {
   type FollowRecordItem,
   type OptionItem,
 } from "@/api/crm";
-import { formatCurrency } from "@/components/crm/crmShared";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import "@/styles/common.css";
 import "../detail.css";
 import {
@@ -38,6 +37,7 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
+import { formatCurrency } from "@/components/crm/crmShared";
 
 type InfoItem = {
   label: string;
@@ -263,105 +263,6 @@ function DealOrderList({
   );
 }
 
-function ContractList({
-  contracts,
-  onOpen,
-}: {
-  contracts: CContractItem[];
-  onOpen: (contract: CContractItem) => void;
-}) {
-  if (!contracts.length) {
-    return <Empty description="暂无合同" />;
-  }
-  return (
-    <div className="space-y-3">
-      {contracts.map((contract) => (
-        <LinkCard
-          key={contract.id}
-          onClick={() => onOpen(contract)}
-          title={contract.contractName}
-          extra={
-            <StatusTag
-              variant={contract.status === "APPROVED" || contract.status === "ACTIVE" ? "success" : "warning"}
-              label={enumLabel({}, "C_CONTRACT_STATUS", contract.status)}
-            />
-          }
-          meta={
-            <>
-              <span>合同：{contract.contractNo}</span>
-              <span>订单：{contract.orderNo || "-"}</span>
-              <span>金额：{formatCurrency(contract.amount)}</span>
-              <span>签署：{enumLabel({}, "C_SIGN_STATUS", contract.signStatus)}</span>
-            </>
-          }
-        />
-      ))}
-    </div>
-  );
-}
-
-function OrderDetailDrawer({
-  order,
-  onClose,
-}: {
-  order: COrderItem | null;
-  onClose: () => void;
-}) {
-  return (
-    <Drawer open={Boolean(order)} title="成交订单详情" width={560} onClose={onClose}>
-      <InfoGrid
-        columns="two"
-        items={[
-          { label: "订单编号", value: order?.orderNo },
-          { label: "客户姓名", value: order?.customerName },
-          { label: "手机号", value: order?.phone },
-          { label: "报名产品", value: order?.productName },
-          { label: "课程/证书", value: order?.courseName || order?.certificateType },
-          { label: "订单金额", value: formatCurrency(order?.amount) },
-          { label: "已付金额", value: formatCurrency(order?.paidAmount) },
-          { label: "支付状态", value: enumLabel({}, "C_PAYMENT_STATUS", order?.paymentStatus) },
-          { label: "订单状态", value: enumLabel({}, "C_ORDER_STATUS", order?.status) },
-          { label: "合同编号", value: order?.contractNo },
-          { label: "签署状态", value: enumLabel({}, "C_SIGN_STATUS", order?.signStatus) },
-          { label: "创建时间", value: dateTimeOrDash(order?.createdAt) },
-        ]}
-      />
-      <div className="mt-4 rounded-[8px] bg-slate-50 p-3 text-sm leading-7 text-slate-600">
-        {textOrDash(order?.remark)}
-      </div>
-    </Drawer>
-  );
-}
-
-function ContractDetailDrawer({
-  contract,
-  onClose,
-}: {
-  contract: CContractItem | null;
-  onClose: () => void;
-}) {
-  return (
-    <Drawer open={Boolean(contract)} title="电子合同详情" width={980} onClose={onClose}>
-      <InfoGrid
-        items={[
-          { label: "合同编号", value: contract?.contractNo },
-          { label: "合同名称", value: contract?.contractName },
-          { label: "订单编号", value: contract?.orderNo },
-          { label: "客户姓名", value: contract?.customerName },
-          { label: "合同金额", value: formatCurrency(contract?.amount) },
-          { label: "合同状态", value: enumLabel({}, "C_CONTRACT_STATUS", contract?.status) },
-          { label: "签署状态", value: enumLabel({}, "C_SIGN_STATUS", contract?.signStatus) },
-          { label: "签署时间", value: dateTimeOrDash(contract?.signedAt) },
-        ]}
-      />
-      <div
-        className="mx-auto mt-5 min-h-[1123px] w-full max-w-[794px] rounded-[4px] border border-slate-200 bg-white px-[40px] py-[48px] text-[16px] leading-8 text-slate-900 shadow-sm md:px-[72px] md:py-[74px]"
-        dangerouslySetInnerHTML={{ __html: contract?.content || "" }}
-      />
-    </Drawer>
-  );
-}
-
 function LeadDetailPage() {
   const { id } = useParams();
   const [messageApi, contextHolder] = message.useMessage();
@@ -378,7 +279,6 @@ function LeadDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
-  const [contractDetail, setContractDetail] = useState<CContractItem | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
   const stageMeta = optionMeta(fieldOptions, "CLUE_STAGE", lead?.stage);
@@ -591,14 +491,6 @@ function LeadDetailPage() {
                     />
                   ),
                 },
-                {
-                  label: "客户类型",
-                  value: enumLabel(
-                    fieldOptions,
-                    "CLIENT_TYPE",
-                    lead?.customerType
-                  ),
-                },
                 { label: "预算范围", value: "-" },
                 { label: "决策因素", value: "-" },
                 {
@@ -704,10 +596,6 @@ function LeadDetailPage() {
             <DealOrderList orders={detail?.dealOrders ?? []} onOpen={setOrderDetail} />
           </DetailSection>
 
-          <DetailSection title="合同" icon="bi bi-file-earmark-text">
-            <ContractList contracts={detail?.contracts ?? []} onOpen={setContractDetail} />
-          </DetailSection>
-
           <DetailSection title="关联客户" icon="bi bi-person-check">
             <RelatedCustomerSection detail={detail} />
           </DetailSection>
@@ -745,8 +633,12 @@ function LeadDetailPage() {
           await loadData();
         }}
       />
-      <OrderDetailDrawer order={orderDetail} onClose={() => setOrderDetail(null)} />
-      <ContractDetailDrawer contract={contractDetail} onClose={() => setContractDetail(null)} />
+      <COrderDetailDrawer
+        open={Boolean(orderDetail)}
+        order={orderDetail}
+        onClose={() => setOrderDetail(null)}
+        onPaid={loadData}
+      />
 
       <ReminderModal
         open={reminderOpen}

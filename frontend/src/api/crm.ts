@@ -167,6 +167,9 @@ export type COrderItem = {
   productName: string;
   courseName?: string;
   certificateType?: string;
+  certificateId?: number;
+  certificateName?: string;
+  productDetail?: CDealProductDetail;
   amount: number;
   paidAmount: number;
   paymentStatus: string;
@@ -181,6 +184,42 @@ export type COrderItem = {
   createdAt?: string;
   updatedAt?: string;
   studentId?: number;
+};
+
+export type CDealProductSkuItem = {
+  id: number;
+  skuId: number;
+  skuCode?: string;
+  skuName?: string;
+  category?: string;
+  deliveryTemplate?: string;
+  sort?: number;
+  quantity?: number;
+  limitCount?: number;
+  skuItemType?: string;
+  displayName?: string;
+  displayDescription?: string;
+  isRequired?: boolean;
+  status?: string;
+};
+
+export type CDealProductDetail = {
+  id: number;
+  productCode: string;
+  productName: string;
+  certificateId?: number;
+  certificateName?: string;
+  productType?: string;
+  classTag?: string;
+  salesChannel?: string;
+  salePrice?: string;
+  originalPrice?: string;
+  isAgreementPrice?: boolean;
+  validityType?: string;
+  validityDays?: number;
+  deliverySummary?: string;
+  status?: string;
+  skuItems: CDealProductSkuItem[];
 };
 
 export type CContractItem = {

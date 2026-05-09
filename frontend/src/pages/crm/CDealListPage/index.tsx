@@ -8,6 +8,7 @@ import {
   type COrderItem,
   type OptionItem,
 } from "@/api/crm";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -49,6 +50,7 @@ function CDealListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
+  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
 
   const loadMeta = async () => {
     try {
@@ -191,10 +193,18 @@ function CDealListPage() {
       {
         title: "操作",
         key: "actions",
-        width: 120,
+        width: 190,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => setDetailOrder(record)}
+            >
+              查看
+            </Button>
             <PermissionControl permission="crm:c-deal:pay">
               <Button
                 size="small"
@@ -333,6 +343,15 @@ function CDealListPage() {
           }}
         />
       </div>
+      <COrderDetailDrawer
+        open={Boolean(detailOrder)}
+        order={detailOrder}
+        onClose={() => setDetailOrder(null)}
+        onPaid={async () => {
+          await loadData();
+          setDetailOrder(null);
+        }}
+      />
     </div>
   );
 }
