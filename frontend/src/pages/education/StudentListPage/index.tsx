@@ -20,6 +20,7 @@ import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
   type ProductCascadeValue,
 } from "@/components/ProductCascadeSelector";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
@@ -277,8 +278,13 @@ function StudentListPage() {
     {
       title: "负责人",
       dataIndex: "sourceOwnerName",
-      width: 110,
-      render: (value, record) => value || record.ownerName || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover
+          userId={record.sourceOwnerId || record.ownerId}
+          name={record.sourceOwnerName || record.ownerName}
+        />
+      ),
     },
     {
       title: "注册时间",

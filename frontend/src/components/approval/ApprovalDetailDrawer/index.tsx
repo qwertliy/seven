@@ -13,6 +13,7 @@ import {
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 
 type ApprovalDetailDrawerProps = {
@@ -153,8 +154,11 @@ function ApprovalDetailDrawer({
               <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 text-sm md:grid-cols-2">
                 <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
                   <span className="text-slate-400">发起人</span>
-                  <span className="text-right text-slate-700">
-                    {instance.applicantName || "-"}
+                  <span className="flex justify-end text-right text-slate-700">
+                    <UserProfilePopover
+                      userId={instance.applicantId}
+                      name={instance.applicantName}
+                    />
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
@@ -228,7 +232,12 @@ function ApprovalDetailDrawer({
                           {task.nodeName}
                         </div>
                         <div className="mt-1 text-slate-500">
-                          审批人：{task.assigneeName || "-"}
+                          <span className="mr-1">审批人：</span>
+                          <UserProfilePopover
+                            userId={task.assigneeId}
+                            name={task.assigneeName}
+                            compact
+                          />
                         </div>
                       </div>
                       <ApprovalStatusTag status={task.status} />
@@ -254,7 +263,11 @@ function ApprovalDetailDrawer({
                       className="flex items-center justify-between gap-4 border-b border-slate-100 py-3 text-sm"
                     >
                       <div className="text-slate-700">
-                        {record.userName || "-"}
+                        <UserProfilePopover
+                          userId={record.userId}
+                          name={record.userName}
+                          compact
+                        />
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="text-slate-500">

@@ -31,6 +31,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 import {
@@ -274,8 +275,10 @@ function FollowReminderPage() {
       {
         title: "归属销售",
         dataIndex: "ownerName",
-        width: 120,
-        render: textOrDash,
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+        ),
       },
       {
         title: "状态",

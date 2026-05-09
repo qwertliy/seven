@@ -38,6 +38,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
 import { formatRegion, type RegionCodePath } from "@/utils/region";
@@ -304,8 +305,10 @@ function LeadListPage() {
       {
         title: "负责人",
         dataIndex: "ownerName",
-        width: 120,
-        render: textOrDash,
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+        ),
       },
       {
         title: "创建时间",

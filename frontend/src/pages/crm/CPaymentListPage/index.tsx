@@ -23,6 +23,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 import {
@@ -137,8 +138,10 @@ function CPaymentListPage() {
       {
         title: "负责人",
         dataIndex: "ownerName",
-        width: 120,
-        render: textOrDash,
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+        ),
       },
       {
         title: "创建时间",

@@ -11,6 +11,7 @@ import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 
 /**
@@ -78,8 +79,13 @@ function ApprovalInstanceListPage() {
     {
       title: "发起人",
       dataIndex: "applicantName",
-      width: 120,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover
+          userId={record.applicantId}
+          name={record.applicantName}
+        />
+      ),
     },
     {
       title: "当前节点",

@@ -25,6 +25,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import { submitOnEnter } from "@/utils/form";
 import BiddingFormModal from "../OpportunityDetailPage/BiddingFormModal";
@@ -176,8 +177,10 @@ function BiddingListPage() {
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 110,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "操作",

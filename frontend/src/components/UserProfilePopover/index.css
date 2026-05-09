@@ -1,0 +1,129 @@
+.user-profile-trigger {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #1f2937;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.user-profile-trigger:hover .user-profile-name {
+  color: var(--primary-color);
+}
+
+.user-profile-trigger.is-compact {
+  gap: 6px;
+}
+
+.user-profile-avatar {
+  flex: 0 0 auto;
+  background: #eef2ff;
+  color: #3157b8;
+  font-weight: 600;
+}
+
+.user-profile-name {
+  display: block;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.user-profile-subtitle {
+  display: block;
+  max-width: 128px;
+  overflow: hidden;
+  color: #94a3b8;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-profile-card {
+  width: 300px;
+}
+
+.user-profile-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.user-profile-card-name {
+  color: #111827;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.user-profile-card-meta {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.user-profile-feishu-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  padding: 3px 8px;
+  color: #047857;
+  font-size: 12px;
+}
+
+.user-profile-feishu-badge.is-unbound {
+  background: #f8fafc;
+  color: #94a3b8;
+}
+
+.user-profile-detail-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  border-top: 1px solid #eef2f7;
+  padding-top: 12px;
+}
+
+.user-profile-detail-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12px;
+}
+
+.user-profile-detail-label {
+  color: #94a3b8;
+}
+
+.user-profile-detail-value {
+  overflow: hidden;
+  color: #334155;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-profile-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.user-profile-popover .ant-popover-inner {
+  border-radius: 8px;
+  box-shadow:
+    0 14px 36px rgba(15, 23, 42, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.user-profile-popover .ant-popover-inner-content {
+  padding: 14px;
+}

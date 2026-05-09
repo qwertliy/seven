@@ -20,6 +20,7 @@ import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import { type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
@@ -138,8 +139,10 @@ function CustomerListPage() {
       {
         title: "负责人",
         dataIndex: "ownerName",
-        width: 120,
-        render: textOrDash,
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+        ),
       },
       {
         title: "最近跟进",

@@ -32,6 +32,7 @@ import {
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import "./index.css";
 import Select from "@/components/Select";
@@ -468,8 +469,10 @@ function DepartmentPage() {
     {
       title: "负责人",
       dataIndex: "leader",
-      width: 140,
-      render: (value?: string) => value ?? "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.leaderId} name={record.leader} />
+      ),
     },
     {
       title: "联系电话",

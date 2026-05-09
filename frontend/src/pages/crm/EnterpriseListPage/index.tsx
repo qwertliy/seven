@@ -16,6 +16,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import { submitOnEnter } from "@/utils/form";
 import { formatRegion, type RegionCodePath } from "@/utils/region";
@@ -135,8 +136,10 @@ function EnterpriseListPage() {
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 120,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "操作",

@@ -22,6 +22,7 @@ import {
   getOpportunityStageTone,
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import { submitOnEnter } from "@/utils/form";
 import OpportunityFormModal from "./OpportunityFormModal";
@@ -210,8 +211,10 @@ function OpportunityListPage() {
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 120,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "最近跟进",

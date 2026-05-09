@@ -30,6 +30,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency, formatDateTime } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import { submitOnEnter } from "@/utils/form";
 import ContractFormModal from "./ContractFormModal";
@@ -263,8 +264,10 @@ function ContractListPage() {
     {
       title: "销售人员",
       dataIndex: "ownerName",
-      width: 110,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "签署时间",

@@ -23,6 +23,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 import {
@@ -225,8 +226,14 @@ function FollowRecordListPage() {
       {
         title: "跟进人",
         dataIndex: "creatorName",
-        width: 120,
-        render: textOrDash,
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover
+            userId={record.createdBy}
+            name={record.creatorName}
+            avatar={record.creatorAvatar}
+          />
+        ),
       },
       {
         title: "跟进时间",

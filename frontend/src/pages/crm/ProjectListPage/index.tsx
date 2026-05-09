@@ -32,6 +32,7 @@ import {
   getProjectStageTone,
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import { submitOnEnter } from "@/utils/form";
 import ProjectFormModal from "./ProjectFormModal";
@@ -289,8 +290,10 @@ function ProjectListPage() {
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 100,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "创建时间",
