@@ -45,3 +45,20 @@ def test_build_ai_user_payload_extracts_required_fields() -> None:
     assert payload["position"] == "主管、supervisor"
     assert payload["department"] == "销售部"
     assert payload["statusText"] == "正常"
+
+
+def test_extract_list_items_accepts_empty_list() -> None:
+    """Verify an empty AI phone employee page is treated as a valid list response."""
+    response = {
+        "err": None,
+        "data": {
+            "list": [],
+            "pagination": {
+                "pageNo": 1,
+                "pageSize": 20,
+                "total": 0,
+            },
+        },
+    }
+
+    assert ai_phone._extract_list_items(response) == []

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
-from app.models.auth import UnifiedUser
+from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser
 
 SCRM_PREFIX = "/api-scrm/scrm"
 LOGIN_PATH = "/enterprise/adminUnifiedLogin"
@@ -68,6 +68,43 @@ def get_bound_user_detail(db: Session, user_id: int) -> dict[str, Any]:
     }
 
 
+def list_enterprise_users(page: int, page_size: int, keyword: str | None = None) -> dict[str, Any]:
+    """Return AI phone enterprise employees from the Gankao SCRM employee list."""
+    normalized_page = max(1, page)
+    normalized_page_size = min(max(1, page_size), 100)
+    search_keyword = (keyword or "").strip()
+    client = AiPhoneClient()
+    result = client.list_users(
+        page=normalized_page,
+        page_size=normalized_page_size,
+        keyword=search_keyword,
+    )
+    items = [_build_ai_user_payload(item) for item in result["items"]]
+    _audit_ai_phone_employee_list(normalized_page, normalized_page_size, search_keyword, result["total"])
+    return {
+        "items": items,
+        "page": normalized_page,
+        "pageSize": normalized_page_size,
+        "total": result["total"],
+    }
+
+
+def list_bound_enterprise_users(
+    db: Session,
+    page: int,
+    page_size: int,
+    keyword: str | None = None,
+) -> dict[str, Any]:
+    """Return AI phone employees with matched local users by mobile."""
+    result = list_enterprise_users(page=page, page_size=page_size, keyword=keyword)
+    mobiles = [_normalize_mobile(item.get("mobile")) for item in result["items"]]
+    mobile_user_map = _local_user_map_by_mobile(db, mobiles)
+    for item in result["items"]:
+        local_user = mobile_user_map.get(_normalize_mobile(item.get("mobile")))
+        item["localUser"] = _build_local_user_payload(local_user) if local_user else None
+    return result
+
+
 class AiPhoneClient:
     """Client for the Gankao AI phone SCRM admin API."""
 
@@ -77,23 +114,9 @@ class AiPhoneClient:
 
     def find_user_by_mobile(self, mobile: str) -> dict[str, Any] | None:
         """Fetch AI phone employees and return the one matching the given mobile."""
-        auth = self._get_auth()
         payload = {"pageNo": 1, "pageSize": 100, "searchKeyword": mobile}
-        response = self._post(USER_LIST_PATH, payload, auth=auth)
-        if _is_auth_error(response):
-            self._clear_cached_auth()
-            auth = self._login()
-            response = self._post(USER_LIST_PATH, payload, auth=auth)
-
+        response = self._post_user_list(payload)
         items = _extract_list_items(response)
-        if items is None:
-            try:
-                legacy_response = self._post(LEGACY_USER_LIST_PATH, payload, auth=auth)
-            except AppError as exc:
-                if exc.code != "AI-PHONE-HTTP-001":
-                    raise
-            else:
-                items = _extract_list_items(legacy_response)
 
         if not isinstance(items, list):
             return None
@@ -102,6 +125,42 @@ class AiPhoneClient:
             if _extract_mobile(item) == mobile:
                 return item
         return None
+
+    def list_users(self, page: int, page_size: int, keyword: str | None = None) -> dict[str, Any]:
+        """Fetch one page of AI phone enterprise employees."""
+        payload = {
+            "pageNo": page,
+            "pageSize": page_size,
+            "searchKeyword": (keyword or "").strip(),
+        }
+        response = self._post_user_list(payload)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-LIST-001", "AI 手机员工列表返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def _post_user_list(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Request the AI phone employee list with token refresh and legacy path fallback."""
+        auth = self._get_auth()
+        response = self._post(USER_LIST_PATH, payload, auth=auth)
+        if _is_auth_error(response):
+            self._clear_cached_auth()
+            auth = self._login()
+            response = self._post(USER_LIST_PATH, payload, auth=auth)
+
+        if _extract_list_items(response) is not None:
+            return response
+
+        try:
+            legacy_response = self._post(LEGACY_USER_LIST_PATH, payload, auth=auth)
+        except AppError as exc:
+            if exc.code != "AI-PHONE-HTTP-001":
+                raise
+            return response
+        return legacy_response
 
     def _get_auth(self) -> AiPhoneAuth:
         cached = self._read_cached_auth()
@@ -315,6 +374,100 @@ def _audit_ai_phone_access(
     )
 
 
+def _audit_ai_phone_employee_list(page: int, page_size: int, keyword: str, total: int) -> None:
+    set_audit_target("ai_phone_employee", None, "AI手机员工")
+    set_audit_content("查看AI手机员工列表")
+    set_audit_diff(
+        {
+            "page": page,
+            "pageSize": page_size,
+            "keyword": keyword or None,
+            "total": total,
+        }
+    )
+
+
+def _local_user_map_by_mobile(db: Session, mobiles: list[str]) -> dict[str, UnifiedUser]:
+    normalized_mobiles = sorted({mobile for mobile in mobiles if mobile})
+    if not normalized_mobiles:
+        return {}
+
+    users = (
+        db.query(UnifiedUser)
+        .filter(
+            UnifiedUser.phone.in_(normalized_mobiles),
+            UnifiedUser.is_deleted.is_(False),
+        )
+        .all()
+    )
+    department_ids = sorted({user.department_id for user in users if user.department_id})
+    post_ids = sorted({user.post_id for user in users if user.post_id})
+    departments = (
+        db.query(UnifiedDepartment)
+        .filter(
+            UnifiedDepartment.id.in_(department_ids),
+            UnifiedDepartment.is_deleted.is_(False),
+        )
+        .all()
+        if department_ids
+        else []
+    )
+    posts = (
+        db.query(UnifiedPost)
+        .filter(UnifiedPost.id.in_(post_ids), UnifiedPost.is_deleted.is_(False))
+        .all()
+        if post_ids
+        else []
+    )
+    company_ids = sorted({department.company_id for department in departments})
+    companies = (
+        db.query(UnifiedCompany)
+        .filter(
+            UnifiedCompany.id.in_(company_ids),
+            UnifiedCompany.is_deleted.is_(False),
+        )
+        .all()
+        if company_ids
+        else []
+    )
+    department_map = {department.id: department for department in departments}
+    post_map = {post.id: post for post in posts}
+    company_map = {company.id: company for company in companies}
+    for user in users:
+        department = department_map.get(user.department_id)
+        setattr(user, "_ai_phone_department", department)
+        setattr(user, "_ai_phone_post", post_map.get(user.post_id))
+        setattr(
+            user,
+            "_ai_phone_company",
+            company_map.get(department.company_id) if department else None,
+        )
+    return {_normalize_mobile(user.phone): user for user in users if _normalize_mobile(user.phone)}
+
+
+def _build_local_user_payload(user: UnifiedUser) -> dict[str, Any]:
+    department = getattr(user, "_ai_phone_department", None)
+    company = getattr(user, "_ai_phone_company", None)
+    post = getattr(user, "_ai_phone_post", None)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "realName": user.real_name,
+        "avatar": user.avatar,
+        "phone": user.phone,
+        "email": user.email,
+        "companyId": company.id if company else None,
+        "companyName": company.name if company else None,
+        "departmentId": user.department_id,
+        "departmentName": department.name if department else None,
+        "postId": user.post_id,
+        "postName": post.name if post else None,
+        "status": user.status,
+        "tokenVersion": user.token_version,
+        "lastLoginAt": user.last_login_at,
+    }
+
+
 def _normalize_mobile(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())
 
@@ -333,9 +486,35 @@ def _extract_mobile(item: dict[str, Any]) -> str:
 def _extract_list_items(response: dict[str, Any]) -> list[Any] | None:
     data = response.get("data")
     if isinstance(data, dict):
-        items = data.get("list") or data.get("items") or data.get("records")
-        return items if isinstance(items, list) else None
+        for key in ("list", "items", "records"):
+            if key in data:
+                items = data.get(key)
+                return items if isinstance(items, list) else None
+        return None
     return data if isinstance(data, list) else None
+
+
+def _extract_total(response: dict[str, Any], fallback: int) -> int:
+    data = response.get("data")
+    if not isinstance(data, dict):
+        return fallback
+
+    for key in ("total", "totalCount", "count"):
+        try:
+            if data.get(key) is not None:
+                return int(data[key])
+        except (TypeError, ValueError):
+            continue
+
+    pagination = data.get("pagination") or data.get("page")
+    if isinstance(pagination, dict):
+        for key in ("total", "totalCount", "count"):
+            try:
+                if pagination.get(key) is not None:
+                    return int(pagination[key])
+            except (TypeError, ValueError):
+                continue
+    return fallback
 
 
 def _extract_position_names(item: dict[str, Any]) -> list[str]:

@@ -1,4 +1,5 @@
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -38,6 +39,8 @@ def align_postgres_sequences(db: Session) -> None:
     if dialect_name != "postgresql":
         return
 
+    db.execute(text("SET LOCAL statement_timeout = '3000ms'"))
+    db.execute(text("SET LOCAL lock_timeout = '1000ms'"))
     for table in Base.metadata.sorted_tables:
         id_column = table.columns.get("id")
         if id_column is None:
@@ -61,7 +64,10 @@ def align_postgres_sequences(db: Session) -> None:
 
 def seed_initial_data(db: Session) -> None:
     """Seed system bootstrap data using the connected database as the source of truth."""
-    align_postgres_sequences(db)
+    try:
+        align_postgres_sequences(db)
+    except SQLAlchemyError:
+        db.rollback()
     settings = get_settings()
 
     company = db.query(UnifiedCompany).filter(UnifiedCompany.code == "COMPANY_1").first()
@@ -324,6 +330,16 @@ def seed_initial_data(db: Session) -> None:
             "SystemDictionary",
             "settings:crm-lead-rule",
             53,
+        ),
+        ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
+        (
+            "ai-phone:employee:list",
+            "AI手机员工",
+            "MENU",
+            "/ai-phone/employees",
+            "AiPhoneEmployees",
+            "ai-phone:menu",
+            1,
         ),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (

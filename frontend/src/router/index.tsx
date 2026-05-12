@@ -5,6 +5,9 @@ import RouteGuard from "@/components/auth/RouteGuard";
 import AdminLayout from "@/layouts/AdminLayout";
 
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
+const AiPhoneEmployeePage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneEmployeePage")
+);
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
@@ -226,6 +229,10 @@ function AppRouter() {
             {
               path: "auth/permissions",
               element: renderPage(<PermissionPage />),
+            },
+            {
+              path: "ai-phone/employees",
+              element: renderPage(<AiPhoneEmployeePage />),
             },
             {
               path: "settings",
