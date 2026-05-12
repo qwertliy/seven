@@ -28,6 +28,7 @@ import {
   getProjectStageTone,
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import { formatRegion } from "@/utils/region";
 import "@/styles/common.css";
 import EnterpriseFormModal from "../EnterpriseListPage/EnterpriseFormModal";
 import ContactFormModal from "./ContactFormModal";
@@ -50,7 +51,7 @@ const projectFlow = [
 
 function buildFlowStepState(
   currentCode: string,
-  steps: Array<{ code: string; label: string }>,
+  steps: Array<{ code: string; label: string }>
 ) {
   const activeIndex = steps.findIndex((item) => item.code === currentCode);
   return steps.map((item, index) => ({
@@ -75,7 +76,7 @@ function getFollowRecordBizMeta(
   bizType: string,
   bizId: number,
   opportunityMap: Map<number, OpportunityItem>,
-  projectMap: Map<number, ProjectItem>,
+  projectMap: Map<number, ProjectItem>
 ) {
   if (bizType === "project") {
     const project = projectMap.get(bizId);
@@ -107,7 +108,8 @@ function EnterpriseDetailPage() {
   const [detail, setDetail] = useState<EnterpriseDetailResponse | null>(null);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [editingEnterprise, setEditingEnterprise] = useState(false);
-  const [editingContact, setEditingContact] = useState<EnterpriseContactItem | null>(null);
+  const [editingContact, setEditingContact] =
+    useState<EnterpriseContactItem | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
 
   const loadData = async () => {
@@ -123,7 +125,9 @@ function EnterpriseDetailPage() {
       setUsers(meta.users);
       setDetail(response);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载企业详情失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载企业详情失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -151,7 +155,9 @@ function EnterpriseDetailPage() {
   };
 
   const submitContact = async (
-    payload: EnterpriseContactFormPayload | Omit<EnterpriseContactFormPayload, "enterpriseId">,
+    payload:
+      | EnterpriseContactFormPayload
+      | Omit<EnterpriseContactFormPayload, "enterpriseId">
   ) => {
     setSavingContact(true);
     try {
@@ -166,28 +172,33 @@ function EnterpriseDetailPage() {
       setEditingContact(null);
       void loadData();
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "联系人保存失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "联系人保存失败"
+      );
     } finally {
       setSavingContact(false);
     }
   };
 
-  const sortedContacts = useMemo(() => detail?.contacts ?? [], [detail?.contacts]);
+  const sortedContacts = useMemo(
+    () => detail?.contacts ?? [],
+    [detail?.contacts]
+  );
   const primaryContacts = useMemo(
     () => sortedContacts.filter((item) => item.isPrimary),
-    [sortedContacts],
+    [sortedContacts]
   );
   const opportunityMap = useMemo(
     () => new Map((detail?.opportunities ?? []).map((item) => [item.id, item])),
-    [detail?.opportunities],
+    [detail?.opportunities]
   );
   const projectMap = useMemo(
     () => new Map((detail?.projects ?? []).map((item) => [item.id, item])),
-    [detail?.projects],
+    [detail?.projects]
   );
   const recentFollowItems = useMemo(
     () => (detail?.recentFollowRecords ?? []).slice(0, 8),
-    [detail?.recentFollowRecords],
+    [detail?.recentFollowRecords]
   );
 
   if (!detail) {
@@ -206,14 +217,19 @@ function EnterpriseDetailPage() {
       {contextHolder}
 
       <div className="mb-4">
-        <Link className="prototype-link inline-flex items-center gap-2" to="/crm/enterprises">
+        <Link
+          className="prototype-link inline-flex items-center gap-2"
+          to="/crm/enterprises"
+        >
           <i className="bi bi-arrow-left" />
           返回企业列表
         </Link>
       </div>
 
       <div className="mb-4 rounded-[8px] bg-[linear-gradient(135deg,#1e3a5f_0%,#2d5a87_100%)] p-6 text-white shadow-sm">
-        <div className="text-2xl font-semibold">{enterprise.enterpriseName}</div>
+        <div className="text-2xl font-semibold">
+          {enterprise.enterpriseName}
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <span className="inline-flex rounded-full bg-emerald-500/20 px-3 py-1 text-xs text-emerald-100">
             {getEnterpriseStatusLabel(enterprise.status)}
@@ -228,7 +244,7 @@ function EnterpriseDetailPage() {
         <div className="mt-4 flex flex-wrap gap-8 text-sm text-slate-100">
           <span>
             <i className="bi bi-geo-alt mr-1" />
-            {[enterprise.province, enterprise.city].filter(Boolean).join(" ") || "-"}
+            {formatRegion(enterprise.city)}
           </span>
           <span>
             <i className="bi bi-telephone mr-1" />
@@ -292,7 +308,10 @@ function EnterpriseDetailPage() {
             title="商机项目推进"
             extra={
               <div className="flex items-center gap-2">
-                <Link className="prototype-link text-sm" to="/crm/opportunities">
+                <Link
+                  className="prototype-link text-sm"
+                  to="/crm/opportunities"
+                >
                   商机列表
                 </Link>
                 <Link className="prototype-link text-sm" to="/crm/projects">
@@ -303,7 +322,10 @@ function EnterpriseDetailPage() {
           >
             <div className="space-y-3">
               {opportunities.length === 0 && projects.length === 0 ? (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机和项目推进记录" />
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无商机和项目推进记录"
+                />
               ) : null}
 
               {opportunities.map((item) => {
@@ -316,12 +338,16 @@ function EnterpriseDetailPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="text-[15px] font-semibold text-slate-900">
-                          <Link className="prototype-link" to={`/crm/opportunities/${item.id}`}>
+                          <Link
+                            className="prototype-link"
+                            to={`/crm/opportunities/${item.id}`}
+                          >
                             {item.opportunityName}
                           </Link>
                         </div>
                         <div className="mt-1 text-xs text-slate-500">
-                          负责人：{item.ownerName || "-"} · 预计成交：{item.expectedCloseDate || "-"}
+                          负责人：{item.ownerName || "-"} · 预计成交：
+                          {item.expectedCloseDate || "-"}
                         </div>
                       </div>
                       <div className="text-lg font-bold text-emerald-600">
@@ -337,7 +363,10 @@ function EnterpriseDetailPage() {
                     </div>
                     <div className="mt-4 flex items-start">
                       {steps.map((step, index) => (
-                        <div key={step.code} className="relative flex flex-1 flex-col items-center text-center">
+                        <div
+                          key={step.code}
+                          className="relative flex flex-1 flex-col items-center text-center"
+                        >
                           {index < steps.length - 1 ? (
                             <div
                               className={`absolute left-1/2 top-[10px] h-[2px] w-full ${
@@ -350,19 +379,23 @@ function EnterpriseDetailPage() {
                               step.current
                                 ? "bg-[#4A90E2] text-white"
                                 : step.done
-                                  ? "bg-emerald-500 text-white"
-                                  : "bg-slate-200 text-slate-500"
+                                ? "bg-emerald-500 text-white"
+                                : "bg-slate-200 text-slate-500"
                             }`}
                           >
-                            {step.done ? <i className="bi bi-check" /> : index + 1}
+                            {step.done ? (
+                              <i className="bi bi-check" />
+                            ) : (
+                              index + 1
+                            )}
                           </div>
                           <div
                             className={`mt-1 text-[11px] ${
                               step.current
                                 ? "font-medium text-[#4A90E2]"
                                 : step.done
-                                  ? "text-emerald-600"
-                                  : "text-slate-500"
+                                ? "text-emerald-600"
+                                : "text-slate-500"
                             }`}
                           >
                             {step.label}
@@ -382,7 +415,10 @@ function EnterpriseDetailPage() {
               })}
 
               {projects.map((item) => {
-                const steps = buildFlowStepState(item.projectStage, projectFlow);
+                const steps = buildFlowStepState(
+                  item.projectStage,
+                  projectFlow
+                );
                 return (
                   <div
                     key={`project-${item.id}`}
@@ -391,12 +427,16 @@ function EnterpriseDetailPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="text-[15px] font-semibold text-slate-900">
-                          <Link className="prototype-link" to={`/crm/projects/${item.id}`}>
+                          <Link
+                            className="prototype-link"
+                            to={`/crm/projects/${item.id}`}
+                          >
                             {item.projectName}
                           </Link>
                         </div>
                         <div className="mt-1 text-xs text-slate-500">
-                          负责人：{item.ownerName || "-"} · 项目类型：{item.projectType || "-"}
+                          负责人：{item.ownerName || "-"} · 项目类型：
+                          {item.projectType || "-"}
                         </div>
                       </div>
                       <div className="text-lg font-bold text-emerald-600">
@@ -412,7 +452,10 @@ function EnterpriseDetailPage() {
                     </div>
                     <div className="mt-4 flex items-start">
                       {steps.map((step, index) => (
-                        <div key={step.code} className="relative flex flex-1 flex-col items-center text-center">
+                        <div
+                          key={step.code}
+                          className="relative flex flex-1 flex-col items-center text-center"
+                        >
                           {index < steps.length - 1 ? (
                             <div
                               className={`absolute left-1/2 top-[10px] h-[2px] w-full ${
@@ -425,19 +468,23 @@ function EnterpriseDetailPage() {
                               step.current
                                 ? "bg-[#4A90E2] text-white"
                                 : step.done
-                                  ? "bg-emerald-500 text-white"
-                                  : "bg-slate-200 text-slate-500"
+                                ? "bg-emerald-500 text-white"
+                                : "bg-slate-200 text-slate-500"
                             }`}
                           >
-                            {step.done ? <i className="bi bi-check" /> : index + 1}
+                            {step.done ? (
+                              <i className="bi bi-check" />
+                            ) : (
+                              index + 1
+                            )}
                           </div>
                           <div
                             className={`mt-1 text-[11px] ${
                               step.current
                                 ? "font-medium text-[#4A90E2]"
                                 : step.done
-                                  ? "text-emerald-600"
-                                  : "text-slate-500"
+                                ? "text-emerald-600"
+                                : "text-slate-500"
                             }`}
                           >
                             {step.label}
@@ -461,17 +508,24 @@ function EnterpriseDetailPage() {
           <section className="rounded-[8px] bg-white px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-[18px] font-semibold text-slate-900">最近跟进</div>
+                <div className="text-[18px] font-semibold text-slate-900">
+                  最近跟进
+                </div>
                 <div className="mt-1 text-[12px] text-slate-400">
                   突出展示最近 8 条有效跟进内容
                 </div>
               </div>
-              <div className="text-[12px] text-slate-400">共展示 {recentFollowItems.length} 条</div>
+              <div className="text-[12px] text-slate-400">
+                共展示 {recentFollowItems.length} 条
+              </div>
             </div>
 
             {recentFollowItems.length === 0 ? (
               <div className="pt-4">
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无跟进记录" />
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无跟进记录"
+                />
               </div>
             ) : (
               <div className="mt-4 space-y-4">
@@ -480,7 +534,7 @@ function EnterpriseDetailPage() {
                     item.bizType,
                     item.bizId,
                     opportunityMap,
-                    projectMap,
+                    projectMap
                   );
                   const followSummary = item.nextAction
                     ? `${item.content} · 下一步：${item.nextAction}`
@@ -513,16 +567,22 @@ function EnterpriseDetailPage() {
                           </Avatar>
                           <span>{item.creatorName || "系统"}</span>
                         </div>
-                        <span className="shrink-0">{formatDateTime(item.createdAt)}</span>
+                        <span className="shrink-0">
+                          {formatDateTime(item.createdAt)}
+                        </span>
                         <span className="shrink-0">·</span>
-                        <span className="shrink-0">{getFollowRecordBizLabel(item.bizType)}</span>
+                        <span className="shrink-0">
+                          {getFollowRecordBizLabel(item.bizType)}
+                        </span>
                         {item.stageCode ? (
                           <>
                             <span className="shrink-0">·</span>
                             <span className="shrink-0">
                               {getCrmStageLabel(
                                 item.stageCode,
-                                item.bizType === "project" ? "project" : "opportunity",
+                                item.bizType === "project"
+                                  ? "project"
+                                  : "opportunity"
                               )}
                             </span>
                           </>
@@ -568,7 +628,10 @@ function EnterpriseDetailPage() {
             }
           >
             {contacts.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无联系人" />
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="暂无联系人"
+              />
             ) : (
               <div className="space-y-1.5">
                 {contacts.map((item) => (
@@ -663,9 +726,12 @@ function EnterpriseDetailPage() {
                       {item.name.slice(0, 1)}
                     </div>
                     <div className="flex-1">
-                      <div className="text-sm font-semibold text-slate-900">{item.name}</div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        {item.name}
+                      </div>
                       <div className="text-xs text-slate-500">
-                        {item.position || "-"} · {item.department || "-"} · {item.phone || "-"}
+                        {item.position || "-"} · {item.department || "-"} ·{" "}
+                        {item.phone || "-"}
                       </div>
                     </div>
                     <span className="rounded-[4px] bg-rose-50 px-2 py-0.5 text-[11px] text-rose-600">
@@ -681,23 +747,33 @@ function EnterpriseDetailPage() {
             <div className="space-y-3 text-sm">
               <div>
                 <div className="text-slate-400">统一社会信用代码</div>
-                <div className="mt-1 text-slate-800">{enterprise.unifiedSocialCreditCode || "-"}</div>
+                <div className="mt-1 text-slate-800">
+                  {enterprise.unifiedSocialCreditCode || "-"}
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">企业规模</div>
-                <div className="mt-1 text-slate-800">{enterprise.companySize || "-"}</div>
+                <div className="mt-1 text-slate-800">
+                  {enterprise.companySize || "-"}
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">客户等级</div>
-                <div className="mt-1 text-slate-800">{enterprise.customerLevel || "-"}</div>
+                <div className="mt-1 text-slate-800">
+                  {enterprise.customerLevel || "-"}
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">地址</div>
-                <div className="mt-1 text-slate-800">{enterprise.address || "-"}</div>
+                <div className="mt-1 text-slate-800">
+                  {enterprise.address || "-"}
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">备注</div>
-                <div className="mt-1 text-slate-800">{enterprise.remark || "-"}</div>
+                <div className="mt-1 text-slate-800">
+                  {enterprise.remark || "-"}
+                </div>
               </div>
             </div>
           </Card>
@@ -712,15 +788,21 @@ function EnterpriseDetailPage() {
               </div>
               <div>
                 <div className="text-slate-400">有效合同数</div>
-                <div className="mt-1 text-slate-800">{summary.activeContractCount}</div>
+                <div className="mt-1 text-slate-800">
+                  {summary.activeContractCount}
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">活跃项目</div>
-                <div className="mt-1 text-slate-800">{summary.activeProjectCount}</div>
+                <div className="mt-1 text-slate-800">
+                  {summary.activeProjectCount}
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">负责人</div>
-                <div className="mt-1 text-slate-800">{enterprise.ownerName || "-"}</div>
+                <div className="mt-1 text-slate-800">
+                  {enterprise.ownerName || "-"}
+                </div>
               </div>
             </div>
           </Card>

@@ -82,6 +82,7 @@ export type UserListItem = {
   companyId?: number;
   companyName?: string;
   departmentId?: number;
+  departmentName?: string;
   postId?: number;
   postName?: string;
   status: string;

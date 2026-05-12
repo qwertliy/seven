@@ -1,0 +1,96 @@
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency, require_permission
+from app.core.operation_audit import audit_log
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.auth import UnifiedUser
+from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
+from app.services.students import create_student, get_student_detail, list_students, update_student
+
+
+router = APIRouter()
+
+
+@router.get("/students")
+def list_students_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    student_status: str | None = Query(default=None, alias="studentStatus", max_length=32),
+    product_id: int | None = Query(default=None, alias="productId"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
+    enrolled_start: str | None = Query(default=None, alias="enrolledStart", max_length=64),
+    enrolled_end: str | None = Query(default=None, alias="enrolledEnd", max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:menu")),
+):
+    """List student master records with server-side filters and pagination."""
+    items, total, stats = list_students(
+        db,
+        current_user,
+        keyword=keyword,
+        student_status=student_status,
+        product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        enrolled_start=enrolled_start,
+        enrolled_end=enrolled_end,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response(
+        {"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats},
+        get_request_id(),
+    )
+
+
+@router.get("/students/{student_id}")
+def get_student_detail_route(
+    student_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:detail")),
+):
+    """Fetch one student detail page payload."""
+    return success_response(get_student_detail(db, current_user, student_id), get_request_id())
+
+
+@router.post("/students")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:student:create",
+    default_content="新增学员",
+)
+def create_student_route(
+    payload: StudentSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:create")),
+):
+    """Create one student master profile."""
+    return success_response(create_student(db, current_user, payload), get_request_id(), status_code=201)
+
+
+@router.put("/students/{student_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:student:update",
+    default_content="修改学员",
+)
+def update_student_route(
+    student_id: int,
+    payload: StudentUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:update")),
+):
+    """Update one student master profile."""
+    return success_response(update_student(db, current_user, student_id, payload), get_request_id())

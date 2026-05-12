@@ -1,0 +1,362 @@
+import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
+import { Button, Input, Tooltip, message, type TableColumnsType } from "antd";
+import {
+  fetchCCrmMetaOptions,
+  fetchCDeals,
+  simulateCDealPayment,
+  type COrderItem,
+  type OptionItem,
+} from "@/api/crm";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import PermissionControl from "@/components/auth/PermissionControl";
+import MetricCard from "@/components/crm/MetricCard";
+import { formatCurrency } from "@/components/crm/crmShared";
+import PageHeader from "@/components/PageHeader";
+import Select from "@/components/Select";
+import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
+import { submitOnEnter } from "@/utils/form";
+import "@/styles/common.css";
+import {
+  cOrderStatusOptions,
+  cPaymentStatusOptions,
+  dateTimeOrDash,
+  enumLabel,
+  textOrDash,
+  userOptions,
+} from "../cCrmShared";
+
+/**
+ * Render C-end deal order list. The list is the source of the deal module.
+ */
+function CDealListPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [items, setItems] = useState<COrderItem[]>([]);
+  const [users, setUsers] = useState<OptionItem[]>([]);
+  const [ownerScopeType, setOwnerScopeType] = useState("SELF");
+  const [stats, setStats] = useState({
+    total: 0,
+    paidCount: 0,
+    unpaidCount: 0,
+    totalAmount: 0,
+    paidAmount: 0,
+  });
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState<string>();
+  const [paymentStatus, setPaymentStatus] = useState<string>();
+  const [ownerId, setOwnerId] = useState<number>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [queryKey, setQueryKey] = useState(0);
+  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
+
+  const loadMeta = async () => {
+    try {
+      const meta = await fetchCCrmMetaOptions();
+      setUsers(meta.customerUsers);
+      setOwnerScopeType(meta.customerOwnerScopeType);
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "加载基础选项失败",
+      );
+    }
+  };
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const response = await fetchCDeals({
+        keyword: keyword || undefined,
+        status,
+        paymentStatus,
+        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setStats(response.stats);
+      setTotal(response.total);
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "加载成交列表失败",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadMeta();
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [page, pageSize, queryKey, ownerScopeType]);
+
+  const columns: TableColumnsType<COrderItem> = useMemo(
+    () => [
+      { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 240 },
+      {
+        title: "客户姓名",
+        dataIndex: "customerName",
+        width: 130,
+        ellipsis: { showTitle: false },
+        render: (value?: string) => (
+          <Tooltip placement="topLeft" title={value || "-"}>
+            <span>{value || "-"}</span>
+          </Tooltip>
+        ),
+      },
+      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
+      {
+        title: "报名项目",
+        dataIndex: "productName",
+        width: 240,
+        ellipsis: { showTitle: false },
+        render: (value?: string) => (
+          <Tooltip placement="topLeft" title={value || "-"}>
+            <span>{value || "-"}</span>
+          </Tooltip>
+        ),
+      },
+      {
+        title: "成交金额",
+        dataIndex: "amount",
+        width: 130,
+        render: (value?: number) => (
+          <span className="font-semibold text-emerald-600">
+            {formatCurrency(value)}
+          </span>
+        ),
+      },
+      {
+        title: "已收金额",
+        dataIndex: "paidAmount",
+        width: 130,
+        render: formatCurrency,
+      },
+      {
+        title: "支付状态",
+        dataIndex: "paymentStatus",
+        width: 120,
+        render: (value?: string) => (
+          <StatusTag
+            variant={
+              value === "PAID"
+                ? "success"
+                : value === "PARTIAL"
+                  ? "warning"
+                  : "info"
+            }
+            label={enumLabel({}, "C_PAYMENT_STATUS", value)}
+          />
+        ),
+      },
+      {
+        title: "订单状态",
+        dataIndex: "status",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "C_ORDER_STATUS", value),
+      },
+      {
+        title: "合同编号",
+        dataIndex: "contractNo",
+        width: 260,
+        render: textOrDash,
+      },
+      {
+        title: "合同状态",
+        dataIndex: "contractStatus",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "C_CONTRACT_STATUS", value),
+      },
+      {
+        title: "签署状态",
+        dataIndex: "signStatus",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "C_SIGN_STATUS", value),
+      },
+      {
+        title: "负责人",
+        dataIndex: "ownerName",
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+        ),
+      },
+      {
+        title: "创建时间",
+        dataIndex: "createdAt",
+        width: 180,
+        render: dateTimeOrDash,
+      },
+      {
+        title: "操作",
+        key: "actions",
+        width: 190,
+        fixed: "right",
+        render: (_, record) => (
+          <div className="prototype-table-actions">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => setDetailOrder(record)}
+            >
+              查看
+            </Button>
+            <PermissionControl permission="crm:c-deal:pay">
+              <Button
+                size="small"
+                type="primary"
+                disabled={record.paymentStatus === "PAID"}
+                onClick={async () => {
+                  try {
+                    await simulateCDealPayment(record.id);
+                    messageApi.success("模拟支付成功，已创建学员");
+                    void loadData();
+                  } catch (error) {
+                    messageApi.error(
+                      error instanceof Error ? error.message : "支付失败",
+                    );
+                  }
+                }}
+              >
+                去支付
+              </Button>
+            </PermissionControl>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const search = () => {
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  const resetSearch = () => {
+    setKeyword("");
+    setStatus(undefined);
+    setPaymentStatus(undefined);
+    setOwnerId(undefined);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader
+        title="成交列表"
+        actions={
+          <PermissionControl permission="crm:c-deal:export">
+            <Button icon={<i className="bi bi-download" />}>导出</Button>
+          </PermissionControl>
+        }
+      />
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <MetricCard value={`${stats.total}`} label="成交订单" />
+        <MetricCard
+          value={formatCurrency(stats.totalAmount)}
+          label="成交金额"
+          accent="text-emerald-600"
+        />
+        <MetricCard
+          value={formatCurrency(stats.paidAmount)}
+          label="已收金额"
+          accent="text-blue-600"
+        />
+        <MetricCard
+          value={`${stats.unpaidCount}`}
+          label="待支付"
+          accent="text-amber-600"
+        />
+      </div>
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div>
+            <label className="prototype-filter-label">关键词</label>
+            <Input
+              allowClear
+              placeholder="订单号 / 姓名 / 手机号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">订单状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部状态"
+              value={status}
+              onChange={setStatus}
+              options={cOrderStatusOptions()}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">支付状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部支付状态"
+              value={paymentStatus}
+              onChange={setPaymentStatus}
+              options={cPaymentStatusOptions()}
+            />
+          </div>
+          {ownerScopeType !== "SELF" ? (
+            <div>
+              <label className="prototype-filter-label">负责人</label>
+              <Select
+                allowClear
+                placeholder="全部负责人"
+                value={ownerId}
+                onChange={setOwnerId}
+                options={userOptions(users)}
+              />
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-4 flex gap-3">
+          <Button type="primary" onClick={search}>
+            查询
+          </Button>
+          <Button onClick={resetSearch}>重置</Button>
+        </div>
+      </div>
+      <div className="prototype-table-card">
+        <DataTable<COrderItem>
+          rowKey="id"
+          className="prototype-ant-table crm-table-spacious-pagination"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          scroll={{ x: 2020 }}
+          onChange={(pagination) => {
+            setPage(pagination.current || 1);
+            setPageSize(pagination.pageSize || 10);
+          }}
+        />
+      </div>
+      <COrderDetailDrawer
+        open={Boolean(detailOrder)}
+        order={detailOrder}
+        onClose={() => setDetailOrder(null)}
+        onPaid={async () => {
+          await loadData();
+          setDetailOrder(null);
+        }}
+      />
+    </div>
+  );
+}
+
+export default CDealListPage;

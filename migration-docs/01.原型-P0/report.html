@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据报表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .report-card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+        .report-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+        .report-title i { color: #4A90E2; }
+        .chart-placeholder { height: 200px; background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #94a3b8; }
+        .report-tabs { display: flex; gap: 0; margin-bottom: 16px; background: #f3f4f6; border-radius: 8px; padding: 4px; }
+        .report-tab { padding: 8px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; transition: all 0.2s; }
+        .report-tab.active { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .report-tab:hover:not(.active) { background: rgba(255,255,255,0.5); }
+        .quick-report { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+        .quick-item { background: #f8fafc; border-radius: 8px; padding: 16px; text-align: center; cursor: pointer; transition: all 0.2s; }
+        .quick-item:hover { background: #f0f9ff; transform: translateY(-2px); }
+        .quick-icon { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 18px; }
+        .quick-name { font-size: 13px; color: #666; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">数据报表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出报表</button>
+            </div>
+        </div>
+
+        <div class="report-tabs">
+            <div class="report-tab active">概览</div>
+            <div class="report-tab">销售报表</div>
+            <div class="report-tab">学员报表</div>
+            <div class="report-tab">课程报表</div>
+            <div class="report-tab">财务报表</div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">¥756,000</div>
+                <div class="stat-label">本月营收</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 12.5%</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">312</div>
+                <div class="stat-label">本月成交</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 8.2%</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">456</div>
+                <div class="stat-label">新增学员</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 15.3%</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">32.5%</div>
+                <div class="stat-label">转化率</div>
+                <div class="stat-change down"><i class="bi bi-arrow-down"></i> 2.1%</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="report-card">
+                    <div class="report-title"><i class="bi bi-graph-up"></i> 营收趋势</div>
+                    <div class="chart-placeholder">
+                        <div style="text-align: center;">
+                            <i class="bi bi-bar-chart" style="font-size: 48px; display: block; margin-bottom: 8px;"></i>
+                            <span>营收趋势图表</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="report-card">
+                    <div class="report-title"><i class="bi bi-pie-chart"></i> 课程销售占比</div>
+                    <div class="chart-placeholder" style="height: 200px;">
+                        <div style="text-align: center;">
+                            <i class="bi bi-pie-chart" style="font-size: 48px; display: block; margin-bottom: 8px;"></i>
+                            <span>课程占比图表</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-6">
+                <div class="report-card">
+                    <div class="report-title"><i class="bi bi-people"></i> 线索来源分析</div>
+                    <div class="chart-placeholder">
+                        <div style="text-align: center;">
+                            <i class="bi bi-bar-chart-steps" style="font-size: 48px; display: block; margin-bottom: 8px;"></i>
+                            <span>线索来源图表</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="report-card">
+                    <div class="report-title"><i class="bi bi-person-check"></i> 销售业绩排行</div>
+                    <div style="padding: 8px 0;">
+                        <div style="display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <span style="width: 24px; text-align: center; font-weight: 600; color: #f59e0b;">1</span>
+                            <span style="flex: 1; margin-left: 12px;">王小明</span>
+                            <span style="font-weight: 600; color: #16a34a;">¥186,500</span>
+                        </div>
+                        <div style="display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <span style="width: 24px; text-align: center; font-weight: 600; color: #9ca3af;">2</span>
+                            <span style="flex: 1; margin-left: 12px;">李丽</span>
+                            <span style="font-weight: 600; color: #16a34a;">¥156,800</span>
+                        </div>
+                        <div style="display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <span style="width: 24px; text-align: center; font-weight: 600; color: #cd7f32;">3</span>
+                            <span style="flex: 1; margin-left: 12px;">张伟</span>
+                            <span style="font-weight: 600; color: #16a34a;">¥142,300</span>
+                        </div>
+                        <div style="display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <span style="width: 24px; text-align: center; color: #666;">4</span>
+                            <span style="flex: 1; margin-left: 12px;">王芳</span>
+                            <span style="font-weight: 600; color: #16a34a;">¥98,600</span>
+                        </div>
+                        <div style="display: flex; align-items: center; padding: 12px 0;">
+                            <span style="width: 24px; text-align: center; color: #666;">5</span>
+                            <span style="flex: 1; margin-left: 12px;">刘强</span>
+                            <span style="font-weight: 600; color: #16a34a;">¥85,200</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="report-card">
+            <div class="report-title"><i class="bi bi-file-earmark-bar-graph"></i> 快捷报表</div>
+            <div class="quick-report">
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #fee2e2; color: #dc2626;"><i class="bi bi-currency-yen"></i></div>
+                    <div class="quick-name">营收日报</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #dbeafe; color: #2563eb;"><i class="bi bi-people"></i></div>
+                    <div class="quick-name">学员统计</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #dcfce7; color: #16a34a;"><i class="bi bi-graph-up-arrow"></i></div>
+                    <div class="quick-name">销售报表</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #fef3c7; color: #d97706;"><i class="bi bi-mortarboard"></i></div>
+                    <div class="quick-name">课程报表</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #f3e8ff; color: #9333ea;"><i class="bi bi-receipt"></i></div>
+                    <div class="quick-name">财务报表</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #fce7f3; color: #db2777;"><i class="bi bi-clipboard-data"></i></div>
+                    <div class="quick-name">转化漏斗</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #e0f2fe; color: #0284c7;"><i class="bi bi-building"></i></div>
+                    <div class="quick-name">企业报表</div>
+                </div>
+                <div class="quick-item">
+                    <div class="quick-icon" style="background: #f0fdf4; color: #15803d;"><i class="bi bi-share-nodes"></i></div>
+                    <div class="quick-name">合伙人报表</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

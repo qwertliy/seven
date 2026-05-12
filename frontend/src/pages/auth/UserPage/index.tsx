@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Avatar,
   Button,
@@ -9,7 +10,6 @@ import {
   Modal,
   Row,
   Space,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -426,7 +426,7 @@ function UserPage() {
         setPosts(postData);
       } catch (error) {
         setErrorMessage(
-          error instanceof Error ? error.message : "用户数据加载失败",
+          error instanceof Error ? error.message : "用户数据加载失败"
         );
       } finally {
         setIsLoading(false);
@@ -437,19 +437,19 @@ function UserPage() {
 
   const companyMap = useMemo(
     () => new Map(companies.map((item) => [item.id, item.name])),
-    [companies],
+    [companies]
   );
   const roleMap = useMemo(
     () => new Map(roles.map((item) => [item.id, item])),
-    [roles],
+    [roles]
   );
   const departmentMap = useMemo(
     () => new Map(departments.map((item) => [item.id, item])),
-    [departments],
+    [departments]
   );
   const postMap = useMemo(
     () => new Map(posts.map((item) => [item.id, item])),
-    [posts],
+    [posts]
   );
 
   const departmentOptions = useMemo(
@@ -457,12 +457,12 @@ function UserPage() {
       departments
         .filter((item) => !companyFilter || item.companyId === companyFilter)
         .map((item) => ({ value: item.id, label: item.name })),
-    [companyFilter, departments],
+    [companyFilter, departments]
   );
 
   const postOptions = useMemo(
     () => posts.map((item) => ({ value: item.id, label: item.name })),
-    [posts],
+    [posts]
   );
 
   const filteredUsers = useMemo(() => {
@@ -510,17 +510,8 @@ function UserPage() {
         </Avatar>
       ),
     },
-    {
-      title: "用户名",
-      dataIndex: "username",
-      width: 140,
-      fixed: "left",
-    },
-    {
-      title: "姓名",
-      dataIndex: "realName",
-      width: 120,
-    },
+    { title: "用户名", dataIndex: "username", width: 140, fixed: "left" },
+    { title: "姓名", dataIndex: "realName", width: 120 },
     {
       title: "手机号",
       dataIndex: "phone",
@@ -532,21 +523,21 @@ function UserPage() {
       dataIndex: "companyId",
       width: 160,
       render: (value?: number, row?: UserListItem) =>
-        row?.companyName ?? (value ? (companyMap.get(value) ?? "-") : "-"),
+        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
     },
     {
       title: "所属部门",
       dataIndex: "departmentId",
       width: 160,
       render: (value?: number) =>
-        value ? (departmentMap.get(value)?.name ?? "-") : "-",
+        value ? departmentMap.get(value)?.name ?? "-" : "-",
     },
     {
       title: "岗位",
       dataIndex: "postId",
       width: 140,
       render: (value?: number, row?: UserListItem) =>
-        row?.postName ?? (value ? (postMap.get(value)?.name ?? "-") : "-"),
+        row?.postName ?? (value ? postMap.get(value)?.name ?? "-" : "-"),
     },
     {
       title: "角色",
@@ -687,7 +678,7 @@ function UserPage() {
     });
     setModal({ type: "none" });
     messageApi.success(
-      modal.type === "create" ? "用户创建成功" : "用户保存成功",
+      modal.type === "create" ? "用户创建成功" : "用户保存成功"
     );
   }
 
@@ -715,7 +706,9 @@ function UserPage() {
       const userData = await fetchUsers();
       setUsers(userData.items);
       messageApi.success(
-        `飞书同步完成，共 ${result.total} 人；新增 ${result.createdUsers} 人，补绑 ${result.createdBindings + result.updatedBindings} 条`,
+        `飞书同步完成，共 ${result.total} 人；新增 ${
+          result.createdUsers
+        } 人，补绑 ${result.createdBindings + result.updatedBindings} 条`
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "飞书同步失败");
@@ -871,7 +864,7 @@ function UserPage() {
       ) : null}
 
       <div className="prototype-table-card">
-        <Table<UserListItem>
+        <DataTable<UserListItem>
           className="prototype-ant-table"
           rowKey="id"
           columns={columns}

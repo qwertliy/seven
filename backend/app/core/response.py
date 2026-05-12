@@ -1,19 +1,20 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi.responses import ORJSONResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 
-def success_response(data: Any, request_id: str, message: str = "ok", status_code: int = 200) -> ORJSONResponse:
-    return ORJSONResponse(
+def success_response(data: Any, request_id: str, message: str = "ok", status_code: int = 200) -> JSONResponse:
+    return JSONResponse(
         status_code=status_code,
-        content={
+        content=jsonable_encoder({
             "code": "SUCCESS",
             "message": message,
             "data": data,
             "requestId": request_id,
             "timestamp": datetime.now(UTC).isoformat(),
-        },
+        }),
     )
 
 

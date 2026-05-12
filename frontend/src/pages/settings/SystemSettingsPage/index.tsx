@@ -1,0 +1,544 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button, Form, Input, InputNumber, Switch, message } from "antd";
+import { useSearchParams } from "react-router-dom";
+import {
+  fetchCrmLeadRule,
+  updateCrmLeadRule,
+  type CrmLeadRule,
+  type LeadRulePayload,
+} from "@/api/crm";
+import type { FileAsset } from "@/api/storage";
+import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
+import FileUploader from "@/components/FileUploader";
+import PageHeader from "@/components/PageHeader";
+import Select from "@/components/Select";
+import FieldManagementPage from "@/pages/settings/FieldManagementPage";
+import { submitOnEnter } from "@/utils/form";
+import "@/styles/common.css";
+
+type SettingsTabKey =
+  | "basic"
+  | "lead-rule"
+  | "rebate"
+  | "notification"
+  | "dictionary";
+
+type SystemSettingsExtra = {
+  companyName?: string;
+  logoFiles?: FileAsset[];
+  companyPhone?: string;
+  companyAddress?: string;
+  assignDelayHours?: number;
+  firstContactTimeoutHours?: number;
+  noDealRecycleDays?: number;
+  assignNoticeEnabled?: boolean;
+  followNoticeEnabled?: boolean;
+  timeoutNoticeEnabled?: boolean;
+  dealNoticeEnabled?: boolean;
+  rebateEnabled?: boolean;
+  rebateRatio?: number;
+  rebateSettleDays?: number;
+};
+
+type SystemSettingsFormValues = LeadRulePayload & SystemSettingsExtra;
+
+const SETTINGS_TABS: Array<{
+  key: SettingsTabKey;
+  label: string;
+  permission: string;
+}> = [
+  { key: "basic", label: "基础设置", permission: "settings:crm-lead-rule" },
+  { key: "lead-rule", label: "线索规则", permission: "settings:crm-lead-rule" },
+  { key: "rebate", label: "返利规则", permission: "settings:crm-lead-rule" },
+  {
+    key: "notification",
+    label: "消息通知",
+    permission: "settings:crm-lead-rule",
+  },
+  { key: "dictionary", label: "数据字典", permission: "settings:field" },
+];
+
+const DEFAULT_EXTRA_SETTINGS: SystemSettingsExtra = {
+  companyName: "重庆瀚联教育培训学校",
+  logoFiles: [],
+  companyPhone: "023-12345678",
+  companyAddress: "重庆市渝北区XX路XX号",
+  assignDelayHours: 2,
+  firstContactTimeoutHours: 4,
+  noDealRecycleDays: 30,
+  assignNoticeEnabled: true,
+  followNoticeEnabled: true,
+  timeoutNoticeEnabled: true,
+  dealNoticeEnabled: true,
+  rebateEnabled: false,
+  rebateRatio: 0,
+  rebateSettleDays: 30,
+};
+
+const selectExtraSettings = (
+  settings?: Record<string, unknown> | null
+): SystemSettingsExtra => ({
+  ...DEFAULT_EXTRA_SETTINGS,
+  ...((settings || {}) as Partial<SystemSettingsExtra>),
+});
+
+const buildPayload = (
+  values: SystemSettingsFormValues,
+  currentRule: CrmLeadRule | null
+): LeadRulePayload => {
+  const extraSettings: SystemSettingsExtra = {
+    companyName: values.companyName,
+    logoFiles: values.logoFiles || [],
+    companyPhone: values.companyPhone,
+    companyAddress: values.companyAddress,
+    assignDelayHours: values.assignDelayHours,
+    firstContactTimeoutHours: values.firstContactTimeoutHours,
+    noDealRecycleDays: values.noDealRecycleDays,
+    assignNoticeEnabled: values.assignNoticeEnabled,
+    followNoticeEnabled: values.followNoticeEnabled,
+    timeoutNoticeEnabled: values.timeoutNoticeEnabled,
+    dealNoticeEnabled: values.dealNoticeEnabled,
+    rebateEnabled: values.rebateEnabled,
+    rebateRatio: values.rebateRatio,
+    rebateSettleDays: values.rebateSettleDays,
+  };
+
+  return {
+    autoAssignEnabled: values.autoAssignEnabled,
+    autoAssignStrategy: values.autoAssignStrategy,
+    recycleEnabled: values.recycleEnabled,
+    noFollowRecycleDays: values.noFollowRecycleDays,
+    noFollowRecycleReason: values.noFollowRecycleReason,
+    maxClaimPerDay: values.maxClaimPerDay,
+    maxOwnedLeads: values.maxOwnedLeads,
+    claimCooldownMinutes: values.claimCooldownMinutes,
+    notifyEnabled: values.notifyEnabled,
+    notifyBeforeMinutes: values.notifyBeforeMinutes,
+    settings: { ...(currentRule?.settings || {}), ...extraSettings },
+    remark: values.remark,
+  };
+};
+
+/**
+ * Render one section card in the unified system settings page.
+ */
+function SettingsCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="mb-5 rounded-[8px] bg-white p-6 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+      <div className="mb-5 border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
+        {title}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Render a prototype-style settings row with a label, description and control.
+ */
+function SettingsRow({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 border-b border-slate-50 py-4 last:border-b-0 md:flex-row md:items-center">
+      <div className="w-full shrink-0 md:w-[200px]">
+        <div className="text-sm text-slate-900">{label}</div>
+        {description ? (
+          <div className="mt-1 text-xs text-slate-500">{description}</div>
+        ) : null}
+      </div>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Render one compact rule block inside the lead rule tab.
+ */
+function RulePanel({
+  title,
+  switchName,
+  children,
+}: {
+  title: string;
+  switchName: keyof SystemSettingsFormValues;
+  children: ReactNode;
+}) {
+  return (
+    <div className="mb-3 rounded-[8px] bg-slate-50 p-4 last:mb-0">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="text-sm font-semibold text-slate-900">{title}</div>
+        <Form.Item name={switchName} valuePropName="checked" noStyle>
+          <Switch />
+        </Form.Item>
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Unified system settings page, matching the settings prototype tabs.
+ */
+function SystemSettingsPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [form] = Form.useForm<SystemSettingsFormValues>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [currentRule, setCurrentRule] = useState<CrmLeadRule | null>(null);
+
+  const canViewRule = hasPermission(user, "settings:crm-lead-rule");
+  const canUpdateRule = hasPermission(user, "settings:crm-lead-rule:update");
+  const visibleTabs = useMemo(
+    () => SETTINGS_TABS.filter((item) => hasPermission(user, item.permission)),
+    [user]
+  );
+  const requestedTab = searchParams.get("tab") as SettingsTabKey | null;
+  const activeTab = visibleTabs.some((item) => item.key === requestedTab)
+    ? requestedTab!
+    : visibleTabs[0]?.key || "basic";
+
+  const loadRule = async () => {
+    if (!canViewRule) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const rule = await fetchCrmLeadRule();
+      const extraSettings = selectExtraSettings(rule.settings);
+      setCurrentRule(rule);
+      form.setFieldsValue({ ...rule, ...extraSettings });
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "加载系统设置失败"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadRule();
+  }, [canViewRule]);
+
+  useEffect(() => {
+    if (requestedTab !== activeTab) {
+      setSearchParams({ tab: activeTab }, { replace: true });
+    }
+  }, [activeTab, requestedTab, setSearchParams]);
+
+  const submit = async () => {
+    if (!canUpdateRule) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const values = await form.validateFields();
+      const nextRule = await updateCrmLeadRule(
+        buildPayload(values, currentRule)
+      );
+      setCurrentRule(nextRule);
+      messageApi.success("系统设置已保存");
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "保存系统设置失败"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const renderBasicSettings = () => (
+    <SettingsCard title="基础信息">
+      <SettingsRow label="公司名称" description="显示在系统标题和合同中">
+        <Form.Item
+          name="companyName"
+          rules={[
+            { required: true, message: "请输入公司名称" },
+            { max: 100, message: "公司名称不能超过100个字符" },
+          ]}
+          className="mb-0 max-w-[360px]"
+        >
+          <Input placeholder="请输入公司名称" />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="系统Logo" description="建议尺寸 200x60 像素">
+        <Form.Item name="logoFiles" className="mb-0">
+          <FileUploader
+            bizType="system-logo"
+            buttonText="上传Logo"
+            maxCount={1}
+            visibility="PUBLIC"
+            showFileList
+          />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="联系电话" description="显示在合同和通知中">
+        <Form.Item
+          name="companyPhone"
+          rules={[{ max: 30, message: "联系电话不能超过30个字符" }]}
+          className="mb-0 max-w-[360px]"
+        >
+          <Input placeholder="请输入联系电话" />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="公司地址">
+        <Form.Item
+          name="companyAddress"
+          rules={[{ max: 200, message: "公司地址不能超过200个字符" }]}
+          className="mb-0 max-w-[520px]"
+        >
+          <Input placeholder="请输入公司地址" />
+        </Form.Item>
+      </SettingsRow>
+    </SettingsCard>
+  );
+
+  const renderLeadRules = () => (
+    <SettingsCard title="线索分配规则">
+      <RulePanel title="自动分配规则" switchName="autoAssignEnabled">
+        <Form.Item
+          label="分配方式"
+          name="autoAssignStrategy"
+          rules={[{ required: true, message: "请选择分配方式" }]}
+          className="mb-0"
+        >
+          <Select
+            searchMode="off"
+            options={[
+              { label: "轮流分配", value: "ROUND_ROBIN" },
+              { label: "按容量分配", value: "LOAD_BALANCE" },
+            ]}
+          />
+        </Form.Item>
+        <Form.Item
+          label="销售容量上限"
+          name="maxOwnedLeads"
+          rules={[{ required: true, message: "请输入销售容量上限" }]}
+          className="mb-0"
+        >
+          <InputNumber min={0} max={10000} className="w-full" />
+        </Form.Item>
+        <Form.Item
+          label="自动分配延迟（小时）"
+          name="assignDelayHours"
+          rules={[{ required: true, message: "请输入自动分配延迟" }]}
+          className="mb-0"
+        >
+          <InputNumber min={0} max={240} className="w-full" />
+        </Form.Item>
+      </RulePanel>
+      <RulePanel title="线索回收规则" switchName="recycleEnabled">
+        <Form.Item
+          label="首次联系超时（小时）"
+          name="firstContactTimeoutHours"
+          rules={[{ required: true, message: "请输入首次联系超时" }]}
+          className="mb-0"
+        >
+          <InputNumber min={0} max={720} className="w-full" />
+        </Form.Item>
+        <Form.Item
+          label="无跟进回收（天）"
+          name="noFollowRecycleDays"
+          rules={[{ required: true, message: "请输入无跟进回收天数" }]}
+          className="mb-0"
+        >
+          <InputNumber min={0} max={365} className="w-full" />
+        </Form.Item>
+        <Form.Item
+          label="未成交回收（天）"
+          name="noDealRecycleDays"
+          rules={[{ required: true, message: "请输入未成交回收天数" }]}
+          className="mb-0"
+        >
+          <InputNumber min={0} max={3650} className="w-full" />
+        </Form.Item>
+      </RulePanel>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Form.Item
+          label="每日领取上限"
+          name="maxClaimPerDay"
+          rules={[{ required: true, message: "请输入每日领取上限" }]}
+        >
+          <InputNumber min={0} max={1000} className="w-full" />
+        </Form.Item>
+        <Form.Item
+          label="领取冷却分钟"
+          name="claimCooldownMinutes"
+          rules={[{ required: true, message: "请输入领取冷却分钟" }]}
+        >
+          <InputNumber min={0} max={10080} className="w-full" />
+        </Form.Item>
+        <Form.Item
+          label="回收原因"
+          name="noFollowRecycleReason"
+          rules={[{ max: 128, message: "回收原因不能超过128个字符" }]}
+        >
+          <Input placeholder="例如 超期未跟进自动回收" />
+        </Form.Item>
+      </div>
+    </SettingsCard>
+  );
+
+  const renderRebateRules = () => (
+    <SettingsCard title="返利规则">
+      <SettingsRow label="启用返利">
+        <Form.Item
+          name="rebateEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
+          <Switch />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow
+        label="默认返利比例"
+        description="用于后续合伙人返利模块的默认值"
+      >
+        <Form.Item name="rebateRatio" className="mb-0 max-w-[240px]">
+          <InputNumber
+            min={0}
+            max={100}
+            precision={2}
+            addonAfter="%"
+            className="w-full"
+          />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="结算周期" description="成交后默认可结算天数">
+        <Form.Item name="rebateSettleDays" className="mb-0 max-w-[240px]">
+          <InputNumber min={0} max={365} addonAfter="天" className="w-full" />
+        </Form.Item>
+      </SettingsRow>
+    </SettingsCard>
+  );
+
+  const renderNotifications = () => (
+    <SettingsCard title="通知设置">
+      <SettingsRow label="线索分配通知" description="线索分配给销售时发送通知">
+        <Form.Item
+          name="assignNoticeEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
+          <Switch />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="跟进提醒通知" description="到达跟进时间时发送提醒">
+        <Form.Item
+          name="notifyEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
+          <Switch />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="提前提醒分钟">
+        <Form.Item
+          name="notifyBeforeMinutes"
+          rules={[{ required: true, message: "请输入提前提醒分钟" }]}
+          className="mb-0 max-w-[240px]"
+        >
+          <InputNumber min={0} max={10080} className="w-full" />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="超时预警通知" description="线索超时未跟进时通知主管">
+        <Form.Item
+          name="timeoutNoticeEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
+          <Switch />
+        </Form.Item>
+      </SettingsRow>
+      <SettingsRow label="成交通知" description="新成交时通知相关人员">
+        <Form.Item
+          name="dealNoticeEnabled"
+          valuePropName="checked"
+          className="mb-0"
+        >
+          <Switch />
+        </Form.Item>
+      </SettingsRow>
+    </SettingsCard>
+  );
+
+  const renderActiveTab = () => {
+    if (activeTab === "dictionary") {
+      return <FieldManagementPage embedded />;
+    }
+    if (activeTab === "lead-rule") {
+      return renderLeadRules();
+    }
+    if (activeTab === "rebate") {
+      return renderRebateRules();
+    }
+    if (activeTab === "notification") {
+      return renderNotifications();
+    }
+    return renderBasicSettings();
+  };
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader
+        title="系统设置"
+        actions={
+          activeTab !== "dictionary" ? (
+            <PermissionControl permission="settings:crm-lead-rule:update">
+              <Button type="primary" loading={loading} onClick={submit}>
+                保存设置
+              </Button>
+            </PermissionControl>
+          ) : null
+        }
+      />
+      <div className="mb-5 flex flex-wrap gap-2 rounded-[8px] bg-white p-2 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        {visibleTabs.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`rounded-[8px] px-5 py-2.5 text-sm transition ${
+              activeTab === item.key
+                ? "bg-[#4A90E2] text-white"
+                : "text-slate-500 hover:bg-slate-50 hover:text-[#4A90E2]"
+            }`}
+            onClick={() => setSearchParams({ tab: item.key })}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {activeTab === "dictionary" ? (
+        renderActiveTab()
+      ) : (
+        <Form
+          form={form}
+          layout="vertical"
+          disabled={!canUpdateRule}
+          onKeyDown={canUpdateRule ? submitOnEnter(submit) : undefined}
+        >
+          {renderActiveTab()}
+        </Form>
+      )}
+    </div>
+  );
+}
+
+export default SystemSettingsPage;

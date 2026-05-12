@@ -1,0 +1,302 @@
+[
+  {
+    "id": 29,
+    "name": "初级",
+    "status": 1,
+    "created_at": "2022-01-14 11:30:42",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 240
+  },
+  {
+    "id": 30,
+    "name": "中级",
+    "status": 1,
+    "created_at": "2022-01-14 11:30:49",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 295
+  },
+  {
+    "id": 31,
+    "name": "高级",
+    "status": 1,
+    "created_at": "2022-01-14 11:30:56",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 295
+  },
+  {
+    "id": 34,
+    "name": "中级（合场）",
+    "status": 1,
+    "created_at": "2022-02-22 11:21:52",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 295
+  },
+  {
+    "id": 40,
+    "name": "消防演习",
+    "status": 1,
+    "created_at": "2022-04-09 14:35:18",
+    "updated_at": "2022-04-09 14:40:57",
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 41,
+    "name": "技能培训",
+    "status": 1,
+    "created_at": "2022-04-09 14:48:12",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 42,
+    "name": "代报名",
+    "status": 1,
+    "created_at": "2022-04-29 13:35:41",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 43,
+    "name": "初级（合场）",
+    "status": 1,
+    "created_at": "2022-04-29 14:05:48",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 44,
+    "name": "中级（理论）",
+    "status": 1,
+    "created_at": "2022-04-29 14:13:24",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 45,
+    "name": "中级理论",
+    "status": 1,
+    "created_at": "2022-09-05 15:09:06",
+    "updated_at": "2022-09-05 17:43:16",
+    "deleted_at": "2022-09-05 17:43:16",
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 46,
+    "name": "初级（理论）",
+    "status": 1,
+    "created_at": "2023-04-17 15:15:15",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 47,
+    "name": "结业证",
+    "status": 1,
+    "created_at": "2023-05-31 13:34:53",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 29,
+    "money": 0
+  },
+  {
+    "id": 48,
+    "name": "初级",
+    "status": 1,
+    "created_at": "2024-05-24 10:00:29",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 31,
+    "money": 255
+  },
+  {
+    "id": 49,
+    "name": "中级",
+    "status": 1,
+    "created_at": "2024-10-28 16:32:17",
+    "updated_at": "2024-11-22 10:02:52",
+    "deleted_at": null,
+    "word_class_id": 33,
+    "money": 420
+  },
+  {
+    "id": 50,
+    "name": "高级",
+    "status": 1,
+    "created_at": "2024-10-30 16:41:52",
+    "updated_at": "2024-11-22 10:03:02",
+    "deleted_at": null,
+    "word_class_id": 33,
+    "money": 560
+  },
+  {
+    "id": 51,
+    "name": "初级",
+    "status": 1,
+    "created_at": "2024-11-22 10:01:25",
+    "updated_at": "2024-11-22 10:02:43",
+    "deleted_at": null,
+    "word_class_id": 33,
+    "money": 300
+  },
+  {
+    "id": 52,
+    "name": "初级",
+    "status": 1,
+    "created_at": "2024-12-25 16:40:00",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 34,
+    "money": 70
+  },
+  {
+    "id": 53,
+    "name": "初级",
+    "status": 1,
+    "created_at": "2025-02-19 10:48:20",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 35,
+    "money": 100
+  },
+  {
+    "id": 54,
+    "name": "操作证",
+    "status": 1,
+    "created_at": "2025-02-27 16:12:50",
+    "updated_at": "2025-04-17 16:02:43",
+    "deleted_at": null,
+    "word_class_id": 36,
+    "money": 170
+  },
+  {
+    "id": 55,
+    "name": "高处作业",
+    "status": 1,
+    "created_at": "2025-02-27 16:13:10",
+    "updated_at": "2025-02-27 16:14:46",
+    "deleted_at": "2025-02-27 16:14:46",
+    "word_class_id": 36,
+    "money": null
+  },
+  {
+    "id": 56,
+    "name": "操作证",
+    "status": 1,
+    "created_at": "2025-02-28 16:05:42",
+    "updated_at": "2025-04-17 16:02:59",
+    "deleted_at": null,
+    "word_class_id": 37,
+    "money": 170
+  },
+  {
+    "id": 57,
+    "name": "中级",
+    "status": 1,
+    "created_at": "2025-03-26 09:17:29",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 35,
+    "money": 200
+  },
+  {
+    "id": 58,
+    "name": "初级",
+    "status": 1,
+    "created_at": "2025-03-28 16:24:50",
+    "updated_at": "2025-03-28 16:41:28",
+    "deleted_at": "2025-03-28 16:41:28",
+    "word_class_id": 38,
+    "money": null
+  },
+  {
+    "id": 59,
+    "name": "一级",
+    "status": 1,
+    "created_at": "2025-04-01 10:05:26",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 39,
+    "money": null
+  },
+  {
+    "id": 60,
+    "name": "操作证",
+    "status": 1,
+    "created_at": "2025-04-30 10:11:28",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 40,
+    "money": 170
+  },
+  {
+    "id": 61,
+    "name": "特种设备安全管理（A证）",
+    "status": 1,
+    "created_at": "2025-05-28 11:44:18",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 41,
+    "money": null
+  },
+  {
+    "id": 62,
+    "name": "电梯维修维保(T证)",
+    "status": 1,
+    "created_at": "2025-07-14 08:54:24",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 41,
+    "money": null
+  },
+  {
+    "id": 63,
+    "name": "视距内",
+    "status": 1,
+    "created_at": "2025-12-05 14:33:25",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 42,
+    "money": 800
+  },
+  {
+    "id": 64,
+    "name": "超视距",
+    "status": 1,
+    "created_at": "2025-12-05 14:33:42",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 42,
+    "money": 800
+  },
+  {
+    "id": 65,
+    "name": "教员",
+    "status": 1,
+    "created_at": "2025-12-05 14:33:54",
+    "updated_at": null,
+    "deleted_at": null,
+    "word_class_id": 42,
+    "money": 800
+  }
+]

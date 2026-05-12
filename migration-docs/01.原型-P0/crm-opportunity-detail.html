@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>商机详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .opportunity-header { background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); border-radius: 8px; padding: 24px; margin-bottom: 16px; color: #fff; }
+        .opportunity-name { font-size: 24px; font-weight: 600; margin-bottom: 8px; }
+        .opportunity-amount { font-size: 32px; font-weight: 700; margin: 16px 0; }
+        .opportunity-meta { display: flex; gap: 32px; }
+        .meta-item { font-size: 14px; opacity: 0.9; }
+        .meta-item i { margin-right: 6px; }
+        
+        .stage-timeline { background: #fff; border-radius: 12px; padding: 24px; margin-bottom: 16px; }
+        .stage-title { font-size: 16px; font-weight: 600; margin-bottom: 20px; display: flex; align-items: center; gap: 8px; }
+        .stage-title i { color: #4A90E2; }
+        .timeline { position: relative; padding-left: 32px; }
+        .timeline::before { content: ''; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: #e5e7eb; }
+        .timeline-item { position: relative; padding-bottom: 24px; }
+        .timeline-item:last-child { padding-bottom: 0; }
+        .timeline-dot { position: absolute; left: -24px; top: 4px; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; z-index: 1; }
+        .timeline-dot.done { background: #16a34a; color: #fff; }
+        .timeline-dot.current { background: #4A90E2; color: #fff; box-shadow: 0 0 0 4px rgba(74, 144, 226, 0.2); }
+        .timeline-dot.pending { background: #e5e7eb; color: #9ca3af; }
+        .timeline-content { background: #f8fafc; border-radius: 8px; padding: 16px; margin-left: 8px; }
+        .timeline-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .timeline-stage { font-weight: 600; font-size: 15px; }
+        .timeline-date { font-size: 12px; color: #888; }
+        .timeline-desc { font-size: 13px; color: #666; line-height: 1.6; }
+        .timeline-actions { margin-top: 12px; display: flex; gap: 8px; }
+        
+        .ai-card { background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%); border-radius: 12px; padding: 20px; margin-bottom: 16px; color: #fff; }
+        .ai-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+        .ai-icon { width: 48px; height: 48px; background: rgba(255,255,255,0.2); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+        .ai-title { font-size: 16px; font-weight: 600; }
+        .ai-subtitle { font-size: 12px; opacity: 0.8; }
+        .ai-score { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+        .score-circle { width: 80px; height: 80px; border-radius: 50%; background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; flex-direction: column; }
+        .score-value { font-size: 24px; font-weight: 700; }
+        .score-label { font-size: 11px; opacity: 0.8; }
+        .score-desc { flex: 1; font-size: 13px; line-height: 1.6; }
+        .ai-factors { background: rgba(255,255,255,0.1); border-radius: 8px; padding: 12px; }
+        .factor-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .factor-item:last-child { border-bottom: none; }
+        .factor-name { font-size: 13px; }
+        .factor-score { font-size: 13px; font-weight: 600; }
+        
+        .ai-suggestions { background: #fef3c7; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+        .suggestion-title { font-size: 14px; font-weight: 600; color: #92400e; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+        .suggestion-list { font-size: 13px; color: #78350f; line-height: 1.8; }
+        
+        .competitor-card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 12px; border: 1px solid #e5e7eb; }
+        .competitor-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .competitor-name { font-weight: 500; }
+        .competitor-threat { display: flex; align-items: center; gap: 8px; }
+        .threat-bar { width: 80px; height: 6px; background: #e5e7eb; border-radius: 3px; }
+        .threat-fill { height: 100%; border-radius: 3px; }
+        .threat-high { background: #ef4444; }
+        .threat-medium { background: #f59e0b; }
+        .threat-low { background: #10b981; }
+        
+        .contact-card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 12px; display: flex; align-items: center; gap: 12px; }
+        .contact-avatar { width: 40px; height: 40px; border-radius: 50%; background: #4A90E2; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+        .contact-info { flex: 1; }
+        .contact-name { font-weight: 500; }
+        .contact-role { font-size: 12px; color: #666; }
+        .contact-attitude { font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="crm-opportunity-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回商机列表</a>
+        </div>
+
+        <div class="opportunity-header">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                    <div class="opportunity-name">2026年度消防培训框架合作</div>
+                    <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+                        <span class="status-tag" style="background: rgba(255,255,255,0.2); color: #fff;">年度合作</span>
+                        <span class="status-tag" style="background: #fef3c7; color: #d97706;">商务谈判中</span>
+                    </div>
+                </div>
+                <div style="text-align: right;">
+                    <div style="font-size: 14px; opacity: 0.8;">预计成交金额</div>
+                    <div class="opportunity-amount">¥580,000</div>
+                </div>
+            </div>
+            <div class="opportunity-meta">
+                <div class="meta-item"><i class="bi bi-building"></i> 重庆XX物业有限公司</div>
+                <div class="meta-item"><i class="bi bi-person"></i> 负责人：张伟</div>
+                <div class="meta-item"><i class="bi bi-calendar"></i> 预计成交：2026-04-15</div>
+                <div class="meta-item"><i class="bi bi-clock-history"></i> 创建时间：2026-03-01</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="stage-timeline">
+                    <div class="stage-title"><i class="bi bi-signpost-2"></i> 商机阶段进度</div>
+                    <div class="timeline">
+                        <div class="timeline-item">
+                            <div class="timeline-dot done"><i class="bi bi-check"></i></div>
+                            <div class="timeline-content">
+                                <div class="timeline-header">
+                                    <div class="timeline-stage" style="color: #16a34a;">✓ 初步接触</div>
+                                    <div class="timeline-date">2026-03-01</div>
+                                </div>
+                                <div class="timeline-desc">通过老客户转介绍，首次与刘经理电话沟通，了解客户有年度培训需求。客户表示对培训质量和服务比较关注。</div>
+                                <div class="timeline-actions">
+                                    <button class="btn btn-sm btn-secondary"><i class="bi bi-eye"></i> 查看沟通记录</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot done"><i class="bi bi-check"></i></div>
+                            <div class="timeline-content">
+                                <div class="timeline-header">
+                                    <div class="timeline-stage" style="color: #16a34a;">✓ 需求确认</div>
+                                    <div class="timeline-date">2026-03-08</div>
+                                </div>
+                                <div class="timeline-desc">上门拜访，与刘经理、王总监详细沟通。确认需求：全年约150人次的消防培训，包括消操初级、中级，以及消防安全培训。预算范围50-60万。</div>
+                                <div class="timeline-actions">
+                                    <button class="btn btn-sm btn-secondary"><i class="bi bi-file-text"></i> 需求文档</button>
+                                    <button class="btn btn-sm btn-secondary"><i class="bi bi-eye"></i> 查看沟通记录</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot done"><i class="bi bi-check"></i></div>
+                            <div class="timeline-content">
+                                <div class="timeline-header">
+                                    <div class="timeline-stage" style="color: #16a34a;">✓ 方案报价</div>
+                                    <div class="timeline-date">2026-03-15</div>
+                                </div>
+                                <div class="timeline-desc">提交培训方案和报价：总价58万，包含消操初级培训60人、消操中级培训40人、消防安全培训50人，以及年度应急演练2次。客户反馈价格偏高，希望有优惠空间。</div>
+                                <div class="timeline-actions">
+                                    <button class="btn btn-sm btn-secondary"><i class="bi bi-file-earmark-pdf"></i> 方案文档</button>
+                                    <button class="btn btn-sm btn-secondary"><i class="bi bi-file-earmark-excel"></i> 报价单</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot current">4</div>
+                            <div class="timeline-content" style="border: 2px solid #4A90E2; background: #f0f9ff;">
+                                <div class="timeline-header">
+                                    <div class="timeline-stage" style="color: #4A90E2;">▶ 商务谈判（当前阶段）</div>
+                                    <div class="timeline-date">进行中</div>
+                                </div>
+                                <div class="timeline-desc">
+                                    <strong>当前状态：</strong>客户对方案基本认可，但希望价格能优惠到52万左右。<br>
+                                    <strong>关键问题：</strong>价格谈判、付款方式、培训时间安排。<br>
+                                    <strong>下一步计划：</strong>准备优惠方案，争取在4月10日前完成谈判。
+                                </div>
+                                <div class="timeline-actions">
+                                    <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 添加跟进</button>
+                                    <button class="btn btn-sm btn-success"><i class="bi bi-check-circle"></i> 推进到下一阶段</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot pending">5</div>
+                            <div class="timeline-content" style="opacity: 0.6;">
+                                <div class="timeline-header">
+                                    <div class="timeline-stage">合同签署</div>
+                                    <div class="timeline-date">待进行</div>
+                                </div>
+                                <div class="timeline-desc">完成商务谈判后，进入合同签署阶段。需要准备正式合同文本，安排签约仪式。</div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot pending">6</div>
+                            <div class="timeline-content" style="opacity: 0.6;">
+                                <div class="timeline-header">
+                                    <div class="timeline-stage">赢单</div>
+                                    <div class="timeline-date">待进行</div>
+                                </div>
+                                <div class="timeline-desc">合同签署完成后，商机转为赢单状态，开始执行项目交付。</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">竞争对手分析</div>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div class="competitor-card">
+                            <div class="competitor-header">
+                                <div class="competitor-name">重庆XX培训学校</div>
+                                <div class="competitor-threat">
+                                    <div class="threat-bar"><div class="threat-fill threat-high" style="width: 75%;"></div></div>
+                                    <span style="font-size: 12px; color: #ef4444; font-weight: 500;">高威胁</span>
+                                </div>
+                            </div>
+                            <div style="font-size: 13px; color: #666; margin-bottom: 8px;">
+                                <strong>优势：</strong>本地资源丰富、价格低（报价约45万）<br>
+                                <strong>劣势：</strong>师资力量弱、通过率较低、无应急演练服务
+                            </div>
+                            <div style="font-size: 12px; color: #4A90E2;">
+                                <i class="bi bi-lightbulb"></i> 应对策略：强调通过率和服务质量，突出应急演练的增值价值
+                            </div>
+                        </div>
+                        <div class="competitor-card">
+                            <div class="competitor-header">
+                                <div class="competitor-name">四川XX教育集团</div>
+                                <div class="competitor-threat">
+                                    <div class="threat-bar"><div class="threat-fill threat-medium" style="width: 45%;"></div></div>
+                                    <span style="font-size: 12px; color: #f59e0b; font-weight: 500;">中威胁</span>
+                                </div>
+                            </div>
+                            <div style="font-size: 13px; color: #666; margin-bottom: 8px;">
+                                <strong>优势：</strong>品牌知名度高、课程体系完善<br>
+                                <strong>劣势：</strong>本地服务能力弱、响应速度慢
+                            </div>
+                            <div style="font-size: 12px; color: #4A90E2;">
+                                <i class="bi bi-lightbulb"></i> 应对策略：强调本地化服务优势，快速响应能力
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">关键人态度</div>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div class="contact-card">
+                            <div class="contact-avatar" style="background: #dc2626;">刘</div>
+                            <div class="contact-info">
+                                <div class="contact-name">刘经理 <span class="status-tag tag-decision" style="font-size: 10px;">决策者</span></div>
+                                <div class="contact-role">人力资源部经理 · 138****5678</div>
+                            </div>
+                            <div class="contact-attitude" style="color: #16a34a;"><i class="bi bi-hand-thumbs-up"></i> 支持</div>
+                        </div>
+                        <div class="contact-card">
+                            <div class="contact-avatar" style="background: #f59e0b;">王</div>
+                            <div class="contact-info">
+                                <div class="contact-name">王总监 <span class="status-tag tag-influencer" style="font-size: 10px;">影响者</span></div>
+                                <div class="contact-role">运营总监 · 139****1234</div>
+                            </div>
+                            <div class="contact-attitude" style="color: #16a34a;"><i class="bi bi-hand-thumbs-up"></i> 支持</div>
+                        </div>
+                        <div class="contact-card">
+                            <div class="contact-avatar" style="background: #2563eb;">张</div>
+                            <div class="contact-info">
+                                <div class="contact-name">张主管 <span class="status-tag tag-user" style="font-size: 10px;">使用者</span></div>
+                                <div class="contact-role">安全主管 · 137****9876</div>
+                            </div>
+                            <div class="contact-attitude" style="color: #f59e0b;"><i class="bi bi-dash-circle"></i> 中立</div>
+                        </div>
+                        <div class="contact-card" style="background: #f0fdf4;">
+                            <div class="contact-avatar" style="background: #16a34a;">陈</div>
+                            <div class="contact-info">
+                                <div class="contact-name">陈助理 <span class="status-tag tag-insider" style="font-size: 10px;">内线</span></div>
+                                <div class="contact-role">行政助理 · 136****5432</div>
+                            </div>
+                            <div class="contact-attitude" style="color: #16a34a;"><i class="bi bi-star"></i> 提供情报</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="ai-card">
+                    <div class="ai-header">
+                        <div class="ai-icon"><i class="bi bi-robot"></i></div>
+                        <div>
+                            <div class="ai-title">AI 成交预测</div>
+                            <div class="ai-subtitle">基于历史数据和当前情况分析</div>
+                        </div>
+                    </div>
+                    <div class="ai-score">
+                        <div class="score-circle">
+                            <div class="score-value">72%</div>
+                            <div class="score-label">成交概率</div>
+                        </div>
+                        <div class="score-desc">
+                            该商机处于商务谈判阶段，客户意向明确，关键人支持度高。主要风险点在于价格谈判，建议适当让步以促成交易。
+                        </div>
+                    </div>
+                    <div class="ai-factors">
+                        <div class="factor-item">
+                            <span class="factor-name">客户意向度</span>
+                            <span class="factor-score" style="color: #4ade80;">★★★★☆</span>
+                        </div>
+                        <div class="factor-item">
+                            <span class="factor-name">关键人支持</span>
+                            <span class="factor-score" style="color: #4ade80;">★★★★☆</span>
+                        </div>
+                        <div class="factor-item">
+                            <span class="factor-name">竞争态势</span>
+                            <span class="factor-score" style="color: #fbbf24;">★★★☆☆</span>
+                        </div>
+                        <div class="factor-item">
+                            <span class="factor-name">价格匹配度</span>
+                            <span class="factor-score" style="color: #f87171;">★★☆☆☆</span>
+                        </div>
+                        <div class="factor-item">
+                            <span class="factor-name">历史合作</span>
+                            <span class="factor-score" style="color: #4ade80;">★★★★★</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="ai-suggestions">
+                    <div class="suggestion-title"><i class="bi bi-lightbulb"></i> AI 智能建议</div>
+                    <div class="suggestion-list">
+                        <p>1. <strong>价格策略：</strong>建议可优惠至54万，同时增加1次免费应急演练作为增值服务</p>
+                        <p>2. <strong>关键人维护：</strong>张主管态度中立，建议安排一次技术交流，争取其支持</p>
+                        <p>3. <strong>时间节点：</strong>客户希望4月启动培训，建议在4月5日前完成谈判</p>
+                        <p>4. <strong>竞争应对：</strong>重庆XX培训学校价格优势明显，需强调通过率数据和服务差异化</p>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">商机信息</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">商机ID</div>
+                                <div class="detail-item-value">OP-2026-001</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">商机类型</div>
+                                <div class="detail-item-value">年度合作</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">商机来源</div>
+                                <div class="detail-item-value">老客户转介绍</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">预计成交金额</div>
+                                <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥580,000</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">预计成交日期</div>
+                                <div class="detail-item-value">2026-04-15</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">创建时间</div>
+                                <div class="detail-item-value">2026-03-01</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">负责人</div>
+                                <div class="detail-item-value">张伟</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">关联企业</div>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div style="display: flex; align-items: center; gap: 12px; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="width: 48px; height: 48px; background: #1e3a5f; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #fff;">
+                                <i class="bi bi-building"></i>
+                            </div>
+                            <div style="flex: 1;">
+                                <div style="font-weight: 500;">重庆XX物业有限公司</div>
+                                <div style="font-size: 12px; color: #666;">物业公司 · VIP客户</div>
+                            </div>
+                            <a href="crm-enterprise-detail.html" class="btn btn-sm btn-secondary">查看</a>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">操作记录</div>
+                    </div>
+                    <div class="detail-body" style="padding: 16px; font-size: 13px; color: #666; line-height: 2;">
+                        <div><i class="bi bi-clock"></i> 2026-03-28 14:30 张伟 添加跟进记录</div>
+                        <div><i class="bi bi-clock"></i> 2026-03-25 10:00 张伟 更新阶段为"商务谈判"</div>
+                        <div><i class="bi bi-clock"></i> 2026-03-15 09:00 张伟 上传报价方案</div>
+                        <div><i class="bi bi-clock"></i> 2026-03-08 16:00 张伟 更新阶段为"需求确认"</div>
+                        <div><i class="bi bi-clock"></i> 2026-03-01 10:00 张伟 创建商机</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

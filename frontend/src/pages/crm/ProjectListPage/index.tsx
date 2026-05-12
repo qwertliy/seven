@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Button,
   DatePicker,
   Input,
-    Table,
   Tag,
   message,
   type TableColumnsType,
@@ -32,7 +32,9 @@ import {
   getProjectStageTone,
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
 import ProjectFormModal from "./ProjectFormModal";
 import Select from "@/components/Select";
 
@@ -65,7 +67,7 @@ function exportProjectsToCsv(items: ProjectItem[]) {
     .map((row) =>
       row
         .map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`)
-        .join(","),
+        .join(",")
     )
     .join("\n");
   const blob = new Blob([`\uFEFF${csvContent}`], {
@@ -88,7 +90,9 @@ function ProjectListPage() {
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [enterprises, setEnterprises] = useState<OptionItem[]>([]);
   const [opportunities, setOpportunities] = useState<OptionItem[]>([]);
-  const [wonOpportunityItems, setWonOpportunityItems] = useState<OpportunityItem[]>([]);
+  const [wonOpportunityItems, setWonOpportunityItems] = useState<
+    OpportunityItem[]
+  >([]);
   const [stats, setStats] = useState({
     total: 0,
     deliveryCount: 0,
@@ -111,33 +115,37 @@ function ProjectListPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ProjectItem | null>(null);
-  const [prefillPayload, setPrefillPayload] = useState<Partial<ProjectFormPayload>>();
+  const [prefillPayload, setPrefillPayload] =
+    useState<Partial<ProjectFormPayload>>();
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [meta, enterpriseOptions, opportunityResponse, response] = await Promise.all([
-        fetchCrmMetaOptions(),
-        fetchEnterpriseOptions(),
-        fetchOpportunities({ stage: "won", page: 1, pageSize: 100 }),
-        fetchProjects({
-          keyword: keyword || undefined,
-          enterpriseId,
-          ownerId,
-          projectType,
-          createdDate,
-          projectStage: activeStage === "all" ? undefined : activeStage,
-          page,
-          pageSize,
-        }),
-      ]);
+      const [meta, enterpriseOptions, opportunityResponse, response] =
+        await Promise.all([
+          fetchCrmMetaOptions(),
+          fetchEnterpriseOptions(),
+          fetchOpportunities({ stage: "won", page: 1, pageSize: 100 }),
+          fetchProjects({
+            keyword: keyword || undefined,
+            enterpriseId,
+            ownerId,
+            projectType,
+            createdDate,
+            projectStage: activeStage === "all" ? undefined : activeStage,
+            page,
+            pageSize,
+          }),
+        ]);
       setUsers(meta.users);
       setEnterprises(enterpriseOptions);
       setOpportunities(
         opportunityResponse.items.map((item) => ({
           id: item.id,
-          name: `${item.opportunityName} / ${item.enterpriseName || "未命名企业"}`,
-        })),
+          name: `${item.opportunityName} / ${
+            item.enterpriseName || "未命名企业"
+          }`,
+        }))
       );
       setWonOpportunityItems(opportunityResponse.items);
       setItems(response.items);
@@ -152,7 +160,9 @@ function ProjectListPage() {
         return Array.from(merged);
       });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载项目列表失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载项目列表失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -167,7 +177,9 @@ function ProjectListPage() {
     if (!opportunityId || wonOpportunityItems.length === 0) {
       return;
     }
-    const opportunity = wonOpportunityItems.find((item) => item.id === Number(opportunityId));
+    const opportunity = wonOpportunityItems.find(
+      (item) => item.id === Number(opportunityId)
+    );
     if (!opportunity) {
       return;
     }
@@ -178,7 +190,9 @@ function ProjectListPage() {
       projectType: opportunity.opportunityType || "培训项目",
       estimatedAmount: opportunity.estimatedAmount,
       actualAmount: opportunity.quoteAmount || opportunity.estimatedAmount,
-      serviceTypes: opportunity.certificateType ? [opportunity.certificateType] : [],
+      serviceTypes: opportunity.certificateType
+        ? [opportunity.certificateType]
+        : [],
       estimatedPeople: opportunity.estimatedPeople,
       actualPeople: opportunity.estimatedPeople,
       progressPercentage: 0,
@@ -205,7 +219,10 @@ function ProjectListPage() {
       dataIndex: "projectName",
       width: 260,
       render: (_, record) => (
-        <Link className="prototype-link font-medium" to={`/crm/projects/${record.id}`}>
+        <Link
+          className="prototype-link font-medium"
+          to={`/crm/projects/${record.id}`}
+        >
           {record.projectName}
         </Link>
       ),
@@ -255,7 +272,9 @@ function ProjectListPage() {
       dataIndex: "estimatedAmount",
       width: 130,
       render: (value?: number) => (
-        <span className="font-semibold text-slate-800">{formatCurrency(value)}</span>
+        <span className="font-semibold text-slate-800">
+          {formatCurrency(value)}
+        </span>
       ),
     },
     {
@@ -263,14 +282,18 @@ function ProjectListPage() {
       dataIndex: "actualAmount",
       width: 130,
       render: (value?: number) => (
-        <span className="font-semibold text-slate-800">{formatCurrency(value)}</span>
+        <span className="font-semibold text-slate-800">
+          {formatCurrency(value)}
+        </span>
       ),
     },
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 100,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "创建时间",
@@ -334,19 +357,23 @@ function ProjectListPage() {
 
   const ownerOptions = useMemo(
     () => users.map((item) => ({ label: item.name, value: item.id })),
-    [users],
+    [users]
   );
   const enterpriseOptions = useMemo(
     () => enterprises.map((item) => ({ label: item.name, value: item.id })),
-    [enterprises],
+    [enterprises]
   );
   const projectTypeSelectOptions = useMemo(
     () => projectTypeOptions.map((item) => ({ label: item, value: item })),
-    [projectTypeOptions],
+    [projectTypeOptions]
   );
   const followUpCount = useMemo(() => {
-    const countMap = new Map(stageSummary.map((item) => [item.stageCode, item.count]));
-    return (countMap.get("project_init") || 0) + (countMap.get("preparation") || 0);
+    const countMap = new Map(
+      stageSummary.map((item) => [item.stageCode, item.count])
+    );
+    return (
+      (countMap.get("project_init") || 0) + (countMap.get("preparation") || 0)
+    );
   }, [stageSummary]);
 
   return (
@@ -422,7 +449,9 @@ function ProjectListPage() {
           <button
             key={item.stageCode}
             type="button"
-            className={`crm-project-stage-tab ${activeStage === item.stageCode ? "active" : ""}`}
+            className={`crm-project-stage-tab ${
+              activeStage === item.stageCode ? "active" : ""
+            }`}
             onClick={() => {
               setActiveStage(item.stageCode);
               setPage(1);
@@ -434,7 +463,13 @@ function ProjectListPage() {
         ))}
       </div>
 
-      <div className="prototype-filter-card">
+      <div
+        className="prototype-filter-card"
+        onKeyDown={submitOnEnter(() => {
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        })}
+      >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
           <div className="xl:col-span-1">
             <label className="prototype-filter-label">关键词</label>
@@ -481,7 +516,9 @@ function ProjectListPage() {
               className="w-full"
               placeholder="年 / 月 / 日"
               value={createdDate ? dayjs(createdDate) : null}
-              onChange={(value: Dayjs | null) => setCreatedDate(value?.format("YYYY-MM-DD"))}
+              onChange={(value: Dayjs | null) =>
+                setCreatedDate(value?.format("YYYY-MM-DD"))
+              }
             />
           </div>
           <div className="xl:col-span-1 flex items-end gap-3">
@@ -514,18 +551,13 @@ function ProjectListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<ProjectItem>
+        <DataTable<ProjectItem>
           rowKey="id"
           className="prototype-ant-table crm-project-table"
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-          }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           scroll={{ x: 1680 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

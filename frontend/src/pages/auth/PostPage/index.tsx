@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Button,
   Col,
@@ -8,7 +9,6 @@ import {
   Modal,
   Row,
   Space,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -165,7 +165,7 @@ function PostPage() {
         setPosts(data);
       } catch (err) {
         setErrorMessage(
-          err instanceof Error ? err.message : "岗位数据加载失败",
+          err instanceof Error ? err.message : "岗位数据加载失败"
         );
       } finally {
         setIsLoading(false);
@@ -193,22 +193,14 @@ function PostPage() {
   }, [keyword, posts, statusFilter]);
 
   const columns: TableColumnsType<PostItem> = [
-    {
-      title: "岗位名称",
-      dataIndex: "name",
-      width: 180,
-    },
+    { title: "岗位名称", dataIndex: "name", width: 180 },
     {
       title: "岗位编码",
       dataIndex: "code",
       width: 180,
       render: (value: string) => <span className="text-muted">{value}</span>,
     },
-    {
-      title: "排序",
-      dataIndex: "sort",
-      width: 100,
-    },
+    { title: "排序", dataIndex: "sort", width: 100 },
     {
       title: "状态",
       dataIndex: "status",
@@ -269,7 +261,7 @@ function PostPage() {
     });
     setModal({ type: "none" });
     messageApi.success(
-      modal.type === "create" ? "岗位创建成功" : "岗位保存成功",
+      modal.type === "create" ? "岗位创建成功" : "岗位保存成功"
     );
   }
 
@@ -363,7 +355,7 @@ function PostPage() {
       ) : null}
 
       <div className="prototype-table-card">
-        <Table<PostItem>
+        <DataTable<PostItem>
           className="prototype-ant-table"
           rowKey="id"
           columns={columns}

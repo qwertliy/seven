@@ -1,4 +1,5 @@
 import { type Key, useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Button,
   Col,
@@ -9,7 +10,6 @@ import {
   Modal,
   Row,
   Space,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -32,6 +32,7 @@ import {
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
 import "./index.css";
 import Select from "@/components/Select";
@@ -420,7 +421,7 @@ function DepartmentPage() {
   }, [companies, filteredCompanies, selectedCompanyId]);
 
   const selectedCompany = companies.find(
-    (item) => item.id === selectedCompanyId,
+    (item) => item.id === selectedCompanyId
   );
 
   const companyDepartments = useMemo(() => {
@@ -440,7 +441,7 @@ function DepartmentPage() {
 
   const tree = useMemo(
     () => buildTree(companyDepartments),
-    [companyDepartments],
+    [companyDepartments]
   );
 
   useEffect(() => {
@@ -468,8 +469,10 @@ function DepartmentPage() {
     {
       title: "负责人",
       dataIndex: "leader",
-      width: 140,
-      render: (value?: string) => value ?? "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.leaderId} name={record.leader} />
+      ),
     },
     {
       title: "联系电话",
@@ -477,11 +480,7 @@ function DepartmentPage() {
       width: 150,
       render: (value?: string) => value ?? "-",
     },
-    {
-      title: "排序",
-      dataIndex: "sort",
-      width: 90,
-    },
+    { title: "排序", dataIndex: "sort", width: 90 },
     {
       title: "状态",
       dataIndex: "status",
@@ -555,7 +554,7 @@ function DepartmentPage() {
     setSelectedCompanyId(saved.id);
     setCompanyModal({ type: "none" });
     messageApi.success(
-      companyModal.type === "create" ? "公司创建成功" : "公司保存成功",
+      companyModal.type === "create" ? "公司创建成功" : "公司保存成功"
     );
   }
 
@@ -571,7 +570,7 @@ function DepartmentPage() {
     });
     setDepartmentModal({ type: "none" });
     messageApi.success(
-      departmentModal.type === "create" ? "部门创建成功" : "部门保存成功",
+      departmentModal.type === "create" ? "部门创建成功" : "部门保存成功"
     );
   }
 
@@ -581,7 +580,7 @@ function DepartmentPage() {
     try {
       await deleteCompany(companyModal.company.id);
       setCompanies((prev) =>
-        prev.filter((item) => item.id !== companyModal.company.id),
+        prev.filter((item) => item.id !== companyModal.company.id)
       );
       setCompanyModal({ type: "none" });
       messageApi.success("公司已删除");
@@ -599,7 +598,7 @@ function DepartmentPage() {
     try {
       await deleteDepartment(departmentModal.dept.id);
       setDepartments((prev) =>
-        prev.filter((item) => item.id !== departmentModal.dept.id),
+        prev.filter((item) => item.id !== departmentModal.dept.id)
       );
       setDepartmentModal({ type: "none" });
       messageApi.success("部门已删除");
@@ -788,7 +787,7 @@ function DepartmentPage() {
             />
           </div>
 
-          <Table<DeptNode>
+          <DataTable<DeptNode>
             className="prototype-ant-table prototype-dept-table"
             rowKey="id"
             columns={columns}
@@ -826,14 +825,14 @@ function DepartmentPage() {
             departmentModal.type === "edit"
               ? departmentModal.dept
               : createInitialDept
-                ? ({
-                    ...createInitialDept,
-                    id: 0,
-                    name: "",
-                    code: "",
-                    parentId: departmentModal.parentId,
-                  } as DepartmentItem)
-                : undefined
+              ? ({
+                  ...createInitialDept,
+                  id: 0,
+                  name: "",
+                  code: "",
+                  parentId: departmentModal.parentId,
+                } as DepartmentItem)
+              : undefined
           }
           companyId={
             departmentModal.type === "edit"

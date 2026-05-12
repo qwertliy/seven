@@ -54,13 +54,13 @@ const MODULE_DATA_SCOPE_OPTIONS = [
 
 const BUSINESS_MODULES = [
   {
-    code: "crm:lead",
-    name: "线索管理",
+    code: "crm:c-lead",
+    name: "C端线索",
     icon: "bi-person-lines-fill",
     color: "#4a90e2",
   },
   {
-    code: "crm:customer",
+    code: "crm:c-customer",
     name: "客户跟进",
     icon: "bi-people",
     color: "#10b981",
@@ -119,6 +119,18 @@ const BUSINESS_MODULES = [
     icon: "bi-people-fill",
     color: "#6366f1",
   },
+  {
+    code: "education:student:menu",
+    name: "学员列表",
+    icon: "bi-mortarboard-fill",
+    color: "#0d9488",
+  },
+  {
+    code: "education:student-order:menu",
+    name: "学员订单",
+    icon: "bi-receipt-cutoff",
+    color: "#db2777",
+  },
 ];
 
 const GROUP_COLORS: Array<{ icon: string; color: string }> = [
@@ -143,7 +155,7 @@ function buildChildrenMap(items: PermissionListItem[]) {
 
 function collectDescendantPermissions(
   parentId: number,
-  childrenMap: Map<number | null, PermissionListItem[]>,
+  childrenMap: Map<number | null, PermissionListItem[]>
 ): PermissionListItem[] {
   const children = childrenMap.get(parentId) ?? [];
   return children.flatMap((child) => [
@@ -153,7 +165,7 @@ function collectDescendantPermissions(
 }
 
 function buildPermissionGroups(
-  allPermissions: PermissionListItem[],
+  allPermissions: PermissionListItem[]
 ): PermissionGroup[] {
   const menuPermissions = allPermissions.filter((p) => p.type === "MENU");
   const topMenus = menuPermissions.filter((p) => p.parentId == null);
@@ -332,18 +344,18 @@ function AssignPermissionsModal({
   onSaved: (roleId: number, permissionIds: number[]) => void;
 }) {
   const [selected, setSelected] = useState<Set<number>>(
-    new Set(role.permissionIds),
+    new Set(role.permissionIds)
   );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
   const groups = useMemo(
     () => buildPermissionGroups(allPermissions),
-    [allPermissions],
+    [allPermissions]
   );
   const ancestorIdsById = useMemo(() => {
     const permissionMap = new Map(
-      allPermissions.map((item) => [item.id, item]),
+      allPermissions.map((item) => [item.id, item])
     );
     const cache = new Map<number, number[]>();
 
@@ -410,7 +422,7 @@ function AssignPermissionsModal({
   const menuIdSet = useMemo(
     () =>
       new Set(allPermissions.filter((p) => p.type === "MENU").map((p) => p.id)),
-    [allPermissions],
+    [allPermissions]
   );
 
   async function handleSave() {
@@ -501,18 +513,23 @@ function AssignPermissionsModal({
                     onClick={() => toggleItem(item.id, parentIds)}
                   >
                     <span
-                      className={`prototype-permission-item${selected.has(item.id) ? " checked" : ""}${isMenu ? " perm-item-menu" : " perm-item-btn"}`}
-                      style={{
-                        cursor: "pointer",
-                        paddingLeft: `${12}px`,
-                      }}
+                      className={`prototype-permission-item${
+                        selected.has(item.id) ? " checked" : ""
+                      }${isMenu ? " perm-item-menu" : " perm-item-btn"}`}
+                      style={{ cursor: "pointer", paddingLeft: `${12}px` }}
                     >
                       <i
-                        className={`bi ${isMenu ? "bi-layout-sidebar" : "bi-cursor"}`}
+                        className={`bi ${
+                          isMenu ? "bi-layout-sidebar" : "bi-cursor"
+                        }`}
                         style={{ fontSize: 11, opacity: 0.7 }}
                       />
                       <i
-                        className={`bi ${selected.has(item.id) ? "bi-check-circle-fill" : "bi-circle"}`}
+                        className={`bi ${
+                          selected.has(item.id)
+                            ? "bi-check-circle-fill"
+                            : "bi-circle"
+                        }`}
                       />
                       {item.name}
                     </span>
@@ -576,7 +593,7 @@ function DataPermissionModal({
     try {
       const payload = Object.entries(rules)
         .filter(
-          ([, scopeType]) => scopeType !== "" && scopeType !== role.dataScope,
+          ([, scopeType]) => scopeType !== "" && scopeType !== role.dataScope
         )
         .map(([module, scopeType]) => ({ module, scopeType }));
       await setRoleDataPermissions(role.id, payload);
@@ -632,7 +649,9 @@ function DataPermissionModal({
             return (
               <div
                 key={mod.code}
-                className={`perm-data-module-row${isOverride ? " overridden" : ""}`}
+                className={`perm-data-module-row${
+                  isOverride ? " overridden" : ""
+                }`}
               >
                 <div className="perm-data-module-info">
                   <i
@@ -734,7 +753,7 @@ function DataPermissionsTab({
   onSaved: (msg: string) => void;
 }) {
   const [selectedRole, setSelectedRole] = useState<RoleListItem | null>(
-    roles.length > 0 ? roles[0] : null,
+    roles.length > 0 ? roles[0] : null
   );
   const [savedRulesMap, setSavedRulesMap] = useState<
     Record<number, DataPermissionRule[]>
@@ -806,7 +825,7 @@ function DataPermissionsTab({
       const payload = Object.entries(draftRules)
         .filter(
           ([, scopeType]) =>
-            scopeType !== "" && scopeType !== selectedRole.dataScope,
+            scopeType !== "" && scopeType !== selectedRole.dataScope
         )
         .map(([module, scopeType]) => ({ module, scopeType }));
       const result = await setRoleDataPermissions(selectedRole.id, payload);
@@ -826,7 +845,9 @@ function DataPermissionsTab({
         {roles.map((role) => (
           <div
             key={role.id}
-            className={`perm-data-role-item${selectedRole?.id === role.id ? " active" : ""}`}
+            className={`perm-data-role-item${
+              selectedRole?.id === role.id ? " active" : ""
+            }`}
             onClick={() => handleSelectRole(role)}
           >
             <span>{role.name}</span>
@@ -892,7 +913,9 @@ function DataPermissionsTab({
                 return (
                   <div
                     key={mod.code}
-                    className={`perm-data-module-row${isOverride ? " overridden" : ""}`}
+                    className={`perm-data-module-row${
+                      isOverride ? " overridden" : ""
+                    }`}
                   >
                     <div className="perm-data-module-info">
                       <i
@@ -966,7 +989,7 @@ function PermissionPage() {
         setPermissions(permissionData);
       } catch (error) {
         setErrorMessage(
-          error instanceof Error ? error.message : "数据加载失败",
+          error instanceof Error ? error.message : "数据加载失败"
         );
       } finally {
         setIsLoading(false);
@@ -987,13 +1010,13 @@ function PermissionPage() {
     });
     setModal({ type: "none" });
     messageApi.success(
-      modal.type === "create" ? "角色创建成功" : "角色保存成功",
+      modal.type === "create" ? "角色创建成功" : "角色保存成功"
     );
   }
 
   function handlePermissionsSaved(roleId: number, permissionIds: number[]) {
     setRoles((prev) =>
-      prev.map((r) => (r.id === roleId ? { ...r, permissionIds } : r)),
+      prev.map((r) => (r.id === roleId ? { ...r, permissionIds } : r))
     );
     setModal({ type: "none" });
     messageApi.success("功能权限配置已保存");
@@ -1060,13 +1083,17 @@ function PermissionPage() {
 
       <div className="prototype-tab-nav prototype-card mb-4">
         <div
-          className={`prototype-tab-item${activeTab === "roles" ? " active" : ""}`}
+          className={`prototype-tab-item${
+            activeTab === "roles" ? " active" : ""
+          }`}
           onClick={() => setActiveTab("roles")}
         >
           角色管理
         </div>
         <div
-          className={`prototype-tab-item${activeTab === "data-permissions" ? " active" : ""}`}
+          className={`prototype-tab-item${
+            activeTab === "data-permissions" ? " active" : ""
+          }`}
           onClick={() => setActiveTab("data-permissions")}
         >
           数据权限

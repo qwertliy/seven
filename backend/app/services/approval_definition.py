@@ -3,21 +3,28 @@ from sqlalchemy.orm import Session
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalTrigger
 
 
-def seed_builtin_approval_definitions(db: Session) -> None:
-    """Seed one default contract approval definition for local bootstrap."""
+def _seed_default_definition(
+    db: Session,
+    *,
+    code: str,
+    name: str,
+    biz_type: str,
+    remark: str,
+) -> None:
+    """Seed one default approval definition and publish the first version."""
     definition = (
         db.query(ApprovalDefinition)
         .filter(
-            ApprovalDefinition.code == "CONTRACT_APPROVAL",
+            ApprovalDefinition.code == code,
             ApprovalDefinition.is_deleted.is_(False),
         )
         .first()
     )
     if definition is None:
         definition = ApprovalDefinition(
-            code="CONTRACT_APPROVAL",
-            name="合同审批",
-            biz_type="crm_contract",
+            code=code,
+            name=name,
+            biz_type=biz_type,
             category="crm",
             status="ACTIVE",
             created_by=1,
@@ -46,9 +53,9 @@ def seed_builtin_approval_definitions(db: Session) -> None:
     )
     dsl_json = {
         "meta": {
-            "definitionCode": "CONTRACT_APPROVAL",
+            "definitionCode": code,
             "version": 1,
-            "bizType": "crm_contract",
+            "bizType": biz_type,
         },
         "nodes": [
             {"key": "start_1", "type": "start", "name": "开始", "x": 80, "y": 120},
@@ -109,6 +116,8 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         "edges": [
             {"source": "start_1", "target": "approve_manager"},
             {"source": "approve_manager", "target": "condition_amount"},
+            {"source": "condition_amount", "target": "approve_general_manager"},
+            {"source": "condition_amount", "target": "cc_finance"},
             {"source": "approve_general_manager", "target": "cc_finance"},
             {"source": "cc_finance", "target": "end_1"},
         ],
@@ -178,7 +187,7 @@ def seed_builtin_approval_definitions(db: Session) -> None:
             condition_group=default_condition,
             enabled=True,
             sort=1,
-            remark="默认创建后自动提交合同审批",
+            remark=remark,
             created_by=1,
             updated_by=1,
         )
@@ -187,5 +196,24 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         trigger.condition_group = default_condition
         trigger.enabled = True
         trigger.sort = 1
+        trigger.remark = remark
         trigger.updated_by = 1
         db.add(trigger)
+
+
+def seed_builtin_approval_definitions(db: Session) -> None:
+    """Seed default B-end and C-end contract approval definitions."""
+    _seed_default_definition(
+        db,
+        code="CONTRACT_APPROVAL",
+        name="合同审批",
+        biz_type="crm_contract",
+        remark="默认创建后自动提交合同审批",
+    )
+    _seed_default_definition(
+        db,
+        code="C_CONTRACT_APPROVAL",
+        name="C端合同审批",
+        biz_type="crm_c_contract",
+        remark="C端电子合同存在特殊条款或价格变更时提交审批",
+    )

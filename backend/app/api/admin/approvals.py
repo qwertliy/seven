@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
@@ -51,6 +51,7 @@ from app.services.approval_engine import (
     serialize_approval_definition_version,
     serialize_approval_instance,
     serialize_approval_task,
+    submit_c_contract_for_approval,
     submit_contract_for_approval,
     transfer_task,
     trigger_contract_auto_submit,
@@ -529,6 +530,15 @@ def submit_biz_approval_route(
             comment=payload.comment,
         )
         return success_response(serialize_approval_instance(item, current_user.real_name), get_request_id(), status_code=201)
+    if biz_type == "crm_c_contract":
+        item = submit_c_contract_for_approval(
+            db,
+            contract_id=biz_id,
+            operator=current_user,
+            submit_source="MANUAL",
+            comment=payload.comment,
+        )
+        return success_response(serialize_approval_instance(item, current_user.real_name), get_request_id(), status_code=201)
     return success_response({"unsupported": True}, get_request_id(), message="当前业务尚未接入审批")
 
 
@@ -591,7 +601,7 @@ async def handle_feishu_approval_callback_route(
         raw_payload = {}
     challenge = raw_payload.get("challenge")
     if challenge:
-        return ORJSONResponse({"challenge": challenge})
+        return JSONResponse({"challenge": challenge})
 
     payload = ApprovalFeishuCallbackRequest.model_validate(raw_payload)
     data = handle_feishu_approval_callback(
@@ -605,5 +615,5 @@ async def handle_feishu_approval_callback_route(
         payload=raw_payload,
     )
     if isinstance(data, dict) and data.get("challenge"):
-        return ORJSONResponse({"challenge": data["challenge"]})
+        return JSONResponse({"challenge": data["challenge"]})
     return success_response(data, get_request_id())

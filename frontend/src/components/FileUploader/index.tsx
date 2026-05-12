@@ -37,18 +37,38 @@ function getFileExtension(file?: FileAsset | null) {
 function getFileMeta(file: FileAsset) {
   const extension = getFileExtension(file);
   if (extension === "pdf" || file.type === "application/pdf") {
-    return { label: "PDF", icon: "bi-file-earmark-pdf", tone: "bg-rose-50 text-rose-600" };
+    return {
+      label: "PDF",
+      icon: "bi-file-earmark-pdf",
+      tone: "bg-rose-50 text-rose-600",
+    };
   }
   if (["xls", "xlsx", "csv"].includes(extension)) {
-    return { label: "表格", icon: "bi-file-earmark-spreadsheet", tone: "bg-emerald-50 text-emerald-600" };
+    return {
+      label: "表格",
+      icon: "bi-file-earmark-spreadsheet",
+      tone: "bg-emerald-50 text-emerald-600",
+    };
   }
   if (["doc", "docx"].includes(extension)) {
-    return { label: "Word", icon: "bi-file-earmark-word", tone: "bg-blue-50 text-blue-600" };
+    return {
+      label: "Word",
+      icon: "bi-file-earmark-word",
+      tone: "bg-blue-50 text-blue-600",
+    };
   }
   if (["ppt", "pptx"].includes(extension)) {
-    return { label: "PPT", icon: "bi-file-earmark-ppt", tone: "bg-orange-50 text-orange-600" };
+    return {
+      label: "PPT",
+      icon: "bi-file-earmark-ppt",
+      tone: "bg-orange-50 text-orange-600",
+    };
   }
-  return { label: extension ? extension.toUpperCase() : "文件", icon: "bi-file-earmark-text", tone: "bg-slate-100 text-slate-600" };
+  return {
+    label: extension ? extension.toUpperCase() : "文件",
+    icon: "bi-file-earmark-text",
+    tone: "bg-slate-100 text-slate-600",
+  };
 }
 
 function formatUploadedAt(value?: string) {
@@ -110,7 +130,7 @@ function FileUploader({
                 name: user.realName || user.username,
                 avatar: user.avatar,
               }
-            : undefined,
+            : undefined
         );
         setProgress(100);
         onChange?.([...value, asset]);
@@ -118,7 +138,9 @@ function FileUploader({
         messageApi.success("文件已上传");
       } catch (error) {
         onError?.(error instanceof Error ? error : new Error("文件上传失败"));
-        messageApi.error(error instanceof Error ? error.message : "文件上传失败");
+        messageApi.error(
+          error instanceof Error ? error.message : "文件上传失败"
+        );
       } finally {
         setTimeout(() => setProgress(0), 300);
         setUploading(false);
@@ -134,7 +156,10 @@ function FileUploader({
     <div className="space-y-3">
       {contextHolder}
       <Upload {...uploadProps}>
-        <Button disabled={uploadProps.disabled} icon={<i className="bi bi-cloud-arrow-up" />}>
+        <Button
+          disabled={uploadProps.disabled}
+          icon={<i className="bi bi-cloud-arrow-up" />}
+        >
           {buttonText}
         </Button>
       </Upload>
@@ -142,7 +167,9 @@ function FileUploader({
       {showFileList ? (
         <div className="space-y-2">
           {value.map((file) => {
-            const canPreview = file.visibility === "PUBLIC" || Boolean(previewBizType && previewBizId);
+            const canPreview =
+              file.visibility === "PUBLIC" ||
+              Boolean(previewBizType && previewBizId);
             const fileMeta = getFileMeta(file);
             const uploaderName = file.uploadedBy?.name || "未知上传人";
             return (
@@ -154,7 +181,9 @@ function FileUploader({
                   type="button"
                   disabled={!canPreview}
                   className="flex min-w-0 flex-1 items-start gap-3 text-left disabled:cursor-default"
-                  onClick={() => (canPreview ? setPreviewFile(file) : undefined)}
+                  onClick={() =>
+                    canPreview ? setPreviewFile(file) : undefined
+                  }
                 >
                   <span
                     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] text-lg ${fileMeta.tone}`}
@@ -169,7 +198,8 @@ function FileUploader({
                       <Tag>{fileMeta.label}</Tag>
                     </span>
                     <span className="mt-1 block text-xs text-slate-500">
-                      {formatFileSize(file.size)} · {formatUploadedAt(file.uploadedAt)}
+                      {formatFileSize(file.size)} ·{" "}
+                      {formatUploadedAt(file.uploadedAt)}
                     </span>
                   </span>
                 </button>
@@ -177,10 +207,16 @@ function FileUploader({
                   <Avatar size={28} src={file.uploadedBy?.avatar}>
                     {uploaderName.slice(0, 1)}
                   </Avatar>
-                  <span className="truncate text-xs text-slate-500">{uploaderName}</span>
+                  <span className="truncate text-xs text-slate-500">
+                    {uploaderName}
+                  </span>
                 </div>
                 {canPreview ? (
-                  <Button size="small" type="link" onClick={() => setPreviewFile(file)}>
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={() => setPreviewFile(file)}
+                  >
                     查看
                   </Button>
                 ) : null}

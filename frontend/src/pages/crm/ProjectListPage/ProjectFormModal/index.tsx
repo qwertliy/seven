@@ -1,11 +1,8 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
 import Select from "@/components/Select";
-import type {
-  OptionItem,
-  ProjectFormPayload,
-  ProjectItem,
-} from "@/api/crm";
+import { submitOnEnter } from "@/utils/form";
+import type { OptionItem, ProjectFormPayload, ProjectItem } from "@/api/crm";
 
 type ProjectFormModalProps = {
   open: boolean;
@@ -74,9 +71,14 @@ function ProjectFormModal({
             deliverables: [],
             progressPercentage: 0,
             ...initialPayload,
-          },
+          }
     );
   }, [form, initialPayload, initialValues, open]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
 
   return (
     <Modal
@@ -86,12 +88,9 @@ function ProjectFormModal({
       width={840}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="项目名称"
@@ -109,7 +108,10 @@ function ProjectFormModal({
             rules={[{ required: true, message: "请选择企业" }]}
           >
             <Select
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择企业"
             />
           </Form.Item>
@@ -119,7 +121,10 @@ function ProjectFormModal({
             rules={[{ required: true, message: "请选择负责人" }]}
           >
             <Select
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>
@@ -134,7 +139,10 @@ function ProjectFormModal({
             <Select
               mode="multiple"
               allowClear
-              options={opportunities.map((item) => ({ label: item.name, value: item.id }))}
+              options={opportunities.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择来源商机"
             />
           </Form.Item>
@@ -188,7 +196,10 @@ function ProjectFormModal({
             <Select
               mode="multiple"
               allowClear
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择团队成员"
             />
           </Form.Item>

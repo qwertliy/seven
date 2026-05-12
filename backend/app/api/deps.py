@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_operator
 from app.core.request_context import get_request_id
 from app.db.session import get_db
 from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
@@ -53,6 +54,7 @@ def get_current_user(
     if user.token_version != int(payload.get("tokenVersion", -1)):
         raise AppError("AUTH-UNAUTHORIZED-001", "登录已失效，请重新登录", 401)
 
+    set_audit_operator(user)
     return user
 
 
@@ -84,4 +86,3 @@ class _RequirePermission:
 
 def require_permission(permission_code: str) -> _RequirePermission:
     return _RequirePermission(permission_code)
-

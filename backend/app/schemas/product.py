@@ -1,0 +1,74 @@
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ProductStatusUpdateRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=32)
+
+
+class CourseSkuBaseRequest(BaseModel):
+    sku_name: str = Field(alias="skuName", min_length=1, max_length=100)
+    sku_code: str = Field(alias="skuCode", min_length=1, max_length=64)
+    category: str = Field(min_length=1, max_length=32)
+    certificate_ids: list[int] = Field(alias="certificateIds", min_length=1)
+    delivery_template: str = Field(alias="deliveryTemplate", min_length=1, max_length=32)
+    activation_rule_type: str | None = Field(default=None, alias="activationRuleType", max_length=32)
+    activation_rule_config: dict[str, Any] | None = Field(default=None, alias="activationRuleConfig")
+    resource_refs: list[dict[str, Any]] | None = Field(default=None, alias="resourceRefs")
+    sale_mode: str = Field(alias="saleMode", min_length=1, max_length=32)
+    base_price: float | None = Field(default=None, alias="basePrice", ge=0)
+    status: str = Field(default="DRAFT", max_length=32)
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    remark: str | None = None
+
+
+class CourseSkuCreateRequest(CourseSkuBaseRequest):
+    pass
+
+
+class CourseSkuUpdateRequest(CourseSkuBaseRequest):
+    pass
+
+
+class ProductSkuItemRequest(BaseModel):
+    sku_id: int = Field(alias="skuId")
+    sort: int = 0
+    quantity: int = Field(default=1, ge=1)
+    limit_count: int | None = Field(default=None, alias="limitCount", ge=1)
+    sku_item_type: str = Field(default="STANDARD", alias="skuItemType", max_length=32)
+    rule_override: dict[str, Any] | None = Field(default=None, alias="ruleOverride")
+    display_name: str | None = Field(default=None, alias="displayName", max_length=100)
+    display_description: str | None = Field(default=None, alias="displayDescription", max_length=255)
+    is_required: bool = Field(default=True, alias="isRequired")
+
+
+class CourseProductBaseRequest(BaseModel):
+    product_name: str = Field(alias="productName", min_length=1, max_length=100)
+    product_code: str = Field(alias="productCode", min_length=1, max_length=64)
+    certificate_id: int = Field(alias="certificateId")
+    product_type: str = Field(alias="productType", min_length=1, max_length=32)
+    class_tag: str | None = Field(default=None, alias="classTag", max_length=32)
+    sales_channel: str = Field(alias="salesChannel", min_length=1, max_length=32)
+    sale_price: float | None = Field(default=None, alias="salePrice", ge=0)
+    original_price: float | None = Field(default=None, alias="originalPrice", ge=0)
+    is_agreement_price: bool = Field(default=False, alias="isAgreementPrice")
+    validity_type: str | None = Field(default=None, alias="validityType", max_length=32)
+    validity_days: int | None = Field(default=None, alias="validityDays", ge=1)
+    sale_scope: list[str] | None = Field(default=None, alias="saleScope")
+    delivery_summary: str | None = Field(default=None, alias="deliverySummary", max_length=255)
+    status: str = Field(default="DRAFT", max_length=32)
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    remark: str | None = None
+
+
+class CourseProductCreateRequest(CourseProductBaseRequest):
+    sku_items: list[ProductSkuItemRequest] = Field(default_factory=list, alias="skuItems")
+
+
+class CourseProductUpdateRequest(CourseProductBaseRequest):
+    pass
+
+
+class CourseProductSkuReplaceRequest(BaseModel):
+    sku_items: list[ProductSkuItemRequest] = Field(default_factory=list, alias="skuItems")

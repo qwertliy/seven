@@ -10,8 +10,7 @@ class EnterpriseCreateRequest(BaseModel):
     )
     industry: str | None = Field(default=None, max_length=100)
     company_size: str | None = Field(default=None, alias="companySize", max_length=50)
-    province: str | None = Field(default=None, max_length=50)
-    city: str | None = Field(default=None, max_length=50)
+    city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     customer_level: str | None = Field(default=None, alias="customerLevel", max_length=20)
     contact_name: str | None = Field(default=None, alias="contactName", max_length=64)
@@ -87,6 +86,186 @@ class FollowRecordCreateRequest(BaseModel):
     next_action: str | None = Field(default=None, alias="nextAction")
     next_follow_time: str | None = Field(default=None, alias="nextFollowTime", max_length=64)
     attachments: list[dict] = Field(default_factory=list)
+
+
+class CLeadCreateRequest(BaseModel):
+    lead_name: str = Field(alias="leadName", min_length=1, max_length=128)
+    phone: str | None = Field(default=None, max_length=32)
+    sex: str | None = Field(default=None, max_length=16)
+    age: int | None = Field(default=None, ge=0)
+    education: str | None = Field(default=None, max_length=64)
+    wechat: str | None = Field(default=None, max_length=100)
+    customer_type: str | None = Field(default=None, alias="customerType", max_length=64)
+    city: list[str] | None = None
+    address: str | None = Field(default=None, max_length=500)
+    source_code: str | None = Field(default=None, alias="sourceCode", max_length=64)
+    channel: str | None = Field(default=None, max_length=64)
+    channel_detail: str | None = Field(default=None, alias="channelDetail", max_length=128)
+    stage: str | None = Field(default=None, max_length=64)
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    clue_level: str | None = Field(default=None, alias="clueLevel", max_length=64)
+    media_source: str | None = Field(default=None, alias="mediaSource", max_length=128)
+    certificate_id: int | None = Field(default=None, alias="certificateId")
+    profession: str | None = Field(default=None, max_length=255)
+    remark: str | None = None
+
+
+class CLeadUpdateRequest(CLeadCreateRequest):
+    pass
+
+
+class CLeadStageUpdateRequest(BaseModel):
+    stage: str = Field(min_length=1, max_length=64)
+
+
+class CLeadReminderUpdateRequest(BaseModel):
+    next_follow_time: str = Field(alias="nextFollowTime", min_length=1, max_length=64)
+    reminder_content: str = Field(alias="reminderContent", min_length=1, max_length=1000)
+
+
+class CLeadAssignRequest(BaseModel):
+    owner_id: int = Field(alias="ownerId")
+    reason: str | None = None
+
+
+class CLeadBatchAssignRequest(CLeadAssignRequest):
+    lead_ids: list[int] = Field(alias="leadIds", min_length=1, max_length=100)
+
+
+class CLeadReleaseRequest(BaseModel):
+    reason: str = Field(min_length=1)
+    pool_method: str | None = Field(default=None, alias="poolMethod", max_length=64)
+
+
+class CCustomerCreateRequest(BaseModel):
+    customer_name: str = Field(alias="customerName", min_length=1, max_length=128)
+    phone: str | None = Field(default=None, max_length=32)
+    customer_type: str | None = Field(default=None, alias="customerType", max_length=64)
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    sex: str | None = Field(default=None, max_length=16)
+    age: int | None = Field(default=None, ge=0)
+    wechat: str | None = Field(default=None, max_length=100)
+    city: list[str] | None = None
+    address: str | None = Field(default=None, max_length=500)
+    email: str | None = Field(default=None, max_length=128)
+    company_name: str | None = Field(default=None, alias="companyName", max_length=200)
+    education: str | None = Field(default=None, max_length=64)
+    lifecycle_stage: str | None = Field(default=None, alias="lifecycleStage", max_length=64)
+    source_code: str | None = Field(default=None, alias="sourceCode", max_length=64)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class CCustomerUpdateRequest(CCustomerCreateRequest):
+    pass
+
+
+class CConfirmDealRequest(BaseModel):
+    source_type: str = Field(alias="sourceType", min_length=1, max_length=32)
+    source_id: int = Field(alias="sourceId")
+    customer_name: str = Field(alias="customerName", min_length=1, max_length=128)
+    phone: str = Field(min_length=1, max_length=32)
+    id_card_no: str = Field(alias="idCardNo", min_length=1, max_length=32)
+    sex: str = Field(min_length=1, max_length=16)
+    student_region_type: str = Field(alias="studentRegionType", min_length=1, max_length=32)
+    is_employed: bool = Field(alias="isEmployed")
+    wechat: str | None = Field(default=None, max_length=100)
+    education: str | None = Field(default=None, max_length=64)
+    city: list[str] | None = None
+    address: str | None = Field(default=None, max_length=500)
+    product_id: int = Field(alias="productId")
+    contract_template_id: int | None = Field(default=None, alias="contractTemplateId")
+    amount: float = Field(gt=0)
+    special_terms: str | None = Field(default=None, alias="specialTerms")
+    remark: str | None = None
+
+
+class CContractTemplateSaveRequest(BaseModel):
+    template_name: str = Field(alias="templateName", min_length=1, max_length=128)
+    template_code: str | None = Field(default=None, alias="templateCode", max_length=64)
+    content: str = Field(min_length=1)
+    variables_schema: list[dict] | None = Field(default=None, alias="variablesSchema")
+    is_default: bool = Field(default=False, alias="isDefault")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class CContractTemplateVariableRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    required: bool = False
+
+
+class CContractPublicSignRequest(BaseModel):
+    token: str = Field(min_length=16)
+    signer_name: str = Field(alias="signerName", min_length=1, max_length=128)
+    signature_type: str = Field(default="HANDWRITING", alias="signatureType", max_length=32)
+    signature_text: str | None = Field(default=None, alias="signatureText", max_length=128)
+    signature_image_url: str | None = Field(default=None, alias="signatureImageUrl", max_length=2000)
+    read_confirmed: bool = Field(alias="readConfirmed")
+
+
+class CPaymentRecordCreateRequest(BaseModel):
+    order_id: int = Field(alias="orderId")
+    amount: float = Field(gt=0)
+    pay_method: str | None = Field(default=None, alias="payMethod", max_length=32)
+    transaction_no: str | None = Field(default=None, alias="transactionNo", max_length=128)
+    paid_at: str | None = Field(default=None, alias="paidAt", max_length=64)
+    remark: str | None = None
+
+
+class CrmLeadRuleUpdateRequest(BaseModel):
+    auto_assign_enabled: bool = Field(alias="autoAssignEnabled")
+    auto_assign_strategy: str = Field(alias="autoAssignStrategy", max_length=32)
+    recycle_enabled: bool = Field(alias="recycleEnabled")
+    no_follow_recycle_days: int = Field(alias="noFollowRecycleDays", ge=0)
+    no_follow_recycle_reason: str | None = Field(default=None, alias="noFollowRecycleReason", max_length=128)
+    max_claim_per_day: int = Field(alias="maxClaimPerDay", ge=0)
+    max_owned_leads: int = Field(alias="maxOwnedLeads", ge=0)
+    claim_cooldown_minutes: int = Field(alias="claimCooldownMinutes", ge=0)
+    notify_enabled: bool = Field(alias="notifyEnabled")
+    notify_before_minutes: int = Field(alias="notifyBeforeMinutes", ge=0)
+    settings: dict | None = None
+    remark: str | None = None
+
+
+class FieldDefinitionCreateRequest(BaseModel):
+    field_code: str = Field(alias="fieldCode", min_length=1, max_length=64)
+    field_name: str = Field(alias="fieldName", min_length=1, max_length=128)
+    biz_type: str = Field(default="crm_c", alias="bizType", max_length=64)
+    source_type: str = Field(default="manual", alias="sourceType", max_length=32)
+    is_system: bool = Field(default=False, alias="isSystem")
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class FieldDefinitionUpdateRequest(BaseModel):
+    field_name: str = Field(alias="fieldName", min_length=1, max_length=128)
+    biz_type: str = Field(default="crm_c", alias="bizType", max_length=64)
+    source_type: str = Field(default="manual", alias="sourceType", max_length=32)
+    is_system: bool = Field(default=False, alias="isSystem")
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class FieldOptionCreateRequest(BaseModel):
+    option_value: str = Field(alias="optionValue", min_length=1, max_length=128)
+    option_label: str = Field(alias="optionLabel", min_length=1, max_length=128)
+    color: str | None = Field(default=None, max_length=32)
+    extra: dict | None = None
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class FieldOptionUpdateRequest(FieldOptionCreateRequest):
+    pass
+
+
+class FieldOptionSortRequest(BaseModel):
+    option_ids: list[int] = Field(alias="optionIds", min_length=1)
 
 
 class OpportunityContactCreateRequest(BaseModel):

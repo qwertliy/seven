@@ -1,6 +1,9 @@
 import { useEffect } from "react";
 import { Form, Input, Modal } from "antd";
+import CityCascader from "@/components/CityCascader";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
+import { normalizeRegionCodes } from "@/utils/region";
 import type {
   EnterpriseFormPayload,
   EnterpriseItem,
@@ -38,8 +41,7 @@ function EnterpriseFormModal({
             unifiedSocialCreditCode: initialValues.unifiedSocialCreditCode,
             industry: initialValues.industry,
             companySize: initialValues.companySize,
-            province: initialValues.province,
-            city: initialValues.city,
+            city: normalizeRegionCodes(initialValues.city),
             address: initialValues.address,
             customerLevel: initialValues.customerLevel,
             contactName: initialValues.contactName,
@@ -48,11 +50,14 @@ function EnterpriseFormModal({
             status: initialValues.status,
             remark: initialValues.remark,
           }
-        : {
-            status: "ACTIVE",
-          },
+        : { status: "ACTIVE" }
     );
   }, [form, initialValues, open]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
 
   return (
     <Modal
@@ -62,12 +67,9 @@ function EnterpriseFormModal({
       confirmLoading={loading}
       width={860}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="企业名称"
@@ -85,11 +87,8 @@ function EnterpriseFormModal({
           <Form.Item label="企业规模" name="companySize">
             <Input placeholder="例如 100-300人" />
           </Form.Item>
-          <Form.Item label="省份" name="province">
-            <Input placeholder="请输入省份" />
-          </Form.Item>
           <Form.Item label="城市" name="city">
-            <Input placeholder="请输入城市" />
+            <CityCascader />
           </Form.Item>
           <Form.Item label="企业联系人" name="contactName">
             <Input placeholder="请输入联系人姓名" />
@@ -100,7 +99,10 @@ function EnterpriseFormModal({
           <Form.Item label="负责人" name="ownerId">
             <Select
               allowClear
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>

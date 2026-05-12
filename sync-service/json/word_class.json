@@ -1,0 +1,128 @@
+[
+  {
+    "id": 29,
+    "type": "消防安全",
+    "name": "消防设施操作员",
+    "status": 1,
+    "created_at": "2022-01-14 11:30:29",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 30,
+    "type": "消防安全",
+    "name": "消防设施监控员测试",
+    "status": 1,
+    "created_at": "2022-01-17 09:51:42",
+    "updated_at": "2022-03-02 13:32:42",
+    "deleted_at": "2022-03-02 13:32:42"
+  },
+  {
+    "id": 31,
+    "type": "消防安全",
+    "name": "应急救援员",
+    "status": 1,
+    "created_at": "2024-05-24 09:59:11",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 32,
+    "type": "消防安全",
+    "name": "应急救援员",
+    "status": 1,
+    "created_at": "2024-05-24 09:59:47",
+    "updated_at": "2024-05-24 09:59:54",
+    "deleted_at": "2024-05-24 09:59:54"
+  },
+  {
+    "id": 33,
+    "type": "消防安全",
+    "name": "消防安全管理员",
+    "status": 1,
+    "created_at": "2024-10-25 16:44:37",
+    "updated_at": "2024-10-28 16:35:40",
+    "deleted_at": null
+  },
+  {
+    "id": 34,
+    "type": "消防安全",
+    "name": "保安证",
+    "status": 1,
+    "created_at": "2024-12-25 16:33:31",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 35,
+    "type": "消防安全",
+    "name": "注册安全工程师",
+    "status": 1,
+    "created_at": "2025-02-19 10:44:39",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 36,
+    "type": "特种作业",
+    "name": "电工",
+    "status": 1,
+    "created_at": "2025-02-27 16:11:56",
+    "updated_at": "2025-02-28 13:42:17",
+    "deleted_at": null
+  },
+  {
+    "id": 37,
+    "type": "特种作业",
+    "name": "高处作业",
+    "status": 1,
+    "created_at": "2025-02-28 16:03:05",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 38,
+    "type": "特种作业",
+    "name": "题库作废",
+    "status": 1,
+    "created_at": "2025-03-28 16:24:31",
+    "updated_at": "2025-03-28 16:41:28",
+    "deleted_at": "2025-03-28 16:41:28"
+  },
+  {
+    "id": 39,
+    "type": "消防安全",
+    "name": "注册消防工程师",
+    "status": 1,
+    "created_at": "2025-04-01 10:03:38",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 40,
+    "type": "特种作业",
+    "name": "焊接与热切割",
+    "status": 1,
+    "created_at": "2025-04-30 10:10:42",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 41,
+    "type": "特种作业",
+    "name": "特种设备1",
+    "status": 1,
+    "created_at": "2025-05-28 11:43:04",
+    "updated_at": null,
+    "deleted_at": null
+  },
+  {
+    "id": 42,
+    "type": "特种作业",
+    "name": "无人机",
+    "status": 1,
+    "created_at": "2025-12-05 14:32:32",
+    "updated_at": null,
+    "deleted_at": null
+  }
+]

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Button,
   Form,
@@ -6,7 +7,6 @@ import {
   InputNumber,
   Modal,
   Space,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -289,7 +289,9 @@ function LevelFormModal({
         form={form}
         layout="vertical"
         initialValues={{
-          workTypeId: record?.workTypeId ? String(record.workTypeId) : undefined,
+          workTypeId: record?.workTypeId
+            ? String(record.workTypeId)
+            : undefined,
           name: record?.name ?? "",
           code: record?.code ?? "",
           sort: record?.sort ?? 0,
@@ -358,7 +360,7 @@ function DirectionFormModal({
   const workTypeId = Form.useWatch("workTypeId", form);
   const currentType = useMemo(
     () => tree.find((item) => String(item.id) === workTypeId),
-    [tree, workTypeId],
+    [tree, workTypeId]
   );
 
   useEffect(() => {
@@ -385,12 +387,12 @@ function DirectionFormModal({
     }
 
     const selectedType = tree.find(
-      (item) => String(item.id) === String(currentFormWorkTypeId),
+      (item) => String(item.id) === String(currentFormWorkTypeId)
     );
     if (
       currentFormWorkLevelId &&
       !(selectedType?.levels ?? []).some(
-        (item) => String(item.id) === String(currentFormWorkLevelId),
+        (item) => String(item.id) === String(currentFormWorkLevelId)
       )
     ) {
       form.setFieldValue("workLevelId", undefined);
@@ -403,7 +405,9 @@ function DirectionFormModal({
     try {
       const payload: WorkDirectionFormPayload = {
         workTypeId: Number(values.workTypeId),
-        workLevelId: values.workLevelId ? Number(values.workLevelId) : undefined,
+        workLevelId: values.workLevelId
+          ? Number(values.workLevelId)
+          : undefined,
         name: values.name.trim(),
         code: values.code?.trim() || undefined,
         sort: values.sort ?? 0,
@@ -520,7 +524,9 @@ function CertificateBasicConfigPage() {
   const [levels, setLevels] = useState<WorkLevelItem[]>([]);
   const [directions, setDirections] = useState<WorkDirectionItem[]>([]);
   const [typeModal, setTypeModal] = useState<TypeModalState>({ type: "none" });
-  const [levelModal, setLevelModal] = useState<LevelModalState>({ type: "none" });
+  const [levelModal, setLevelModal] = useState<LevelModalState>({
+    type: "none",
+  });
   const [directionModal, setDirectionModal] = useState<DirectionModalState>({
     type: "none",
   });
@@ -543,24 +549,18 @@ function CertificateBasicConfigPage() {
 
   useEffect(() => {
     if (!directionDraft.workTypeId) {
-      setDirectionDraft((prev) => ({
-        ...prev,
-        workLevelId: undefined,
-      }));
+      setDirectionDraft((prev) => ({ ...prev, workLevelId: undefined }));
     } else {
       const currentType = tree.find(
-        (item) => String(item.id) === directionDraft.workTypeId,
+        (item) => String(item.id) === directionDraft.workTypeId
       );
       if (
         directionDraft.workLevelId &&
         !(currentType?.levels ?? []).some(
-          (item) => String(item.id) === directionDraft.workLevelId,
+          (item) => String(item.id) === directionDraft.workLevelId
         )
       ) {
-        setDirectionDraft((prev) => ({
-          ...prev,
-          workLevelId: undefined,
-        }));
+        setDirectionDraft((prev) => ({ ...prev, workLevelId: undefined }));
       }
     }
   }, [directionDraft.workLevelId, directionDraft.workTypeId, tree]);
@@ -594,7 +594,9 @@ function CertificateBasicConfigPage() {
       setLevels(levelData);
       setDirections(directionData);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "加载基础配置失败");
+      message.error(
+        error instanceof Error ? error.message : "加载基础配置失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -606,7 +608,7 @@ function CertificateBasicConfigPage() {
 
   const directionType = useMemo(
     () => tree.find((item) => String(item.id) === directionDraft.workTypeId),
-    [directionDraft.workTypeId, tree],
+    [directionDraft.workTypeId, tree]
   );
 
   const typeColumns: TableColumnsType<WorkTypeItem> = [
@@ -650,13 +652,13 @@ function CertificateBasicConfigPage() {
                 try {
                   await updateWorkTypeStatus(
                     record.id,
-                    record.status === "ACTIVE" ? "DISABLED" : "ACTIVE",
+                    record.status === "ACTIVE" ? "DISABLED" : "ACTIVE"
                   );
                   await refresh();
                   message.success("状态已更新");
                 } catch (error) {
                   message.error(
-                    error instanceof Error ? error.message : "更新状态失败",
+                    error instanceof Error ? error.message : "更新状态失败"
                   );
                 }
               }}
@@ -711,13 +713,13 @@ function CertificateBasicConfigPage() {
                 try {
                   await updateWorkLevelStatus(
                     record.id,
-                    record.status === "ACTIVE" ? "DISABLED" : "ACTIVE",
+                    record.status === "ACTIVE" ? "DISABLED" : "ACTIVE"
                   );
                   await refresh();
                   message.success("状态已更新");
                 } catch (error) {
                   message.error(
-                    error instanceof Error ? error.message : "更新状态失败",
+                    error instanceof Error ? error.message : "更新状态失败"
                   );
                 }
               }}
@@ -778,13 +780,13 @@ function CertificateBasicConfigPage() {
                 try {
                   await updateWorkDirectionStatus(
                     record.id,
-                    record.status === "ACTIVE" ? "DISABLED" : "ACTIVE",
+                    record.status === "ACTIVE" ? "DISABLED" : "ACTIVE"
                   );
                   await refresh();
                   message.success("状态已更新");
                 } catch (error) {
                   message.error(
-                    error instanceof Error ? error.message : "更新状态失败",
+                    error instanceof Error ? error.message : "更新状态失败"
                   );
                 }
               }}
@@ -843,21 +845,27 @@ function CertificateBasicConfigPage() {
       <div className="prototype-tab-nav mb-4">
         <button
           type="button"
-          className={`prototype-tab-item${activeTab === "types" ? " active" : ""}`}
+          className={`prototype-tab-item${
+            activeTab === "types" ? " active" : ""
+          }`}
           onClick={() => setActiveTab("types")}
         >
           工种管理
         </button>
         <button
           type="button"
-          className={`prototype-tab-item${activeTab === "levels" ? " active" : ""}`}
+          className={`prototype-tab-item${
+            activeTab === "levels" ? " active" : ""
+          }`}
           onClick={() => setActiveTab("levels")}
         >
           等级管理
         </button>
         <button
           type="button"
-          className={`prototype-tab-item${activeTab === "directions" ? " active" : ""}`}
+          className={`prototype-tab-item${
+            activeTab === "directions" ? " active" : ""
+          }`}
           onClick={() => setActiveTab("directions")}
         >
           方向管理
@@ -866,7 +874,7 @@ function CertificateBasicConfigPage() {
 
       {activeTab === "types" && (
         <div className="prototype-table-card">
-          <Table
+          <DataTable
             rowKey="id"
             loading={loading}
             columns={typeColumns}
@@ -946,7 +954,7 @@ function CertificateBasicConfigPage() {
             </div>
           </div>
           <div className="prototype-table-card">
-            <Table
+            <DataTable
               rowKey="id"
               loading={loading}
               columns={levelColumns}
@@ -1007,7 +1015,10 @@ function CertificateBasicConfigPage() {
                     label: item.name,
                   }))}
                   onChange={(value) =>
-                    setDirectionDraft((prev) => ({ ...prev, workLevelId: value }))
+                    setDirectionDraft((prev) => ({
+                      ...prev,
+                      workLevelId: value,
+                    }))
                   }
                 />
               </div>
@@ -1047,7 +1058,7 @@ function CertificateBasicConfigPage() {
             </div>
           </div>
           <div className="prototype-table-card">
-            <Table
+            <DataTable
               rowKey="id"
               loading={loading}
               columns={directionColumns}
@@ -1080,7 +1091,7 @@ function CertificateBasicConfigPage() {
           onSaved={(item) => {
             setTypeModal({ type: "none" });
             setTypes((prev) =>
-              prev.map((current) => (current.id === item.id ? item : current)),
+              prev.map((current) => (current.id === item.id ? item : current))
             );
             void refresh();
             message.success("工种更新成功");
@@ -1110,7 +1121,7 @@ function CertificateBasicConfigPage() {
           onSaved={(item) => {
             setLevelModal({ type: "none" });
             setLevels((prev) =>
-              prev.map((current) => (current.id === item.id ? item : current)),
+              prev.map((current) => (current.id === item.id ? item : current))
             );
             void refresh();
             message.success("等级更新成功");
@@ -1140,7 +1151,7 @@ function CertificateBasicConfigPage() {
           onSaved={(item) => {
             setDirectionModal({ type: "none" });
             setDirections((prev) =>
-              prev.map((current) => (current.id === item.id ? item : current)),
+              prev.map((current) => (current.id === item.id ? item : current))
             );
             void refresh();
             message.success("方向更新成功");

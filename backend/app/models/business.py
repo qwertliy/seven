@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AuditMixin, Base
@@ -12,6 +12,20 @@ class Customer(AuditMixin, Base):
     customer_type: Mapped[str | None] = mapped_column(String(64))
     owner_id: Mapped[int | None] = mapped_column(Integer)
     phone: Mapped[str | None] = mapped_column(String(32))
+    sex: Mapped[str | None] = mapped_column(String(16))
+    age: Mapped[int | None] = mapped_column(Integer)
+    wechat: Mapped[str | None] = mapped_column(String(100))
+    city: Mapped[list[str] | None] = mapped_column(JSON)
+    phone_location: Mapped[str | None] = mapped_column(String(100))
+    address: Mapped[str | None] = mapped_column(String(500))
+    qq: Mapped[str | None] = mapped_column(String(32))
+    email: Mapped[str | None] = mapped_column(String(128))
+    company_name: Mapped[str | None] = mapped_column(String(200))
+    education: Mapped[str | None] = mapped_column(String(64))
+    lifecycle_stage: Mapped[str | None] = mapped_column(String(64))
+    tags: Mapped[list | None] = mapped_column(JSON)
+    last_follow_time: Mapped[str | None] = mapped_column(String(64))
+    next_follow_time: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
     source_code: Mapped[str | None] = mapped_column(String(64))
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -26,10 +40,404 @@ class Lead(AuditMixin, Base):
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
     lead_name: Mapped[str] = mapped_column(String(128), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(32))
+    sex: Mapped[str | None] = mapped_column(String(16))
+    age: Mapped[int | None] = mapped_column(Integer)
+    education: Mapped[str | None] = mapped_column(String(64))
+    wechat: Mapped[str | None] = mapped_column(String(100))
+    customer_type: Mapped[str | None] = mapped_column(String(64))
+    city: Mapped[list[str] | None] = mapped_column(JSON)
+    phone_location: Mapped[str | None] = mapped_column(String(100))
+    address: Mapped[str | None] = mapped_column(String(500))
+    qq: Mapped[str | None] = mapped_column(String(32))
+    email: Mapped[str | None] = mapped_column(String(128))
+    company_name: Mapped[str | None] = mapped_column(String(200))
+    certificate_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    profession: Mapped[str | None] = mapped_column(String(255))
+    clue_level: Mapped[str | None] = mapped_column(String(64))
     source_code: Mapped[str | None] = mapped_column(String(64))
+    channel: Mapped[str | None] = mapped_column(String(64))
+    channel_detail: Mapped[str | None] = mapped_column(String(128))
+    stage: Mapped[str | None] = mapped_column(String(64))
     owner_id: Mapped[int | None] = mapped_column(Integer)
+    assign_status: Mapped[str | None] = mapped_column(String(32))
+    assign_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    assign_time: Mapped[str | None] = mapped_column(String(64))
+    intention_level: Mapped[int | None] = mapped_column(Integer)
+    in_public_pool: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    pool_method: Mapped[str | None] = mapped_column(String(64))
+    last_pool_time: Mapped[str | None] = mapped_column(String(64))
+    return_reason: Mapped[str | None] = mapped_column(Text)
+    receive_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    recycle_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    conversion_status: Mapped[str | None] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
     follow_status: Mapped[str | None] = mapped_column(String(32))
+    follow_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    call_status: Mapped[str | None] = mapped_column(String(32))
+    latest_owner_id: Mapped[int | None] = mapped_column(Integer)
+    media_source: Mapped[str | None] = mapped_column(String(128))
+    import_mark: Mapped[str | None] = mapped_column(String(255))
+    tags: Mapped[list | None] = mapped_column(JSON)
+    ad_info: Mapped[dict | None] = mapped_column(JSON)
+    last_follow_time: Mapped[str | None] = mapped_column(String(64))
+    next_follow_time: Mapped[str | None] = mapped_column(String(64))
+    reminder_content: Mapped[str | None] = mapped_column(Text)
+    converted_customer_id: Mapped[int | None] = mapped_column(Integer)
+    converted_at: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class LeadAssignmentRecord(AuditMixin, Base):
+    __tablename__ = "lead_assignment_records"
+
+    legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), index=True, nullable=False)
+    action_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    from_owner_id: Mapped[int | None] = mapped_column(Integer)
+    to_owner_id: Mapped[int | None] = mapped_column(Integer)
+    reason: Mapped[str | None] = mapped_column(Text)
+    content: Mapped[str | None] = mapped_column(Text)
+    operator_id: Mapped[int | None] = mapped_column(Integer)
+    operator_name: Mapped[str | None] = mapped_column(String(128))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class ReminderTask(AuditMixin, Base):
+    __tablename__ = "reminder_tasks"
+    __table_args__ = (UniqueConstraint("task_no", name="uq_reminder_tasks_task_no"),)
+
+    task_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    biz_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    biz_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    biz_title: Mapped[str | None] = mapped_column(String(255))
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    reminder_time: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    receiver_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    creator_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    done_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    canceled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    source_module: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class ReminderTaskSchedule(AuditMixin, Base):
+    __tablename__ = "reminder_task_schedules"
+    __table_args__ = (UniqueConstraint("reminder_task_id", "trigger_type", name="uq_reminder_task_schedule_type"),)
+
+    reminder_task_id: Mapped[int] = mapped_column(ForeignKey("reminder_tasks.id"), index=True, nullable=False)
+    trigger_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    trigger_time: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    site_notification_id: Mapped[int | None] = mapped_column(Integer)
+    feishu_notification_id: Mapped[int | None] = mapped_column(Integer)
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Notification(AuditMixin, Base):
+    __tablename__ = "notifications"
+
+    message_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    receiver_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    sender_id: Mapped[int | None] = mapped_column(Integer)
+    biz_type: Mapped[str | None] = mapped_column(String(64), index=True)
+    biz_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    link_url: Mapped[str | None] = mapped_column(String(500))
+    read_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(32), default="UNREAD", index=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class NotificationDeliveryLog(AuditMixin, Base):
+    __tablename__ = "notification_delivery_logs"
+
+    notification_id: Mapped[int] = mapped_column(ForeignKey("notifications.id"), index=True, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    send_status: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    receiver_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    external_receiver: Mapped[str | None] = mapped_column(String(255))
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    response: Mapped[dict | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class FieldDefinition(AuditMixin, Base):
+    __tablename__ = "field_definitions"
+    __table_args__ = (UniqueConstraint("field_code", name="uq_field_definitions_field_code"),)
+
+    field_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    field_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    biz_type: Mapped[str] = mapped_column(String(64), default="crm_c", nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), default="manual", nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class FieldOption(AuditMixin, Base):
+    __tablename__ = "field_options"
+    __table_args__ = (UniqueConstraint("field_definition_id", "option_value", name="uq_field_options_definition_value"),)
+
+    field_definition_id: Mapped[int] = mapped_column(ForeignKey("field_definitions.id"), index=True, nullable=False)
+    legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    option_value: Mapped[str] = mapped_column(String(128), nullable=False)
+    option_label: Mapped[str] = mapped_column(String(128), nullable=False)
+    color: Mapped[str | None] = mapped_column(String(32))
+    extra: Mapped[dict | None] = mapped_column(JSON)
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CrmLeadRule(AuditMixin, Base):
+    __tablename__ = "crm_lead_rules"
+
+    rule_key: Mapped[str] = mapped_column(String(64), unique=True, default="GLOBAL", nullable=False)
+    auto_assign_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    auto_assign_strategy: Mapped[str] = mapped_column(String(32), default="ROUND_ROBIN", nullable=False)
+    recycle_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    no_follow_recycle_days: Mapped[int] = mapped_column(Integer, default=7, nullable=False)
+    no_follow_recycle_reason: Mapped[str | None] = mapped_column(String(128))
+    max_claim_per_day: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    max_owned_leads: Mapped[int] = mapped_column(Integer, default=200, nullable=False)
+    claim_cooldown_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    notify_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    notify_before_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    settings: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContractTemplate(AuditMixin, Base):
+    __tablename__ = "c_contract_templates"
+
+    template_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    template_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    variables_schema: Mapped[list[dict] | None] = mapped_column(JSON)
+    version_no: Mapped[str | None] = mapped_column(String(32))
+    published_at: Mapped[str | None] = mapped_column(String(64))
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContractTemplateVersion(AuditMixin, Base):
+    __tablename__ = "c_contract_template_versions"
+
+    template_id: Mapped[int] = mapped_column(ForeignKey("c_contract_templates.id"), index=True, nullable=False)
+    version_no: Mapped[str] = mapped_column(String(32), nullable=False)
+    template_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    variables_schema: Mapped[list[dict] | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    published_at: Mapped[str | None] = mapped_column(String(64))
+    published_by: Mapped[int | None] = mapped_column(Integer)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class COrder(AuditMixin, Base):
+    __tablename__ = "c_orders"
+
+    order_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), index=True)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    customer_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    course_name: Mapped[str | None] = mapped_column(String(200))
+    certificate_type: Mapped[str | None] = mapped_column(String(128))
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True)
+    certificate_name: Mapped[str | None] = mapped_column(String(200))
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING_PAY", nullable=False)
+    source_type: Mapped[str | None] = mapped_column(String(32))
+    source_id: Mapped[int | None] = mapped_column(Integer)
+    legacy_student_id: Mapped[int | None] = mapped_column(Integer, unique=True)
+    legacy_student_num: Mapped[str | None] = mapped_column(String(64))
+    legacy_class_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    enrollment_status: Mapped[str | None] = mapped_column(String(32), index=True)
+    student_order_type: Mapped[str | None] = mapped_column(String(32))
+    exam_status: Mapped[str | None] = mapped_column(String(32), index=True)
+    certificate_status: Mapped[str | None] = mapped_column(String(32))
+    receivable_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    unpaid_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    paid_at: Mapped[str | None] = mapped_column(String(64))
+    invoice_status: Mapped[str | None] = mapped_column(String(32))
+    refund_status: Mapped[str | None] = mapped_column(String(32))
+    source_owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    teacher_id: Mapped[int | None] = mapped_column(Integer)
+    recruiter_id: Mapped[int | None] = mapped_column(Integer)
+    teaching_class_id: Mapped[int | None] = mapped_column(Integer)
+    apply_time: Mapped[str | None] = mapped_column(String(64))
+    certificate_number: Mapped[str | None] = mapped_column(String(100))
+    student_material_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    legacy_payload: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class Student(AuditMixin, Base):
+    __tablename__ = "students"
+    __table_args__ = (
+        UniqueConstraint("student_no", name="uq_students_student_no"),
+        UniqueConstraint("phone", name="uq_students_phone"),
+    )
+
+    student_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    id_card_no: Mapped[str | None] = mapped_column(String(32))
+    gender: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    age: Mapped[int | None] = mapped_column(Integer)
+    wechat: Mapped[str | None] = mapped_column(String(128))
+    education_level: Mapped[str | None] = mapped_column(String(64))
+    region: Mapped[str | None] = mapped_column(String(255))
+    is_employed: Mapped[bool | None] = mapped_column(Boolean)
+    company_name: Mapped[str | None] = mapped_column(String(128))
+    company_post: Mapped[str | None] = mapped_column(String(128))
+    contact_address: Mapped[str | None] = mapped_column(String(255))
+    student_status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
+    latest_order_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    first_enrolled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    last_enrolled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    recruiter_id: Mapped[int | None] = mapped_column(Integer)
+    source_owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_type: Mapped[str | None] = mapped_column(String(64))
+    source_detail: Mapped[str | None] = mapped_column(String(255))
+    legacy_primary_student_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    legacy_student_ids: Mapped[list[int] | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContract(AuditMixin, Base):
+    __tablename__ = "c_contracts"
+
+    contract_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    contract_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), index=True)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("c_contract_templates.id"))
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    standard_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    has_special_terms: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    special_terms: Mapped[str | None] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str | None] = mapped_column(String(128))
+    sign_method: Mapped[str] = mapped_column(String(32), default="E_SIGN", nullable=False)
+    sign_status: Mapped[str] = mapped_column(String(32), default="UNSIGNED", nullable=False)
+    sign_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
+    sign_url_expires_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    sign_initiated_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
+    approved_at: Mapped[str | None] = mapped_column(String(64))
+    signed_at: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CContractSignature(AuditMixin, Base):
+    __tablename__ = "c_contract_signatures"
+
+    contract_id: Mapped[int] = mapped_column(ForeignKey("c_contracts.id"), index=True, nullable=False)
+    signer_type: Mapped[str] = mapped_column(String(32), default="STUDENT", nullable=False)
+    signer_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    signer_phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    signature_type: Mapped[str] = mapped_column(String(32), default="HANDWRITING", nullable=False)
+    signature_text: Mapped[str | None] = mapped_column(String(128))
+    signature_image_url: Mapped[str | None] = mapped_column(String(2000))
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    read_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    signed_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sign_ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(1000))
+
+
+class CContractAccessLog(AuditMixin, Base):
+    __tablename__ = "c_contract_access_logs"
+
+    contract_id: Mapped[int] = mapped_column(ForeignKey("c_contracts.id"), index=True, nullable=False)
+    access_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    access_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(1000))
+    extra: Mapped[dict | None] = mapped_column(JSON)
+
+
+class CContractFile(AuditMixin, Base):
+    __tablename__ = "c_contract_files"
+
+    contract_id: Mapped[int] = mapped_column(ForeignKey("c_contracts.id"), index=True, nullable=False)
+    file_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_provider: Mapped[str] = mapped_column(String(32), default="QINIU", nullable=False)
+    bucket_type: Mapped[str] = mapped_column(String(32), default="PRIVATE", nullable=False)
+    file_key: Mapped[str | None] = mapped_column(String(500))
+    file_url: Mapped[str | None] = mapped_column(String(500))
+    file_hash: Mapped[str | None] = mapped_column(String(128))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class CPaymentRecord(AuditMixin, Base):
+    __tablename__ = "c_payment_records"
+
+    payment_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    contract_id: Mapped[int | None] = mapped_column(ForeignKey("c_contracts.id"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    pay_method: Mapped[str | None] = mapped_column(String(32))
+    transaction_no: Mapped[str | None] = mapped_column(String(128))
+    paid_at: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), default="PAID", nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
@@ -45,7 +453,7 @@ class EnterpriseCustomer(AuditMixin, Base):
     industry: Mapped[str | None] = mapped_column(String(100))
     company_size: Mapped[str | None] = mapped_column(String(50))
     province: Mapped[str | None] = mapped_column(String(50))
-    city: Mapped[str | None] = mapped_column(String(50))
+    city: Mapped[list[str] | None] = mapped_column(JSON)
     address: Mapped[str | None] = mapped_column(String(500))
     customer_level: Mapped[str | None] = mapped_column(String(20))
     contact_name: Mapped[str | None] = mapped_column(String(64))

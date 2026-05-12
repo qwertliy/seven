@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal, Switch } from "antd";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import type {
   OpportunityFormPayload,
   OpportunityItem,
@@ -51,11 +52,14 @@ function OpportunityFormModal({
             biddingStatus: initialValues.biddingStatus,
             remark: initialValues.remark,
           }
-        : {
-            needBidding: false,
-          },
+        : { needBidding: false }
     );
   }, [form, initialValues, open]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
 
   return (
     <Modal
@@ -65,12 +69,9 @@ function OpportunityFormModal({
       width={760}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="商机名称"
@@ -85,7 +86,10 @@ function OpportunityFormModal({
             rules={[{ required: true, message: "请选择企业" }]}
           >
             <Select
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择企业"
             />
           </Form.Item>
@@ -95,7 +99,10 @@ function OpportunityFormModal({
             rules={[{ required: true, message: "请选择负责人" }]}
           >
             <Select
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>

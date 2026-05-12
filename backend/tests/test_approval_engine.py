@@ -1,0 +1,213 @@
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import app.models.approval  # noqa: F401
+from app.db.base import Base
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalSyncLog, ApprovalTask
+from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedUser
+from app.models.business import Contract, Notification
+from app.services import feishu_approval
+from app.services.approval_engine import (
+    approve_task,
+    publish_approval_definition_version,
+    submit_contract_for_approval,
+)
+
+
+def _db_session():
+    """Create an isolated in-memory database session for approval tests."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    return SessionLocal()
+
+
+def _seed_approval_contract_flow(db):
+    """Seed a contract approval flow with a conditional amount branch."""
+    company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
+    department = UnifiedDepartment(
+        id=1,
+        company_id=1,
+        code="D001",
+        name="测试部门",
+        leader_user_id=2,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    applicant = UnifiedUser(
+        id=1,
+        username="applicant",
+        password_hash="hashed",
+        real_name="申请人",
+        department_id=1,
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    manager = UnifiedUser(
+        id=2,
+        username="manager",
+        password_hash="hashed",
+        real_name="审批人",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    general_manager = UnifiedUser(
+        id=3,
+        username="general",
+        password_hash="hashed",
+        real_name="总经理",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    definition = ApprovalDefinition(
+        id=1,
+        code="CONTRACT_APPROVAL",
+        name="合同审批",
+        biz_type="crm_contract",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=1,
+        feishu_approval_code="CONTRACT_APPROVAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    dsl_json = {
+        "meta": {"definitionCode": "CONTRACT_APPROVAL", "version": 1, "bizType": "crm_contract"},
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_manager",
+                "type": "approval",
+                "name": "直属上级审批",
+                "assigneeRule": {"type": "DIRECT_MANAGER"},
+            },
+            {
+                "key": "condition_amount",
+                "type": "condition",
+                "name": "金额判断",
+                "branches": [
+                    {
+                        "branchKey": "gt_50000",
+                        "name": "金额大于5万",
+                        "conditionGroup": {
+                            "logic": "AND",
+                            "items": [{"field": "amount", "operator": "GT", "value": 50000}],
+                        },
+                        "targetNodeKey": "approve_general_manager",
+                    },
+                    {"branchKey": "default", "name": "其他情况", "isDefault": True, "targetNodeKey": "end_1"},
+                ],
+            },
+            {
+                "key": "approve_general_manager",
+                "type": "approval",
+                "name": "总经理审批",
+                "assigneeRule": {"type": "USER", "userIds": [3]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_manager"},
+            {"source": "approve_manager", "target": "condition_amount"},
+            {"source": "approve_general_manager", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "合同金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True, "rejectToApplicantOnly": True},
+    }
+    version = ApprovalDefinitionVersion(
+        id=1,
+        definition_id=1,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    contract = Contract(
+        id=1,
+        contract_no="HT-2026-001",
+        contract_name="测试合同",
+        contract_type="培训合同",
+        amount=60000,
+        status="ACTIVE",
+        owner_id=1,
+        is_deleted=False,
+    )
+    db.add_all([company, department, applicant, manager, general_manager, definition, version, contract])
+    db.commit()
+    return applicant, manager, general_manager
+
+
+def test_submit_contract_creates_site_notification_for_pending_approver(monkeypatch) -> None:
+    """Verify submitting a contract creates a site notification for the approver."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, manager, _general_manager = _seed_approval_contract_flow(db)
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        notification = db.query(Notification).filter(Notification.receiver_id == manager.id).one()
+        assert notification.message_type == "APPROVAL"
+        assert notification.biz_type == "approval_task"
+        assert notification.link_url == f"/approval/instances?instanceId={instance.id}"
+        assert db.query(ApprovalTask).filter(ApprovalTask.assignee_id == manager.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_condition_branch_without_edge_can_continue_after_approval(monkeypatch) -> None:
+    """Verify legacy condition branches without explicit edges still advance correctly."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, manager, general_manager = _seed_approval_contract_flow(db)
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+        first_task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == manager.id).one()
+
+        approve_task(db, task_id=first_task.id, comment="同意", operator=manager)
+
+        next_task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == general_manager.id).one()
+        db.refresh(instance)
+        assert next_task.node_key == "approve_general_manager"
+        assert instance.current_node_key == "approve_general_manager"
+        assert db.query(Notification).filter(Notification.biz_id == next_task.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_feishu_definition_publish_reuses_existing_remote_definition(monkeypatch) -> None:
+    """Verify publishing an already-synced definition does not create another Feishu approval."""
+    db = _db_session()
+    try:
+        applicant, _manager, _general_manager = _seed_approval_contract_flow(db)
+
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: True)
+        monkeypatch.setattr(feishu_approval, "require_feishu_enabled", lambda: None)
+        monkeypatch.setattr(feishu_approval, "_check_feishu_external_approval_exists", lambda _code: True)
+
+        publish_approval_definition_version(db, 1, remark="重新发布", operator=applicant)
+
+        sync_log = db.query(ApprovalSyncLog).one()
+        assert sync_log.response_payload["reused"] is True
+        assert sync_log.response_payload["approval_code"] == "CONTRACT_APPROVAL"
+    finally:
+        db.close()

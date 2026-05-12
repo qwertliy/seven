@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Button, Form, Input, Modal, Switch } from "antd";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 import type {
   EnterpriseContactItem,
   OpportunityContactFormPayload,
@@ -46,12 +47,14 @@ function OpportunityContactModal({
             isInsideSource: initialValues.isInsideSource,
             intelligenceNote: initialValues.intelligenceNote,
           }
-        : {
-            isKeyPerson: false,
-            isInsideSource: false,
-          },
+        : { isKeyPerson: false, isInsideSource: false }
     );
   }, [form, initialValues, open]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
 
   return (
     <Modal
@@ -60,12 +63,9 @@ function OpportunityContactModal({
       title={initialValues ? "编辑关键人/内线" : "新增关键人/内线"}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <Form.Item
           label="企业联系人"
           name="contactId"
@@ -84,7 +84,11 @@ function OpportunityContactModal({
             <div className="text-xs leading-5 text-slate-500">
               联系人不在列表里时，可先直接新增企业联系人，再继续补充关键人/内线信息。
             </div>
-            <Button size="small" type="link" onClick={onCreateEnterpriseContact}>
+            <Button
+              size="small"
+              type="link"
+              onClick={onCreateEnterpriseContact}
+            >
               新增企业联系人
             </Button>
           </div>

@@ -132,8 +132,47 @@
   line-height: 1.45 !important;
 }
 
-.crm-project-table .ant-table-pagination.ant-pagination {
+.ant-table-pagination.ant-pagination {
   padding: 0 12px;
+}
+
+.prototype-ant-table.crm-table-spacious-pagination
+  .ant-table-pagination.ant-pagination {
+  padding: 0 12px;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-overdue > td {
+  background: #fff1f2;
+  border-left-color: #ef4444;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-today > td {
+  background: #fffbeb;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.crm-reminder-row-future > td {
+  background: #fff;
+}
+
+.prototype-ant-table
+  .ant-table-tbody
+  > tr.crm-reminder-row-overdue
+  > td:first-child {
+  border-left: 3px solid #ef4444;
+}
+
+.prototype-ant-table
+  .ant-table-tbody
+  > tr.crm-reminder-row-today
+  > td:first-child {
+  border-left: 3px solid #f59e0b;
+}
+
+.prototype-ant-table
+  .ant-table-tbody
+  > tr.crm-reminder-row-future
+  > td:first-child {
+  border-left: 3px solid #10b981;
 }
 
 .prototype-table thead th {
@@ -168,13 +207,25 @@
 
 .prototype-table-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
+  white-space: nowrap;
 }
 
-.prototype-table-actions .ant-btn.ant-btn-sm {
+.prototype-table-actions .ant-btn.ant-btn-sm,
+.prototype-ant-table .ant-table-cell .ant-btn.ant-btn-sm {
   border-radius: 4px;
   box-shadow: none;
+}
+
+.prototype-ant-table .ant-table-cell {
+  /* white-space: nowrap; */
+}
+
+.prototype-ant-table .ant-table-cell .prototype-table-actions,
+.prototype-ant-table .ant-table-cell > .flex {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .prototype-pagination {

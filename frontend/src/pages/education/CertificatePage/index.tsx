@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Button,
   Form,
@@ -7,7 +8,6 @@ import {
   Modal,
   Space,
   Switch,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -106,7 +106,7 @@ function CertificateFormModal({
 
   const currentType = useMemo(
     () => tree.find((item) => String(item.id) === workTypeId),
-    [tree, workTypeId],
+    [tree, workTypeId]
   );
   const levelOptions = useMemo(
     () =>
@@ -114,7 +114,7 @@ function CertificateFormModal({
         value: String(item.id),
         label: item.name,
       })),
-    [currentType],
+    [currentType]
   );
   const directionOptions = useMemo(() => {
     if (!currentType) return [];
@@ -127,22 +127,25 @@ function CertificateFormModal({
           item.workLevelId == null || String(item.workLevelId) === workLevelId
         );
       })
-      .map((item) => ({
-        value: String(item.id),
-        label: item.name,
-      }));
+      .map((item) => ({ value: String(item.id), label: item.name }));
   }, [currentType, workLevelId]);
 
   useEffect(() => {
     if (!workTypeId) {
-      form.setFieldsValue({ workLevelId: undefined, workDirectionId: undefined });
+      form.setFieldsValue({
+        workLevelId: undefined,
+        workDirectionId: undefined,
+      });
       return;
     }
     if (
       workLevelId &&
       !levelOptions.some((item) => item.value === String(workLevelId))
     ) {
-      form.setFieldsValue({ workLevelId: undefined, workDirectionId: undefined });
+      form.setFieldsValue({
+        workLevelId: undefined,
+        workDirectionId: undefined,
+      });
       return;
     }
     const directionId = form.getFieldValue("workDirectionId");
@@ -163,7 +166,9 @@ function CertificateFormModal({
         certificateCode: values.certificateCode.trim(),
         certificateCategory: values.certificateCategory?.trim() || undefined,
         workTypeId: Number(values.workTypeId),
-        workLevelId: values.workLevelId ? Number(values.workLevelId) : undefined,
+        workLevelId: values.workLevelId
+          ? Number(values.workLevelId)
+          : undefined,
         workDirectionId: values.workDirectionId
           ? Number(values.workDirectionId)
           : undefined,
@@ -217,7 +222,9 @@ function CertificateFormModal({
           certificateName: record?.certificateName ?? "",
           certificateCode: record?.certificateCode ?? "",
           certificateCategory: record?.certificateCategory ?? "",
-          workTypeId: record?.workTypeId ? String(record.workTypeId) : undefined,
+          workTypeId: record?.workTypeId
+            ? String(record.workTypeId)
+            : undefined,
           workLevelId: record?.workLevelId
             ? String(record.workLevelId)
             : undefined,
@@ -382,7 +389,7 @@ function CertificatePage() {
 
   const currentType = useMemo(
     () => tree.find((item) => String(item.id) === draftFilters.workTypeId),
-    [draftFilters.workTypeId, tree],
+    [draftFilters.workTypeId, tree]
   );
   const draftLevelOptions = useMemo(
     () =>
@@ -390,7 +397,7 @@ function CertificatePage() {
         value: String(item.id),
         label: item.name,
       })),
-    [currentType],
+    [currentType]
   );
   const draftDirectionOptions = useMemo(() => {
     if (!currentType) return [];
@@ -402,10 +409,7 @@ function CertificatePage() {
           String(item.workLevelId) === draftFilters.workLevelId
         );
       })
-      .map((item) => ({
-        value: String(item.id),
-        label: item.name,
-      }));
+      .map((item) => ({ value: String(item.id), label: item.name }));
   }, [currentType, draftFilters.workLevelId]);
 
   async function loadBaseData() {
@@ -435,7 +439,9 @@ function CertificatePage() {
     try {
       await loadBaseData();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "加载证书数据失败");
+      message.error(
+        error instanceof Error ? error.message : "加载证书数据失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -461,7 +467,9 @@ function CertificatePage() {
         next.workDirectionId = undefined;
       } else if (
         next.workDirectionId &&
-        !draftDirectionOptions.some((item) => item.value === next.workDirectionId)
+        !draftDirectionOptions.some(
+          (item) => item.value === next.workDirectionId
+        )
       ) {
         next.workDirectionId = undefined;
       }
@@ -470,16 +478,8 @@ function CertificatePage() {
   }, [draftDirectionOptions, draftLevelOptions]);
 
   const columns: TableColumnsType<CertificateItem> = [
-    {
-      title: "证书名称",
-      dataIndex: "certificateName",
-      width: 180,
-    },
-    {
-      title: "证书编码",
-      dataIndex: "certificateCode",
-      width: 150,
-    },
+    { title: "证书名称", dataIndex: "certificateName", width: 180 },
+    { title: "证书编码", dataIndex: "certificateCode", width: 150 },
     {
       title: "工种",
       dataIndex: "workTypeName",
@@ -516,7 +516,9 @@ function CertificatePage() {
       width: 120,
       render: (_, record) =>
         record.renewalRequired
-          ? `需要${record.renewalPeriod ? `（${record.renewalPeriod}个月）` : ""}`
+          ? `需要${
+              record.renewalPeriod ? `（${record.renewalPeriod}个月）` : ""
+            }`
           : "不需要",
     },
     {
@@ -562,7 +564,7 @@ function CertificatePage() {
                   message.success("状态已更新");
                 } catch (error) {
                   message.error(
-                    error instanceof Error ? error.message : "更新状态失败",
+                    error instanceof Error ? error.message : "更新状态失败"
                   );
                 }
               }}
@@ -581,10 +583,7 @@ function CertificatePage() {
         title="证书管理"
         actions={
           <PermissionControl permission="certificate:create">
-            <Button
-              type="primary"
-              onClick={() => setModal({ type: "create" })}
-            >
+            <Button type="primary" onClick={() => setModal({ type: "create" })}>
               新增证书
             </Button>
           </PermissionControl>
@@ -653,10 +652,7 @@ function CertificatePage() {
               options={draftDirectionOptions}
               disabled={!draftFilters.workTypeId}
               onChange={(value) =>
-                setDraftFilters((prev) => ({
-                  ...prev,
-                  workDirectionId: value,
-                }))
+                setDraftFilters((prev) => ({ ...prev, workDirectionId: value }))
               }
             />
           </div>
@@ -669,10 +665,7 @@ function CertificatePage() {
               value={draftFilters.status}
               options={statusOptions}
               onChange={(value) =>
-                setDraftFilters((prev) => ({
-                  ...prev,
-                  status: value,
-                }))
+                setDraftFilters((prev) => ({ ...prev, status: value }))
               }
             />
           </div>
@@ -704,7 +697,7 @@ function CertificatePage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table
+        <DataTable
           className="prototype-ant-table"
           rowKey="id"
           loading={loading}

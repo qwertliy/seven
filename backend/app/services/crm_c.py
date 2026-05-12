@@ -1,0 +1,3677 @@
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from html.parser import HTMLParser
+import hashlib
+import json
+import re
+import secrets
+from urllib.parse import urlencode
+
+from sqlalchemy import String, cast, func, or_
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.auth import UnifiedUser
+from app.models.business import (
+    CContract,
+    CContractAccessLog,
+    CContractFile,
+    CContractSignature,
+    CContractTemplate,
+    CContractTemplateVersion,
+    COrder,
+    CPaymentRecord,
+    CrmLeadRule,
+    Customer,
+    FieldDefinition,
+    FieldOption,
+    FollowRecord,
+    Lead,
+    LeadAssignmentRecord,
+    Student,
+)
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProduct
+from app.services.course_products import product_sku_map, serialize_product
+from app.schemas.crm import (
+    CCustomerCreateRequest,
+    CCustomerUpdateRequest,
+    CConfirmDealRequest,
+    CContractPublicSignRequest,
+    CContractTemplateSaveRequest,
+    CContractTemplateVariableRequest,
+    CLeadAssignRequest,
+    CLeadBatchAssignRequest,
+    CLeadCreateRequest,
+    CLeadReleaseRequest,
+    CLeadReminderUpdateRequest,
+    CLeadStageUpdateRequest,
+    CLeadUpdateRequest,
+    CPaymentRecordCreateRequest,
+    CrmLeadRuleUpdateRequest,
+    FieldDefinitionCreateRequest,
+    FieldDefinitionUpdateRequest,
+    FieldOptionCreateRequest,
+    FieldOptionSortRequest,
+    FieldOptionUpdateRequest,
+    FollowRecordCreateRequest,
+)
+from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
+from app.services.notifications import create_notification, send_feishu_notification
+from app.services.storage import create_private_access_url, create_upload_credential
+
+
+CRM_C_SCOPE_MODULES = {
+    "lead": "crm:c-lead:list",
+    "lead_pool": "crm:c-lead:pool",
+    "customer": "crm:c-customer:list",
+    "deal": "crm:c-deal:list",
+    "contract": "crm:c-contract:list",
+    "payment": "crm:c-payment:list",
+}
+
+STUDENT_REGION_LABELS = {
+    "MAIN_CITY": "主城",
+    "DISTRICT_COUNTY": "区县",
+    "OUT_OF_PROVINCE": "省外",
+}
+
+SEX_LABELS = {
+    "1": "男",
+    "2": "女",
+    "0": "未知",
+    "UNKNOWN": "未知",
+    "MALE": "男",
+    "FEMALE": "女",
+}
+
+
+def _audit_target(target_type: str, target_id: int | str, target_name: str | None, content: str, diff_data=None) -> None:
+    """Set operation audit target and content for C-end CRM actions."""
+    set_audit_target(target_type, target_id, target_name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
+
+
+DEFAULT_C_CONTRACT_TEMPLATE = """甲方（学员）：{{customerName}}
+联系电话：{{phone}}
+
+乙方：重庆瀚联教育培训学校
+
+一、培训项目：{{productName}}
+二、课程/证书：{{courseName}}
+三、合同金额：人民币 {{amount}} 元。
+四、双方确认以电子签方式签署本合同，签署完成后与纸质合同具有同等效力。
+五、学员应按订单约定完成支付，乙方按课程安排提供培训服务。
+{{specialTerms}}
+"""
+
+DEFAULT_C_CONTRACT_TEMPLATE_HTML = """
+<p><strong>重庆市公共消防职业培训学校</strong></p>
+<hr>
+<h1>重庆市公共消防职业培训学校</h1>
+<h1>培<br>训<br>协<br>议</h1>
+<p style="margin-top: 220px; text-align: center;"><strong>协议编号</strong>____________________</p>
+<p style="text-align: center;"><strong>签订日期</strong>______年______月______日</p>
+<div class="contract-page-break"></div>
+<p><strong>重庆市公共消防职业培训学校</strong></p>
+<hr>
+<h2>培训协议</h2>
+<p>甲方：{{customerName}} （下称甲方）</p>
+<p>身份证号码：</p>
+<p>通信地址：</p>
+<p>联系电话：{{phone}}</p>
+<p>乙方：重庆市公共消防职业培训学校（下称乙方）</p>
+<p>注册地址：重庆市北碚区安礼路98号综合楼1楼</p>
+<p>统一社会信用代码：52500000556796753P</p>
+<p>实训基地地址：重庆市奥林匹克体育中心13号门（九龙坡区奥体三支路）。</p>
+<p>乙双方本着诚实信用、公正公平的原则，依据《中华人民共和国民法典》，就甲方参加乙方组织的 {{courseName}} 培训、考证相关事宜，经友好协商，达成如下协议，双方共同遵守。</p>
+<p><strong>一、甲方责任与义务</strong></p>
+<p>1、甲方自愿参加乙方组织的培训学习，愿意接受乙方所提供的教学内容与培训费用。</p>
+<p>2、甲方必须保证提供的资料真实合法有效，并对提供资料的真实性、合法性负责。</p>
+<p>3、培训期间，甲方必须服从乙方的培训安排，按时参加国家职业资格鉴定考试。</p>
+<p><strong>二、乙方责任与义务</strong></p>
+<p>1、乙方负责提供教材及相关辅导资料，并统一组织甲方进行培训。</p>
+<p>2、乙方根据培训和考试进度，提前通知甲方参加培训。</p>
+<p><strong>三、培训费用及缴费方式</strong></p>
+<p>本次培训考试费用：共 {{amount}} 元/人。</p>
+<p>{{specialTerms}}</p>
+<div class="contract-page-break"></div>
+<p>（签署页）</p>
+<p style="margin-top: 80px;">甲方：{{signatureBlock}}</p>
+<p>乙方：重庆市公共消防职业培训学校</p>
+<p>签署日期：______年______月______日</p>
+"""
+
+DEFAULT_C_CONTRACT_VARIABLES = [
+    {"code": "contractNo", "name": "合同编号", "required": True},
+    {"code": "signDate", "name": "签订日期", "required": True},
+    {"code": "customerName", "name": "甲方姓名", "required": True},
+    {"code": "idCardNo", "name": "身份证号码", "required": False},
+    {"code": "sex", "name": "性别", "required": True},
+    {"code": "studentRegionType", "name": "所在地区", "required": True},
+    {"code": "isEmployed", "name": "是否在职", "required": True},
+    {"code": "phone", "name": "联系电话", "required": True},
+    {"code": "address", "name": "通信地址", "required": False},
+    {"code": "productName", "name": "培训项目", "required": True},
+    {"code": "courseName", "name": "课程/证书", "required": False},
+    {"code": "amount", "name": "合同金额", "required": True},
+    {"code": "specialTerms", "name": "特殊约定", "required": False},
+    {"code": "signatureBlock", "name": "签署区", "required": True},
+]
+
+C_CONTRACT_VARIABLE_FIELD_GROUPS = [
+    {
+        "group": "合同信息",
+        "fields": [
+            {"code": "contractNo", "name": "合同编号", "source": "contract.contract_no", "required": True},
+            {"code": "contractName", "name": "合同名称", "source": "contract.contract_name"},
+            {"code": "signDate", "name": "签订日期", "source": "system.today", "required": True},
+            {"code": "amount", "name": "合同金额", "source": "contract.amount", "required": True},
+            {"code": "standardAmount", "name": "标准金额", "source": "contract.standard_amount"},
+            {"code": "specialTerms", "name": "特殊约定", "source": "contract.special_terms"},
+            {"code": "signatureBlock", "name": "签署区", "source": "signature.block", "required": True},
+        ],
+    },
+    {
+        "group": "客户信息",
+        "fields": [
+            {"code": "customerName", "name": "客户姓名", "source": "customer.customer_name", "required": True},
+            {"code": "idCardNo", "name": "身份证号码", "source": "student.id_card_no"},
+            {"code": "sex", "name": "性别", "source": "customer.sex", "required": True},
+            {"code": "studentRegionType", "name": "所在地区", "source": "order.student_material_snapshot.studentRegionType", "required": True},
+            {"code": "isEmployed", "name": "是否在职", "source": "order.student_material_snapshot.isEmployed", "required": True},
+            {"code": "phone", "name": "手机号", "source": "customer.phone", "required": True},
+            {"code": "wechat", "name": "微信号", "source": "customer.wechat"},
+            {"code": "address", "name": "通讯地址", "source": "customer.address"},
+            {"code": "education", "name": "学历", "source": "customer.education"},
+            {"code": "email", "name": "邮箱", "source": "customer.email"},
+            {"code": "companyName", "name": "单位名称", "source": "customer.company_name"},
+        ],
+    },
+    {
+        "group": "订单信息",
+        "fields": [
+            {"code": "orderNo", "name": "订单编号", "source": "order.order_no"},
+            {"code": "paidAmount", "name": "已付金额", "source": "order.paid_amount"},
+            {"code": "unpaidAmount", "name": "未付金额", "source": "order.unpaid_amount"},
+            {"code": "paymentStatus", "name": "支付状态", "source": "order.payment_status"},
+        ],
+    },
+    {
+        "group": "产品信息",
+        "fields": [
+            {"code": "productName", "name": "产品名称", "source": "product.product_name", "required": True},
+            {"code": "courseName", "name": "课程/证书", "source": "order.course_name"},
+            {"code": "certificateName", "name": "证书名称", "source": "order.certificate_name"},
+            {"code": "certificateNumber", "name": "证书编号", "source": "order.certificate_number"},
+        ],
+    },
+]
+
+ALLOWED_CONTRACT_TAGS = {
+    "h1",
+    "h2",
+    "h3",
+    "p",
+    "br",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "u",
+    "ol",
+    "ul",
+    "li",
+    "blockquote",
+    "div",
+    "span",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "td",
+    "th",
+    "img",
+}
+
+ALLOWED_CONTRACT_ATTRS = {
+    "class",
+    "style",
+    "colspan",
+    "rowspan",
+    "src",
+    "alt",
+    "width",
+    "height",
+    "data-contract-signature-block",
+    "data-contract-signature-image",
+}
+
+CODE_FIXED_OPTIONS = {
+    "SEX": [
+        {"value": "0", "label": "未知"},
+        {"value": "1", "label": "男"},
+        {"value": "2", "label": "女"},
+    ],
+    "CLIENT_TYPE": [
+        {"value": "B", "label": "个人"},
+        {"value": "C", "label": "企业"},
+    ],
+}
+
+
+def _now_iso() -> str:
+    """Return the current UTC timestamp as an ISO string."""
+    return datetime.now(UTC).isoformat()
+
+
+def _today_compact() -> str:
+    """Return current date as yyyymmdd for business numbers."""
+    return datetime.now(UTC).strftime("%Y%m%d")
+
+
+def _as_float(value: object | None) -> float | None:
+    """Convert numeric database values into float for JSON responses."""
+    if value is None:
+        return None
+    return float(value)
+
+
+def _money(value: object | None) -> float:
+    """Convert a nullable amount into a float with zero fallback."""
+    return float(value or 0)
+
+
+def _serialize_timestamp(value: object | None) -> str | None:
+    """Serialize database timestamps into strings."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+def _parse_datetime_text(value: str | None) -> datetime | None:
+    """Parse common ISO or SQL datetime text into a datetime object."""
+    if not value:
+        return None
+    normalized = value.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+
+
+def _normalize_phone(value: str | None) -> str | None:
+    """Normalize a phone value for duplicate checks."""
+    if value is None:
+        return None
+    digits = "".join(ch for ch in value if ch.isdigit())
+    return digits or value.strip() or None
+
+
+def _normalize_id_card_no(value: str | None) -> str:
+    """Normalize and validate one resident identity card number."""
+    normalized = (value or "").strip().upper()
+    if not re.fullmatch(r"(^\d{15}$)|(^\d{17}[\dX]$)", normalized):
+        raise AppError("CRM-C-DEAL-IDCARD-001", "请输入正确的身份证号", 400)
+    return normalized
+
+
+def _student_region_label(value: str) -> str:
+    """Return the Chinese label for one student region type."""
+    if value not in STUDENT_REGION_LABELS:
+        raise AppError("CRM-C-DEAL-STUDENT-REGION-001", "请选择所在地区", 400)
+    return STUDENT_REGION_LABELS[value]
+
+
+def _sex_label(value: str | None) -> str:
+    """Return the Chinese label for one sex code."""
+    normalized = (value or "").strip()
+    return SEX_LABELS.get(normalized.upper()) or SEX_LABELS.get(normalized) or ""
+
+
+def _normalize_text(value: str | None) -> str | None:
+    """Trim text and convert blank strings to None."""
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+class _ContractHtmlSanitizer(HTMLParser):
+    """Allow only the contract editor HTML subset used by C-end templates."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Append allowed opening tags and safe attributes."""
+        from html import escape
+
+        normalized = tag.lower()
+        if normalized not in ALLOWED_CONTRACT_TAGS:
+            return
+        attr_text = ""
+        safe_attrs = []
+        for key, value in attrs:
+            attr_name = key.lower()
+            if attr_name not in ALLOWED_CONTRACT_ATTRS or value is None:
+                continue
+            attr_value = value.strip()
+            if attr_name == "src" and not attr_value.startswith(("data:image/", "http://", "https://")):
+                continue
+            if attr_name == "style" and re.search(r"expression|javascript:|url\\(", attr_value, re.I):
+                continue
+            safe_attrs.append(f'{attr_name}="{escape(attr_value, quote=True)}"')
+        if safe_attrs:
+            attr_text = " " + " ".join(safe_attrs)
+        self.parts.append(f"<{normalized}{attr_text}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        """Append allowed closing tags."""
+        normalized = tag.lower()
+        if normalized in ALLOWED_CONTRACT_TAGS and normalized != "br":
+            self.parts.append(f"</{normalized}>")
+
+    def handle_data(self, data: str) -> None:
+        """Append escaped text nodes."""
+        from html import escape
+
+        self.parts.append(escape(data))
+
+    def get_html(self) -> str:
+        """Return sanitized HTML."""
+        return "".join(self.parts).strip()
+
+
+def _sanitize_contract_html(content: str) -> str:
+    """Sanitize contract template HTML while preserving Word-like formatting."""
+    html = (content or "").strip()
+    if not html:
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-HTML-001", "合同模板内容不能为空", 400)
+    html = re.sub(r"<!--\[if[\s\S]*?<!\[endif\]-->", "", html, flags=re.I)
+    html = re.sub(r"<\s*(script|iframe|object|embed|link|meta)[^>]*>[\s\S]*?<\s*/\s*\1\s*>", "", html, flags=re.I)
+    html = re.sub(r"<\s*(script|iframe|object|embed|link|meta)[^>]*?/?>", "", html, flags=re.I)
+    html = re.sub(r"\s+on[a-zA-Z]+\s*=\s*(['\"])[\s\S]*?\1", "", html)
+    html = re.sub(r"\s+on[a-zA-Z]+\s*=\s*[^\s>]+", "", html)
+    html = re.sub(r"javascript\s*:", "", html, flags=re.I)
+    html = re.sub(r"expression\s*\(", "", html, flags=re.I)
+    return html
+
+
+def _content_hash(content: str) -> str:
+    """Return a stable SHA-256 hash for contract content."""
+    return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
+
+
+def _signature_image_src(signature_image_url: str) -> str:
+    """Return a browser-readable signature image source."""
+    value = signature_image_url.strip()
+    if value.startswith(("http://", "https://", "data:image/")):
+        return value
+    return create_private_access_url(key=value, visibility="PRIVATE", expires_seconds=3600)["url"]
+
+
+def _refresh_signature_image_sources(content: str) -> str:
+    """Refresh private signature image sources in public contract HTML."""
+    def replace_tag(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        key = match.group("key")
+        src = _signature_image_src(key)
+        if re.search(r'\ssrc="[^"]*"', tag, flags=re.I):
+            return re.sub(r'\ssrc="[^"]*"', f' src="{src}"', tag, count=1, flags=re.I)
+        return tag.replace("<img", f'<img src="{src}"', 1)
+
+    return re.sub(
+        r'<img(?=[^>]*data-contract-signature-image="(?P<key>[^"]+)")[^>]*>',
+        replace_tag,
+        content or "",
+        flags=re.I,
+    )
+
+
+def _apply_signature_to_contract_content(content: str, signature_image_url: str) -> str:
+    """Return contract HTML with the handwritten signature rendered in the signature block."""
+    from html import escape
+
+    image_key = signature_image_url.strip()
+    safe_url = _signature_image_src(signature_image_url)
+    signature_html = (
+        '<span class="contract-signature-result">'
+        f'<img src="{safe_url}" data-contract-signature-image="{escape(image_key, quote=True)}" alt="手写签名" '
+        'style="height:72px;max-width:220px;vertical-align:middle;object-fit:contain;" />'
+        "</span>"
+    )
+    signature_pattern = re.compile(r"\{\{\s*signatureBlock\s*\}\}")
+    if signature_pattern.search(content or ""):
+        return signature_pattern.sub(signature_html, content or "")
+    block_pattern = re.compile(
+        r"(<(?P<tag>span|div|p)[^>]*data-contract-signature-block[^>]*>)([\s\S]*?)(</(?P=tag)>)",
+        flags=re.I,
+    )
+    if block_pattern.search(content or ""):
+        return block_pattern.sub(lambda match: f"{match.group(1)}{signature_html}{match.group(4)}", content or "")
+    return f"{content or ''}<p style=\"margin-top:24px;\">甲方签名：{signature_html}</p>"
+
+
+def _hash_sign_token(token: str) -> str:
+    """Hash a public signing token before storage."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _strip_html(value: str) -> str:
+    """Return readable plain text from a small HTML fragment."""
+    without_tags = re.sub(r"<[^>]+>", "", value or "")
+    return re.sub(r"\s+", " ", without_tags).strip()
+
+
+def _serialize_dt(value: datetime | None) -> str | None:
+    """Serialize a datetime as an ISO string."""
+    return value.isoformat() if value else None
+
+
+def _normalize_region_codes(value: list[str] | None) -> list[str] | None:
+    """Normalize region code path values for JSON storage."""
+    if not value:
+        return None
+    codes = [str(item).strip() for item in value if str(item).strip()]
+    return codes or None
+
+
+def _certificate_map(db: Session, certificate_ids: set[int | None]) -> dict[int, Certificate]:
+    """Return active certificates keyed by id."""
+    ids = {int(item) for item in certificate_ids if item}
+    if not ids:
+        return {}
+    return {
+        item.id: item
+        for item in db.query(Certificate).filter(
+            Certificate.id.in_(ids),
+            Certificate.is_deleted.is_(False),
+        ).all()
+    }
+
+
+def _latest_follow_map(db: Session, lead_ids: list[int]) -> dict[int, FollowRecord]:
+    """Return the latest follow record for each lead id."""
+    if not lead_ids:
+        return {}
+    subquery = (
+        db.query(
+            FollowRecord.biz_id.label("biz_id"),
+            func.max(FollowRecord.id).label("record_id"),
+        )
+        .filter(FollowRecord.biz_type == "lead", FollowRecord.biz_id.in_(lead_ids))
+        .group_by(FollowRecord.biz_id)
+        .subquery()
+    )
+    rows = (
+        db.query(FollowRecord)
+        .join(subquery, FollowRecord.id == subquery.c.record_id)
+        .all()
+    )
+    return {row.biz_id: row for row in rows}
+
+
+def _resolve_certificate_name(db: Session, certificate_id: int | None) -> str | None:
+    """Return the certificate display name for one selected certificate id."""
+    if certificate_id is None:
+        return None
+    certificate = db.query(Certificate).filter(
+        Certificate.id == certificate_id,
+        Certificate.is_deleted.is_(False),
+    ).first()
+    if certificate is None:
+        raise AppError("CRM-C-CERTIFICATE-NOT_FOUND-001", "意向证书不存在", 404)
+    return certificate.certificate_name
+
+
+def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
+    """Generate one readable business number using date and daily sequence."""
+    today = _today_compact()
+    like_pattern = f"{prefix}{today}%"
+    column = getattr(model, field_name)
+    count = db.query(model.id).filter(column.like(like_pattern)).count()
+    return f"{prefix}{today}{count + 1:04d}"
+
+
+def _create_or_update_student_from_paid_order(db: Session, order: COrder, current_user: UnifiedUser) -> Student:
+    """Create or update the student record after one C-end order is paid."""
+    snapshot = order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
+    normalized_phone = _normalize_phone(order.phone) or order.phone
+    if not normalized_phone:
+        raise AppError("CRM-C-DEAL-PAY-STUDENT-001", "订单缺少手机号，无法创建学员", 400)
+    student = db.query(Student).filter(Student.phone == normalized_phone, Student.is_deleted.is_(False)).first()
+    now = datetime.now(UTC)
+    if student is None:
+        student = Student(
+            student_no=_generate_biz_no(db, Student, "student_no", "STU"),
+            student_name=order.customer_name,
+            phone=normalized_phone,
+            id_card_no=_normalize_text(snapshot.get("idCardNo")),
+            gender=snapshot.get("sex") or "UNKNOWN",
+            region=snapshot.get("studentRegionTypeLabel"),
+            is_employed=bool(snapshot.get("isEmployed")),
+            contact_address=None,
+            student_status="ACTIVE",
+            latest_order_id=order.id,
+            first_enrolled_at=now,
+            last_enrolled_at=now,
+            order_count=1,
+            owner_id=order.owner_id,
+            recruiter_id=current_user.id,
+            source_owner_id=order.owner_id,
+            source_type="CRM_C_DEAL",
+            source_detail=order.order_no,
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=f"模拟支付创建学员；在职：{snapshot.get('isEmployedLabel', '-')}",
+        )
+        db.add(student)
+        db.flush()
+        return student
+    student.student_name = order.customer_name or student.student_name
+    student.id_card_no = _normalize_text(snapshot.get("idCardNo")) or student.id_card_no
+    student.gender = snapshot.get("sex") or student.gender
+    student.region = snapshot.get("studentRegionTypeLabel") or student.region
+    student.is_employed = snapshot.get("isEmployed") if snapshot.get("isEmployed") is not None else student.is_employed
+    student.latest_order_id = order.id
+    student.last_enrolled_at = now
+    student.order_count = (student.order_count or 0) + (0 if order.student_id == student.id else 1)
+    student.owner_id = student.owner_id or order.owner_id
+    student.source_owner_id = student.source_owner_id or order.owner_id
+    student.updated_by = current_user.id
+    db.add(student)
+    db.flush()
+    return student
+
+
+def _serialize_jsonish(value: object | None) -> object | None:
+    """Decode JSON strings while preserving non-JSON values."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    return value
+
+
+def _option_label_map(db: Session) -> dict[str, dict[str, str]]:
+    """Return field option labels keyed by field code and value."""
+    rows = (
+        db.query(FieldDefinition.field_code, FieldOption.option_value, FieldOption.option_label)
+        .join(FieldOption, FieldOption.field_definition_id == FieldDefinition.id)
+        .filter(FieldDefinition.is_deleted.is_(False), FieldOption.is_deleted.is_(False))
+        .all()
+    )
+    mapping: dict[str, dict[str, str]] = {}
+    for field_code, option_value, option_label in rows:
+        mapping.setdefault(field_code, {})[str(option_value)] = option_label
+    for field_code, options in CODE_FIXED_OPTIONS.items():
+        mapping.setdefault(field_code, {})
+        mapping[field_code].update({item["value"]: item["label"] for item in options})
+    return mapping
+
+
+def _label(labels: dict[str, dict[str, str]], field_code: str, value: str | None) -> str | None:
+    """Return one localized option label."""
+    if value is None:
+        return None
+    return labels.get(field_code, {}).get(str(value), value)
+
+
+def _apply_related_scope(query, owner_column, created_by_column, visible_user_ids: set[int] | None):
+    """Apply related-user data permission to a query."""
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(owner_column.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(or_(owner_column.in_(sorted_ids), created_by_column.in_(sorted_ids)))
+
+
+def _assert_related_access(
+    *,
+    db: Session,
+    current_user: UnifiedUser,
+    module: str,
+    owner_id: int | None,
+    created_by: int | None,
+) -> None:
+    """Ensure the current user can access one related CRM record."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, module)
+    if visible_user_ids is None:
+        return
+    if {candidate for candidate in [owner_id, created_by] if candidate is not None} & visible_user_ids:
+        return
+    raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+
+
+def _get_lead_or_404(db: Session, lead_id: int) -> Lead:
+    """Return one active lead or raise an error."""
+    item = db.query(Lead).filter(Lead.id == lead_id, Lead.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-C-LEAD-NOT_FOUND-001", "线索不存在", 404)
+    return item
+
+
+def _get_customer_or_404(db: Session, customer_id: int) -> Customer:
+    """Return one active customer or raise an error."""
+    item = db.query(Customer).filter(Customer.id == customer_id, Customer.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-C-CUSTOMER-NOT_FOUND-001", "客户不存在", 404)
+    return item
+
+
+def _get_c_order_or_404(db: Session, order_id: int) -> COrder:
+    """Return one active C-end order or raise an error."""
+    item = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-C-ORDER-NOT_FOUND-001", "成交订单不存在", 404)
+    return item
+
+
+def _get_c_contract_or_404(db: Session, contract_id: int) -> CContract:
+    """Return one active C-end contract or raise an error."""
+    item = db.query(CContract).filter(CContract.id == contract_id, CContract.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-C-CONTRACT-NOT_FOUND-001", "C端合同不存在", 404)
+    return item
+
+
+def _get_or_create_default_c_template(db: Session, current_user: UnifiedUser | None = None) -> CContractTemplate:
+    """Return the default C-end electronic contract template."""
+    item = (
+        db.query(CContractTemplate)
+        .filter(CContractTemplate.is_default.is_(True), CContractTemplate.is_deleted.is_(False))
+        .order_by(CContractTemplate.id.asc())
+        .first()
+    )
+    if item is not None:
+        return item
+    operator_id = current_user.id if current_user else 1
+    item = CContractTemplate(
+        template_code="DEFAULT_C_E_SIGN",
+        template_name="C端培训电子合同默认模板",
+        content=DEFAULT_C_CONTRACT_TEMPLATE_HTML,
+        variables_schema=DEFAULT_C_CONTRACT_VARIABLES,
+        version_no="v1.0",
+        published_at=_now_iso(),
+        is_default=True,
+        status="ACTIVE",
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _get_c_contract_template_or_404(db: Session, template_id: int) -> CContractTemplate:
+    """Return one active C-end contract template or raise an error."""
+    item = (
+        db.query(CContractTemplate)
+        .filter(CContractTemplate.id == template_id, CContractTemplate.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-NOT_FOUND-001", "合同模板不存在", 404)
+    return item
+
+
+def _get_or_create_rule(db: Session) -> CrmLeadRule:
+    """Return the global lead rule row, creating it if missing."""
+    item = db.query(CrmLeadRule).filter(CrmLeadRule.rule_key == "GLOBAL").first()
+    if item is not None:
+        return item
+    item = CrmLeadRule(
+        rule_key="GLOBAL",
+        auto_assign_enabled=False,
+        auto_assign_strategy="ROUND_ROBIN",
+        recycle_enabled=True,
+        no_follow_recycle_days=7,
+        no_follow_recycle_reason="超期未跟进自动回收",
+        max_claim_per_day=20,
+        max_owned_leads=200,
+        claim_cooldown_minutes=0,
+        notify_enabled=True,
+        notify_before_minutes=30,
+        status="ACTIVE",
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"新增线索【{item.lead_name}】")
+    return item
+
+
+def _list_owner_options_for_module(db: Session, current_user: UnifiedUser, module: str) -> tuple[dict, list[dict]]:
+    """Return selectable owner users for one C-end CRM module."""
+    scope, visible_user_ids = _get_scope_user_ids(db, current_user, module)
+    query = db.query(UnifiedUser.id, UnifiedUser.real_name).filter(
+        UnifiedUser.is_deleted.is_(False),
+        UnifiedUser.status == "ACTIVE",
+    )
+    if visible_user_ids is not None:
+        query = query.filter(UnifiedUser.id.in_(sorted(visible_user_ids or {current_user.id})))
+    users = query.order_by(UnifiedUser.real_name.asc(), UnifiedUser.id.asc()).all()
+    return scope, [{"id": item[0], "name": item[1]} for item in users]
+
+
+def list_c_crm_meta_options(db: Session, current_user: UnifiedUser) -> dict:
+    """Return C-end CRM owner options and current data-scope hints."""
+    lead_scope, lead_users = _list_owner_options_for_module(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    customer_scope, customer_users = _list_owner_options_for_module(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    return {
+        "currentUser": {"id": current_user.id, "name": current_user.real_name},
+        "leadOwnerScopeType": lead_scope["type"],
+        "customerOwnerScopeType": customer_scope["type"],
+        "leadUsers": lead_users,
+        "customerUsers": customer_users,
+    }
+
+
+def _assert_owner_selectable(visible_user_ids: set[int] | None, owner_id: int | None) -> None:
+    """Ensure a selected owner belongs to the current user's visible owner set."""
+    if owner_id is None or visible_user_ids is None:
+        return
+    if owner_id not in visible_user_ids:
+        raise AppError("CRM-C-OWNER-FORBIDDEN-001", "负责人不在当前可管理范围内", 403)
+
+
+def _resolve_lead_owner_for_payload(
+    db: Session,
+    current_user: UnifiedUser,
+    requested_owner_id: int | None,
+) -> tuple[int | None, dict]:
+    """Resolve C-end lead owner from payload and data scope."""
+    scope, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    owner_id = current_user.id if requested_owner_id is None and scope["type"] == "SELF" else requested_owner_id
+    _assert_owner_selectable(visible_user_ids, owner_id)
+    return owner_id, scope
+
+
+def _resolve_customer_owner_for_payload(
+    db: Session,
+    current_user: UnifiedUser,
+    requested_owner_id: int | None,
+) -> int:
+    """Resolve C-end customer owner from payload and data scope."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    owner_id = requested_owner_id or current_user.id
+    _assert_owner_selectable(visible_user_ids, owner_id)
+    return owner_id
+
+
+def serialize_c_lead(
+    item: Lead,
+    labels: dict[str, dict[str, str]] | None = None,
+    owner_name: str | None = None,
+    certificate: Certificate | None = None,
+    latest_follow_record: FollowRecord | None = None,
+) -> dict:
+    """Serialize one C-end lead for API responses."""
+    labels = labels or {}
+    latest_follow_payload = serialize_follow_record(latest_follow_record) if latest_follow_record else None
+    return {
+        "id": item.id,
+        "legacyId": item.legacy_id,
+        "leadName": item.lead_name,
+        "phone": item.phone,
+        "sex": item.sex,
+        "age": item.age,
+        "education": item.education,
+        "wechat": item.wechat,
+        "customerType": item.customer_type,
+        "city": item.city,
+        "phoneLocation": item.phone_location,
+        "address": item.address,
+        "qq": item.qq,
+        "email": item.email,
+        "companyName": item.company_name,
+        "certificateId": item.certificate_id,
+        "certificateName": certificate.certificate_name if certificate else item.profession,
+        "profession": item.profession,
+        "clueLevel": item.clue_level,
+        "sourceCode": item.source_code,
+        "channel": item.channel,
+        "channelDetail": item.channel_detail,
+        "stage": item.stage,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "assignStatus": item.assign_status,
+        "assignCount": item.assign_count,
+        "assignTime": item.assign_time,
+        "intentionLevel": item.intention_level,
+        "inPublicPool": item.in_public_pool,
+        "poolMethod": item.pool_method,
+        "lastPoolTime": item.last_pool_time,
+        "returnReason": item.return_reason,
+        "receiveCount": item.receive_count,
+        "recycleCount": item.recycle_count,
+        "conversionStatus": item.conversion_status,
+        "status": item.status,
+        "followStatus": item.follow_status,
+        "followCount": item.follow_count,
+        "mediaSource": item.media_source,
+        "tags": item.tags or [],
+        "adInfo": item.ad_info or {},
+        "lastFollowTime": item.last_follow_time,
+        "latestFollowRecord": latest_follow_payload,
+        "nextFollowTime": item.next_follow_time,
+        "reminderContent": item.reminder_content,
+        "convertedCustomerId": item.converted_customer_id,
+        "convertedAt": item.converted_at,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_customer(
+    item: Customer,
+    labels: dict[str, dict[str, str]] | None = None,
+    owner_name: str | None = None,
+) -> dict:
+    """Serialize one C-end customer for API responses."""
+    labels = labels or {}
+    return {
+        "id": item.id,
+        "legacyId": item.legacy_id,
+        "customerName": item.customer_name,
+        "customerType": item.customer_type,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "phone": item.phone,
+        "sex": item.sex,
+        "age": item.age,
+        "wechat": item.wechat,
+        "city": item.city,
+        "phoneLocation": item.phone_location,
+        "address": item.address,
+        "qq": item.qq,
+        "email": item.email,
+        "companyName": item.company_name,
+        "education": item.education,
+        "lifecycleStage": item.lifecycle_stage,
+        "tags": item.tags or [],
+        "lastFollowTime": item.last_follow_time,
+        "nextFollowTime": item.next_follow_time,
+        "status": item.status,
+        "sourceCode": item.source_code,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_assignment_record(item: LeadAssignmentRecord, lead: Lead | None = None) -> dict:
+    """Serialize one lead assignment operation record."""
+    return {
+        "id": item.id,
+        "legacyId": item.legacy_id,
+        "leadId": item.lead_id,
+        "leadName": lead.lead_name if lead else None,
+        "actionType": item.action_type,
+        "fromOwnerId": item.from_owner_id,
+        "toOwnerId": item.to_owner_id,
+        "reason": item.reason,
+        "content": item.content,
+        "operatorId": item.operator_id,
+        "operatorName": item.operator_name,
+        "createdAt": _serialize_timestamp(item.created_at),
+    }
+
+
+def serialize_related_student(item: Student, owner_name: str | None = None) -> dict:
+    """Serialize one related student summary for CRM detail pages."""
+    return {
+        "id": item.id,
+        "studentNo": item.student_no,
+        "studentName": item.student_name,
+        "phone": item.phone,
+        "idCardNo": item.id_card_no,
+        "gender": item.gender,
+        "region": item.region,
+        "isEmployed": item.is_employed,
+        "studentStatus": item.student_status,
+        "latestOrderId": item.latest_order_id,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_order(
+    item: COrder,
+    contract: CContract | None = None,
+    owner_name: str | None = None,
+    product_detail: dict | None = None,
+) -> dict:
+    """Serialize one C-end deal order."""
+    return {
+        "id": item.id,
+        "orderNo": item.order_no,
+        "customerId": item.customer_id,
+        "leadId": item.lead_id,
+        "studentId": item.student_id,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "customerName": item.customer_name,
+        "phone": item.phone,
+        "productId": item.product_id,
+        "productName": item.product_name,
+        "courseName": item.course_name,
+        "certificateType": item.certificate_type,
+        "certificateId": item.certificate_id,
+        "certificateName": item.certificate_name,
+        "productDetail": product_detail,
+        "amount": _money(item.amount),
+        "paidAmount": _money(item.paid_amount),
+        "paymentStatus": item.payment_status,
+        "status": item.status,
+        "sourceType": item.source_type,
+        "sourceId": item.source_id,
+        "contractId": contract.id if contract else None,
+        "contractNo": contract.contract_no if contract else None,
+        "contractStatus": contract.status if contract else None,
+        "signStatus": contract.sign_status if contract else None,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_contract(
+    item: CContract,
+    order: COrder | None = None,
+    customer: Customer | None = None,
+    owner_name: str | None = None,
+    approval_summary: dict | None = None,
+) -> dict:
+    """Serialize one C-end electronic contract."""
+    return {
+        "id": item.id,
+        "contractNo": item.contract_no,
+        "contractName": item.contract_name,
+        "orderId": item.order_id,
+        "orderNo": order.order_no if order else None,
+        "customerId": item.customer_id,
+        "customerName": customer.customer_name if customer else order.customer_name if order else None,
+        "phone": customer.phone if customer else order.phone if order else None,
+        "leadId": item.lead_id,
+        "templateId": item.template_id,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "productId": item.product_id,
+        "amount": _money(item.amount),
+        "standardAmount": _as_float(item.standard_amount),
+        "hasSpecialTerms": item.has_special_terms,
+        "specialTerms": item.special_terms,
+        "content": item.content,
+        "contentHash": item.content_hash,
+        "signMethod": item.sign_method,
+        "signStatus": item.sign_status,
+        "signUrlExpiresAt": _serialize_dt(item.sign_url_expires_at),
+        "signInitiatedAt": _serialize_dt(item.sign_initiated_at),
+        "status": item.status,
+        "approvedAt": item.approved_at,
+        "signedAt": item.signed_at,
+        "approvalSummary": approval_summary,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_payment_record(
+    item: CPaymentRecord,
+    order: COrder | None = None,
+    customer: Customer | None = None,
+    owner_name: str | None = None,
+) -> dict:
+    """Serialize one C-end payment record."""
+    return {
+        "id": item.id,
+        "paymentNo": item.payment_no,
+        "orderId": item.order_id,
+        "orderNo": order.order_no if order else None,
+        "customerId": item.customer_id,
+        "customerName": customer.customer_name if customer else None,
+        "contractId": item.contract_id,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "amount": _money(item.amount),
+        "payMethod": item.pay_method,
+        "transactionNo": item.transaction_no,
+        "paidAt": item.paid_at,
+        "status": item.status,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_contract_template(item: CContractTemplate) -> dict:
+    """Serialize one C-end contract template."""
+    return {
+        "id": item.id,
+        "templateCode": item.template_code,
+        "templateName": item.template_name,
+        "content": item.content,
+        "variablesSchema": item.variables_schema or DEFAULT_C_CONTRACT_VARIABLES,
+        "versionNo": item.version_no,
+        "publishedAt": item.published_at,
+        "isDefault": item.is_default,
+        "status": item.status,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_c_contract_template_version(item: CContractTemplateVersion) -> dict:
+    """Serialize one C-end contract template version."""
+    return {
+        "id": item.id,
+        "templateId": item.template_id,
+        "versionNo": item.version_no,
+        "templateName": item.template_name,
+        "content": item.content,
+        "variablesSchema": item.variables_schema or [],
+        "status": item.status,
+        "publishedAt": item.published_at,
+        "publishedBy": item.published_by,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+    }
+
+
+def list_c_leads(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    channel: str | None = None,
+    stage: str | None = None,
+    follow_status: str | None = None,
+    assign_status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    in_public_pool: bool | None = False,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end leads with backend filters and pagination."""
+    query = db.query(Lead).filter(Lead.is_deleted.is_(False))
+    summary_query = db.query(Lead).filter(Lead.is_deleted.is_(False))
+    total_stats_query = db.query(Lead).filter(Lead.is_deleted.is_(False))
+    if in_public_pool is not None:
+        query = query.filter(Lead.in_public_pool.is_(in_public_pool))
+        summary_query = summary_query.filter(Lead.in_public_pool.is_(in_public_pool))
+        total_stats_query = total_stats_query.filter(Lead.in_public_pool.is_(in_public_pool))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    if not in_public_pool:
+        query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
+        summary_query = _apply_related_scope(summary_query, Lead.owner_id, Lead.created_by, visible_user_ids)
+        total_stats_query = _apply_related_scope(total_stats_query, Lead.owner_id, Lead.created_by, visible_user_ids)
+    channel_stats_query = total_stats_query.enable_assertions(False)
+    if channel:
+        channel_stats_query = channel_stats_query.filter(Lead.channel == channel)
+    query, summary_query = _apply_lead_filters(
+        query,
+        summary_query,
+        keyword,
+        channel,
+        stage,
+        follow_status,
+        assign_status,
+        owner_id,
+        city,
+        work_type_id,
+        work_level_id,
+        work_direction_id,
+        created_from,
+        created_to,
+    )
+    total = query.count()
+    rows = query.order_by(Lead.created_at.desc(), Lead.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    labels = _option_label_map(db)
+    owner_map = _get_user_profile_map(db, {item.owner_id for item in rows if item.owner_id})
+    certificate_map = _certificate_map(db, {item.certificate_id for item in rows})
+    latest_follow_map = _latest_follow_map(db, [item.id for item in rows])
+    stats = _build_lead_stats(db, total_stats_query, channel_stats_query, channel, labels)
+    return [
+        serialize_c_lead(
+            row,
+            labels,
+            owner_map.get(row.owner_id, {}).get("name"),
+            certificate_map.get(row.certificate_id),
+            latest_follow_map.get(row.id),
+        )
+        for row in rows
+    ], total, stats
+
+
+def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: UnifiedUser) -> Lead:
+    """Create one C-end lead."""
+    data = payload.model_dump(by_alias=False)
+    owner_id, _ = _resolve_lead_owner_for_payload(db, current_user, data.get("owner_id"))
+    in_public_pool = owner_id is None
+    now_text = _now_iso()
+    certificate_name = _resolve_certificate_name(db, data.get("certificate_id")) if data.get("certificate_id") else data.get("profession")
+    item = Lead(
+        lead_name=data["lead_name"],
+        phone=_normalize_phone(data.get("phone")),
+        sex=data.get("sex"),
+        age=data.get("age"),
+        education=data.get("education"),
+        wechat=data.get("wechat"),
+        customer_type=data.get("customer_type"),
+        city=_normalize_region_codes(data.get("city")),
+        address=data.get("address"),
+        source_code=data.get("source_code"),
+        channel=data.get("channel"),
+        channel_detail=data.get("channel_detail"),
+        stage=data.get("stage") or "new_clue",
+        owner_id=owner_id,
+        clue_level=data.get("clue_level"),
+        media_source=data.get("media_source"),
+        certificate_id=data.get("certificate_id"),
+        profession=certificate_name,
+        assign_status="pooled" if in_public_pool else "assigned",
+        in_public_pool=in_public_pool,
+        pool_method="manual_import" if in_public_pool else None,
+        last_pool_time=now_text if in_public_pool else None,
+        follow_status="pending",
+        status="ACTIVE",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=data.get("remark"),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, current_user: UnifiedUser) -> Lead:
+    """Update one C-end lead."""
+    item = _get_lead_or_404(db, lead_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["lead"],
+        owner_id=item.owner_id,
+        created_by=item.created_by,
+    )
+    data = payload.model_dump(by_alias=False)
+    before = {
+        "leadName": item.lead_name,
+        "phone": item.phone,
+        "ownerId": item.owner_id,
+        "stage": item.stage,
+        "followStatus": item.follow_status,
+    }
+    owner_id, _ = _resolve_lead_owner_for_payload(db, current_user, data.get("owner_id"))
+    certificate_name = _resolve_certificate_name(db, data.get("certificate_id")) if data.get("certificate_id") else data.get("profession")
+    for field in [
+        "lead_name",
+        "sex",
+        "age",
+        "education",
+        "wechat",
+        "customer_type",
+        "city",
+        "address",
+        "source_code",
+        "channel",
+        "channel_detail",
+        "stage",
+        "clue_level",
+        "media_source",
+        "remark",
+    ]:
+        setattr(item, field, _normalize_region_codes(data.get(field)) if field == "city" else data.get(field))
+    item.certificate_id = data.get("certificate_id")
+    item.profession = certificate_name
+    item.owner_id = owner_id
+    if owner_id is None:
+        item.in_public_pool = True
+        item.assign_status = "pooled"
+        item.pool_method = item.pool_method or "manual_import"
+        item.last_pool_time = item.last_pool_time or _now_iso()
+    else:
+        item.in_public_pool = False
+        item.assign_status = item.assign_status if item.assign_status in {"assigned", "claimed"} else "assigned"
+    item.phone = _normalize_phone(data.get("phone"))
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "crm_c_lead",
+        item.id,
+        item.lead_name,
+        f"修改线索【{item.lead_name}】：联系电话、归属销售、阶段、跟进状态",
+        {
+            "before": before,
+            "after": {
+                "leadName": item.lead_name,
+                "phone": item.phone,
+                "ownerId": item.owner_id,
+                "stage": item.stage,
+                "followStatus": item.follow_status,
+            },
+        },
+    )
+    return item
+
+
+def update_lead_reminder(db: Session, lead_id: int, payload: CLeadReminderUpdateRequest, current_user: UnifiedUser) -> Lead:
+    """Update only the next follow reminder time for one C-end lead."""
+    item = _get_lead_or_404(db, lead_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["lead"],
+        owner_id=item.owner_id,
+        created_by=item.created_by,
+    )
+    item.next_follow_time = payload.next_follow_time
+    item.reminder_content = payload.reminder_content
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"设置线索【{item.lead_name}】跟进提醒")
+    return item
+
+
+def update_lead_stage(db: Session, lead_id: int, payload: CLeadStageUpdateRequest, current_user: UnifiedUser) -> Lead:
+    """Update only the stage of one visible C-end lead."""
+    item = _get_lead_or_404(db, lead_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["lead"],
+        owner_id=item.owner_id,
+        created_by=item.created_by,
+    )
+    if not _field_option_exists(db, "CLUE_STAGE", payload.stage):
+        raise AppError("CRM-C-LEAD-STAGE-001", "线索阶段不合法", 400)
+    item.stage = payload.stage
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"修改线索【{item.lead_name}】阶段为【{payload.stage}】")
+    return item
+
+
+def get_c_lead_detail(db: Session, lead_id: int, current_user: UnifiedUser) -> dict:
+    """Return C-end lead detail with follow and operation records."""
+    item = _get_lead_or_404(db, lead_id)
+    if item.in_public_pool:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead_pool"])
+        if visible_user_ids is not None and current_user.id not in visible_user_ids:
+            raise AppError("AUTH-FORBIDDEN-003", "无权访问该线索", 403)
+    else:
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
+    labels = _option_label_map(db)
+    owner_map = _get_user_profile_map(db, {item.owner_id, item.created_by} - {None})
+    certificate_map = _certificate_map(db, {item.certificate_id})
+    follow_rows = _recent_follow_records(db, "lead", lead_id)
+    creator_map = _get_user_profile_map(db, {row.created_by for row in follow_rows})
+    operation_rows = (
+        db.query(LeadAssignmentRecord)
+        .filter(LeadAssignmentRecord.lead_id == lead_id)
+        .order_by(LeadAssignmentRecord.created_at.desc(), LeadAssignmentRecord.id.desc())
+        .limit(20)
+        .all()
+    )
+    deal_orders = _lead_deal_orders(db, item, current_user)
+    deal_contracts = _lead_contracts(db, item, current_user)
+    related_customer = _visible_related_customer_for_lead(db, item, deal_orders, current_user)
+    related_students = _lead_related_students(db, deal_orders, current_user)
+    return {
+        "lead": serialize_c_lead(item, labels, owner_map.get(item.owner_id, {}).get("name"), certificate_map.get(item.certificate_id)),
+        "followRecords": [
+            serialize_follow_record(
+                row,
+                creator_map.get(row.created_by, {}).get("name"),
+                creator_map.get(row.created_by, {}).get("avatar"),
+            )
+            for row in follow_rows
+        ],
+        "assignmentRecords": [serialize_assignment_record(row, item) for row in operation_rows],
+        "relatedCustomer": related_customer,
+        "relatedStudents": related_students,
+        "dealOrders": deal_orders,
+        "contracts": deal_contracts,
+        "confirmDealEnabled": False,
+    }
+
+
+def assign_c_lead(db: Session, lead_id: int, payload: CLeadAssignRequest, current_user: UnifiedUser) -> Lead:
+    """Assign one lead to a user."""
+    item = _get_lead_or_404(db, lead_id)
+    if not item.in_public_pool:
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    _assert_owner_selectable(visible_user_ids, payload.owner_id)
+    previous_owner_id = item.owner_id
+    item.owner_id = payload.owner_id
+    item.latest_owner_id = previous_owner_id
+    item.assign_status = "assigned"
+    item.assign_count = (item.assign_count or 0) + 1
+    item.assign_time = _now_iso()
+    item.in_public_pool = False
+    item.updated_by = current_user.id
+    db.add(_build_assignment_record(item, "assign", previous_owner_id, payload.owner_id, payload.reason, current_user))
+    _create_lead_assignment_notification(db, item, payload.owner_id, current_user)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    owner_name = _get_user_profile_map(db, {payload.owner_id}).get(payload.owner_id, {}).get("name") or str(payload.owner_id)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"将线索【{item.lead_name}】分配给【{owner_name}】")
+    return item
+
+
+def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_user: UnifiedUser) -> dict:
+    """Batch assign visible C-end leads to one owner."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    _assert_owner_selectable(visible_user_ids, payload.owner_id)
+    unique_ids = list(dict.fromkeys(payload.lead_ids))
+    assigned_count = 0
+    for lead_id in unique_ids:
+        item = _get_lead_or_404(db, lead_id)
+        if not item.in_public_pool:
+            _assert_related_access(
+                db=db,
+                current_user=current_user,
+                module=CRM_C_SCOPE_MODULES["lead"],
+                owner_id=item.owner_id,
+                created_by=item.created_by,
+            )
+        previous_owner_id = item.owner_id
+        item.owner_id = payload.owner_id
+        item.latest_owner_id = previous_owner_id
+        item.assign_status = "assigned"
+        item.assign_count = (item.assign_count or 0) + 1
+        item.assign_time = _now_iso()
+        item.in_public_pool = False
+        item.updated_by = current_user.id
+        db.add(_build_assignment_record(item, "assign", previous_owner_id, payload.owner_id, payload.reason, current_user))
+        _create_lead_assignment_notification(db, item, payload.owner_id, current_user)
+        db.add(item)
+        assigned_count += 1
+    db.commit()
+    owner_name = _get_user_profile_map(db, {payload.owner_id}).get(payload.owner_id, {}).get("name") or str(payload.owner_id)
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in unique_ids[:20]),
+        f"批量线索{assigned_count}条",
+        f"批量分配线索 {assigned_count} 条给【{owner_name}】",
+        {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count},
+    )
+    return {"assignedCount": assigned_count}
+
+
+def claim_c_lead(db: Session, lead_id: int, current_user: UnifiedUser) -> Lead:
+    """Claim one lead from public pool."""
+    _assert_claim_limits(db, current_user)
+    item = db.query(Lead).filter(Lead.id == lead_id, Lead.is_deleted.is_(False)).with_for_update().first()
+    if item is None:
+        raise AppError("CRM-C-LEAD-NOT_FOUND-001", "线索不存在", 404)
+    if not item.in_public_pool:
+        raise AppError("CRM-C-LEAD-CLAIM-003", "线索已不在公海池", 409)
+    previous_owner_id = item.owner_id
+    item.owner_id = current_user.id
+    item.in_public_pool = False
+    item.assign_status = "claimed"
+    item.receive_count = (item.receive_count or 0) + 1
+    item.updated_by = current_user.id
+    db.add(_build_assignment_record(item, "claim", previous_owner_id, current_user.id, None, current_user))
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"从公海领取线索【{item.lead_name}】")
+    return item
+
+
+def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, current_user: UnifiedUser) -> Lead:
+    """Release one lead back to public pool."""
+    item = _get_lead_or_404(db, lead_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["lead"],
+        owner_id=item.owner_id,
+        created_by=item.created_by,
+    )
+    previous_owner_id = item.owner_id
+    item.latest_owner_id = previous_owner_id
+    item.owner_id = None
+    item.in_public_pool = True
+    item.pool_method = payload.pool_method or "returned"
+    item.last_pool_time = _now_iso()
+    item.return_reason = payload.reason
+    item.recycle_count = (item.recycle_count or 0) + 1
+    item.assign_status = "pooled"
+    item.updated_by = current_user.id
+    db.add(_build_assignment_record(item, "release", previous_owner_id, None, payload.reason, current_user))
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target("crm_c_lead", item.id, item.lead_name, f"将线索【{item.lead_name}】退回公海")
+    return item
+
+
+def _create_lead_assignment_notification(
+    db: Session,
+    lead: Lead,
+    receiver_id: int | None,
+    current_user: UnifiedUser,
+) -> None:
+    """Create one site notification for C-end lead assignment."""
+    if receiver_id is None or receiver_id == current_user.id:
+        return
+    notification = create_notification(
+        db,
+        message_type="ASSIGNMENT",
+        title="你有一条新的线索分配",
+        content=f"线索 {lead.lead_name} 已分配给你，请及时跟进。",
+        receiver_id=receiver_id,
+        sender_id=current_user.id,
+        biz_type="c_lead",
+        biz_id=lead.id,
+        link_url=f"/crm/leads/{lead.id}",
+        operator_id=current_user.id,
+    )
+    try:
+        send_feishu_notification(db, notification)
+    except Exception:
+        # 飞书失败只进入发送日志，不阻断线索分配主流程。
+        return
+
+
+def list_lead_assignment_records(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    action_type: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int]:
+    """List lead assignment operation records."""
+    query = db.query(LeadAssignmentRecord, Lead).join(Lead, Lead.id == LeadAssignmentRecord.lead_id)
+    query = query.filter(Lead.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
+    if keyword:
+        pattern = f"%{keyword}%"
+        query = query.filter(or_(Lead.lead_name.ilike(pattern), Lead.phone.ilike(pattern)))
+    if action_type:
+        query = query.filter(LeadAssignmentRecord.action_type == action_type)
+    total = query.count()
+    rows = query.order_by(LeadAssignmentRecord.created_at.desc(), LeadAssignmentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return [serialize_assignment_record(record, lead) for record, lead in rows], total
+
+
+def create_lead_follow_record(
+    db: Session,
+    lead_id: int,
+    payload: FollowRecordCreateRequest,
+    current_user: UnifiedUser,
+) -> FollowRecord:
+    """Create one follow record for a lead and update lead follow snapshots."""
+    lead = _get_lead_or_404(db, lead_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["lead"],
+        owner_id=lead.owner_id,
+        created_by=lead.created_by,
+    )
+    record = _build_follow_record("lead", lead.id, lead.stage, payload, current_user)
+    lead.last_follow_time = _now_iso()
+    lead.next_follow_time = payload.next_follow_time
+    lead.follow_count = (lead.follow_count or 0) + 1
+    lead.follow_status = "in_progress"
+    lead.updated_by = current_user.id
+    db.add(record)
+    db.add(lead)
+    db.commit()
+    db.refresh(record)
+    _audit_target("crm_c_lead", lead.id, lead.lead_name, f"为线索【{lead.lead_name}】添加跟进记录")
+    return record
+
+
+def list_c_customers(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end customers with backend filters and pagination."""
+    query = db.query(Customer).filter(Customer.is_deleted.is_(False))
+    summary_query = db.query(Customer).filter(Customer.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    query = _apply_related_scope(query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    summary_query = _apply_related_scope(summary_query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    if keyword:
+        pattern = f"%{keyword}%"
+        query = query.filter(or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
+        summary_query = summary_query.filter(or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
+    if status:
+        query = query.filter(Customer.status == status)
+        summary_query = summary_query.filter(Customer.status == status)
+    if owner_id:
+        query = query.filter(Customer.owner_id == owner_id)
+        summary_query = summary_query.filter(Customer.owner_id == owner_id)
+    query = _apply_city_filter(query, Customer.city, city)
+    summary_query = _apply_city_filter(summary_query, Customer.city, city)
+    total = query.count()
+    rows = query.order_by(Customer.created_at.desc(), Customer.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    labels = _option_label_map(db)
+    owner_map = _get_user_profile_map(db, {item.owner_id for item in rows if item.owner_id})
+    stats = {
+        "total": summary_query.count(),
+        "activeCount": summary_query.filter(Customer.status == "ACTIVE").count(),
+        "pendingFollow": summary_query.filter(Customer.next_follow_time.is_not(None)).count(),
+    }
+    return [serialize_c_customer(row, labels, owner_map.get(row.owner_id, {}).get("name")) for row in rows], total, stats
+
+
+def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user: UnifiedUser) -> Customer:
+    """Create one C-end customer with phone duplicate protection."""
+    phone = _normalize_phone(payload.phone)
+    if phone and db.query(Customer.id).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first():
+        raise AppError("CRM-C-CUSTOMER-CONFLICT-001", "手机号已存在客户", 409)
+    data = payload.model_dump(by_alias=False)
+    owner_id = _resolve_customer_owner_for_payload(db, current_user, data.get("owner_id"))
+    item = Customer(
+        customer_name=data["customer_name"],
+        phone=phone,
+        customer_type=data.get("customer_type"),
+        owner_id=owner_id,
+        sex=data.get("sex"),
+        age=data.get("age"),
+        wechat=data.get("wechat"),
+        city=_normalize_region_codes(data.get("city")),
+        address=data.get("address"),
+        email=data.get("email"),
+        company_name=data.get("company_name"),
+        education=data.get("education"),
+        lifecycle_stage=data.get("lifecycle_stage"),
+        source_code=data.get("source_code"),
+        status=data.get("status") or "ACTIVE",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=data.get("remark"),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target("crm_c_customer", item.id, item.customer_name, f"新增客户【{item.customer_name}】")
+    return item
+
+
+def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateRequest, current_user: UnifiedUser) -> Customer:
+    """Update one C-end customer with phone duplicate protection."""
+    item = _get_customer_or_404(db, customer_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["customer"],
+        owner_id=item.owner_id,
+        created_by=item.created_by,
+    )
+    phone = _normalize_phone(payload.phone)
+    if phone:
+        exists = db.query(Customer.id).filter(
+            Customer.phone == phone,
+            Customer.id != item.id,
+            Customer.is_deleted.is_(False),
+        ).first()
+        if exists:
+            raise AppError("CRM-C-CUSTOMER-CONFLICT-001", "手机号已存在客户", 409)
+    data = payload.model_dump(by_alias=False)
+    before = {
+        "customerName": item.customer_name,
+        "phone": item.phone,
+        "ownerId": item.owner_id,
+        "status": item.status,
+    }
+    owner_id = _resolve_customer_owner_for_payload(db, current_user, data.get("owner_id"))
+    for field in [
+        "customer_name",
+        "customer_type",
+        "sex",
+        "age",
+        "wechat",
+        "city",
+        "address",
+        "email",
+        "company_name",
+        "education",
+        "lifecycle_stage",
+        "source_code",
+        "status",
+        "remark",
+    ]:
+        setattr(item, field, _normalize_region_codes(data.get(field)) if field == "city" else data.get(field))
+    item.owner_id = owner_id
+    item.phone = phone
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "crm_c_customer",
+        item.id,
+        item.customer_name,
+        f"修改客户【{item.customer_name}】：客户姓名、联系电话、归属销售、状态",
+        {
+            "before": before,
+            "after": {
+                "customerName": item.customer_name,
+                "phone": item.phone,
+                "ownerId": item.owner_id,
+                "status": item.status,
+            },
+        },
+    )
+    return item
+
+
+def get_c_customer_detail(db: Session, customer_id: int, current_user: UnifiedUser) -> dict:
+    """Return C-end customer detail with follow records."""
+    item = _get_customer_or_404(db, customer_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["customer"],
+        owner_id=item.owner_id,
+        created_by=item.created_by,
+    )
+    labels = _option_label_map(db)
+    owner_map = _get_user_profile_map(db, {item.owner_id, item.created_by} - {None})
+    follow_rows = _recent_follow_records(db, "customer", customer_id)
+    creator_map = _get_user_profile_map(db, {row.created_by for row in follow_rows})
+    related_leads = _related_customer_leads(db, item, current_user, labels)
+    contracts = _customer_contracts(db, item, current_user)
+    deal_orders = _customer_deal_orders(db, item, current_user)
+    return {
+        "customer": serialize_c_customer(item, labels, owner_map.get(item.owner_id, {}).get("name")),
+        "followRecords": [
+            serialize_follow_record(
+                row,
+                creator_map.get(row.created_by, {}).get("name"),
+                creator_map.get(row.created_by, {}).get("avatar"),
+            )
+            for row in follow_rows
+        ],
+        "relatedLeads": related_leads,
+        "contracts": contracts,
+        "dealOrders": deal_orders,
+        "confirmDealEnabled": False,
+    }
+
+
+def create_customer_follow_record(
+    db: Session,
+    customer_id: int,
+    payload: FollowRecordCreateRequest,
+    current_user: UnifiedUser,
+) -> FollowRecord:
+    """Create one follow record for a customer and update customer follow snapshots."""
+    customer = _get_customer_or_404(db, customer_id)
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["customer"],
+        owner_id=customer.owner_id,
+        created_by=customer.created_by,
+    )
+    record = _build_follow_record("customer", customer.id, None, payload, current_user)
+    customer.last_follow_time = _now_iso()
+    customer.next_follow_time = payload.next_follow_time
+    customer.updated_by = current_user.id
+    db.add(record)
+    db.add(customer)
+    db.commit()
+    db.refresh(record)
+    _audit_target("crm_c_customer", customer.id, customer.customer_name, f"为客户【{customer.customer_name}】添加跟进记录")
+    return record
+
+
+def list_c_follow_records(
+    db: Session,
+    current_user: UnifiedUser,
+    biz_type: str | None = None,
+    keyword: str | None = None,
+    follow_way: str | None = None,
+    result_status: str | None = None,
+    follow_date: str | None = None,
+    owner_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end lead and customer follow records."""
+    visible_lead_ids = _visible_lead_ids(db, current_user)
+    visible_customer_ids = _visible_customer_ids(db, current_user)
+    query = db.query(FollowRecord).filter(FollowRecord.biz_type.in_(["lead", "customer"]))
+    query = query.filter(
+        or_(
+            (FollowRecord.biz_type == "lead") & FollowRecord.biz_id.in_(visible_lead_ids or [-1]),
+            (FollowRecord.biz_type == "customer") & FollowRecord.biz_id.in_(visible_customer_ids or [-1]),
+        )
+    )
+    if biz_type:
+        query = query.filter(FollowRecord.biz_type == biz_type)
+    if follow_way:
+        query = query.filter(FollowRecord.follow_way == follow_way)
+    if result_status:
+        query = query.filter(FollowRecord.record_type == result_status)
+    if follow_date:
+        query = query.filter(cast(FollowRecord.created_at, String).like(f"{follow_date}%"))
+    if owner_id:
+        query = query.filter(FollowRecord.created_by == owner_id)
+    if keyword:
+        pattern = f"%{keyword}%"
+        lead_ids = [
+            row[0]
+            for row in db.query(Lead.id)
+            .filter(Lead.id.in_(visible_lead_ids or [-1]), or_(Lead.lead_name.ilike(pattern), Lead.phone.ilike(pattern)))
+            .all()
+        ]
+        customer_ids = [
+            row[0]
+            for row in db.query(Customer.id)
+            .filter(Customer.id.in_(visible_customer_ids or [-1]), or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
+            .all()
+        ]
+        query = query.filter(
+            or_(
+                FollowRecord.content.ilike(pattern),
+                (FollowRecord.biz_type == "lead") & FollowRecord.biz_id.in_(lead_ids or [-1]),
+                (FollowRecord.biz_type == "customer") & FollowRecord.biz_id.in_(customer_ids or [-1]),
+            )
+        )
+    stats = _follow_record_stats(query)
+    total = query.count()
+    rows = query.order_by(FollowRecord.created_at.desc(), FollowRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return _serialize_follow_rows(db, rows), total, stats
+
+
+def list_c_follow_reminders(
+    db: Session,
+    current_user: UnifiedUser,
+    reminder_type: str | None = None,
+    biz_type: str | None = None,
+    owner_id: int | None = None,
+    reminder_date: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end follow reminders from the independent reminder module."""
+    from app.services.reminders import list_reminder_tasks_for_crm
+
+    return list_reminder_tasks_for_crm(
+        db,
+        current_user,
+        reminder_type=reminder_type,
+        biz_type=biz_type,
+        owner_id=owner_id,
+        reminder_date=reminder_date,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def serialize_crm_lead_rule(item: CrmLeadRule) -> dict:
+    """Serialize global CRM lead rule settings."""
+    return {
+        "id": item.id,
+        "ruleKey": item.rule_key,
+        "autoAssignEnabled": item.auto_assign_enabled,
+        "autoAssignStrategy": item.auto_assign_strategy,
+        "recycleEnabled": item.recycle_enabled,
+        "noFollowRecycleDays": item.no_follow_recycle_days,
+        "noFollowRecycleReason": item.no_follow_recycle_reason,
+        "maxClaimPerDay": item.max_claim_per_day,
+        "maxOwnedLeads": item.max_owned_leads,
+        "claimCooldownMinutes": item.claim_cooldown_minutes,
+        "notifyEnabled": item.notify_enabled,
+        "notifyBeforeMinutes": item.notify_before_minutes,
+        "settings": item.settings or {},
+        "status": item.status,
+        "remark": item.remark,
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def get_crm_lead_rule(db: Session) -> dict:
+    """Return global CRM lead rule settings."""
+    return serialize_crm_lead_rule(_get_or_create_rule(db))
+
+
+def update_crm_lead_rule(db: Session, payload: CrmLeadRuleUpdateRequest, current_user: UnifiedUser) -> dict:
+    """Update global CRM lead rule settings."""
+    item = _get_or_create_rule(db)
+    item.auto_assign_enabled = payload.auto_assign_enabled
+    item.auto_assign_strategy = payload.auto_assign_strategy
+    item.recycle_enabled = payload.recycle_enabled
+    item.no_follow_recycle_days = payload.no_follow_recycle_days
+    item.no_follow_recycle_reason = payload.no_follow_recycle_reason
+    item.max_claim_per_day = payload.max_claim_per_day
+    item.max_owned_leads = payload.max_owned_leads
+    item.claim_cooldown_minutes = payload.claim_cooldown_minutes
+    item.notify_enabled = payload.notify_enabled
+    item.notify_before_minutes = payload.notify_before_minutes
+    item.settings = payload.settings
+    item.remark = payload.remark
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_crm_lead_rule(item)
+
+
+def serialize_field_option(item: FieldOption) -> dict:
+    """Serialize one field option."""
+    return {
+        "id": item.id,
+        "fieldDefinitionId": item.field_definition_id,
+        "legacyId": item.legacy_id,
+        "optionValue": item.option_value,
+        "optionLabel": item.option_label,
+        "color": item.color,
+        "extra": _serialize_jsonish(item.extra) or {},
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_field_definition(item: FieldDefinition, options: list[FieldOption] | None = None) -> dict:
+    """Serialize one field definition."""
+    return {
+        "id": item.id,
+        "fieldCode": item.field_code,
+        "fieldName": item.field_name,
+        "bizType": item.biz_type,
+        "sourceType": item.source_type,
+        "isSystem": item.is_system,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "updatedAt": _serialize_timestamp(item.updated_at),
+        "options": [serialize_field_option(option) for option in options] if options is not None else [],
+    }
+
+
+def list_field_definitions(
+    db: Session,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """List field definitions with options."""
+    query = db.query(FieldDefinition).filter(FieldDefinition.is_deleted.is_(False))
+    if keyword:
+        pattern = f"%{keyword}%"
+        query = query.filter(or_(FieldDefinition.field_code.ilike(pattern), FieldDefinition.field_name.ilike(pattern)))
+    if status:
+        query = query.filter(FieldDefinition.status == status)
+    total = query.count()
+    rows = query.order_by(FieldDefinition.sort.asc(), FieldDefinition.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    option_map = _option_map_for_definitions(db, [item.id for item in rows])
+    return [serialize_field_definition(item, option_map.get(item.id, [])) for item in rows], total
+
+
+def list_field_option_groups(db: Session) -> dict:
+    """Return active field options grouped by field code."""
+    definitions = db.query(FieldDefinition).filter(FieldDefinition.is_deleted.is_(False)).all()
+    options = db.query(FieldOption).filter(FieldOption.is_deleted.is_(False)).order_by(FieldOption.sort.asc(), FieldOption.id.asc()).all()
+    definition_map = {item.id: item for item in definitions}
+    grouped: dict[str, list[dict]] = {
+        field_code: [{"value": option["value"], "label": option["label"]} for option in rows]
+        for field_code, rows in CODE_FIXED_OPTIONS.items()
+    }
+    for option in options:
+        definition = definition_map.get(option.field_definition_id)
+        if definition is None:
+            continue
+        grouped.setdefault(definition.field_code, []).append(
+            {
+                "value": option.option_value,
+                "label": option.option_label,
+                "color": option.color,
+                "status": option.status,
+            }
+        )
+    return grouped
+
+
+def create_field_definition(db: Session, payload: FieldDefinitionCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one configurable field definition."""
+    exists = db.query(FieldDefinition.id).filter(
+        FieldDefinition.field_code == payload.field_code,
+        FieldDefinition.is_deleted.is_(False),
+    ).first()
+    if exists:
+        raise AppError("CRM-FIELD-CONFLICT-001", "字段编码已存在", 409)
+    item = FieldDefinition(
+        field_code=payload.field_code,
+        field_name=payload.field_name,
+        biz_type=payload.biz_type,
+        source_type=payload.source_type,
+        is_system=payload.is_system,
+        sort=payload.sort,
+        status=payload.status,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=payload.remark,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_field_definition(item, [])
+
+
+def update_field_definition(
+    db: Session,
+    field_id: int,
+    payload: FieldDefinitionUpdateRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Update one configurable field definition."""
+    item = _get_field_definition_or_404(db, field_id)
+    item.field_name = payload.field_name
+    item.biz_type = payload.biz_type
+    item.source_type = payload.source_type
+    item.is_system = payload.is_system
+    item.sort = payload.sort
+    item.status = payload.status
+    item.remark = payload.remark
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_field_definition(item, _option_map_for_definitions(db, [item.id]).get(item.id, []))
+
+
+def create_field_option(
+    db: Session,
+    field_id: int,
+    payload: FieldOptionCreateRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Create one field option."""
+    _get_field_definition_or_404(db, field_id)
+    _ensure_option_value_unique(db, field_id, payload.option_value)
+    item = FieldOption(
+        field_definition_id=field_id,
+        option_value=payload.option_value,
+        option_label=payload.option_label,
+        color=payload.color,
+        extra=payload.extra,
+        sort=payload.sort,
+        status=payload.status,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=payload.remark,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_field_option(item)
+
+
+def update_field_option(
+    db: Session,
+    option_id: int,
+    payload: FieldOptionUpdateRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Update one field option."""
+    item = _get_field_option_or_404(db, option_id)
+    _ensure_option_value_unique(db, item.field_definition_id, payload.option_value, option_id)
+    item.option_value = payload.option_value
+    item.option_label = payload.option_label
+    item.color = payload.color
+    item.extra = payload.extra
+    item.sort = payload.sort
+    item.status = payload.status
+    item.remark = payload.remark
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_field_option(item)
+
+
+def delete_field_option(db: Session, option_id: int, current_user: UnifiedUser) -> None:
+    """Soft delete one field option."""
+    item = _get_field_option_or_404(db, option_id)
+    delete_suffix = f"__deleted_{item.id}"
+    item.is_deleted = True
+    item.updated_by = current_user.id
+    item.option_value = f"{item.option_value[:128 - len(delete_suffix)]}{delete_suffix}"
+    db.add(item)
+    db.commit()
+
+
+def sort_field_options(
+    db: Session,
+    field_id: int,
+    payload: FieldOptionSortRequest,
+    current_user: UnifiedUser,
+) -> list[dict]:
+    """Persist field option order by the submitted id sequence."""
+    _get_field_definition_or_404(db, field_id)
+    option_ids = list(dict.fromkeys(payload.option_ids))
+    if len(option_ids) != len(payload.option_ids):
+        raise AppError("CRM-FIELD-OPTION-SORT-INVALID-001", "选项排序包含重复数据", 400)
+    options = (
+        db.query(FieldOption)
+        .filter(
+            FieldOption.field_definition_id == field_id,
+            FieldOption.id.in_(option_ids),
+            FieldOption.is_deleted.is_(False),
+        )
+        .all()
+    )
+    option_map = {item.id: item for item in options}
+    if len(option_map) != len(option_ids):
+        raise AppError("CRM-FIELD-OPTION-SORT-INVALID-002", "选项排序数据不完整", 400)
+    active_count = (
+        db.query(FieldOption.id)
+        .filter(FieldOption.field_definition_id == field_id, FieldOption.is_deleted.is_(False))
+        .count()
+    )
+    if active_count != len(option_ids):
+        raise AppError("CRM-FIELD-OPTION-SORT-INVALID-003", "选项排序数据不完整", 400)
+    for index, option_id in enumerate(option_ids, start=1):
+        item = option_map[option_id]
+        item.sort = index
+        item.updated_by = current_user.id
+        db.add(item)
+    db.commit()
+    ordered_options = (
+        db.query(FieldOption)
+        .filter(FieldOption.field_definition_id == field_id, FieldOption.is_deleted.is_(False))
+        .order_by(FieldOption.sort.asc(), FieldOption.id.asc())
+        .all()
+    )
+    return [serialize_field_option(item) for item in ordered_options]
+
+
+def _apply_city_filter(query, column, city: str | None):
+    """Filter JSON region-code paths by one selected province/city/district code."""
+    if not city:
+        return query
+    return query.filter(cast(column, String).ilike(f"%{city}%"))
+
+
+def _apply_certificate_dimension_filter(query, work_type_id: int | None, work_level_id: int | None, work_direction_id: int | None):
+    """Filter leads by selected certificate work dimensions."""
+    if not any([work_type_id, work_level_id, work_direction_id]):
+        return query
+    query = query.join(Certificate, Lead.certificate_id == Certificate.id)
+    if work_type_id:
+        query = query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id:
+        query = query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id:
+        query = query.filter(Certificate.work_direction_id == work_direction_id)
+    return query.filter(Certificate.is_deleted.is_(False))
+
+
+def _apply_lead_filters(
+    query,
+    summary_query,
+    keyword,
+    channel,
+    stage,
+    follow_status,
+    assign_status,
+    owner_id,
+    city,
+    work_type_id,
+    work_level_id,
+    work_direction_id,
+    created_from,
+    created_to,
+):
+    """Apply shared lead filters to list and summary queries."""
+    if keyword:
+        pattern = f"%{keyword}%"
+        query = query.filter(or_(Lead.lead_name.ilike(pattern), Lead.phone.ilike(pattern), func.cast(Lead.id, String).ilike(pattern)))
+        summary_query = summary_query.filter(or_(Lead.lead_name.ilike(pattern), Lead.phone.ilike(pattern), func.cast(Lead.id, String).ilike(pattern)))
+    for column, value in [(Lead.channel, channel), (Lead.stage, stage), (Lead.follow_status, follow_status), (Lead.owner_id, owner_id)]:
+        if value:
+            query = query.filter(column == value)
+            summary_query = summary_query.filter(column == value)
+    query = _apply_city_filter(query, Lead.city, city)
+    summary_query = _apply_city_filter(summary_query, Lead.city, city)
+    query = _apply_certificate_dimension_filter(query, work_type_id, work_level_id, work_direction_id)
+    summary_query = _apply_certificate_dimension_filter(summary_query, work_type_id, work_level_id, work_direction_id)
+    if assign_status == "pending":
+        query = query.filter(Lead.owner_id.is_(None), Lead.in_public_pool.is_(False))
+        summary_query = summary_query.filter(Lead.owner_id.is_(None), Lead.in_public_pool.is_(False))
+    elif assign_status == "assigned":
+        query = query.filter(Lead.owner_id.is_not(None), Lead.in_public_pool.is_(False))
+        summary_query = summary_query.filter(Lead.owner_id.is_not(None), Lead.in_public_pool.is_(False))
+    elif assign_status:
+        query = query.filter(Lead.assign_status == assign_status)
+        summary_query = summary_query.filter(Lead.assign_status == assign_status)
+    if created_from:
+        query = query.filter(Lead.created_at >= created_from)
+        summary_query = summary_query.filter(Lead.created_at >= created_from)
+    if created_to:
+        query = query.filter(Lead.created_at <= created_to)
+        summary_query = summary_query.filter(Lead.created_at <= created_to)
+    return query, summary_query
+
+
+def _build_lead_stats(db: Session, total_stats_query, channel_stats_query, selected_channel: str | None, labels: dict[str, dict[str, str]]) -> dict:
+    """Build KPI stats for lead list pages."""
+    today_start = datetime.combine(date.today(), datetime.min.time())
+    week_start = today_start - timedelta(days=today_start.weekday())
+    channel_summary = _build_channel_summary(total_stats_query, labels)
+    channel_stats = _build_channel_stats(channel_stats_query, today_start, week_start) if selected_channel else None
+    return {
+        "total": total_stats_query.count(),
+        "todayNew": total_stats_query.filter(Lead.created_at >= today_start).count(),
+        "pendingFollow": total_stats_query.filter(_pending_follow_condition()).count(),
+        "poolCount": total_stats_query.filter(Lead.in_public_pool.is_(True)).count(),
+        "channelSummary": channel_summary,
+        "channelStats": channel_stats,
+    }
+
+
+def _build_channel_stats(query, today_start: datetime, week_start: datetime) -> dict:
+    """Build KPI stats for the selected channel tab only."""
+    return {
+        "todayNew": query.filter(Lead.created_at >= today_start).count(),
+        "weekNew": query.filter(Lead.created_at >= week_start).count(),
+        "pending": query.filter(Lead.assign_status.in_(["unassigned", "pooled"])).count(),
+        "assigned": query.filter(Lead.owner_id.is_not(None), Lead.in_public_pool.is_(False)).count(),
+        "conversionRate": _lead_conversion_rate(query),
+    }
+
+
+def _build_channel_summary(query, labels: dict[str, dict[str, str]]) -> list[dict]:
+    """Build source channel tab counts for the lead list."""
+    rows = (
+        query.filter(_pending_follow_condition())
+        .with_entities(Lead.channel, func.count(Lead.id))
+        .group_by(Lead.channel)
+        .order_by(func.count(Lead.id).desc())
+        .all()
+    )
+    return [
+        {
+            "channel": channel,
+            "count": count,
+        }
+        for channel, count in rows
+        if channel
+    ]
+
+
+def _pending_follow_condition():
+    """Return the shared condition for pending C-end lead follow status."""
+    return Lead.follow_status == "pending"
+
+
+def _lead_conversion_rate(query) -> float:
+    """Calculate a lightweight conversion rate for visible leads."""
+    total = query.count()
+    if total == 0:
+        return 0.0
+    converted = query.filter(
+        or_(
+            Lead.conversion_status == "converted",
+            Lead.follow_status == "converted",
+            Lead.converted_customer_id.is_not(None),
+        )
+    ).count()
+    return round(converted * 100 / total, 1)
+
+
+def _related_customer_leads(
+    db: Session,
+    customer: Customer,
+    current_user: UnifiedUser,
+    labels: dict[str, dict[str, str]],
+) -> list[dict]:
+    """Return visible leads associated with a customer by conversion id or phone."""
+    phone = _normalize_phone(customer.phone)
+    conditions = [Lead.converted_customer_id == customer.id]
+    if phone:
+        conditions.append(Lead.phone == phone)
+    if not conditions:
+        return []
+    query = db.query(Lead).filter(Lead.is_deleted.is_(False), or_(*conditions))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
+    rows = query.order_by(Lead.created_at.desc(), Lead.id.desc()).limit(20).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    certificate_map = _certificate_map(db, {row.certificate_id for row in rows})
+    return [
+        serialize_c_lead(row, labels, owner_map.get(row.owner_id, {}).get("name"), certificate_map.get(row.certificate_id))
+        for row in rows
+    ]
+
+
+def _customer_deal_orders(db: Session, customer: Customer, current_user: UnifiedUser) -> list[dict]:
+    """Return visible deal orders for one customer."""
+    query = db.query(COrder).filter(COrder.customer_id == customer.id, COrder.is_deleted.is_(False))
+    query = _apply_c_order_scope(query, current_user, db)
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(20).all()
+    contract_map = {
+        item.order_id: item
+        for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
+    }
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    product_map = _c_order_product_detail_map(db, rows)
+    return [
+        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        for row in rows
+    ]
+
+
+def _c_order_product_detail_map(db: Session, rows: list[COrder]) -> dict[int, dict]:
+    """Return product details with SKU items keyed by product id for C-end orders."""
+    product_ids = [row.product_id for row in rows if row.product_id]
+    if not product_ids:
+        return {}
+    products = db.query(CourseProduct).filter(CourseProduct.id.in_(product_ids)).all()
+    sku_map = product_sku_map(db, [item.id for item in products])
+    certificate_names = _certificate_map(db, {item.certificate_id for item in products})
+    return {
+        item.id: serialize_product(
+            item,
+            certificate_names.get(item.certificate_id).certificate_name if certificate_names.get(item.certificate_id) else None,
+            sku_map.get(item.id, []),
+        )
+        for item in products
+    }
+
+
+def _visible_related_customer_for_lead(
+    db: Session,
+    lead: Lead,
+    orders: list[dict],
+    current_user: UnifiedUser,
+) -> dict | None:
+    """Return the visible customer converted from one lead or linked order."""
+    customer_ids = [lead.converted_customer_id] if lead.converted_customer_id else []
+    customer_ids.extend(int(order["customerId"]) for order in orders if order.get("customerId"))
+    customer_ids = list(dict.fromkeys(customer_ids))
+    if not customer_ids:
+        return None
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    query = db.query(Customer).filter(Customer.id.in_(customer_ids), Customer.is_deleted.is_(False))
+    query = _apply_related_scope(query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    rows = query.all()
+    customer_map = {row.id: row for row in rows}
+    customer = next((customer_map.get(customer_id) for customer_id in customer_ids if customer_map.get(customer_id)), None)
+    if customer is None:
+        return None
+    owner_map = _get_user_profile_map(db, {customer.owner_id} - {None})
+    return serialize_c_customer(customer, None, owner_map.get(customer.owner_id, {}).get("name"))
+
+
+def _lead_related_students(db: Session, orders: list[dict], current_user: UnifiedUser) -> list[dict]:
+    """Return visible students linked to the lead's deal orders."""
+    student_ids = sorted({int(order["studentId"]) for order in orders if order.get("studentId")})
+    phones = sorted({str(order["phone"]).strip() for order in orders if order.get("phone")})
+    if not student_ids and not phones:
+        return []
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    filters = []
+    if student_ids:
+        filters.append(Student.id.in_(student_ids))
+    if phones:
+        filters.append(Student.phone.in_(phones))
+    query = db.query(Student).filter(or_(*filters), Student.is_deleted.is_(False))
+    if visible_user_ids is not None:
+        if not visible_user_ids:
+            return []
+        sorted_ids = sorted(visible_user_ids)
+        query = query.filter(
+            or_(
+                Student.owner_id.in_(sorted_ids),
+                Student.source_owner_id.in_(sorted_ids),
+                Student.recruiter_id.in_(sorted_ids),
+                Student.created_by.in_(sorted_ids),
+            )
+        )
+    rows = query.order_by(Student.created_at.desc(), Student.id.desc()).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [serialize_related_student(row, owner_map.get(row.owner_id, {}).get("name")) for row in rows]
+
+
+def _customer_contracts(db: Session, customer: Customer, current_user: UnifiedUser) -> list[dict]:
+    """Return visible contracts for one customer."""
+    query = db.query(CContract).filter(CContract.customer_id == customer.id, CContract.is_deleted.is_(False))
+    query = _apply_c_contract_scope(query, current_user, db)
+    rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).limit(20).all()
+    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
+    return [
+        serialize_c_contract(row, order_map.get(row.order_id), customer, owner_map.get(row.owner_id, {}).get("name"), approval_map.get(row.id))
+        for row in rows
+    ]
+
+
+def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> list[dict]:
+    """Return visible deal orders for one lead."""
+    query = db.query(COrder).filter(COrder.lead_id == lead.id, COrder.is_deleted.is_(False))
+    query = _apply_c_order_scope(query, current_user, db)
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(20).all()
+    contract_map = {
+        item.order_id: item
+        for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
+    }
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    product_map = _c_order_product_detail_map(db, rows)
+    return [
+        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        for row in rows
+    ]
+
+
+def _lead_contracts(db: Session, lead: Lead, current_user: UnifiedUser) -> list[dict]:
+    """Return visible contracts for one lead."""
+    query = db.query(CContract).filter(CContract.lead_id == lead.id, CContract.is_deleted.is_(False))
+    query = _apply_c_contract_scope(query, current_user, db)
+    rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).limit(20).all()
+    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
+    return [
+        serialize_c_contract(
+            row,
+            order_map.get(row.order_id),
+            customer_map.get(row.customer_id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            approval_map.get(row.id),
+        )
+        for row in rows
+    ]
+
+
+def _build_assignment_record(lead: Lead, action_type: str, from_owner_id: int | None, to_owner_id: int | None, reason: str | None, current_user: UnifiedUser) -> LeadAssignmentRecord:
+    """Build one lead assignment operation record."""
+    return LeadAssignmentRecord(
+        lead_id=lead.id,
+        action_type=action_type,
+        from_owner_id=from_owner_id,
+        to_owner_id=to_owner_id,
+        reason=reason,
+        operator_id=current_user.id,
+        operator_name=current_user.real_name,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+
+
+def _assert_claim_limits(db: Session, current_user: UnifiedUser) -> None:
+    """Validate daily and total claim limits for one user."""
+    rule = _get_or_create_rule(db)
+    today_start = datetime.combine(date.today(), datetime.min.time())
+    claimed_today = db.query(LeadAssignmentRecord).filter(
+        LeadAssignmentRecord.action_type == "claim",
+        LeadAssignmentRecord.to_owner_id == current_user.id,
+        LeadAssignmentRecord.created_at >= today_start,
+    ).count()
+    if rule.max_claim_per_day and claimed_today >= rule.max_claim_per_day:
+        raise AppError("CRM-C-LEAD-CLAIM-001", "今日领取数量已达上限", 400)
+    owned_count = db.query(Lead).filter(
+        Lead.owner_id == current_user.id,
+        Lead.in_public_pool.is_(False),
+        Lead.is_deleted.is_(False),
+    ).count()
+    if rule.max_owned_leads and owned_count >= rule.max_owned_leads:
+        raise AppError("CRM-C-LEAD-CLAIM-002", "当前负责线索数量已达上限", 400)
+
+
+def _build_follow_record(
+    biz_type: str,
+    biz_id: int,
+    stage_code: str | None,
+    payload: FollowRecordCreateRequest,
+    current_user: UnifiedUser,
+) -> FollowRecord:
+    """Build a follow record for lead or customer."""
+    return FollowRecord(
+        biz_type=biz_type,
+        biz_id=biz_id,
+        stage_code=stage_code,
+        record_type="normal",
+        follow_way=payload.follow_way,
+        content=payload.content,
+        next_action=payload.next_action,
+        next_follow_time=payload.next_follow_time,
+        attachments=payload.attachments,
+        created_by=current_user.id,
+    )
+
+
+def _recent_follow_records(db: Session, biz_type: str, biz_id: int) -> list[FollowRecord]:
+    """Return recent follow records for one C-end object."""
+    return db.query(FollowRecord).filter(
+        FollowRecord.biz_type == biz_type,
+        FollowRecord.biz_id == biz_id,
+    ).order_by(FollowRecord.created_at.desc(), FollowRecord.id.desc()).limit(20).all()
+
+
+def _serialize_follow_rows(db: Session, rows: list[FollowRecord]) -> list[dict]:
+    """Attach creator and business names to follow record rows."""
+    creator_map = _get_user_profile_map(db, {row.created_by for row in rows})
+    lead_map = {
+        row.id: row
+        for row in db.query(Lead).filter(Lead.id.in_([item.biz_id for item in rows if item.biz_type == "lead"] or [-1])).all()
+    }
+    customer_map = {
+        row.id: row
+        for row in db.query(Customer).filter(Customer.id.in_([item.biz_id for item in rows if item.biz_type == "customer"] or [-1])).all()
+    }
+    items = []
+    for row in rows:
+        payload = serialize_follow_record(
+            row,
+            creator_map.get(row.created_by, {}).get("name"),
+            creator_map.get(row.created_by, {}).get("avatar"),
+        )
+        lead = lead_map.get(row.biz_id) if row.biz_type == "lead" else None
+        customer = customer_map.get(row.biz_id) if row.biz_type == "customer" else None
+        payload["bizName"] = lead.lead_name if lead else customer.customer_name if customer else None
+        payload["phone"] = lead.phone if lead else customer.phone if customer else None
+        payload["ownerId"] = lead.owner_id if lead else customer.owner_id if customer else None
+        payload["customerStatus"] = customer.status if customer else lead.follow_status if lead else None
+        items.append(payload)
+    return items
+
+
+def _follow_record_stats(query) -> dict:
+    """Return lightweight metrics for the current visible follow-record query."""
+    now = datetime.now(UTC)
+    month_prefix = now.strftime("%Y-%m")
+    today_prefix = now.date().isoformat()
+    total_count = query.count()
+    object_count = query.with_entities(FollowRecord.biz_type, FollowRecord.biz_id).distinct().count()
+    month_count = query.filter(cast(FollowRecord.created_at, String).like(f"{month_prefix}%")).count()
+    today_count = query.filter(cast(FollowRecord.created_at, String).like(f"{today_prefix}%")).count()
+    phone_count = query.filter(FollowRecord.follow_way == "phone").count()
+    return {
+        "monthCount": month_count,
+        "todayCount": today_count,
+        "avgCustomerFollowCount": round(total_count / object_count, 1) if object_count else 0,
+        "phoneRate": round(phone_count * 100 / total_count, 1) if total_count else 0,
+    }
+
+
+def _lead_reminder_rows(db: Session, current_user: UnifiedUser) -> list[dict]:
+    """Build reminder rows from lead next follow time."""
+    query = db.query(Lead).filter(Lead.is_deleted.is_(False), Lead.next_follow_time.is_not(None))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
+    return [
+        {
+            "bizType": "lead",
+            "bizId": item.id,
+            "bizName": item.lead_name,
+            "phone": item.phone,
+            "ownerId": item.owner_id,
+            "nextFollowTime": item.next_follow_time,
+            "reminderContent": item.reminder_content,
+            "customerStatus": item.follow_status,
+        }
+        for item in query.all()
+    ]
+
+
+def _visible_lead_ids(db: Session, current_user: UnifiedUser) -> list[int]:
+    """Return lead ids visible to the current user by lead data scope."""
+    query = db.query(Lead.id).filter(Lead.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
+    return [row[0] for row in query.all()]
+
+
+def _visible_customer_ids(db: Session, current_user: UnifiedUser) -> list[int]:
+    """Return customer ids visible to the current user by customer data scope."""
+    query = db.query(Customer.id).filter(Customer.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    query = _apply_related_scope(query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    return [row[0] for row in query.all()]
+
+
+def _customer_reminder_rows(db: Session, current_user: UnifiedUser) -> list[dict]:
+    """Build reminder rows from customer next follow time."""
+    query = db.query(Customer).filter(Customer.is_deleted.is_(False), Customer.next_follow_time.is_not(None))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    query = _apply_related_scope(query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    return [
+        {
+            "bizType": "customer",
+            "bizId": item.id,
+            "bizName": item.customer_name,
+            "phone": item.phone,
+            "ownerId": item.owner_id,
+            "nextFollowTime": item.next_follow_time,
+            "reminderContent": item.remark,
+            "customerStatus": item.status,
+        }
+        for item in query.all()
+    ]
+
+
+def _fill_reminder_type(row: dict, now_text: str, today_text: str) -> None:
+    """Fill reminder type fields based on next follow time."""
+    next_time = row["nextFollowTime"] or ""
+    next_datetime = _parse_datetime_text(next_time)
+    if next_datetime and next_datetime.tzinfo is None:
+        next_datetime = next_datetime.replace(tzinfo=UTC)
+    next_date = next_datetime.date() if next_datetime else None
+    today = date.today()
+    tomorrow_text = (date.today() + timedelta(days=1)).isoformat()
+    week_end_text = (date.today() + timedelta(days=7)).isoformat()
+    if next_datetime and next_datetime < datetime.now(UTC):
+        row["reminderType"] = "overdue"
+    elif next_date == today:
+        row["reminderType"] = "today"
+    elif next_date and next_date.isoformat() == tomorrow_text:
+        row["reminderType"] = "tomorrow"
+    else:
+        row["reminderType"] = "future"
+    row["isThisWeek"] = today_text <= next_time[:10] <= week_end_text if len(next_time) >= 10 else False
+
+
+def _get_field_definition_or_404(db: Session, field_id: int) -> FieldDefinition:
+    """Return one field definition or raise an error."""
+    item = db.query(FieldDefinition).filter(FieldDefinition.id == field_id, FieldDefinition.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-FIELD-NOT_FOUND-001", "字段不存在", 404)
+    return item
+
+
+def _get_field_option_or_404(db: Session, option_id: int) -> FieldOption:
+    """Return one field option or raise an error."""
+    item = db.query(FieldOption).filter(FieldOption.id == option_id, FieldOption.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("CRM-FIELD-OPTION-NOT_FOUND-001", "字段选项不存在", 404)
+    return item
+
+
+def _ensure_option_value_unique(db: Session, field_id: int, option_value: str, current_id: int | None = None) -> None:
+    """Ensure one option value is unique inside a field definition."""
+    query = db.query(FieldOption.id).filter(
+        FieldOption.field_definition_id == field_id,
+        FieldOption.option_value == option_value,
+        FieldOption.is_deleted.is_(False),
+    )
+    if current_id is not None:
+        query = query.filter(FieldOption.id != current_id)
+    if query.first():
+        raise AppError("CRM-FIELD-OPTION-CONFLICT-001", "字段选项值已存在", 409)
+
+
+def _field_option_exists(db: Session, field_code: str, option_value: str) -> bool:
+    """Return whether an active option value exists under a field code."""
+    return (
+        db.query(FieldOption.id)
+        .join(FieldDefinition, FieldDefinition.id == FieldOption.field_definition_id)
+        .filter(
+            FieldDefinition.field_code == field_code,
+            FieldDefinition.is_deleted.is_(False),
+            FieldOption.option_value == option_value,
+            FieldOption.status == "ACTIVE",
+            FieldOption.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+
+
+def _field_option_value_by_labels(db: Session, field_code: str, labels: set[str]) -> str | None:
+    """Return the first active option value whose label is in the given labels."""
+    row = (
+        db.query(FieldOption.option_value)
+        .join(FieldDefinition, FieldDefinition.id == FieldOption.field_definition_id)
+        .filter(
+            FieldDefinition.field_code == field_code,
+            FieldDefinition.is_deleted.is_(False),
+            FieldOption.is_deleted.is_(False),
+            FieldOption.status == "ACTIVE",
+            FieldOption.option_label.in_(labels),
+        )
+        .order_by(FieldOption.sort.asc(), FieldOption.id.asc())
+        .first()
+    )
+    return row[0] if row else None
+
+
+def _option_map_for_definitions(db: Session, definition_ids: list[int]) -> dict[int, list[FieldOption]]:
+    """Return field options keyed by definition id."""
+    option_rows = db.query(FieldOption).filter(
+        FieldOption.field_definition_id.in_(definition_ids or [-1]),
+        FieldOption.is_deleted.is_(False),
+    ).order_by(FieldOption.sort.asc(), FieldOption.id.asc()).all()
+    option_map: dict[int, list[FieldOption]] = {}
+    for option in option_rows:
+        option_map.setdefault(option.field_definition_id, []).append(option)
+    return option_map
+
+
+def _render_c_contract_content(
+    template: CContractTemplate,
+    payload: CConfirmDealRequest,
+    product: CourseProduct,
+    certificate_name: str | None,
+    *,
+    contract_no: str,
+    customer: Customer | None = None,
+    order: COrder | None = None,
+) -> str:
+    """Render the electronic contract content from the default template."""
+    special_terms = _normalize_text(payload.special_terms)
+    student_snapshot = order.student_material_snapshot if order and isinstance(order.student_material_snapshot, dict) else {}
+    replacements = {
+        "contractNo": contract_no,
+        "contractName": f"{payload.customer_name.strip()}-{product.product_name}电子合同",
+        "signDate": date.today().isoformat(),
+        "customerName": payload.customer_name,
+        "idCardNo": payload.id_card_no,
+        "sex": _sex_label(payload.sex),
+        "studentRegionType": student_snapshot.get("studentRegionTypeLabel") or _student_region_label(payload.student_region_type),
+        "isEmployed": "是" if payload.is_employed else "否",
+        "phone": payload.phone,
+        "wechat": payload.wechat or (customer.wechat if customer else "") or "",
+        "address": payload.address or (customer.address if customer else "") or "",
+        "education": payload.education or (customer.education if customer else "") or "",
+        "email": customer.email if customer else "",
+        "companyName": customer.company_name if customer else "",
+        "productName": product.product_name,
+        "courseName": order.course_name if order and order.course_name else certificate_name or "-",
+        "certificateName": order.certificate_name if order and order.certificate_name else certificate_name or "",
+        "certificateNumber": order.certificate_number if order and order.certificate_number else "",
+        "amount": f"{payload.amount:.2f}",
+        "standardAmount": f"{product.sale_price:.2f}" if product.sale_price is not None else "",
+        "paidAmount": f"{float(order.paid_amount):.2f}" if order else "0.00",
+        "unpaidAmount": (
+            f"{float(order.unpaid_amount):.2f}"
+            if order and order.unpaid_amount is not None
+            else f"{payload.amount:.2f}"
+        ),
+        "paymentStatus": order.payment_status if order else "未支付",
+        "orderNo": order.order_no if order else "",
+        "specialTerms": f"特殊约定：{special_terms}" if special_terms else "",
+        "signatureBlock": '<span data-contract-signature-block="true" class="contract-signature-placeholder">待签署</span>',
+    }
+    content = template.content
+    for key, value in replacements.items():
+        content = content.replace(f"{{{{{key}}}}}", str(value))
+    return content
+
+
+def _build_public_contract_payload(contract: CContract, order: COrder | None, customer: Customer | None) -> dict:
+    """Build the public C-end contract payload."""
+    content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    return {
+        "id": contract.id,
+        "contractNo": contract.contract_no,
+        "contractName": contract.contract_name,
+        "customerName": customer.customer_name if customer else order.customer_name if order else None,
+        "phone": customer.phone if customer else order.phone if order else None,
+        "content": content,
+        "contentHash": contract.content_hash or _content_hash(contract.content),
+        "status": contract.status,
+        "signStatus": contract.sign_status,
+        "signedAt": contract.signed_at,
+        "signUrlExpiresAt": _serialize_dt(contract.sign_url_expires_at),
+    }
+
+
+def _contract_requires_approval(payload: CConfirmDealRequest, product: CourseProduct) -> bool:
+    """Return whether one C-end contract must enter approval."""
+    has_special_terms = bool(_normalize_text(payload.special_terms))
+    price_changed = (
+        product.sale_price is not None
+        and not product.is_agreement_price
+        and float(payload.amount) != float(product.sale_price)
+    )
+    return has_special_terms or price_changed
+
+
+def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
+    """Return one on-shelf product package and its certificate name."""
+    product = (
+        db.query(CourseProduct)
+        .filter(
+            CourseProduct.id == product_id,
+            CourseProduct.is_deleted.is_(False),
+            CourseProduct.status == "ON_SHELF",
+        )
+        .first()
+    )
+    if product is None:
+        raise AppError("CRM-C-DEAL-PRODUCT-001", "请选择已上架的产品套餐", 400)
+    certificate_name = (
+        db.query(Certificate.certificate_name)
+        .filter(Certificate.id == product.certificate_id)
+        .scalar()
+    )
+    return product, certificate_name
+
+
+def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50) -> list[dict]:
+    """List on-shelf product package options for C-end deal confirmation."""
+    normalized = _normalize_text(keyword)
+    query = db.query(CourseProduct).filter(
+        CourseProduct.is_deleted.is_(False),
+        CourseProduct.status == "ON_SHELF",
+    )
+    if normalized:
+        like = f"%{normalized}%"
+        query = query.filter(or_(CourseProduct.product_name.ilike(like), CourseProduct.product_code.ilike(like)))
+    rows = query.order_by(CourseProduct.created_at.desc(), CourseProduct.id.desc()).limit(limit).all()
+    certificate_names = {
+        row.id: row.name
+        for row in db.query(Certificate.id, Certificate.certificate_name.label("name"))
+        .filter(Certificate.id.in_([item.certificate_id for item in rows] or [-1]))
+        .all()
+    }
+    return [
+        {
+            "id": item.id,
+            "productCode": item.product_code,
+            "productName": item.product_name,
+            "certificateId": item.certificate_id,
+            "certificateName": certificate_names.get(item.certificate_id),
+            "salePrice": _as_float(item.sale_price),
+            "isAgreementPrice": item.is_agreement_price,
+            "status": item.status,
+        }
+        for item in rows
+    ]
+
+
+def list_c_contract_templates(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """List C-end contract templates."""
+    query = db.query(CContractTemplate).filter(CContractTemplate.is_deleted.is_(False))
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(or_(CContractTemplate.template_name.ilike(like), CContractTemplate.template_code.ilike(like)))
+    if status:
+        query = query.filter(CContractTemplate.status == status)
+    total = query.count()
+    rows = query.order_by(CContractTemplate.is_default.desc(), CContractTemplate.created_at.desc(), CContractTemplate.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return [serialize_c_contract_template(row) for row in rows], total
+
+
+def list_c_contract_template_options(db: Session) -> list[dict]:
+    """List active C-end contract templates for selectors."""
+    rows = (
+        db.query(CContractTemplate)
+        .filter(CContractTemplate.is_deleted.is_(False), CContractTemplate.status == "ACTIVE")
+        .order_by(CContractTemplate.is_default.desc(), CContractTemplate.created_at.desc(), CContractTemplate.id.desc())
+        .all()
+    )
+    return [
+        {
+            "id": item.id,
+            "name": f"{item.template_name}{'（默认）' if item.is_default else ''}",
+            "isDefault": item.is_default,
+        }
+        for item in rows
+    ]
+
+
+def list_c_contract_template_versions(db: Session, template_id: int) -> list[dict]:
+    """List versions of one C-end contract template."""
+    _get_c_contract_template_or_404(db, template_id)
+    rows = (
+        db.query(CContractTemplateVersion)
+        .filter(CContractTemplateVersion.template_id == template_id)
+        .order_by(CContractTemplateVersion.created_at.desc(), CContractTemplateVersion.id.desc())
+        .all()
+    )
+    return [serialize_c_contract_template_version(row) for row in rows]
+
+
+def _next_template_version_no(db: Session, template_id: int) -> str:
+    """Return next simple version number for one template."""
+    count = db.query(CContractTemplateVersion).filter(CContractTemplateVersion.template_id == template_id).count()
+    return f"v{count + 1}.0"
+
+
+def _snapshot_c_contract_template_version(db: Session, item: CContractTemplate, current_user: UnifiedUser) -> None:
+    """Persist one template version snapshot."""
+    version = CContractTemplateVersion(
+        template_id=item.id,
+        version_no=item.version_no or _next_template_version_no(db, item.id),
+        template_name=item.template_name,
+        content=item.content,
+        variables_schema=item.variables_schema,
+        status=item.status,
+        published_at=item.published_at,
+        published_by=current_user.id,
+        created_by=current_user.id,
+        remark=item.remark,
+    )
+    db.add(version)
+
+
+def create_c_contract_template(db: Session, payload: CContractTemplateSaveRequest, current_user: UnifiedUser) -> dict:
+    """Create one C-end contract template."""
+    template_code = _normalize_text(payload.template_code) or _generate_biz_no(db, CContractTemplate, "template_code", "CCT")
+    existing = db.query(CContractTemplate.id).filter(CContractTemplate.template_code == template_code).first()
+    if existing:
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-CODE-001", "模板编码已存在", 409)
+    if payload.is_default:
+        db.query(CContractTemplate).filter(CContractTemplate.is_default.is_(True)).update({CContractTemplate.is_default: False})
+    item = CContractTemplate(
+        template_code=template_code,
+        template_name=payload.template_name.strip(),
+        content=_sanitize_contract_html(payload.content),
+        variables_schema=payload.variables_schema or DEFAULT_C_CONTRACT_VARIABLES,
+        version_no="v1.0",
+        published_at=_now_iso(),
+        is_default=payload.is_default,
+        status=payload.status,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    _snapshot_c_contract_template_version(db, item, current_user)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_contract_template(item)
+
+
+def update_c_contract_template(db: Session, template_id: int, payload: CContractTemplateSaveRequest, current_user: UnifiedUser) -> dict:
+    """Update one C-end contract template and snapshot a new version."""
+    item = _get_c_contract_template_or_404(db, template_id)
+    if payload.is_default:
+        db.query(CContractTemplate).filter(CContractTemplate.id != item.id, CContractTemplate.is_default.is_(True)).update({CContractTemplate.is_default: False})
+    item.template_name = payload.template_name.strip()
+    item.content = _sanitize_contract_html(payload.content)
+    item.variables_schema = payload.variables_schema or []
+    item.is_default = payload.is_default
+    item.status = payload.status
+    item.version_no = _next_template_version_no(db, item.id)
+    item.published_at = _now_iso()
+    item.remark = _normalize_text(payload.remark)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.flush()
+    _snapshot_c_contract_template_version(db, item, current_user)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_contract_template(item)
+
+
+def set_default_c_contract_template(db: Session, template_id: int, current_user: UnifiedUser) -> dict:
+    """Set one C-end contract template as default."""
+    item = _get_c_contract_template_or_404(db, template_id)
+    if item.status != "ACTIVE":
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-DEFAULT-001", "只能设置启用模板为默认模板", 400)
+    db.query(CContractTemplate).filter(CContractTemplate.is_default.is_(True)).update({CContractTemplate.is_default: False})
+    item.is_default = True
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_contract_template(item)
+
+
+def list_c_contract_template_variables(db: Session) -> list[dict]:
+    """Return merged C-end contract template variables."""
+    rows = db.query(CContractTemplate.variables_schema).filter(CContractTemplate.is_deleted.is_(False)).all()
+    by_code = {
+        field["code"]: {
+            "code": field["code"],
+            "name": field["name"],
+            "required": bool(field.get("required")),
+            "source": field.get("source"),
+            "group": group["group"],
+        }
+        for group in C_CONTRACT_VARIABLE_FIELD_GROUPS
+        for field in group["fields"]
+    }
+    for item in DEFAULT_C_CONTRACT_VARIABLES:
+        by_code.setdefault(item["code"], item)
+    for row in rows:
+        for item in row[0] or []:
+            code = str(item.get("code") or "").strip()
+            name = str(item.get("name") or "").strip()
+            if code and name:
+                by_code[code] = {
+                    "code": code,
+                    "name": name,
+                    "required": bool(item.get("required")),
+                    "source": item.get("source"),
+                    "group": item.get("group") or "自定义变量",
+                }
+    return list(by_code.values())
+
+
+def add_c_contract_template_variable(db: Session, payload: CContractTemplateVariableRequest) -> dict:
+    """Return one validated custom variable definition."""
+    _ = db
+    return {"code": payload.code.strip(), "name": payload.name.strip(), "required": payload.required}
+
+
+def list_c_contract_template_variable_fields() -> list[dict]:
+    """Return selectable model fields for C-end contract template variables."""
+    return C_CONTRACT_VARIABLE_FIELD_GROUPS
+
+
+def _get_c_contract_latest_approval_summary(db: Session, contract_ids: list[int]) -> dict[int, dict]:
+    """Build latest approval summaries for C-end electronic contracts."""
+    from app.models.approval import ApprovalInstance
+
+    if not contract_ids:
+        return {}
+    rows = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == "crm_c_contract",
+            ApprovalInstance.biz_id.in_(contract_ids),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.biz_id.asc(), ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+    summary_map: dict[int, dict] = {}
+    for instance in rows:
+        if instance.biz_id in summary_map:
+            continue
+        summary_map[instance.biz_id] = {
+            "hasApproval": True,
+            "instance": {
+                "id": instance.id,
+                "instanceNo": instance.instance_no,
+                "status": instance.status,
+                "currentNodeName": instance.current_node_name,
+            },
+            "canSubmit": instance.status in {"REJECTED", "CANCELED"},
+            "canEdit": instance.status != "RUNNING",
+        }
+    for contract_id in contract_ids:
+        summary_map.setdefault(
+            contract_id,
+            {"hasApproval": False, "instance": None, "canSubmit": True, "canEdit": True},
+        )
+    return summary_map
+
+
+def _apply_c_order_scope(query, current_user: UnifiedUser, db: Session):
+    """Apply C-end order related-user data scope."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["deal"])
+    return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
+
+
+def _apply_c_contract_scope(query, current_user: UnifiedUser, db: Session):
+    """Apply C-end contract related-user data scope."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["contract"])
+    return _apply_related_scope(query, CContract.owner_id, CContract.created_by, visible_user_ids)
+
+
+def _apply_c_payment_scope(query, current_user: UnifiedUser, db: Session):
+    """Apply C-end payment related-user data scope."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["payment"])
+    return _apply_related_scope(query, CPaymentRecord.owner_id, CPaymentRecord.created_by, visible_user_ids)
+
+
+def _assert_c_order_access(db: Session, current_user: UnifiedUser, order: COrder) -> None:
+    """Ensure the current user can access one C-end order."""
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["deal"],
+        owner_id=order.owner_id,
+        created_by=order.created_by,
+    )
+
+
+def _assert_c_contract_access(db: Session, current_user: UnifiedUser, contract: CContract) -> None:
+    """Ensure the current user can access one C-end contract."""
+    _assert_related_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_C_SCOPE_MODULES["contract"],
+        owner_id=contract.owner_id,
+        created_by=contract.created_by,
+    )
+
+
+def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
+    """Confirm a C-end deal and create customer, order and electronic contract."""
+    if payload.source_type not in {"lead", "customer"}:
+        raise AppError("CRM-C-DEAL-SOURCE-001", "成交来源不合法", 400)
+    phone = _normalize_phone(payload.phone)
+    if not phone:
+        raise AppError("CRM-C-DEAL-PHONE-001", "手机号不能为空", 400)
+    id_card_no = _normalize_id_card_no(payload.id_card_no)
+    student_region_type_label = _student_region_label(payload.student_region_type)
+    product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
+
+    lead: Lead | None = None
+    if payload.source_type == "lead":
+        lead = _get_lead_or_404(db, payload.source_id)
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=lead.owner_id,
+            created_by=lead.created_by,
+        )
+    else:
+        source_customer = _get_customer_or_404(db, payload.source_id)
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["customer"],
+            owner_id=source_customer.owner_id,
+            created_by=source_customer.created_by,
+        )
+
+    customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
+    if customer is None:
+        customer = Customer(
+            customer_name=payload.customer_name.strip(),
+            phone=phone,
+            owner_id=lead.owner_id if lead and lead.owner_id else current_user.id,
+            customer_type=lead.customer_type if lead else None,
+            sex=payload.sex,
+            wechat=payload.wechat,
+            city=_normalize_region_codes(payload.city),
+            address=payload.address,
+            education=payload.education,
+            lifecycle_stage="deal",
+            source_code=lead.source_code if lead else "manual_deal",
+            status="DEAL",
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=payload.remark,
+        )
+        db.add(customer)
+        db.flush()
+    else:
+        customer.customer_name = payload.customer_name.strip()
+        customer.phone = phone
+        customer.sex = payload.sex
+        customer.wechat = payload.wechat or customer.wechat
+        customer.city = _normalize_region_codes(payload.city) or customer.city
+        customer.address = payload.address or customer.address
+        customer.education = payload.education or customer.education
+        customer.lifecycle_stage = "deal"
+        customer.status = "DEAL"
+        customer.owner_id = customer.owner_id or (lead.owner_id if lead else current_user.id)
+        customer.updated_by = current_user.id
+        db.add(customer)
+        db.flush()
+
+    owner_id = customer.owner_id or current_user.id
+    student_material_snapshot = {
+        "idCardNo": id_card_no,
+        "sex": payload.sex,
+        "sexLabel": _sex_label(payload.sex),
+        "studentRegionType": payload.student_region_type,
+        "studentRegionTypeLabel": student_region_type_label,
+        "isEmployed": payload.is_employed,
+        "isEmployedLabel": "是" if payload.is_employed else "否",
+    }
+    order = COrder(
+        order_no=_generate_biz_no(db, COrder, "order_no", "CO"),
+        customer_id=customer.id,
+        lead_id=lead.id if lead else None,
+        owner_id=owner_id,
+        customer_name=customer.customer_name,
+        phone=customer.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        course_name=product.product_name,
+        certificate_type=certificate_name,
+        certificate_id=product.certificate_id,
+        certificate_name=certificate_name,
+        amount=payload.amount,
+        paid_amount=0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        source_type=payload.source_type,
+        source_id=payload.source_id,
+        student_material_snapshot=student_material_snapshot,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(order)
+    db.flush()
+
+    template = (
+        _get_c_contract_template_or_404(db, payload.contract_template_id)
+        if payload.contract_template_id
+        else _get_or_create_default_c_template(db, current_user)
+    )
+    if template.status != "ACTIVE":
+        raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
+    requires_approval = _contract_requires_approval(payload, product)
+    contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
+    content = _render_c_contract_content(
+        template,
+        payload,
+        product,
+        certificate_name,
+        contract_no=contract_no,
+        customer=customer,
+        order=order,
+    )
+    contract = CContract(
+        contract_no=contract_no,
+        contract_name=f"{payload.customer_name.strip()}-{product.product_name}电子合同",
+        order_id=order.id,
+        customer_id=customer.id,
+        lead_id=lead.id if lead else None,
+        template_id=template.id,
+        owner_id=owner_id,
+        product_id=product.id,
+        amount=payload.amount,
+        standard_amount=product.sale_price,
+        has_special_terms=bool(_normalize_text(payload.special_terms)),
+        special_terms=_normalize_text(payload.special_terms),
+        content=content,
+        sign_method="E_SIGN",
+        sign_status="UNSIGNED",
+        status="PENDING_REVIEW" if requires_approval else "APPROVED",
+        approved_at=None if requires_approval else _now_iso(),
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    contract.content_hash = _content_hash(contract.content)
+    db.add(contract)
+
+    if lead is not None:
+        deal_stage = _field_option_value_by_labels(db, "CLUE_STAGE", {"成交", "已成交"}) or lead.stage or "deal"
+        lead.converted_customer_id = customer.id
+        lead.converted_at = _now_iso()
+        lead.conversion_status = "DEAL"
+        lead.status = "DEAL"
+        lead.stage = deal_stage
+        lead.in_public_pool = False
+        lead.owner_id = owner_id
+        lead.updated_by = current_user.id
+        db.add(lead)
+    db.commit()
+    db.refresh(order)
+    db.refresh(contract)
+    source_name = lead.lead_name if lead else customer.customer_name
+    _audit_target(
+        "crm_c_deal",
+        order.id,
+        order.order_no,
+        f"{'线索' if lead else '客户'}【{source_name}】确认成交，生成订单【{order.order_no}】",
+        {"orderNo": order.order_no, "contractNo": contract.contract_no, "amount": str(order.amount)},
+    )
+    return {
+        "order": serialize_c_order(order, contract, current_user.real_name),
+        "contract": serialize_c_contract(contract, order, customer, current_user.real_name),
+        "requiresApproval": requires_approval,
+    }
+
+
+def list_c_orders(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    payment_status: str | None = None,
+    owner_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end deal orders."""
+    query = db.query(COrder).filter(COrder.is_deleted.is_(False))
+    summary_query = db.query(COrder).filter(COrder.is_deleted.is_(False))
+    query = _apply_c_order_scope(query, current_user, db)
+    summary_query = _apply_c_order_scope(summary_query, current_user, db)
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(or_(COrder.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+        summary_query = summary_query.filter(or_(COrder.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+    if status:
+        query = query.filter(COrder.status == status)
+        summary_query = summary_query.filter(COrder.status == status)
+    if payment_status:
+        query = query.filter(COrder.payment_status == payment_status)
+        summary_query = summary_query.filter(COrder.payment_status == payment_status)
+    if owner_id:
+        query = query.filter(COrder.owner_id == owner_id)
+        summary_query = summary_query.filter(COrder.owner_id == owner_id)
+    total = query.count()
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    contract_map = {
+        item.order_id: item
+        for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
+    }
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    product_map = _c_order_product_detail_map(db, rows)
+    stats = {
+        "total": summary_query.count(),
+        "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
+        "unpaidCount": summary_query.filter(COrder.payment_status == "UNPAID").count(),
+        "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.amount), 0)).scalar()),
+        "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
+    }
+    return [
+        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        for row in rows
+    ], total, stats
+
+
+def list_c_contracts(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    sign_status: str | None = None,
+    owner_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end electronic contracts."""
+    query = db.query(CContract).filter(CContract.is_deleted.is_(False))
+    summary_query = db.query(CContract).filter(CContract.is_deleted.is_(False))
+    query = _apply_c_contract_scope(query, current_user, db)
+    summary_query = _apply_c_contract_scope(summary_query, current_user, db)
+    if keyword:
+        order_ids = [row[0] for row in db.query(COrder.id).filter(or_(COrder.order_no.ilike(f"%{keyword}%"), COrder.customer_name.ilike(f"%{keyword}%"), COrder.phone.ilike(f"%{keyword}%"))).all()]
+        query = query.filter(or_(CContract.contract_no.ilike(f"%{keyword}%"), CContract.contract_name.ilike(f"%{keyword}%"), CContract.order_id.in_(order_ids or [-1])))
+        summary_query = summary_query.filter(or_(CContract.contract_no.ilike(f"%{keyword}%"), CContract.contract_name.ilike(f"%{keyword}%"), CContract.order_id.in_(order_ids or [-1])))
+    if status:
+        query = query.filter(CContract.status == status)
+        summary_query = summary_query.filter(CContract.status == status)
+    if sign_status:
+        query = query.filter(CContract.sign_status == sign_status)
+        summary_query = summary_query.filter(CContract.sign_status == sign_status)
+    if owner_id:
+        query = query.filter(CContract.owner_id == owner_id)
+        summary_query = summary_query.filter(CContract.owner_id == owner_id)
+    total = query.count()
+    rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
+    stats = {
+        "total": summary_query.count(),
+        "pendingReview": summary_query.filter(CContract.status == "PENDING_REVIEW").count(),
+        "approved": summary_query.filter(CContract.status == "APPROVED").count(),
+        "signed": summary_query.filter(CContract.sign_status == "SIGNED").count(),
+    }
+    return [
+        serialize_c_contract(row, order_map.get(row.order_id), customer_map.get(row.customer_id), owner_map.get(row.owner_id, {}).get("name"), approval_map.get(row.id))
+        for row in rows
+    ], total, stats
+
+
+def get_c_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
+    """Return one C-end electronic contract detail."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
+    owner_map = _get_user_profile_map(db, {contract.owner_id} - {None})
+    approval = _get_c_contract_latest_approval_summary(db, [contract.id]).get(contract.id)
+    return serialize_c_contract(contract, order, customer, owner_map.get(contract.owner_id, {}).get("name"), approval)
+
+
+def initiate_c_contract_signing(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
+    """Create or refresh one public signing link for a C-end contract."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    if contract.status not in {"APPROVED", "ACTIVE"}:
+        raise AppError("CRM-C-CONTRACT-SIGN-001", "合同未通过审批，不能发起签署", 409)
+    if contract.sign_status == "SIGNED":
+        raise AppError("CRM-C-CONTRACT-SIGN-002", "合同已签署，不能重复发起", 409)
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + timedelta(days=7)
+    contract.sign_token_hash = _hash_sign_token(token)
+    contract.sign_url_expires_at = expires_at
+    contract.sign_initiated_at = datetime.now(UTC)
+    contract.content_hash = contract.content_hash or _content_hash(contract.content)
+    contract.updated_by = current_user.id
+    db.add(contract)
+    db.commit()
+    db.refresh(contract)
+    settings = get_settings()
+    base_url = (settings.contract_sign_base_url or "http://127.0.0.1:5173/public/contracts/sign").strip()
+    sign_url = f"{base_url}?{urlencode({'token': token})}"
+    return {
+        "contract": get_c_contract_detail(db, contract.id, current_user),
+        "signUrl": sign_url,
+        "expiresAt": _serialize_dt(expires_at),
+    }
+
+
+def _get_public_contract_by_token(db: Session, token: str) -> CContract:
+    """Return one C-end contract by public signing token."""
+    token_hash = _hash_sign_token(token)
+    contract = (
+        db.query(CContract)
+        .filter(
+            CContract.sign_token_hash == token_hash,
+            CContract.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if contract is None:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-001", "签署链接无效或已失效", 404)
+    if contract.sign_url_expires_at and contract.sign_url_expires_at < datetime.now(UTC):
+        raise AppError("CRM-C-CONTRACT-PUBLIC-002", "签署链接已过期，请联系工作人员重新发起", 410)
+    if contract.status == "VOID":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-003", "合同已作废，不能签署", 409)
+    return contract
+
+
+def record_c_contract_access(
+    db: Session,
+    *,
+    contract: CContract,
+    access_type: str,
+    ip: str | None = None,
+    user_agent: str | None = None,
+    extra: dict | None = None,
+) -> None:
+    """Record one public C-end contract access event."""
+    db.add(
+        CContractAccessLog(
+            contract_id=contract.id,
+            access_type=access_type,
+            access_at=datetime.now(UTC),
+            ip=ip,
+            user_agent=user_agent,
+            extra=extra,
+        )
+    )
+    db.commit()
+
+
+def create_public_c_contract_signature_upload_credential(db: Session, token: str, filename: str) -> dict:
+    """Create one Qiniu upload credential for a public contract signature image."""
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status == "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-UPLOAD-001", "合同已完成签署，不能继续上传签名", 409)
+    if contract.status not in {"APPROVED", "ACTIVE"}:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-UPLOAD-002", "合同当前状态不能上传签名", 409)
+    return create_upload_credential(
+        filename=filename,
+        biz_type=f"contract/signature/{contract.id}",
+        visibility="PRIVATE",
+    )
+
+
+def get_public_c_contract_signing(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict:
+    """Return one public C-end contract for signing."""
+    contract = _get_public_contract_by_token(db, token)
+    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
+    record_c_contract_access(db, contract=contract, access_type="VIEW", ip=ip, user_agent=user_agent)
+    return _build_public_contract_payload(contract, order, customer)
+
+
+def submit_public_c_contract_signature(
+    db: Session,
+    payload: CContractPublicSignRequest,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict:
+    """Submit one public C-end contract signature."""
+    contract = _get_public_contract_by_token(db, payload.token)
+    if contract.status not in {"APPROVED", "ACTIVE"}:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-004", "合同当前状态不能签署", 409)
+    if contract.sign_status == "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-005", "合同已完成签署", 409)
+    if not payload.read_confirmed:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-006", "请先确认已阅读并同意合同内容", 400)
+    signature_type = (payload.signature_type or "HANDWRITING").upper()
+    if signature_type != "HANDWRITING":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-008", "请使用手写签名完成签署", 400)
+    if not payload.signature_image_url:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-007", "请先完成手写签名", 400)
+
+    now = datetime.now(UTC)
+    next_content = _apply_signature_to_contract_content(
+        contract.content,
+        payload.signature_image_url,
+    )
+    content_hash = _content_hash(next_content)
+    signature = CContractSignature(
+        contract_id=contract.id,
+        signer_type="STUDENT",
+        signer_name=payload.signer_name.strip(),
+        signer_phone=db.query(Customer.phone).filter(Customer.id == contract.customer_id).scalar(),
+        signature_type=signature_type,
+        signature_text=_normalize_text(payload.signature_text) or payload.signer_name.strip(),
+        signature_image_url=_normalize_text(payload.signature_image_url),
+        content_hash=content_hash,
+        read_confirmed=payload.read_confirmed,
+        signed_at=now,
+        sign_ip=ip,
+        user_agent=user_agent,
+    )
+    contract.content = next_content
+    contract.content_hash = content_hash
+    contract.sign_status = "SIGNED"
+    contract.status = "ACTIVE"
+    contract.signed_at = now.isoformat()
+    contract.updated_by = contract.updated_by
+    db.add(signature)
+    db.add(contract)
+    db.add(
+        CContractAccessLog(
+            contract_id=contract.id,
+            access_type="SUBMIT_SIGN",
+            access_at=now,
+            ip=ip,
+            user_agent=user_agent,
+            extra={"signatureType": signature_type},
+        )
+    )
+    db.commit()
+    db.refresh(contract)
+    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
+    return _build_public_contract_payload(contract, order, customer)
+
+
+def list_c_payment_records(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List C-end payment records."""
+    query = db.query(CPaymentRecord).filter(CPaymentRecord.is_deleted.is_(False))
+    summary_query = db.query(CPaymentRecord).filter(CPaymentRecord.is_deleted.is_(False))
+    query = _apply_c_payment_scope(query, current_user, db)
+    summary_query = _apply_c_payment_scope(summary_query, current_user, db)
+    if keyword:
+        order_ids = [row[0] for row in db.query(COrder.id).filter(or_(COrder.order_no.ilike(f"%{keyword}%"), COrder.customer_name.ilike(f"%{keyword}%"), COrder.phone.ilike(f"%{keyword}%"))).all()]
+        query = query.filter(or_(CPaymentRecord.payment_no.ilike(f"%{keyword}%"), CPaymentRecord.order_id.in_(order_ids or [-1])))
+        summary_query = summary_query.filter(or_(CPaymentRecord.payment_no.ilike(f"%{keyword}%"), CPaymentRecord.order_id.in_(order_ids or [-1])))
+    if status:
+        query = query.filter(CPaymentRecord.status == status)
+        summary_query = summary_query.filter(CPaymentRecord.status == status)
+    total = query.count()
+    rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    stats = {
+        "total": summary_query.count(),
+        "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(CPaymentRecord.amount), 0)).scalar()),
+    }
+    return [
+        serialize_c_payment_record(row, order_map.get(row.order_id), customer_map.get(row.customer_id), owner_map.get(row.owner_id, {}).get("name"))
+        for row in rows
+    ], total, stats
+
+
+def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one C-end payment record and update order paid amount."""
+    order = _get_c_order_or_404(db, payload.order_id)
+    _assert_c_order_access(db, current_user, order)
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    item = CPaymentRecord(
+        payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "CP"),
+        order_id=order.id,
+        customer_id=order.customer_id,
+        contract_id=contract.id if contract else None,
+        owner_id=order.owner_id,
+        amount=payload.amount,
+        pay_method=_normalize_text(payload.pay_method),
+        transaction_no=_normalize_text(payload.transaction_no),
+        paid_at=payload.paid_at or _now_iso(),
+        status="PAID",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    order.paid_amount = _money(order.paid_amount) + payload.amount
+    if _money(order.paid_amount) >= _money(order.amount):
+        order.payment_status = "PAID"
+        order.status = "PAID"
+    elif _money(order.paid_amount) > 0:
+        order.payment_status = "PARTIAL"
+        order.status = "PARTIAL_PAID"
+    order.updated_by = current_user.id
+    db.add(item)
+    db.add(order)
+    db.commit()
+    db.refresh(item)
+    return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)
+
+
+def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUser) -> dict:
+    """Temporarily mark one C-end order as paid and create the related student."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    if order.payment_status == "PAID":
+        raise AppError("CRM-C-DEAL-PAY-001", "订单已支付，无需重复支付", 409)
+    if order.product_id and not order.certificate_id:
+        product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
+        if product is not None:
+            order.certificate_id = product.certificate_id
+            order.certificate_name = (
+                db.query(Certificate.certificate_name)
+                .filter(Certificate.id == product.certificate_id)
+                .scalar()
+            )
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    payment = CPaymentRecord(
+        payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "CP"),
+        order_id=order.id,
+        customer_id=order.customer_id,
+        contract_id=contract.id if contract else None,
+        owner_id=order.owner_id,
+        amount=_money(order.amount) - _money(order.paid_amount),
+        pay_method="SIMULATED",
+        transaction_no=f"SIM-{order.order_no}",
+        paid_at=_now_iso(),
+        status="PAID",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark="临时模拟支付，后续接入真实支付后替换",
+    )
+    order.paid_amount = _money(order.amount)
+    order.unpaid_amount = 0
+    order.payment_status = "PAID"
+    order.status = "PAID"
+    order.updated_by = current_user.id
+    student = _create_or_update_student_from_paid_order(db, order, current_user)
+    order.student_id = student.id
+    db.add(payment)
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
+    return {
+        "order": serialize_c_order(order, contract, current_user.real_name),
+        "studentId": student.id,
+        "paymentId": payment.id,
+        "customer": serialize_c_customer(customer) if customer else None,
+    }
+
+
+def get_default_c_contract_template(db: Session, current_user: UnifiedUser) -> dict:
+    """Return the default C-end electronic contract template."""
+    return serialize_c_contract_template(_get_or_create_default_c_template(db, current_user))
+
+
+def update_default_c_contract_template(db: Session, payload: CContractTemplateSaveRequest, current_user: UnifiedUser) -> dict:
+    """Update the default C-end electronic contract template."""
+    item = _get_or_create_default_c_template(db, current_user)
+    return update_c_contract_template(db, item.id, payload, current_user)

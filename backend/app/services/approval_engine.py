@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,7 +18,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import Contract, EnterpriseCustomer, Project
+from app.models.business import CContract, COrder, Customer, Contract, EnterpriseCustomer, Notification, Project
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -27,6 +28,7 @@ from app.services.feishu_approval import (
     sync_feishu_approval_task_action,
     update_feishu_approval_instance_status,
 )
+from app.services.notifications import create_notification
 
 
 APPROVAL_DEFINITION_STATUSES = {"DRAFT", "ACTIVE", "INACTIVE"}
@@ -47,8 +49,10 @@ APPROVAL_ACTIONS = {
 
 APPROVAL_BIZ_TYPE_LABELS = {
     "crm_contract": "合同审批",
+    "crm_c_contract": "C端合同审批",
     "finance_expense": "费用审批",
 }
+APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
 
 
 def _now_iso() -> str:
@@ -174,6 +178,54 @@ def validate_approval_dsl(dsl_json: dict[str, Any]) -> None:
         target = edge.get("target")
         if source not in node_keys or target not in node_keys:
             raise AppError("APPROVAL-DSL-013", f"edges[{index}] 存在无效节点引用", 400)
+
+
+def _normalize_approval_dsl(dsl_json: dict[str, Any]) -> dict[str, Any]:
+    """Normalize designer DSL into a runtime-safe graph."""
+    if not isinstance(dsl_json, dict):
+        return dsl_json
+    normalized = deepcopy(dsl_json)
+    nodes = normalized.get("nodes", [])
+    edges = normalized.get("edges", [])
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return normalized
+
+    node_keys = {str(node.get("key")) for node in nodes if isinstance(node, dict) and node.get("key")}
+    edge_pairs = {
+        (str(edge.get("source")), str(edge.get("target")))
+        for edge in edges
+        if isinstance(edge, dict) and edge.get("source") and edge.get("target")
+    }
+    edge_targets_by_source: dict[str, list[str]] = {}
+    for source, target in edge_pairs:
+        edge_targets_by_source.setdefault(source, []).append(target)
+
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("type") != "condition":
+            continue
+        node_key = str(node.get("key") or "")
+        branches = node.get("branches", [])
+        if not node_key or not isinstance(branches, list):
+            continue
+        direct_targets = edge_targets_by_source.get(node_key, [])
+        concrete_branch_targets = {
+            str(branch.get("targetNodeKey"))
+            for branch in branches
+            if isinstance(branch, dict) and str(branch.get("targetNodeKey") or "") in node_keys
+        }
+        fallback_targets = [target for target in direct_targets if target not in concrete_branch_targets]
+        for branch in branches:
+            if not isinstance(branch, dict):
+                continue
+            target_node_key = str(branch.get("targetNodeKey") or "").strip()
+            if target_node_key not in node_keys and fallback_targets:
+                target_node_key = fallback_targets[0]
+                branch["targetNodeKey"] = target_node_key
+            if target_node_key in node_keys and (node_key, target_node_key) not in edge_pairs:
+                edges.append({"source": node_key, "target": target_node_key})
+                edge_pairs.add((node_key, target_node_key))
+                edge_targets_by_source.setdefault(node_key, []).append(target_node_key)
+    return normalized
 
 
 def _evaluate_condition_item(item: dict[str, Any], variables: dict[str, Any]) -> bool:
@@ -915,6 +967,7 @@ def save_approval_definition_version(
     operator: UnifiedUser,
 ) -> ApprovalDefinitionVersion:
     """Save one draft approval version."""
+    dsl_json = _normalize_approval_dsl(dsl_json)
     validate_approval_dsl(dsl_json)
     item = _get_version_or_404(db, version_id)
     if item.status == "PUBLISHED":
@@ -959,6 +1012,7 @@ def publish_approval_definition_version(
 ) -> ApprovalDefinitionVersion:
     """Publish one approval version and make it current."""
     item = _get_version_or_404(db, version_id)
+    item.dsl_json = _normalize_approval_dsl(item.dsl_json)
     validate_approval_dsl(item.dsl_json)
     definition = _get_definition_or_404(db, item.definition_id)
     if is_feishu_approval_enabled():
@@ -1234,6 +1288,50 @@ def _build_contract_title(item: Contract) -> str:
     return f"合同审批 - {item.contract_no} - {suffix}"
 
 
+def _build_c_contract_snapshot(db: Session, item: CContract, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end electronic contract approval snapshot."""
+    order = db.query(COrder).filter(COrder.id == item.order_id).first()
+    customer = db.query(Customer).filter(Customer.id == item.customer_id).first()
+    owner_name = None
+    if item.owner_id is not None:
+        owner = db.query(UnifiedUser.real_name).filter(UnifiedUser.id == item.owner_id, UnifiedUser.is_deleted.is_(False)).first()
+        owner_name = owner[0] if owner else None
+    return {
+        "contractNo": item.contract_no,
+        "contractName": item.contract_name,
+        "orderNo": order.order_no if order else None,
+        "customerName": customer.customer_name if customer else order.customer_name if order else None,
+        "phone": customer.phone if customer else order.phone if order else None,
+        "productName": order.product_name if order else None,
+        "amount": float(item.amount) if item.amount is not None else None,
+        "standardAmount": float(item.standard_amount) if item.standard_amount is not None else None,
+        "hasSpecialTerms": item.has_special_terms,
+        "specialTerms": item.special_terms,
+        "signMethod": item.sign_method,
+        "ownerName": owner_name,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _build_c_contract_variables(item: CContract, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end contract variable payload."""
+    return {
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "standardAmount": float(item.standard_amount) if item.standard_amount is not None else 0,
+        "hasSpecialTerms": item.has_special_terms,
+        "ownerId": item.owner_id,
+        "customerId": item.customer_id,
+        "orderId": item.order_id,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+    }
+
+
+def _build_c_contract_title(item: CContract) -> str:
+    """Build one C-end contract approval title."""
+    return f"C端合同审批 - {item.contract_no} - {item.contract_name}"
+
+
 def _sync_contract_approval_state(
     db: Session,
     contract: Contract,
@@ -1249,6 +1347,26 @@ def _sync_contract_approval_state(
         contract.status = "APPROVED"
     elif approval_status in {"REJECTED", "CANCELED"}:
         contract.status = "DRAFT"
+    db.add(contract)
+
+
+def _sync_c_contract_approval_state(
+    db: Session,
+    contract: CContract,
+    *,
+    approval_status: str,
+    operator_id: int | None,
+) -> None:
+    """Persist C-end contract approval state."""
+    contract.updated_by = operator_id
+    if approval_status == "PENDING_REVIEW":
+        contract.status = "PENDING_REVIEW"
+    elif approval_status == "APPROVED":
+        contract.status = "APPROVED"
+        contract.approved_at = _now_iso()
+    elif approval_status in {"REJECTED", "CANCELED"}:
+        contract.status = "DRAFT"
+        contract.approved_at = None
     db.add(contract)
 
 
@@ -1289,6 +1407,69 @@ def _create_cc_records(
     return created_count
 
 
+def _build_approval_detail_link(instance_id: int) -> str:
+    """Build the internal approval detail route used by site notifications."""
+    return f"/approval/instances?instanceId={instance_id}"
+
+
+def _has_site_task_notification(db: Session, task_id: int) -> bool:
+    """Return whether one pending approval task already has a site notification."""
+    return (
+        db.query(Notification.id)
+        .filter(
+            Notification.message_type == "APPROVAL",
+            Notification.biz_type == APPROVAL_TASK_NOTIFICATION_BIZ_TYPE,
+            Notification.biz_id == task_id,
+            Notification.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+
+
+def _create_task_site_notification(
+    db: Session,
+    *,
+    instance: ApprovalInstance,
+    task: ApprovalTask,
+    applicant: UnifiedUser,
+    operator_id: int | None,
+) -> None:
+    """Create one site notification for a pending approval task."""
+    if task.assignee_id is None or _has_site_task_notification(db, task.id):
+        return
+    create_notification(
+        db,
+        message_type="APPROVAL",
+        title=f"待审批：{instance.title}",
+        content=f"{applicant.real_name} 提交的 {instance.title} 需要你处理，当前节点：{task.node_name}",
+        receiver_id=task.assignee_id,
+        sender_id=applicant.id,
+        biz_type=APPROVAL_TASK_NOTIFICATION_BIZ_TYPE,
+        biz_id=task.id,
+        link_url=_build_approval_detail_link(instance.id),
+        operator_id=operator_id,
+    )
+
+
+def _notify_pending_approval_tasks(
+    db: Session,
+    *,
+    instance: ApprovalInstance,
+    applicant: UnifiedUser,
+    operator_id: int | None,
+) -> None:
+    """Create site notifications for all unnotified pending approval tasks."""
+    for task in _get_instance_pending_tasks(db, instance.id):
+        _create_task_site_notification(
+            db,
+            instance=instance,
+            task=task,
+            applicant=applicant,
+            operator_id=operator_id,
+        )
+
+
 def _next_runtime_steps(
     *,
     db: Session,
@@ -1299,7 +1480,7 @@ def _next_runtime_steps(
     operator: UnifiedUser,
 ) -> dict[str, Any]:
     """Advance runtime after one node has completed."""
-    dsl_json = version.dsl_json
+    dsl_json = _normalize_approval_dsl(version.dsl_json)
     nodes = _node_map(dsl_json)
     next_keys = _edge_targets(dsl_json, current_node_key)
     while next_keys:
@@ -1495,6 +1676,140 @@ def submit_contract_for_approval(
         approval_status="PENDING_REVIEW",
         operator_id=operator.id,
     )
+    _notify_pending_approval_tasks(
+        db,
+        instance=instance,
+        applicant=applicant,
+        operator_id=operator.id,
+    )
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            instance.id,
+            direction="OUTBOUND",
+            event_type="FEISHU_INSTANCE_CREATE",
+            request_payload={"instanceId": instance.id, "runtimeFinished": runtime["finished"]},
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            pending_tasks = _get_instance_pending_tasks(db, instance.id)
+            feishu_result = sync_feishu_approval_instance(
+                db,
+                instance=instance,
+                applicant=applicant,
+                tasks=pending_tasks,
+            )
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+            db.commit()
+            db.refresh(instance)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            instance.status = "SYNC_FAILED"
+            instance.updated_by = operator.id
+            db.add(sync_log)
+            db.add(instance)
+            db.commit()
+            raise
+    return instance
+
+
+def submit_c_contract_for_approval(
+    db: Session,
+    *,
+    contract_id: int,
+    operator: UnifiedUser,
+    submit_source: str,
+    comment: str | None = None,
+    trigger_type: str | None = None,
+) -> ApprovalInstance:
+    """Create a C-end electronic contract approval instance and first task."""
+    contract = (
+        db.query(CContract)
+        .filter(CContract.id == contract_id, CContract.is_deleted.is_(False))
+        .first()
+    )
+    if contract is None:
+        raise AppError("APPROVAL-C-CONTRACT-404", "C端合同不存在", 404)
+    latest_instance = _get_latest_biz_approval_instance(db, biz_type="crm_c_contract", biz_id=contract.id)
+    if latest_instance is not None and latest_instance.status == "RUNNING":
+        raise AppError("APPROVAL-C-CONTRACT-001", "该C端合同已有审批进行中", 409)
+    if latest_instance is not None and latest_instance.status == "APPROVED":
+        raise AppError("APPROVAL-C-CONTRACT-003", "该C端合同审批已通过，不允许再次发起审批", 409)
+
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "crm_c_contract",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("APPROVAL-C-CONTRACT-002", "未找到启用中的C端合同审批定义", 400)
+    version = _get_version_or_404(db, definition.current_version_id)
+    validate_approval_dsl(version.dsl_json)
+    applicant = operator
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type="crm_c_contract",
+        biz_id=contract.id,
+        biz_code=contract.contract_no,
+        title=_build_c_contract_title(contract),
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source=submit_source,
+        snapshot_json=_build_c_contract_snapshot(db, contract, applicant),
+        variables_json=_build_c_contract_variables(contract, applicant),
+        latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(instance)
+    db.flush()
+
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=operator,
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        operator.id,
+        operator.real_name,
+        None,
+        "RUNNING",
+        comment,
+        extra_json={"triggerType": trigger_type, "submitSource": submit_source},
+    )
+    _sync_c_contract_approval_state(db, contract, approval_status="PENDING_REVIEW", operator_id=operator.id)
+    _notify_pending_approval_tasks(
+        db,
+        instance=instance,
+        applicant=applicant,
+        operator_id=operator.id,
+    )
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -1536,6 +1851,20 @@ def submit_contract_for_approval(
 
 def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
     """Apply final business state after contract approval finishes."""
+    if instance.biz_type == "crm_c_contract":
+        contract = (
+            db.query(CContract)
+            .filter(CContract.id == instance.biz_id, CContract.is_deleted.is_(False))
+            .first()
+        )
+        if contract is not None:
+            _sync_c_contract_approval_state(
+                db,
+                contract,
+                approval_status=target_status,
+                operator_id=operator.id,
+            )
+        return
     contract = (
         db.query(Contract)
         .filter(Contract.id == instance.biz_id, Contract.is_deleted.is_(False))
@@ -1976,6 +2305,13 @@ def approve_task(
     )
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _notify_pending_approval_tasks(
+            db,
+            instance=instance,
+            applicant=applicant,
+            operator_id=operator.id,
+        )
     db.add(instance)
     db.commit()
     db.refresh(task)
@@ -2111,6 +2447,15 @@ def transfer_task(
     )
     db.add(new_task)
     db.flush()
+    instance = _get_instance_or_404(db, task.instance_id)
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first() or operator
+    _create_task_site_notification(
+        db,
+        instance=instance,
+        task=new_task,
+        applicant=applicant,
+        operator_id=operator.id,
+    )
     _create_action_log(
         db,
         task.instance_id,
@@ -2129,7 +2474,7 @@ def transfer_task(
         try:
             sync_feishu_approval_task_action(
                 db,
-                instance=_get_instance_or_404(db, task.instance_id),
+                instance=instance,
                 task=task,
                 action_type="TRANSFER",
                 operator_user_id=operator.id,
@@ -2190,7 +2535,20 @@ def cancel_approval_instance(
         "CANCELED",
         comment,
     )
-    if instance.biz_type == "crm_contract":
+    if instance.biz_type == "crm_c_contract":
+        contract = (
+            db.query(CContract)
+            .filter(CContract.id == instance.biz_id, CContract.is_deleted.is_(False))
+            .first()
+        )
+        if contract is not None:
+            _sync_c_contract_approval_state(
+                db,
+                contract,
+                approval_status="CANCELED",
+                operator_id=operator.id,
+            )
+    elif instance.biz_type == "crm_contract":
         contract = (
             db.query(Contract)
             .filter(Contract.id == instance.biz_id, Contract.is_deleted.is_(False))

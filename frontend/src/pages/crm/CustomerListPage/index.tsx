@@ -1,0 +1,373 @@
+import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
+import { Button, Input, Space, message, type TableColumnsType } from "antd";
+import { Link } from "react-router-dom";
+import {
+  createCCustomer,
+  createCCustomerFollowRecord,
+  fetchCCrmMetaOptions,
+  fetchCCustomers,
+  fetchCFieldOptions,
+  updateCCustomer,
+  type CCustomerFormPayload,
+  type CCustomerItem,
+  type FieldOptionGroups,
+  type OptionItem,
+} from "@/api/crm";
+import PermissionControl from "@/components/auth/PermissionControl";
+import CityCascader from "@/components/CityCascader";
+import FollowRecordModal from "@/components/crm/FollowRecordModal";
+import MetricCard from "@/components/crm/MetricCard";
+import PageHeader from "@/components/PageHeader";
+import Select from "@/components/Select";
+import UserProfilePopover from "@/components/UserProfilePopover";
+import { submitOnEnter } from "@/utils/form";
+import { type RegionCodePath } from "@/utils/region";
+import "@/styles/common.css";
+import {
+  CustomerFormModal,
+  dateTimeOrDash,
+  enumLabel,
+  regionOrDash,
+  textOrDash,
+  userOptions,
+} from "../cCrmShared";
+
+function CustomerListPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [items, setItems] = useState<CCustomerItem[]>([]);
+  const [users, setUsers] = useState<OptionItem[]>([]);
+  const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
+  const [ownerScopeType, setOwnerScopeType] = useState("SELF");
+  const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [stats, setStats] = useState({
+    total: 0,
+    activeCount: 0,
+    pendingFollow: 0,
+  });
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [queryKey, setQueryKey] = useState(0);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState<string>();
+  const [ownerId, setOwnerId] = useState<number>();
+  const [city, setCity] = useState<RegionCodePath>();
+  const [editingItem, setEditingItem] = useState<CCustomerItem | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [followCustomer, setFollowCustomer] = useState<CCustomerItem | null>(
+    null
+  );
+
+  const loadMeta = async () => {
+    try {
+      const [meta, options] = await Promise.all([
+        fetchCCrmMetaOptions(),
+        fetchCFieldOptions(),
+      ]);
+      setUsers(meta.customerUsers);
+      setCurrentUser(meta.currentUser);
+      setOwnerScopeType(meta.customerOwnerScopeType);
+      setFieldOptions(options);
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "加载基础选项失败"
+      );
+    }
+  };
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const response = await fetchCCustomers({
+        keyword: keyword || undefined,
+        status,
+        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        city: city?.at(-1),
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setStats(response.stats);
+      setTotal(response.total);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载客户失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadMeta();
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [page, pageSize, queryKey, ownerScopeType]);
+
+  const columns: TableColumnsType<CCustomerItem> = useMemo(
+    () => [
+      {
+        title: "客户姓名",
+        dataIndex: "customerName",
+        fixed: "left",
+        width: 150,
+        render: (_, record) => (
+          <Link className="prototype-link" to={`/crm/customers/${record.id}`}>
+            {record.customerName}
+          </Link>
+        ),
+      },
+      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
+      { title: "微信", dataIndex: "wechat", width: 140, render: textOrDash },
+      {
+        title: "学历",
+        dataIndex: "education",
+        width: 120,
+        render: (value?: string) => enumLabel(fieldOptions, "EDUCATION", value),
+      },
+      { title: "城市", dataIndex: "city", width: 180, render: regionOrDash },
+      {
+        title: "客户状态",
+        dataIndex: "status",
+        width: 120,
+        render: (value?: string) =>
+          enumLabel(fieldOptions, "CUSTOMER_STATUS", value),
+      },
+      {
+        title: "负责人",
+        dataIndex: "ownerName",
+        width: 150,
+        render: (_, record) => (
+          <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+        ),
+      },
+      {
+        title: "最近跟进",
+        dataIndex: "lastFollowTime",
+        width: 180,
+        render: dateTimeOrDash,
+      },
+      {
+        title: "下次跟进",
+        dataIndex: "nextFollowTime",
+        width: 180,
+        render: dateTimeOrDash,
+      },
+      {
+        title: "操作",
+        key: "actions",
+        width: 220,
+        fixed: "right",
+        render: (_, record) => (
+          <div className="prototype-table-actions">
+            <PermissionControl permission="crm:c-customer:follow">
+              <Button
+                size="small"
+                type="primary"
+                onClick={() => setFollowCustomer(record)}
+              >
+                跟进
+              </Button>
+            </PermissionControl>
+            <Link to={`/crm/customers/${record.id}`}>
+              <Button size="small" color="default" variant="filled">
+                详情
+              </Button>
+            </Link>
+            <PermissionControl permission="crm:c-customer:update">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                onClick={() => {
+                  setEditingItem(record);
+                  setModalOpen(true);
+                }}
+              >
+                编辑
+              </Button>
+            </PermissionControl>
+          </div>
+        ),
+      },
+    ],
+    [fieldOptions]
+  );
+
+  const submitForm = async (payload: CCustomerFormPayload) => {
+    setSubmitting(true);
+    try {
+      if (editingItem) {
+        await updateCCustomer(editingItem.id, payload);
+        messageApi.success("客户已更新");
+      } else {
+        await createCCustomer(payload);
+        messageApi.success("客户已创建");
+      }
+      setModalOpen(false);
+      setEditingItem(null);
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "提交失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const search = () => {
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+  const resetSearch = () => {
+    setKeyword("");
+    setStatus(undefined);
+    setOwnerId(undefined);
+    setCity(undefined);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader
+        title="客户列表"
+        actions={
+          <Space wrap>
+            <PermissionControl permission="crm:c-customer:export">
+              <Button icon={<i className="bi bi-download" />}>导出</Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:c-customer:create">
+              <Button
+                type="primary"
+                icon={<i className="bi bi-plus-lg" />}
+                onClick={() => {
+                  setEditingItem(null);
+                  setModalOpen(true);
+                }}
+              >
+                新增客户
+              </Button>
+            </PermissionControl>
+          </Space>
+        }
+      />
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <MetricCard value={`${stats.total}`} label="客户总数" />
+        <MetricCard
+          value={`${stats.activeCount}`}
+          label="活跃客户"
+          accent="text-emerald-600"
+        />
+        <MetricCard
+          value={`${stats.pendingFollow}`}
+          label="待跟进客户"
+          accent="text-amber-600"
+        />
+      </div>
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <label className="prototype-filter-label">关键词</label>
+            <Input
+              allowClear
+              placeholder="姓名 / 手机号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">状态</label>
+            <Select
+              allowClear
+              value={status}
+              onChange={setStatus}
+              placeholder="全部状态"
+              options={[
+                { label: "活跃", value: "ACTIVE" },
+                { label: "已成交", value: "DEAL" },
+                { label: "已流失", value: "LOST" },
+              ]}
+            />
+          </div>
+          {ownerScopeType !== "SELF" ? (
+            <div>
+              <label className="prototype-filter-label">负责人</label>
+              <Select
+                allowClear
+                options={userOptions(users)}
+                value={ownerId}
+                onChange={setOwnerId}
+                placeholder="全部负责人"
+              />
+            </div>
+          ) : null}
+          <div>
+            <label className="prototype-filter-label">所在城市</label>
+            <CityCascader
+              placeholder="全部城市"
+              value={city}
+              onChange={setCity}
+            />
+          </div>
+        </div>
+        <div className="mt-4 flex gap-3">
+          <Button type="primary" onClick={search}>
+            查询
+          </Button>
+          <Button onClick={resetSearch}>重置</Button>
+        </div>
+      </div>
+      <div className="prototype-table-card">
+        <DataTable<CCustomerItem>
+          rowKey="id"
+          className="prototype-ant-table crm-table-spacious-pagination"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          scroll={{ x: 1280 }}
+          onChange={(pagination) => {
+            setPage(pagination.current || 1);
+            setPageSize(pagination.pageSize || 10);
+          }}
+        />
+      </div>
+      <CustomerFormModal
+        open={modalOpen}
+        loading={submitting}
+        initialValues={editingItem}
+        users={users}
+        currentUser={currentUser}
+        ownerScopeType={ownerScopeType}
+        fieldOptions={fieldOptions}
+        onCancel={() => {
+          setModalOpen(false);
+          setEditingItem(null);
+        }}
+        onSubmit={submitForm}
+      />
+      <FollowRecordModal
+        open={Boolean(followCustomer)}
+        loading={submitting}
+        onCancel={() => setFollowCustomer(null)}
+        onSubmit={async (payload) => {
+          if (!followCustomer) return;
+          setSubmitting(true);
+          try {
+            await createCCustomerFollowRecord(followCustomer.id, payload);
+            messageApi.success("跟进已记录");
+            setFollowCustomer(null);
+            setQueryKey((previous) => previous + 1);
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+export default CustomerListPage;

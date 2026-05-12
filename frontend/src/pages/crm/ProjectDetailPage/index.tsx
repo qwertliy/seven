@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Avatar,
   Button,
@@ -7,7 +8,6 @@ import {
   List,
   Progress,
   Space,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -78,10 +78,10 @@ function formatFollowRecordContent(item: FollowRecordItem) {
     item.content.includes(item.fromStage) &&
     item.content.includes(item.toStage)
   ) {
-    return `阶段由 ${getCrmStageLabel(item.fromStage, "project")} 变更为 ${getCrmStageLabel(
-      item.toStage,
-      "project",
-    )}`;
+    return `阶段由 ${getCrmStageLabel(
+      item.fromStage,
+      "project"
+    )} 变更为 ${getCrmStageLabel(item.toStage, "project")}`;
   }
   return item.content;
 }
@@ -123,14 +123,16 @@ function ProjectDetailPage() {
       setOpportunities(
         opportunityResponse.items.map((item) => ({
           id: item.id,
-          name: `${item.opportunityName} / ${item.enterpriseName || "未命名企业"}`,
-        })),
+          name: `${item.opportunityName} / ${
+            item.enterpriseName || "未命名企业"
+          }`,
+        }))
       );
       setDetail(response);
       setSelectedStage(response.project.projectStage);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "加载项目详情失败",
+        error instanceof Error ? error.message : "加载项目详情失败"
       );
     } finally {
       setLoading(false);
@@ -149,7 +151,7 @@ function ProjectDetailPage() {
       return detail.followRecords;
     }
     return detail.followRecords.filter(
-      (item) => item.stageCode === selectedStage,
+      (item) => item.stageCode === selectedStage
     );
   }, [detail, selectedStage]);
 
@@ -159,7 +161,7 @@ function ProjectDetailPage() {
     }
     const totalCount = detail.followSummary.reduce(
       (sum, item) => sum + item.count,
-      0,
+      0
     );
     return [
       { stageCode: "all", label: "全部", count: totalCount },
@@ -343,15 +345,15 @@ function ProjectDetailPage() {
           <div className="flex flex-wrap gap-3 md:flex-nowrap">
             {projectStages.map((item, index) => {
               const currentIndex = projectStages.findIndex(
-                (stageItem) => stageItem.code === project.projectStage,
+                (stageItem) => stageItem.code === project.projectStage
               );
               const isDone = currentIndex > index;
               const isCurrent = item.code === project.projectStage;
               const statusLabel = isCurrent
                 ? "当前阶段"
                 : isDone
-                  ? "已完成"
-                  : "待推进";
+                ? "已完成"
+                : "待推进";
               return (
                 <div
                   key={item.code}
@@ -359,8 +361,8 @@ function ProjectDetailPage() {
                     isCurrent
                       ? "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]"
                       : isDone
-                        ? "border-emerald-100 bg-emerald-50/70"
-                        : "border-slate-200 bg-white"
+                      ? "border-emerald-100 bg-emerald-50/70"
+                      : "border-slate-200 bg-white"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -369,8 +371,8 @@ function ProjectDetailPage() {
                         isCurrent
                           ? "bg-blue-600 text-white"
                           : isDone
-                            ? "bg-emerald-500 text-white"
-                            : "bg-slate-100 text-slate-500"
+                          ? "bg-emerald-500 text-white"
+                          : "bg-slate-100 text-slate-500"
                       }`}
                     >
                       {index + 1}
@@ -380,8 +382,8 @@ function ProjectDetailPage() {
                         isCurrent
                           ? "bg-blue-100 text-blue-700"
                           : isDone
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-slate-100 text-slate-500"
                       }`}
                     >
                       {statusLabel}
@@ -394,8 +396,8 @@ function ProjectDetailPage() {
                     {isCurrent
                       ? "当前正在推进的阶段"
                       : isDone
-                        ? "该阶段已完成"
-                        : "后续可推进到该阶段"}
+                      ? "该阶段已完成"
+                      : "后续可推进到该阶段"}
                   </div>
                 </div>
               );
@@ -412,11 +414,15 @@ function ProjectDetailPage() {
                 <button
                   key={item.stageCode}
                   type="button"
-                  className={`crm-project-stage-tab ${selectedStage === item.stageCode ? "active" : ""}`}
+                  className={`crm-project-stage-tab ${
+                    selectedStage === item.stageCode ? "active" : ""
+                  }`}
                   onClick={() => setSelectedStage(item.stageCode)}
                 >
                   <span
-                    className={`h-2 w-2 rounded-full ${stageDotClassMap[item.stageCode] || "bg-blue-500"}`}
+                    className={`h-2 w-2 rounded-full ${
+                      stageDotClassMap[item.stageCode] || "bg-blue-500"
+                    }`}
                   />
                   <span>{item.label}</span>
                   <span className="crm-project-stage-count">{item.count}</span>
@@ -481,7 +487,7 @@ function ProjectDetailPage() {
             extra={<Link to="/crm/opportunities">前往商机列表</Link>}
             className="rounded-[8px]"
           >
-            <Table<OpportunityItem>
+            <DataTable<OpportunityItem>
               rowKey="id"
               columns={opportunityColumns}
               dataSource={relatedOpportunities}

@@ -8,7 +8,10 @@ type FlowInsertButtonProps = {
 /**
  * Render one insertion button for adding a new flow node.
  */
-function FlowInsertButton({ label = "添加节点", onSelect }: FlowInsertButtonProps) {
+function FlowInsertButton({
+  label = "添加节点",
+  onSelect,
+}: FlowInsertButtonProps) {
   return (
     <Dropdown
       trigger={["click"]}

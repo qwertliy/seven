@@ -10,7 +10,7 @@ export function hasPermission(user: AuthUser | null, permissionCode: string) {
 
 export function hasAnyPermission(
   user: AuthUser | null,
-  permissionCodes: string[],
+  permissionCodes: string[]
 ) {
   if (permissionCodes.length === 0) {
     return true;
@@ -35,7 +35,39 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
   }
 
   if (normalizedPath.startsWith("/crm/leads")) {
-    return hasPermission(user, "crm:lead");
+    return hasPermission(user, "crm:c-lead:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/lead-pool")) {
+    return hasPermission(user, "crm:c-lead:pool");
+  }
+
+  if (normalizedPath.startsWith("/crm/lead-assignments")) {
+    return hasPermission(user, "crm:c-lead:assign-manage");
+  }
+
+  if (normalizedPath.startsWith("/crm/customers")) {
+    return hasPermission(user, "crm:c-customer:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/follow-records")) {
+    return hasPermission(user, "crm:c-customer:follow-record");
+  }
+
+  if (normalizedPath.startsWith("/crm/follow-reminders")) {
+    return hasPermission(user, "crm:c-customer:follow-remind");
+  }
+
+  if (normalizedPath.startsWith("/crm/deals")) {
+    return hasPermission(user, "crm:c-deal:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/c-contracts")) {
+    return hasPermission(user, "crm:c-contract:list");
+  }
+
+  if (normalizedPath.startsWith("/crm/c-payments")) {
+    return hasPermission(user, "crm:c-payment:list");
   }
 
   if (normalizedPath.startsWith("/crm/enterprises")) {
@@ -78,6 +110,21 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "auth:permission");
   }
 
+  if (normalizedPath.startsWith("/system/operation-logs")) {
+    return hasPermission(user, "system:operation-log");
+  }
+
+  if (
+    normalizedPath === "/settings" ||
+    normalizedPath.startsWith("/settings/")
+  ) {
+    return hasAnyPermission(user, ["settings:crm-lead-rule", "settings:field"]);
+  }
+
+  if (normalizedPath.startsWith("/notifications")) {
+    return hasPermission(user, "notification:view");
+  }
+
   if (normalizedPath.startsWith("/approval/definitions")) {
     return hasPermission(user, "approval:definition");
   }
@@ -106,12 +153,24 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "certificate-basic-config:menu");
   }
 
+  if (normalizedPath.startsWith("/education/product-skus")) {
+    return hasPermission(user, "product:sku:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/course-products")) {
+    return hasPermission(user, "product:package:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/students")) {
+    return hasPermission(user, "education:student:menu");
+  }
+
   return true;
 }
 
 export function canAccessUserRow(
   user: AuthUser | null,
-  row: { id: number; roleCodes?: string[]; status?: string },
+  row: { id: number; roleCodes?: string[]; status?: string }
 ) {
   if (!user) {
     return false;
@@ -126,7 +185,7 @@ export function canAccessUserRow(
 
 export function canResetUserPassword(
   user: AuthUser | null,
-  row: { id: number; roleCodes?: string[] },
+  row: { id: number; roleCodes?: string[] }
 ) {
   if (!hasPermission(user, "auth:user:reset-password")) {
     return false;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Avatar,
   Button,
@@ -6,7 +7,6 @@ import {
   Empty,
   List,
   Space,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
@@ -85,10 +85,10 @@ function formatFollowRecordContent(item: FollowRecordItem) {
     item.content.includes(item.fromStage) &&
     item.content.includes(item.toStage)
   ) {
-    return `阶段由 ${getCrmStageLabel(item.fromStage, "opportunity")} 变更为 ${getCrmStageLabel(
-      item.toStage,
-      "opportunity",
-    )}`;
+    return `阶段由 ${getCrmStageLabel(
+      item.fromStage,
+      "opportunity"
+    )} 变更为 ${getCrmStageLabel(item.toStage, "opportunity")}`;
   }
   return item.content;
 }
@@ -113,7 +113,7 @@ function OpportunityDetailPage() {
   const [opportunitySaving, setOpportunitySaving] = useState(false);
   const [detail, setDetail] = useState<OpportunityDetailResponse | null>(null);
   const [contactOptions, setContactOptions] = useState<EnterpriseContactItem[]>(
-    [],
+    []
   );
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [enterprises, setEnterprises] = useState<OptionItem[]>([]);
@@ -150,13 +150,13 @@ function OpportunityDetailPage() {
         !response.opportunity.needBidding &&
           response.opportunity.stage === "bidding"
           ? "all"
-          : response.opportunity.stage,
+          : response.opportunity.stage
       );
       const contacts = await fetchContactOptions(response.enterprise.id);
       setContactOptions(contacts);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "加载商机详情失败",
+        error instanceof Error ? error.message : "加载商机详情失败"
       );
     } finally {
       setLoading(false);
@@ -175,7 +175,7 @@ function OpportunityDetailPage() {
       return detail.followRecords;
     }
     return detail.followRecords.filter(
-      (item) => item.stageCode === selectedStage,
+      (item) => item.stageCode === selectedStage
     );
   }, [detail, selectedStage]);
 
@@ -185,7 +185,7 @@ function OpportunityDetailPage() {
     }
     return filterOpportunityStages(
       opportunityStages,
-      detail.opportunity.needBidding,
+      detail.opportunity.needBidding
     );
   }, [detail, opportunityStages]);
 
@@ -194,11 +194,11 @@ function OpportunityDetailPage() {
       return [];
     }
     const filteredSummary = detail.followSummary.filter(
-      (item) => detail.opportunity.needBidding || item.stageCode !== "bidding",
+      (item) => detail.opportunity.needBidding || item.stageCode !== "bidding"
     );
     const totalCount = filteredSummary.reduce(
       (sum, item) => sum + item.count,
-      0,
+      0
     );
     return [
       { stageCode: "all", label: "全部", count: totalCount },
@@ -216,10 +216,7 @@ function OpportunityDetailPage() {
         </Link>
       ),
     },
-    {
-      title: "项目阶段",
-      dataIndex: "projectStageLabel",
-    },
+    { title: "项目阶段", dataIndex: "projectStageLabel" },
     {
       title: "预计金额",
       dataIndex: "estimatedAmount",
@@ -289,7 +286,7 @@ function OpportunityDetailPage() {
   const submitEnterpriseContact = async (
     payload:
       | EnterpriseContactFormPayload
-      | Omit<EnterpriseContactFormPayload, "enterpriseId">,
+      | Omit<EnterpriseContactFormPayload, "enterpriseId">
   ) => {
     if (!detail) {
       return;
@@ -304,7 +301,7 @@ function OpportunityDetailPage() {
       setContactOptions(refreshedContacts);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "企业联系人保存失败",
+        error instanceof Error ? error.message : "企业联系人保存失败"
       );
     } finally {
       setEnterpriseContactSaving(false);
@@ -343,7 +340,7 @@ function OpportunityDetailPage() {
       void loadData();
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "招投标保存失败",
+        error instanceof Error ? error.message : "招投标保存失败"
       );
     } finally {
       setBiddingSaving(false);
@@ -456,15 +453,15 @@ function OpportunityDetailPage() {
           <div className="flex flex-wrap gap-3 md:flex-nowrap">
             {visibleOpportunityStages.map((item, index) => {
               const currentIndex = visibleOpportunityStages.findIndex(
-                (stageItem) => stageItem.code === opportunity.stage,
+                (stageItem) => stageItem.code === opportunity.stage
               );
               const isDone = currentIndex > index;
               const isCurrent = item.code === opportunity.stage;
               const statusLabel = isCurrent
                 ? "当前阶段"
                 : isDone
-                  ? "已完成"
-                  : "待推进";
+                ? "已完成"
+                : "待推进";
               return (
                 <div
                   key={item.code}
@@ -472,8 +469,8 @@ function OpportunityDetailPage() {
                     isCurrent
                       ? "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]"
                       : isDone
-                        ? "border-emerald-100 bg-emerald-50/70"
-                        : "border-slate-200 bg-white"
+                      ? "border-emerald-100 bg-emerald-50/70"
+                      : "border-slate-200 bg-white"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -482,8 +479,8 @@ function OpportunityDetailPage() {
                         isCurrent
                           ? "bg-blue-600 text-white"
                           : isDone
-                            ? "bg-emerald-500 text-white"
-                            : "bg-slate-100 text-slate-500"
+                          ? "bg-emerald-500 text-white"
+                          : "bg-slate-100 text-slate-500"
                       }`}
                     >
                       {index + 1}
@@ -493,8 +490,8 @@ function OpportunityDetailPage() {
                         isCurrent
                           ? "bg-blue-100 text-blue-700"
                           : isDone
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-slate-100 text-slate-500"
                       }`}
                     >
                       {statusLabel}
@@ -507,8 +504,8 @@ function OpportunityDetailPage() {
                     {isCurrent
                       ? "当前正在推进的阶段"
                       : isDone
-                        ? "该阶段已完成"
-                        : "后续可推进到该阶段"}
+                      ? "该阶段已完成"
+                      : "后续可推进到该阶段"}
                   </div>
                 </div>
               );
@@ -525,11 +522,15 @@ function OpportunityDetailPage() {
                 <button
                   key={item.stageCode}
                   type="button"
-                  className={`crm-project-stage-tab ${selectedStage === item.stageCode ? "active" : ""}`}
+                  className={`crm-project-stage-tab ${
+                    selectedStage === item.stageCode ? "active" : ""
+                  }`}
                   onClick={() => setSelectedStage(item.stageCode)}
                 >
                   <span
-                    className={`h-2 w-2 rounded-full ${stageDotClassMap[item.stageCode] || "bg-blue-500"}`}
+                    className={`h-2 w-2 rounded-full ${
+                      stageDotClassMap[item.stageCode] || "bg-blue-500"
+                    }`}
                   />
                   <span>{item.label}</span>
                   <span className="crm-project-stage-count">{item.count}</span>
@@ -567,7 +568,7 @@ function OpportunityDetailPage() {
                               <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] text-blue-600 ring-1 ring-blue-100">
                                 {getCrmStageLabel(
                                   item.stageCode,
-                                  "opportunity",
+                                  "opportunity"
                                 )}
                               </span>
                             ) : null}
@@ -610,7 +611,7 @@ function OpportunityDetailPage() {
             }
             className="rounded-lg"
           >
-            <Table<ProjectItem>
+            <DataTable<ProjectItem>
               rowKey="id"
               columns={projectColumns}
               dataSource={relatedProjects}
@@ -652,8 +653,8 @@ function OpportunityDetailPage() {
                       item.isInsideSource
                         ? "border-emerald-100 bg-emerald-50/40"
                         : item.isKeyPerson
-                          ? "border-blue-100 bg-blue-50/40"
-                          : "border-slate-200 bg-white"
+                        ? "border-blue-100 bg-blue-50/40"
+                        : "border-slate-200 bg-white"
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
@@ -776,7 +777,9 @@ function OpportunityDetailPage() {
                     >
                       <List.Item.Meta
                         title={item.biddingName}
-                        description={`状态：${item.status} / 截止：${item.bidDeadline || "-"} / 金额：${formatCurrency(item.bidAmount)}`}
+                        description={`状态：${item.status} / 截止：${
+                          item.bidDeadline || "-"
+                        } / 金额：${formatCurrency(item.bidAmount)}`}
                       />
                     </List.Item>
                   )}

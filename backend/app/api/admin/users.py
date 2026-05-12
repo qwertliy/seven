@@ -25,6 +25,7 @@ def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
         .all()
     )
     department_company_map = {item.id: item.company_id for item in departments}
+    department_name_map = {item.id: item.name for item in departments}
     company_ids = sorted({company_id for company_id in department_company_map.values()})
     company_name_map: dict[int, str] = {}
     if company_ids:
@@ -68,6 +69,7 @@ def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
             "companyId": department_company_map.get(item.department_id),
             "companyName": company_name_map.get(department_company_map.get(item.department_id)),
             "departmentId": item.department_id,
+            "departmentName": department_name_map.get(item.department_id),
             "postId": item.post_id,
             "postName": post_name_map.get(item.post_id),
             "status": item.status,

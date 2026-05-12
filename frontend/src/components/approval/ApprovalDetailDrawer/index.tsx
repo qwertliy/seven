@@ -13,6 +13,7 @@ import {
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 
 type ApprovalDetailDrawerProps = {
@@ -57,7 +58,9 @@ function ApprovalDetailDrawer({
       .catch((error) => {
         if (active) {
           setDetail(null);
-          messageApi.error(error instanceof Error ? error.message : "加载审批详情失败");
+          messageApi.error(
+            error instanceof Error ? error.message : "加载审批详情失败"
+          );
         }
       })
       .finally(() => {
@@ -85,7 +88,9 @@ function ApprovalDetailDrawer({
       .catch((error) => {
         if (active) {
           setHistoryItems([]);
-          messageApi.error(error instanceof Error ? error.message : "加载审批历史失败");
+          messageApi.error(
+            error instanceof Error ? error.message : "加载审批历史失败"
+          );
         }
       })
       .finally(() => {
@@ -101,7 +106,7 @@ function ApprovalDetailDrawer({
   const instance = detail?.instance;
   const snapshotItems = useMemo(
     () => buildApprovalSnapshotDisplayItems(instance),
-    [instance],
+    [instance]
   );
   const latestHistoryCount = historyItems.length;
   const historyLink = useMemo(() => {
@@ -137,7 +142,10 @@ function ApprovalDetailDrawer({
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-500">
                     <span>审批编号：{instance.instanceNo}</span>
-                    <span>业务类型：{instance.bizTypeLabel || instance.bizType || "-"}</span>
+                    <span>
+                      业务类型：
+                      {instance.bizTypeLabel || instance.bizType || "-"}
+                    </span>
                     <span>业务编号：{instance.bizCode || "-"}</span>
                   </div>
                 </div>
@@ -146,28 +154,43 @@ function ApprovalDetailDrawer({
               <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 text-sm md:grid-cols-2">
                 <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
                   <span className="text-slate-400">发起人</span>
-                  <span className="text-right text-slate-700">{instance.applicantName || "-"}</span>
+                  <span className="flex justify-end text-right text-slate-700">
+                    <UserProfilePopover
+                      userId={instance.applicantId}
+                      name={instance.applicantName}
+                    />
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
                   <span className="text-slate-400">当前节点</span>
-                  <span className="text-right text-slate-700">{instance.currentNodeName || "-"}</span>
+                  <span className="text-right text-slate-700">
+                    {instance.currentNodeName || "-"}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
                   <span className="text-slate-400">提交时间</span>
-                  <span className="text-right text-slate-700">{formatDateTime(instance.submittedAt)}</span>
+                  <span className="text-right text-slate-700">
+                    {formatDateTime(instance.submittedAt)}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 border-b border-white/80 pb-2">
                   <span className="text-slate-400">完成时间</span>
-                  <span className="text-right text-slate-700">{formatDateTime(instance.finishedAt)}</span>
+                  <span className="text-right text-slate-700">
+                    {formatDateTime(instance.finishedAt)}
+                  </span>
                 </div>
               </div>
             </section>
 
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold text-slate-900">审批数据</div>
+                <div className="text-sm font-semibold text-slate-900">
+                  审批数据
+                </div>
                 <div className="text-xs text-slate-400">
-                  {snapshotItems.length > 0 ? `共 ${snapshotItems.length} 项` : "暂无数据"}
+                  {snapshotItems.length > 0
+                    ? `共 ${snapshotItems.length} 项`
+                    : "暂无数据"}
                 </div>
               </div>
               {snapshotItems.length > 0 ? (
@@ -177,7 +200,9 @@ function ApprovalDetailDrawer({
                       key={item.key}
                       className="flex items-start gap-3 border-b border-slate-100 py-2 text-sm"
                     >
-                      <div className="w-24 shrink-0 pt-0.5 text-slate-400">{item.label}</div>
+                      <div className="w-24 shrink-0 pt-0.5 text-slate-400">
+                        {item.label}
+                      </div>
                       <div className="min-w-0 flex-1 break-all leading-6 text-slate-700">
                         {item.value}
                       </div>
@@ -192,7 +217,9 @@ function ApprovalDetailDrawer({
             </section>
 
             <section className="space-y-3">
-              <div className="text-sm font-semibold text-slate-900">审批节点</div>
+              <div className="text-sm font-semibold text-slate-900">
+                审批节点
+              </div>
               <div className="space-y-2">
                 {detail.tasks.length > 0 ? (
                   detail.tasks.map((task) => (
@@ -201,9 +228,16 @@ function ApprovalDetailDrawer({
                       className="flex items-center justify-between gap-4 border-b border-slate-100 py-3 text-sm"
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-slate-800">{task.nodeName}</div>
+                        <div className="font-medium text-slate-800">
+                          {task.nodeName}
+                        </div>
                         <div className="mt-1 text-slate-500">
-                          审批人：{task.assigneeName || "-"}
+                          <span className="mr-1">审批人：</span>
+                          <UserProfilePopover
+                            userId={task.assigneeId}
+                            name={task.assigneeName}
+                            compact
+                          />
                         </div>
                       </div>
                       <ApprovalStatusTag status={task.status} />
@@ -218,7 +252,9 @@ function ApprovalDetailDrawer({
             </section>
 
             <section className="space-y-3">
-              <div className="text-sm font-semibold text-slate-900">抄送记录</div>
+              <div className="text-sm font-semibold text-slate-900">
+                抄送记录
+              </div>
               <div className="space-y-2">
                 {detail.ccRecords.length > 0 ? (
                   detail.ccRecords.map((record) => (
@@ -226,9 +262,17 @@ function ApprovalDetailDrawer({
                       key={record.id}
                       className="flex items-center justify-between gap-4 border-b border-slate-100 py-3 text-sm"
                     >
-                      <div className="text-slate-700">{record.userName || "-"}</div>
+                      <div className="text-slate-700">
+                        <UserProfilePopover
+                          userId={record.userId}
+                          name={record.userName}
+                          compact
+                        />
+                      </div>
                       <div className="flex items-center gap-3">
-                        <span className="text-slate-500">{formatDateTime(record.readAt)}</span>
+                        <span className="text-slate-500">
+                          {formatDateTime(record.readAt)}
+                        </span>
                         <ApprovalStatusTag status={record.status} />
                       </div>
                     </div>
@@ -243,10 +287,19 @@ function ApprovalDetailDrawer({
 
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold text-slate-900">审批轨迹</div>
+                <div className="text-sm font-semibold text-slate-900">
+                  审批轨迹
+                </div>
                 <div className="flex items-center gap-3 text-xs text-slate-400">
-                  {historyLoading ? <span>正在加载历史...</span> : <span>历史共 {latestHistoryCount} 次</span>}
-                  <Link to={historyLink} className="text-sky-600 transition hover:text-sky-500">
+                  {historyLoading ? (
+                    <span>正在加载历史...</span>
+                  ) : (
+                    <span>历史共 {latestHistoryCount} 次</span>
+                  )}
+                  <Link
+                    to={historyLink}
+                    className="text-sky-600 transition hover:text-sky-500"
+                  >
                     查看审批历史
                   </Link>
                 </div>

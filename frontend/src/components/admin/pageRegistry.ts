@@ -9,6 +9,36 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/leads": {
     title: "线索列表",
   },
+  "/crm/leads/:id": {
+    title: "线索详情",
+  },
+  "/crm/lead-pool": {
+    title: "公海池",
+  },
+  "/crm/lead-assignments": {
+    title: "分配管理",
+  },
+  "/crm/customers": {
+    title: "客户列表",
+  },
+  "/crm/customers/:id": {
+    title: "客户详情",
+  },
+  "/crm/follow-records": {
+    title: "跟进记录",
+  },
+  "/crm/follow-reminders": {
+    title: "跟进提醒",
+  },
+  "/crm/deals": {
+    title: "成交列表",
+  },
+  "/crm/c-contracts": {
+    title: "C端合同管理",
+  },
+  "/crm/c-payments": {
+    title: "收款记录",
+  },
   "/crm/enterprises": {
     title: "企业档案",
   },
@@ -42,6 +72,12 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/auth/permissions": {
     title: "权限管理",
   },
+  "/settings": {
+    title: "系统设置",
+  },
+  "/notifications": {
+    title: "通知中心",
+  },
   "/approval/definitions": {
     title: "审批定义",
   },
@@ -65,5 +101,17 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/education/certificate-basic-config": {
     title: "证书基础配置",
+  },
+  "/education/product-skus": {
+    title: "SKU服务项",
+  },
+  "/education/course-products": {
+    title: "产品套餐",
+  },
+  "/education/students": {
+    title: "学员列表",
+  },
+  "/education/students/:id": {
+    title: "学员详情",
   },
 };

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Input, message, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import {
   createOpportunity,
@@ -21,7 +22,9 @@ import {
   getOpportunityStageTone,
 } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
 import OpportunityFormModal from "./OpportunityFormModal";
 import Select from "@/components/Select";
 
@@ -43,7 +46,10 @@ const amountRangeOptions = [
   { label: "50万以上", value: "gt500k" },
 ];
 
-function matchAmountRange(value: number | undefined, range: string | undefined) {
+function matchAmountRange(
+  value: number | undefined,
+  range: string | undefined
+) {
   if (!range || range === "all") {
     return true;
   }
@@ -78,7 +84,9 @@ function OpportunityListPage() {
   const [stageSummary, setStageSummary] = useState<
     Array<{ stageCode: string; label: string; count: number }>
   >(DEFAULT_OPPORTUNITY_STAGE_SUMMARY);
-  const [opportunityTypeOptions, setOpportunityTypeOptions] = useState<string[]>([]);
+  const [opportunityTypeOptions, setOpportunityTypeOptions] = useState<
+    string[]
+  >([]);
   const [activeStage, setActiveStage] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -111,7 +119,7 @@ function OpportunityListPage() {
         }),
       ]);
       const filteredItems = response.items.filter((item) =>
-        matchAmountRange(item.estimatedAmount, amountRange),
+        matchAmountRange(item.estimatedAmount, amountRange)
       );
       setUsers(meta.users);
       setEnterprises(enterpriseOptions);
@@ -127,7 +135,9 @@ function OpportunityListPage() {
         return Array.from(merged);
       });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载商机列表失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载商机列表失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -144,7 +154,10 @@ function OpportunityListPage() {
       width: 220,
       fixed: "left",
       render: (_, record) => (
-        <Link className="prototype-link font-medium" to={`/crm/opportunities/${record.id}`}>
+        <Link
+          className="prototype-link font-medium"
+          to={`/crm/opportunities/${record.id}`}
+        >
           {record.opportunityName}
         </Link>
       ),
@@ -166,7 +179,9 @@ function OpportunityListPage() {
       dataIndex: "estimatedAmount",
       width: 140,
       render: (value?: number) => (
-        <span className="font-semibold text-emerald-600">{formatCurrency(value)}</span>
+        <span className="font-semibold text-emerald-600">
+          {formatCurrency(value)}
+        </span>
       ),
     },
     {
@@ -176,7 +191,9 @@ function OpportunityListPage() {
       render: (_, record) => (
         <span className="inline-flex items-center gap-1.5">
           <span
-            className={`h-2 w-2 rounded-full ${stageDotClassMap[record.stage] || "bg-blue-500"}`}
+            className={`h-2 w-2 rounded-full ${
+              stageDotClassMap[record.stage] || "bg-blue-500"
+            }`}
           />
           <StageTag
             label={record.stageLabel || record.stage}
@@ -194,8 +211,10 @@ function OpportunityListPage() {
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 120,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "最近跟进",
@@ -258,18 +277,20 @@ function OpportunityListPage() {
 
   const ownerOptions = useMemo(
     () => users.map((item) => ({ label: item.name, value: item.id })),
-    [users],
+    [users]
   );
   const enterpriseOptions = useMemo(
     () => enterprises.map((item) => ({ label: item.name, value: item.id })),
-    [enterprises],
+    [enterprises]
   );
   const opportunityTypeSelectOptions = useMemo(
     () => opportunityTypeOptions.map((item) => ({ label: item, value: item })),
-    [opportunityTypeOptions],
+    [opportunityTypeOptions]
   );
   const averageCycleDays = useMemo(() => {
-    const wonItems = items.filter((item) => item.stage === "won" && item.createdAt && item.winAt);
+    const wonItems = items.filter(
+      (item) => item.stage === "won" && item.createdAt && item.winAt
+    );
     if (!wonItems.length) {
       return "-";
     }
@@ -342,14 +363,18 @@ function OpportunityListPage() {
           <button
             key={item.stageCode}
             type="button"
-            className={`crm-project-stage-tab ${activeStage === item.stageCode ? "active" : ""}`}
+            className={`crm-project-stage-tab ${
+              activeStage === item.stageCode ? "active" : ""
+            }`}
             onClick={() => {
               setActiveStage(item.stageCode);
               setPage(1);
             }}
           >
             <span
-              className={`h-2 w-2 rounded-full ${stageDotClassMap[item.stageCode] || "bg-blue-500"}`}
+              className={`h-2 w-2 rounded-full ${
+                stageDotClassMap[item.stageCode] || "bg-blue-500"
+              }`}
             />
             <span>{item.label}</span>
             <span className="crm-project-stage-count">{item.count}</span>
@@ -357,7 +382,13 @@ function OpportunityListPage() {
         ))}
       </div>
 
-      <div className="prototype-filter-card">
+      <div
+        className="prototype-filter-card"
+        onKeyDown={submitOnEnter(() => {
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        })}
+      >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>
@@ -455,18 +486,13 @@ function OpportunityListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<OpportunityItem>
+        <DataTable<OpportunityItem>
           rowKey="id"
           className="prototype-ant-table crm-project-table"
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-          }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           scroll={{ x: 1460 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Modal, Table, Tooltip, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import {
+  Alert,
+  Button,
+  Modal,
+  Tooltip,
+  message,
+  type TableColumnsType,
+} from "antd";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   fetchApprovalDefinitionDetail,
@@ -65,10 +73,17 @@ function ApprovalDesignerPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
-  const [definition, setDefinition] = useState<ApprovalDefinitionItem | null>(null);
-  const [version, setVersion] = useState<ApprovalDefinitionVersionItem | null>(null);
-  const [currentVersion, setCurrentVersion] = useState<ApprovalDefinitionVersionItem | null>(null);
-  const [document, setDocument] = useState<ApprovalDesignerDocument | null>(null);
+  const [definition, setDefinition] = useState<ApprovalDefinitionItem | null>(
+    null
+  );
+  const [version, setVersion] = useState<ApprovalDefinitionVersionItem | null>(
+    null
+  );
+  const [currentVersion, setCurrentVersion] =
+    useState<ApprovalDefinitionVersionItem | null>(null);
+  const [document, setDocument] = useState<ApprovalDesignerDocument | null>(
+    null
+  );
   const [selection, setSelection] = useState<ApprovalDesignerSelection | null>({
     kind: "start",
     id: "start",
@@ -82,7 +97,9 @@ function ApprovalDesignerPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyVersions, setHistoryVersions] = useState<ApprovalDefinitionVersionItem[]>([]);
+  const [historyVersions, setHistoryVersions] = useState<
+    ApprovalDefinitionVersionItem[]
+  >([]);
   const [historyPage, setHistoryPage] = useState(1);
 
   useEffect(() => {
@@ -103,14 +120,17 @@ function ApprovalDesignerPage() {
       ]);
       setDefinition(detail.definition);
       setCurrentVersion(detail.currentVersion || null);
-      const editableVersion = detail.draftVersion || detail.currentVersion || null;
+      const editableVersion =
+        detail.draftVersion || detail.currentVersion || null;
       setVersion(editableVersion);
       setDocument(parseDesignerDocument(editableVersion));
       setUsers(userData);
       setRoles(roleData);
       setSelection({ kind: "start", id: "start" });
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "加载设计器失败");
+      setErrorMessage(
+        error instanceof Error ? error.message : "加载设计器失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -126,7 +146,7 @@ function ApprovalDesignerPage() {
     if (definition) {
       const definitionResult = await updateApprovalDefinition(
         Number(id),
-        buildDefinitionUpdatePayload(definition),
+        buildDefinitionUpdatePayload(definition)
       );
       setDefinition(definitionResult.definition);
       setCurrentVersion(definitionResult.currentVersion || null);
@@ -187,7 +207,9 @@ function ApprovalDesignerPage() {
       const versions = await fetchApprovalDefinitionVersions(Number(id));
       setHistoryVersions(versions);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载历史版本失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载历史版本失败"
+      );
     } finally {
       setHistoryLoading(false);
     }
@@ -196,11 +218,15 @@ function ApprovalDesignerPage() {
   /**
    * Apply one history version's flow content onto the current draft canvas.
    */
-  function handleApplyHistoryVersion(targetVersion: ApprovalDefinitionVersionItem) {
+  function handleApplyHistoryVersion(
+    targetVersion: ApprovalDefinitionVersionItem
+  ) {
     setDocument(parseDesignerDocument(targetVersion));
     setSelection({ kind: "start", id: "start" });
     setHistoryOpen(false);
-    messageApi.success(`已将 V${targetVersion.versionNo} 应用到当前画布，请保存草稿后再发布`);
+    messageApi.success(
+      `已将 V${targetVersion.versionNo} 应用到当前画布，请保存草稿后再发布`
+    );
   }
 
   const pageTitle = useMemo(() => {
@@ -217,7 +243,9 @@ function ApprovalDesignerPage() {
     return resolveSelectionEntity(document, selection);
   }, [document, selection]);
 
-  const versionColumns = useMemo<TableColumnsType<ApprovalDefinitionVersionItem>>(
+  const versionColumns = useMemo<
+    TableColumnsType<ApprovalDefinitionVersionItem>
+  >(
     () => [
       {
         title: "版本",
@@ -263,7 +291,9 @@ function ApprovalDesignerPage() {
         render: (value?: string) =>
           value ? (
             <Tooltip title={value}>
-              <span className="block max-w-[260px] truncate whitespace-nowrap text-slate-600">{value}</span>
+              <span className="block max-w-[260px] truncate whitespace-nowrap text-slate-600">
+                {value}
+              </span>
             </Tooltip>
           ) : (
             "-"
@@ -287,7 +317,7 @@ function ApprovalDesignerPage() {
         ),
       },
     ],
-    [currentVersion?.id, messageApi, version?.id],
+    [currentVersion?.id, messageApi, version?.id]
   );
 
   function handleAddConditionBranch(parentStepId: string) {
@@ -311,7 +341,7 @@ function ApprovalDesignerPage() {
       steps: [createApprovalStep("审批")],
     };
     setDocument((current) =>
-      current ? addBranch(current, parentStepId, newBranch) : current,
+      current ? addBranch(current, parentStepId, newBranch) : current
     );
     setSelection({ kind: "branch", id: newBranch.id, parentStepId });
   }
@@ -329,7 +359,7 @@ function ApprovalDesignerPage() {
         return current;
       }
       const remainingNormalBranches = parent.branches.filter(
-        (branch) => !branch.isDefault && branch.id !== branchId,
+        (branch) => !branch.isDefault && branch.id !== branchId
       );
       if (remainingNormalBranches.length === 0) {
         return removeStep(current, parentStepId);
@@ -368,9 +398,7 @@ function ApprovalDesignerPage() {
     return {
       ...current,
       steps: clearSteps(current.steps),
-      meta: {
-        ...(current.meta ?? {}),
-      },
+      meta: { ...(current.meta ?? {}) },
     };
   }
 
@@ -379,7 +407,7 @@ function ApprovalDesignerPage() {
       | { kind: "root"; afterStepId?: string }
       | { kind: "branch"; branchId: string; afterStepId?: string }
       | { kind: "condition"; stepId: string },
-    insertType: FlowNodeInsertType,
+    insertType: FlowNodeInsertType
   ) {
     const newStep = buildStepByType(insertType);
     setDocument((current) => {
@@ -404,7 +432,7 @@ function ApprovalDesignerPage() {
             branchId: target.branchId,
             index: target.afterStepId ? location.index + 1 : 0,
           },
-          newStep,
+          newStep
         );
       }
       if (!target.afterStepId) {
@@ -414,7 +442,11 @@ function ApprovalDesignerPage() {
       if (!location || location.kind !== "root") {
         return baseDocument;
       }
-      return insertStep(baseDocument, { kind: "root", index: location.index + 1 }, newStep);
+      return insertStep(
+        baseDocument,
+        { kind: "root", index: location.index + 1 },
+        newStep
+      );
     });
     setSelection({ kind: "step", id: newStep.id });
   }
@@ -422,7 +454,7 @@ function ApprovalDesignerPage() {
   function handleDeleteNode(
     target:
       | { kind: "step"; stepId: string }
-      | { kind: "branch"; parentStepId: string; branchId: string },
+      | { kind: "branch"; parentStepId: string; branchId: string }
   ) {
     if (target.kind === "branch") {
       handleDeleteBranch(target.branchId, target.parentStepId);
@@ -453,10 +485,12 @@ function ApprovalDesignerPage() {
             <Button onClick={() => navigate("/approval/definitions")}>
               返回列表
             </Button>
-            <Button onClick={() => void handleOpenHistory()}>
-              历史版本
-            </Button>
-            <Button loading={saving} type="primary" onClick={() => void handleSave()}>
+            <Button onClick={() => void handleOpenHistory()}>历史版本</Button>
+            <Button
+              loading={saving}
+              type="primary"
+              onClick={() => void handleSave()}
+            >
               保存草稿
             </Button>
             <Button loading={publishing} onClick={() => void handlePublish()}>
@@ -467,19 +501,16 @@ function ApprovalDesignerPage() {
       />
 
       {errorMessage ? (
-        <Alert
-          type="error"
-          showIcon
-          className="mb-4"
-          message={errorMessage}
-        />
+        <Alert type="error" showIcon className="mb-4" message={errorMessage} />
       ) : null}
 
       <div className="mb-4 rounded-[28px] border border-slate-200 bg-white px-5 py-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500">
           {DESIGNER_TABS.map((tab, index) => {
             const active = activeTab === tab.key;
-            const activeIndex = DESIGNER_TABS.findIndex((item) => item.key === activeTab);
+            const activeIndex = DESIGNER_TABS.findIndex(
+              (item) => item.key === activeTab
+            );
             const passed = index < activeIndex;
             return (
               <button
@@ -497,8 +528,8 @@ function ApprovalDesignerPage() {
                     active
                       ? "bg-blue-600 text-white"
                       : passed
-                        ? "bg-blue-50 text-blue-600"
-                        : "bg-slate-100 text-slate-500"
+                      ? "bg-blue-50 text-blue-600"
+                      : "bg-slate-100 text-slate-500"
                   }`}
                 >
                   {index + 1}
@@ -520,28 +551,34 @@ function ApprovalDesignerPage() {
           definition={definition}
           document={document}
           onDefinitionChange={(patch) =>
-            setDefinition((current) => (current ? { ...current, ...patch } : current))
+            setDefinition((current) =>
+              current ? { ...current, ...patch } : current
+            )
           }
           onUpdateStart={(patch) =>
             setDocument((current) =>
-              current ? { ...current, start: { ...current.start, ...patch } } : current,
+              current
+                ? { ...current, start: { ...current.start, ...patch } }
+                : current
             )
           }
           onUpdateEnd={(patch) =>
             setDocument((current) =>
-              current ? { ...current, end: { ...current.end, ...patch } } : current,
+              current
+                ? { ...current, end: { ...current.end, ...patch } }
+                : current
             )
           }
           onVariablesChange={(variables) =>
             setDocument((current) =>
-              current ? { ...current, variables } : current,
+              current ? { ...current, variables } : current
             )
           }
           onSettingsChange={(patch) =>
             setDocument((current) =>
               current
                 ? { ...current, settings: { ...current.settings, ...patch } }
-                : current,
+                : current
             )
           }
         />
@@ -564,22 +601,26 @@ function ApprovalDesignerPage() {
             roles={roles}
             onUpdateStart={(patch) =>
               setDocument((current) =>
-                current ? { ...current, start: { ...current.start, ...patch } } : current,
+                current
+                  ? { ...current, start: { ...current.start, ...patch } }
+                  : current
               )
             }
             onUpdateEnd={(patch) =>
               setDocument((current) =>
-                current ? { ...current, end: { ...current.end, ...patch } } : current,
+                current
+                  ? { ...current, end: { ...current.end, ...patch } }
+                  : current
               )
             }
             onUpdateStep={(stepId, updater) =>
               setDocument((current) =>
-                current ? updateStep(current, stepId, updater) : current,
+                current ? updateStep(current, stepId, updater) : current
               )
             }
             onUpdateBranch={(branchId, updater) =>
               setDocument((current) =>
-                current ? updateBranch(current, branchId, updater) : current,
+                current ? updateBranch(current, branchId, updater) : current
               )
             }
             onAddBranch={handleAddConditionBranch}
@@ -587,7 +628,7 @@ function ApprovalDesignerPage() {
               setDocument((current) =>
                 current
                   ? moveBranch(current, parentStepId, branchId, offset)
-                  : current,
+                  : current
               )
             }
           />
@@ -605,7 +646,7 @@ function ApprovalDesignerPage() {
         <div className="mb-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
           当前正在编辑的是草稿版本，发布后会成为新的生效版本。
         </div>
-        <Table
+        <DataTable
           rowKey="id"
           loading={historyLoading}
           pagination={{

@@ -21,6 +21,11 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-grid-1x2",
         path: "/dashboard",
       },
+      {
+        label: "通知中心",
+        icon: "bi-bell",
+        path: "/notifications",
+      },
     ],
   },
   {
@@ -32,26 +37,26 @@ export const navigationSections: NavigationSection[] = [
         badge: "12",
         children: [
           { label: "线索列表", path: "/crm/leads" },
-          { label: "公海池", disabled: true },
-          { label: "分配管理", disabled: true },
+          { label: "公海池", path: "/crm/lead-pool" },
+          { label: "分配管理", path: "/crm/lead-assignments" },
         ],
       },
       {
         label: "客户跟进",
         icon: "bi-people",
         children: [
-          { label: "客户列表", disabled: true },
-          { label: "跟进记录", disabled: true },
-          { label: "跟进提醒", disabled: true },
+          { label: "客户列表", path: "/crm/customers" },
+          { label: "跟进记录", path: "/crm/follow-records" },
+          { label: "跟进提醒", path: "/crm/follow-reminders" },
         ],
       },
       {
         label: "成交管理",
         icon: "bi-currency-yen",
         children: [
-          { label: "成交列表", disabled: true },
-          { label: "合同管理", disabled: true },
-          { label: "收款记录", disabled: true },
+          { label: "成交列表", path: "/crm/deals" },
+          { label: "合同管理", path: "/crm/c-contracts" },
+          { label: "收款记录", path: "/crm/c-payments" },
         ],
       },
       {
@@ -79,7 +84,11 @@ export const navigationSections: NavigationSection[] = [
   {
     title: "审批中心",
     items: [
-      { label: "审批定义", icon: "bi-diagram-3", path: "/approval/definitions" },
+      {
+        label: "审批定义",
+        icon: "bi-diagram-3",
+        path: "/approval/definitions",
+      },
       { label: "审批实例", icon: "bi-list-check", path: "/approval/instances" },
       { label: "我的待办", icon: "bi-hourglass-split", path: "/approval/todo" },
       { label: "我的已办", icon: "bi-check2-square", path: "/approval/done" },
@@ -130,7 +139,7 @@ export const navigationSections: NavigationSection[] = [
         label: "学员管理",
         icon: "bi-person-badge",
         children: [
-          { label: "学员列表", disabled: true },
+          { label: "学员列表", path: "/education/students" },
           { label: "订单管理", disabled: true },
         ],
       },
@@ -161,6 +170,8 @@ export const navigationSections: NavigationSection[] = [
             label: "基础配置",
             path: "/education/certificate-basic-config",
           },
+          { label: "SKU服务项", path: "/education/product-skus" },
+          { label: "产品套餐", path: "/education/course-products" },
         ],
       },
       {
@@ -186,8 +197,12 @@ export const navigationSections: NavigationSection[] = [
       { label: "岗位管理", icon: "bi-briefcase", path: "/auth/posts" },
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
-      { label: "系统设置", icon: "bi-gear", disabled: true },
-      { label: "操作日志", icon: "bi-clock-history", disabled: true },
+      {
+        label: "系统设置",
+        icon: "bi-gear",
+        path: "/settings",
+      },
+      { label: "操作日志", icon: "bi-clock-history", path: "/system/operation-logs" },
     ],
   },
 ];

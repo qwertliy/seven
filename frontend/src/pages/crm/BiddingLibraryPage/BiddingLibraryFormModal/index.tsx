@@ -1,7 +1,12 @@
 import { useEffect } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
-import type { BiddingLibraryFormPayload, BiddingLibraryItem, OptionItem } from "@/api/crm";
+import type {
+  BiddingLibraryFormPayload,
+  BiddingLibraryItem,
+  OptionItem,
+} from "@/api/crm";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 
 type BiddingLibraryFormModalProps = {
   open: boolean;
@@ -48,9 +53,14 @@ function BiddingLibraryFormModal({
             reminderDaysAdvance: 30,
             reminderRecipients: [],
             relatedBids: [],
-          },
+          }
     );
   }, [form, initialValues, open]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit(values);
+  };
 
   return (
     <Modal
@@ -60,12 +70,9 @@ function BiddingLibraryFormModal({
       width={760}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit(values);
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="甲方名称"
@@ -73,7 +80,10 @@ function BiddingLibraryFormModal({
             rules={[{ required: true, message: "请选择甲方企业" }]}
           >
             <Select
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择甲方企业"
             />
           </Form.Item>
@@ -130,7 +140,10 @@ function BiddingLibraryFormModal({
           <Form.Item label="提醒接收人" name="reminderRecipients">
             <Select
               mode="multiple"
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择提醒人"
             />
           </Form.Item>

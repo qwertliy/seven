@@ -1,19 +1,43 @@
+import asyncio
+from contextlib import suppress
+
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from app.api.routes_admin import router as admin_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_public import router as public_router
 from app.core.config import get_settings
 from app.core.exceptions import AppError
+from app.core.operation_audit import OperationAuditMiddleware
 from app.core.request_context import set_request_id
 from app.core.response import error_payload, success_response
 from app.db.base import Base
 from app.db.session import engine, SessionLocal
 from app.models import *  # noqa: F401,F403
 from app.services.bootstrap import seed_initial_data
+from app.services.reminder_scheduler import dispatch_due_reminder_schedules
+
+
+async def _run_reminder_scheduler(app: FastAPI) -> None:
+    """Run the lightweight reminder schedule dispatcher loop."""
+    settings = get_settings()
+    interval = max(10, settings.reminder_scheduler_interval_seconds)
+    while True:
+        await asyncio.sleep(interval)
+        db = SessionLocal()
+        try:
+            dispatch_due_reminder_schedules(
+                db,
+                batch_size=settings.reminder_scheduler_batch_size,
+            )
+        except Exception as exc:  # pragma: no cover - runtime safety guard.
+            app.state.reminder_scheduler_last_error = str(exc)
+        finally:
+            db.close()
 
 
 def create_app() -> FastAPI:
@@ -26,6 +50,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(OperationAuditMiddleware)
 
     @app.middleware("http")
     async def attach_request_id(request: Request, call_next):
@@ -36,27 +61,48 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError):
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=exc.status_code,
-            content=error_payload(exc.code, exc.message, set_request_id(request.headers.get(settings.request_id_header)), exc.details),
+            content=jsonable_encoder(
+                error_payload(exc.code, exc.message, set_request_id(request.headers.get(settings.request_id_header)), exc.details)
+            ),
         )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(request: Request, exc: RequestValidationError):
         details = {"errors": exc.errors()}
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=400,
-            content=error_payload("COMMON-VALIDATION-001", "请求参数校验失败", set_request_id(request.headers.get(settings.request_id_header)), details),
+            content=jsonable_encoder(
+                error_payload(
+                    "COMMON-VALIDATION-001",
+                    "请求参数校验失败",
+                    set_request_id(request.headers.get(settings.request_id_header)),
+                    details,
+                )
+            ),
         )
 
     @app.on_event("startup")
-    def on_startup() -> None:
+    async def on_startup() -> None:
         Base.metadata.create_all(bind=engine)
         db = SessionLocal()
         try:
             seed_initial_data(db)
         finally:
             db.close()
+        if settings.reminder_scheduler_enabled:
+            app.state.reminder_scheduler_task = asyncio.create_task(
+                _run_reminder_scheduler(app)
+            )
+
+    @app.on_event("shutdown")
+    async def on_shutdown() -> None:
+        task = getattr(app.state, "reminder_scheduler_task", None)
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     @app.get("/health")
     def health():

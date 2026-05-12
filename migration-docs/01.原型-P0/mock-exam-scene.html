@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实操场景管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .scene-card { background: #fff; border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
+        .scene-video { width: 100%; height: 160px; background: #000; display: flex; align-items: center; justify-content: center; position: relative; }
+        .video-placeholder { text-align: center; color: #fff; }
+        .video-placeholder i { font-size: 36px; opacity: 0.5; }
+        .video-duration { position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.7); padding: 2px 8px; border-radius: 4px; font-size: 12px; color: #fff; }
+        .scene-content { padding: 16px; }
+        .scene-title { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+        .scene-meta { display: flex; gap: 16px; font-size: 12px; color: #888; margin-bottom: 12px; }
+        .question-preview { background: #f8fafc; border-radius: 6px; padding: 12px; }
+        .question-item { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
+        .question-item:last-child { border-bottom: none; }
+        .scene-actions { display: flex; gap: 8px; margin-top: 12px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">实操场景管理</div>
+            <div class="page-actions">
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增场景</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">56</div>
+                <div class="stat-label">场景总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">128</div>
+                <div class="stat-label">关联题目</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">45</div>
+                <div class="stat-label">视频素材</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">12</div>
+                <div class="stat-label">关联考试</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="场景名称">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">场景类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>消防控制室</option>
+                        <option>消防设施操作</option>
+                        <option>应急处置</option>
+                        <option>日常检查</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">关联课程</div>
+                    <select class="filter-select">
+                        <option>全部课程</option>
+                        <option>消防设施操作员（初级）</option>
+                        <option>消防设施操作员（中级）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-4">
+                <div class="scene-card">
+                    <div class="scene-video">
+                        <div class="video-placeholder">
+                            <i class="bi bi-play-circle"></i>
+                            <div style="font-size: 12px; margin-top: 4px;">消防控制室日常检查</div>
+                        </div>
+                        <div class="video-duration">03:45</div>
+                    </div>
+                    <div class="scene-content">
+                        <div class="scene-title">消防控制室日常检查</div>
+                        <div class="scene-meta">
+                            <span><i class="bi bi-building"></i> 消防控制室</span>
+                            <span><i class="bi bi-question-circle"></i> 3道题</span>
+                            <span><i class="bi bi-clock"></i> 10分钟</span>
+                        </div>
+                        <div class="question-preview">
+                            <div style="font-size: 12px; color: #666; margin-bottom: 6px;">考核问题：</div>
+                            <div class="question-item">1. 日常检查流程</div>
+                            <div class="question-item">2. 设备故障处理</div>
+                            <div class="question-item">3. 值班记录内容</div>
+                        </div>
+                        <div class="scene-actions">
+                            <button class="btn btn-sm btn-secondary">编辑</button>
+                            <button class="btn btn-sm btn-secondary">预览</button>
+                            <button class="btn btn-sm btn-danger">删除</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="scene-card">
+                    <div class="scene-video">
+                        <div class="video-placeholder">
+                            <i class="bi bi-play-circle"></i>
+                            <div style="font-size: 12px; margin-top: 4px;">火灾报警控制器操作</div>
+                        </div>
+                        <div class="video-duration">05:20</div>
+                    </div>
+                    <div class="scene-content">
+                        <div class="scene-title">火灾报警控制器操作</div>
+                        <div class="scene-meta">
+                            <span><i class="bi bi-tools"></i> 设备操作</span>
+                            <span><i class="bi bi-question-circle"></i> 4道题</span>
+                            <span><i class="bi bi-clock"></i> 8分钟</span>
+                        </div>
+                        <div class="question-preview">
+                            <div style="font-size: 12px; color: #666; margin-bottom: 6px;">考核问题：</div>
+                            <div class="question-item">1. 如何查看火警信息</div>
+                            <div class="question-item">2. 如何进行消音操作</div>
+                            <div class="question-item">3. 如何复位系统</div>
+                            <div class="question-item">4. 如何启动消防设备</div>
+                        </div>
+                        <div class="scene-actions">
+                            <button class="btn btn-sm btn-secondary">编辑</button>
+                            <button class="btn btn-sm btn-secondary">预览</button>
+                            <button class="btn btn-sm btn-danger">删除</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="scene-card">
+                    <div class="scene-video">
+                        <div class="video-placeholder">
+                            <i class="bi bi-play-circle"></i>
+                            <div style="font-size: 12px; margin-top: 4px;">应急广播操作</div>
+                        </div>
+                        <div class="video-duration">02:30</div>
+                    </div>
+                    <div class="scene-content">
+                        <div class="scene-title">应急广播操作</div>
+                        <div class="scene-meta">
+                            <span><i class="bi bi-megaphone"></i> 应急处置</span>
+                            <span><i class="bi bi-question-circle"></i> 2道题</span>
+                            <span><i class="bi bi-clock"></i> 5分钟</span>
+                        </div>
+                        <div class="question-preview">
+                            <div style="font-size: 12px; color: #666; margin-bottom: 6px;">考核问题：</div>
+                            <div class="question-item">1. 如何启动应急广播</div>
+                            <div class="question-item">2. 广播内容应包含哪些信息</div>
+                        </div>
+                        <div class="scene-actions">
+                            <button class="btn btn-sm btn-secondary">编辑</button>
+                            <button class="btn btn-sm btn-secondary">预览</button>
+                            <button class="btn btn-sm btn-danger">删除</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="scene-card">
+                    <div class="scene-video">
+                        <div class="video-placeholder">
+                            <i class="bi bi-play-circle"></i>
+                            <div style="font-size: 12px; margin-top: 4px;">消防水泵操作</div>
+                        </div>
+                        <div class="video-duration">04:15</div>
+                    </div>
+                    <div class="scene-content">
+                        <div class="scene-title">消防水泵操作</div>
+                        <div class="scene-meta">
+                            <span><i class="bi bi-droplet"></i> 设备操作</span>
+                            <span><i class="bi bi-question-circle"></i> 3道题</span>
+                            <span><i class="bi bi-clock"></i> 8分钟</span>
+                        </div>
+                        <div class="question-preview">
+                            <div style="font-size: 12px; color: #666; margin-bottom: 6px;">考核问题：</div>
+                            <div class="question-item">1. 消防水泵启动流程</div>
+                            <div class="question-item">2. 压力表读数判断</div>
+                            <div class="question-item">3. 故障应急处理</div>
+                        </div>
+                        <div class="scene-actions">
+                            <button class="btn btn-sm btn-secondary">编辑</button>
+                            <button class="btn btn-sm btn-secondary">预览</button>
+                            <button class="btn btn-sm btn-danger">删除</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="scene-card">
+                    <div class="scene-video">
+                        <div class="video-placeholder">
+                            <i class="bi bi-play-circle"></i>
+                            <div style="font-size: 12px; margin-top: 4px;">火灾现场处置</div>
+                        </div>
+                        <div class="video-duration">06:00</div>
+                    </div>
+                    <div class="scene-content">
+                        <div class="scene-title">火灾现场处置</div>
+                        <div class="scene-meta">
+                            <span><i class="bi bi-fire"></i> 应急处置</span>
+                            <span><i class="bi bi-question-circle"></i> 5道题</span>
+                            <span><i class="bi bi-clock"></i> 12分钟</span>
+                        </div>
+                        <div class="question-preview">
+                            <div style="font-size: 12px; color: #666; margin-bottom: 6px;">考核问题：</div>
+                            <div class="question-item">1. 火灾确认流程</div>
+                            <div class="question-item">2. 人员疏散组织</div>
+                            <div class="question-item">3. 消防设施联动</div>
+                            <div class="question-item">4. 119报警内容</div>
+                            <div class="question-item">5. 后续处置措施</div>
+                        </div>
+                        <div class="scene-actions">
+                            <button class="btn btn-sm btn-secondary">编辑</button>
+                            <button class="btn btn-sm btn-secondary">预览</button>
+                            <button class="btn btn-sm btn-danger">删除</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="scene-card" style="border: 2px dashed #e5e7eb; background: #f8fafc;">
+                    <div class="scene-video" style="background: #f1f5f9; height: 160px;">
+                        <div class="video-placeholder" style="color: #94a3b8;">
+                            <i class="bi bi-plus-circle" style="font-size: 36px;"></i>
+                            <div style="font-size: 12px; margin-top: 4px;">添加新场景</div>
+                        </div>
+                    </div>
+                    <div class="scene-content" style="text-align: center; padding: 20px;">
+                        <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增实操场景</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模拟考试详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .exam-header { background: linear-gradient(135deg, #4A90E2 0%, #357abd 100%); border-radius: 8px; padding: 24px; margin-bottom: 16px; color: #fff; }
+        .exam-name { font-size: 24px; font-weight: 600; margin-bottom: 8px; }
+        .exam-type { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+        .exam-meta { display: flex; gap: 32px; }
+        .meta-item { font-size: 14px; opacity: 0.9; }
+        .section-card { background: #fff; border-radius: 8px; margin-bottom: 16px; }
+        .section-header { padding: 16px 20px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center; }
+        .section-title { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .section-title i { color: #4A90E2; }
+        .section-body { padding: 20px; }
+        .scene-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+        .scene-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .scene-name { font-weight: 500; }
+        .scene-video { width: 100%; height: 180px; background: #000; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #fff; margin-bottom: 12px; }
+        .scene-questions { background: #f8fafc; border-radius: 6px; padding: 12px; }
+        .question-item { padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-size: 13px; }
+        .question-item:last-child { border-bottom: none; }
+        .score-config { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+        .score-item { text-align: center; padding: 16px; background: #f8fafc; border-radius: 8px; }
+        .score-value { font-size: 24px; font-weight: 700; color: #4A90E2; }
+        .score-label { font-size: 12px; color: #666; margin-top: 4px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="mock-exam-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回模拟考试列表</a>
+        </div>
+
+        <div class="exam-header">
+            <div class="exam-name">消操初级综合模拟考试（全流程）</div>
+            <div class="exam-type">
+                <span class="status-tag" style="background: rgba(255,255,255,0.2); color: #fff;">综合模拟</span>
+                <span style="font-size: 13px; opacity: 0.8;">理论+实操+口述全流程模拟</span>
+            </div>
+            <div class="exam-meta">
+                <div class="meta-item"><i class="bi bi-book"></i> 消防设施操作员（初级）</div>
+                <div class="meta-item"><i class="bi bi-clock"></i> 考试时长：150分钟</div>
+                <div class="meta-item"><i class="bi bi-people"></i> 测评人次：3,568</div>
+                <div class="meta-item"><i class="bi bi-percent"></i> 通过率：68.5%</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="section-card">
+                    <div class="section-header">
+                        <div class="section-title"><i class="bi bi-journal-text"></i> 理论考试部分</div>
+                        <span class="status-tag status-info">60分钟 · 100题</span>
+                    </div>
+                    <div class="section-body">
+                        <div style="display: flex; gap: 16px; margin-bottom: 16px;">
+                            <div style="flex: 1; padding: 12px; background: #f8fafc; border-radius: 6px; text-align: center;">
+                                <div style="font-size: 18px; font-weight: 600; color: #2563eb;">50题</div>
+                                <div style="font-size: 12px; color: #666;">单选题</div>
+                            </div>
+                            <div style="flex: 1; padding: 12px; background: #f8fafc; border-radius: 6px; text-align: center;">
+                                <div style="font-size: 18px; font-weight: 600; color: #16a34a;">30题</div>
+                                <div style="font-size: 12px; color: #666;">多选题</div>
+                            </div>
+                            <div style="flex: 1; padding: 12px; background: #f8fafc; border-radius: 6px; text-align: center;">
+                                <div style="font-size: 18px; font-weight: 600; color: #f59e0b;">20题</div>
+                                <div style="font-size: 12px; color: #666;">判断题</div>
+                            </div>
+                        </div>
+                        <div style="font-size: 13px; color: #666;">
+                            <p>• 题目从题库中随机抽取，每次考试题目不同</p>
+                            <p>• 单选题每题1分，多选题每题2分，判断题每题1分</p>
+                            <p>• 理论部分满分100分，及格分数60分</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-card">
+                    <div class="section-header">
+                        <div class="section-title"><i class="bi bi-tools"></i> 实操模拟部分</div>
+                        <span class="status-tag status-success">45分钟 · 5个场景</span>
+                    </div>
+                    <div class="section-body">
+                        <div class="scene-card">
+                            <div class="scene-header">
+                                <div class="scene-name">场景1：消防设施日常检查</div>
+                                <span class="status-tag status-info">10分钟</span>
+                            </div>
+                            <div class="scene-video">
+                                <div style="text-align: center;">
+                                    <i class="bi bi-play-circle" style="font-size: 48px;"></i>
+                                    <div style="font-size: 13px; margin-top: 8px;">点击预览操作视频</div>
+                                </div>
+                            </div>
+                            <div class="scene-questions">
+                                <div style="font-size: 13px; font-weight: 500; margin-bottom: 8px;">考核要点：</div>
+                                <div class="question-item">1. 请描述消防控制室的日常检查流程</div>
+                                <div class="question-item">2. 发现设备故障时应如何处理</div>
+                                <div class="question-item">3. 检查记录应包含哪些内容</div>
+                            </div>
+                        </div>
+
+                        <div class="scene-card">
+                            <div class="scene-header">
+                                <div class="scene-name">场景2：火灾报警控制器操作</div>
+                                <span class="status-tag status-info">8分钟</span>
+                            </div>
+                            <div class="scene-video">
+                                <div style="text-align: center;">
+                                    <i class="bi bi-play-circle" style="font-size: 48px;"></i>
+                                    <div style="font-size: 13px; margin-top: 8px;">点击预览操作视频</div>
+                                </div>
+                            </div>
+                            <div class="scene-questions">
+                                <div style="font-size: 13px; font-weight: 500; margin-bottom: 8px;">考核要点：</div>
+                                <div class="question-item">1. 如何查看火警信息</div>
+                                <div class="question-item">2. 如何进行消音操作</div>
+                                <div class="question-item">3. 如何复位系统</div>
+                            </div>
+                        </div>
+
+                        <div style="text-align: center; padding: 12px;">
+                            <button class="btn btn-secondary"><i class="bi bi-plus"></i> 添加更多场景</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-card">
+                    <div class="section-header">
+                        <div class="section-title"><i class="bi bi-mic"></i> 口述模拟部分</div>
+                        <span class="status-tag status-warning">30分钟 · 10道题</span>
+                    </div>
+                    <div class="section-body">
+                        <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
+                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                                <i class="bi bi-lightbulb text-warning"></i>
+                                <span style="font-weight: 500; color: #92400e;">AI智能评分说明</span>
+                            </div>
+                            <div style="font-size: 13px; color: #78350f;">
+                                学员观看视频后，通过语音或文字回答问题。系统通过关键词识别、语义分析等技术，自动评判答案的准确性和完整性。
+                            </div>
+                        </div>
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>题号</th>
+                                    <th>问题场景</th>
+                                    <th>考核内容</th>
+                                    <th>参考答案关键词</th>
+                                    <th>分值</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>1</td>
+                                    <td>消防控制室值班</td>
+                                    <td>接到火警后的处理流程</td>
+                                    <td>确认、报警、通知、记录</td>
+                                    <td>10分</td>
+                                </tr>
+                                <tr>
+                                    <td>2</td>
+                                    <td>设备故障处理</td>
+                                    <td>如何处理火灾探测器故障</td>
+                                    <td>检查、报修、记录、跟踪</td>
+                                    <td>10分</td>
+                                </tr>
+                                <tr>
+                                    <td>3</td>
+                                    <td>应急广播操作</td>
+                                    <td>如何启动应急广播</td>
+                                    <td>按键、选择区域、播放、语音</td>
+                                    <td>10分</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="section-card">
+                    <div class="section-header">
+                        <div class="section-title"><i class="bi bi-sliders"></i> 评分配置</div>
+                    </div>
+                    <div class="section-body">
+                        <div class="score-config" style="grid-template-columns: 1fr 1fr;">
+                            <div class="score-item">
+                                <div class="score-value">100</div>
+                                <div class="score-label">理论满分</div>
+                            </div>
+                            <div class="score-item">
+                                <div class="score-value">100</div>
+                                <div class="score-label">实操满分</div>
+                            </div>
+                            <div class="score-item">
+                                <div class="score-value">100</div>
+                                <div class="score-label">口述满分</div>
+                            </div>
+                            <div class="score-item">
+                                <div class="score-value">300</div>
+                                <div class="score-label">总分</div>
+                            </div>
+                        </div>
+                        <div style="margin-top: 16px;">
+                            <div class="form-group">
+                                <label class="form-label">及格分数</label>
+                                <input type="number" class="form-control" value="180">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">各部分及格线</label>
+                                <div style="font-size: 13px; color: #666;">
+                                    理论：60分 | 实操：70分 | 口述：60分
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-card">
+                    <div class="section-header">
+                        <div class="section-title"><i class="bi bi-graph-up"></i> 拿证概率评估</div>
+                    </div>
+                    <div class="section-body">
+                        <div style="font-size: 13px; color: #666; margin-bottom: 12px;">
+                            根据模拟考试成绩，系统自动评估学员通过正式考试的拿证概率：
+                        </div>
+                        <div style="margin-bottom: 12px;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                                <span style="font-size: 13px;">270-300分</span>
+                                <span style="font-size: 13px; color: #16a34a; font-weight: 600;">95%以上</span>
+                            </div>
+                            <div class="progress-bar" style="height: 8px;">
+                                <div class="progress-fill" style="width: 95%; background: #16a34a;"></div>
+                            </div>
+                        </div>
+                        <div style="margin-bottom: 12px;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                                <span style="font-size: 13px;">240-269分</span>
+                                <span style="font-size: 13px; color: #16a34a; font-weight: 600;">80-95%</span>
+                            </div>
+                            <div class="progress-bar" style="height: 8px;">
+                                <div class="progress-fill" style="width: 85%; background: #16a34a;"></div>
+                            </div>
+                        </div>
+                        <div style="margin-bottom: 12px;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                                <span style="font-size: 13px;">180-239分</span>
+                                <span style="font-size: 13px; color: #f59e0b; font-weight: 600;">60-80%</span>
+                            </div>
+                            <div class="progress-bar" style="height: 8px;">
+                                <div class="progress-fill" style="width: 70%; background: #f59e0b;"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                                <span style="font-size: 13px;">180分以下</span>
+                                <span style="font-size: 13px; color: #ef4444; font-weight: 600;">60%以下</span>
+                            </div>
+                            <div class="progress-bar" style="height: 8px;">
+                                <div class="progress-fill" style="width: 40%; background: #ef4444;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-card">
+                    <div class="section-header">
+                        <div class="section-title"><i class="bi bi-gear"></i> 考试设置</div>
+                    </div>
+                    <div class="section-body">
+                        <div class="form-group">
+                            <label class="form-label">考试次数限制</label>
+                            <select class="form-control">
+                                <option>不限次数</option>
+                                <option>每天1次</option>
+                                <option>每周2次</option>
+                                <option>每月3次</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">成绩有效期</label>
+                            <select class="form-control">
+                                <option>永久有效</option>
+                                <option>1年</option>
+                                <option>6个月</option>
+                                <option>3个月</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">状态</label>
+                            <select class="form-control">
+                                <option>已启用</option>
+                                <option>已禁用</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

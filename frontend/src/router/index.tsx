@@ -1,34 +1,94 @@
+import { lazy, Suspense, type ReactNode } from "react";
+import { Spin } from "antd";
 import { Navigate, useRoutes } from "react-router-dom";
 import RouteGuard from "@/components/auth/RouteGuard";
 import AdminLayout from "@/layouts/AdminLayout";
-import DepartmentPage from "@/pages/auth/DepartmentPage";
-import LoginPage from "@/pages/auth/LoginPage";
-import PermissionPage from "@/pages/auth/PermissionPage";
-import PostPage from "@/pages/auth/PostPage";
-import UserPage from "@/pages/auth/UserPage";
-import ApprovalCcPage from "@/pages/approval/ApprovalCcPage";
-import ApprovalDefinitionListPage from "@/pages/approval/ApprovalDefinitionListPage";
-import ApprovalDesignerPage from "@/pages/approval/ApprovalDesignerPage";
-import ApprovalDonePage from "@/pages/approval/ApprovalDonePage";
-import ApprovalInstanceListPage from "@/pages/approval/ApprovalInstanceListPage";
-import ApprovalTodoPage from "@/pages/approval/ApprovalTodoPage";
-import EnterpriseDetailPage from "@/pages/crm/EnterpriseDetailPage";
-import EnterpriseListPage from "@/pages/crm/EnterpriseListPage";
-import BiddingDetailPage from "@/pages/crm/BiddingDetailPage";
-import BiddingLibraryPage from "@/pages/crm/BiddingLibraryPage";
-import BiddingListPage from "@/pages/crm/BiddingListPage";
-import ContractListPage from "@/pages/crm/ContractListPage";
-import LeadListPage from "@/pages/crm/LeadListPage";
-import OpportunityDetailPage from "@/pages/crm/OpportunityDetailPage";
-import OpportunityListPage from "@/pages/crm/OpportunityListPage";
-import ProjectDetailPage from "@/pages/crm/ProjectDetailPage";
-import ProjectListPage from "@/pages/crm/ProjectListPage";
-import DashboardPage from "@/pages/dashboard/DashboardPage";
-import CertificateBasicConfigPage from "@/pages/education/CertificateBasicConfigPage";
-import CertificatePage from "@/pages/education/CertificatePage";
-import ForbiddenPage from "@/pages/exception/ForbiddenPage";
-import NotFoundPage from "@/pages/exception/NotFoundPage";
 
+const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
+const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
+const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
+const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
+const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
+const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
+const PermissionPage = lazy(() => import("@/pages/auth/PermissionPage"));
+const PostPage = lazy(() => import("@/pages/auth/PostPage"));
+const UserPage = lazy(() => import("@/pages/auth/UserPage"));
+const ApprovalCcPage = lazy(() => import("@/pages/approval/ApprovalCcPage"));
+const ApprovalDefinitionListPage = lazy(
+  () => import("@/pages/approval/ApprovalDefinitionListPage")
+);
+const ApprovalDesignerPage = lazy(
+  () => import("@/pages/approval/ApprovalDesignerPage")
+);
+const ApprovalDonePage = lazy(() => import("@/pages/approval/ApprovalDonePage"));
+const ApprovalInstanceListPage = lazy(
+  () => import("@/pages/approval/ApprovalInstanceListPage")
+);
+const ApprovalTodoPage = lazy(() => import("@/pages/approval/ApprovalTodoPage"));
+const BiddingDetailPage = lazy(() => import("@/pages/crm/BiddingDetailPage"));
+const BiddingLibraryPage = lazy(() => import("@/pages/crm/BiddingLibraryPage"));
+const BiddingListPage = lazy(() => import("@/pages/crm/BiddingListPage"));
+const CContractListPage = lazy(() => import("@/pages/crm/CContractListPage"));
+const CDealListPage = lazy(() => import("@/pages/crm/CDealListPage"));
+const CPaymentListPage = lazy(() => import("@/pages/crm/CPaymentListPage"));
+const ContractDetailPage = lazy(() => import("@/pages/crm/ContractDetailPage"));
+const ContractListPage = lazy(() => import("@/pages/crm/ContractListPage"));
+const CustomerDetailPage = lazy(() => import("@/pages/crm/CustomerDetailPage"));
+const CustomerListPage = lazy(() => import("@/pages/crm/CustomerListPage"));
+const EnterpriseDetailPage = lazy(
+  () => import("@/pages/crm/EnterpriseDetailPage")
+);
+const EnterpriseListPage = lazy(() => import("@/pages/crm/EnterpriseListPage"));
+const FollowRecordListPage = lazy(
+  () => import("@/pages/crm/FollowRecordListPage")
+);
+const FollowReminderPage = lazy(() => import("@/pages/crm/FollowReminderPage"));
+const LeadAssignmentPage = lazy(() => import("@/pages/crm/LeadAssignmentPage"));
+const LeadDetailPage = lazy(() => import("@/pages/crm/LeadDetailPage"));
+const LeadListPage = lazy(() => import("@/pages/crm/LeadListPage"));
+const LeadPoolPage = lazy(() => import("@/pages/crm/LeadPoolPage"));
+const OpportunityDetailPage = lazy(
+  () => import("@/pages/crm/OpportunityDetailPage")
+);
+const OpportunityListPage = lazy(() => import("@/pages/crm/OpportunityListPage"));
+const ProjectDetailPage = lazy(() => import("@/pages/crm/ProjectDetailPage"));
+const ProjectListPage = lazy(() => import("@/pages/crm/ProjectListPage"));
+const CertificateBasicConfigPage = lazy(
+  () => import("@/pages/education/CertificateBasicConfigPage")
+);
+const CertificatePage = lazy(() => import("@/pages/education/CertificatePage"));
+const CourseProductDetailPage = lazy(
+  () => import("@/pages/education/CourseProductDetailPage")
+);
+const CourseProductPage = lazy(
+  () => import("@/pages/education/CourseProductPage")
+);
+const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
+const StudentDetailPage = lazy(
+  () => import("@/pages/education/StudentDetailPage")
+);
+const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
+const NotificationListPage = lazy(
+  () => import("@/pages/notifications/NotificationListPage")
+);
+const OperationLogPage = lazy(
+  () => import("@/pages/system/OperationLogPage")
+);
+const SystemSettingsPage = lazy(
+  () => import("@/pages/settings/SystemSettingsPage")
+);
+
+const pageLoadingFallback = (
+  <div className="flex min-h-[240px] items-center justify-center text-slate-500">
+    <Spin tip="页面加载中" />
+  </div>
+);
+
+const renderPage = (page: ReactNode) => (
+  <Suspense fallback={pageLoadingFallback}>{page}</Suspense>
+);
+
+/** 注册前端页面路由，页面组件使用懒加载降低首屏和构建压力。 */
 function AppRouter() {
   return useRoutes([
     {
@@ -40,13 +100,17 @@ function AppRouter() {
       children: [
         {
           path: "/login",
-          element: <LoginPage />,
+          element: renderPage(<LoginPage />),
         },
       ],
     },
     {
       path: "/403",
-      element: <ForbiddenPage />,
+      element: renderPage(<ForbiddenPage />),
+    },
+    {
+      path: "/public/contracts/sign",
+      element: renderPage(<ContractSignPage />),
     },
     {
       element: <RouteGuard />,
@@ -57,99 +121,183 @@ function AppRouter() {
           children: [
             {
               path: "dashboard",
-              element: <DashboardPage />,
+              element: renderPage(<DashboardPage />),
             },
             {
               path: "crm/leads",
-              element: <LeadListPage />,
+              element: renderPage(<LeadListPage />),
+            },
+            {
+              path: "crm/leads/:id",
+              element: renderPage(<LeadDetailPage />),
+            },
+            {
+              path: "crm/lead-pool",
+              element: renderPage(<LeadPoolPage />),
+            },
+            {
+              path: "crm/lead-assignments",
+              element: renderPage(<LeadAssignmentPage />),
+            },
+            {
+              path: "crm/customers",
+              element: renderPage(<CustomerListPage />),
+            },
+            {
+              path: "crm/customers/:id",
+              element: renderPage(<CustomerDetailPage />),
+            },
+            {
+              path: "crm/follow-records",
+              element: renderPage(<FollowRecordListPage />),
+            },
+            {
+              path: "crm/follow-reminders",
+              element: renderPage(<FollowReminderPage />),
+            },
+            {
+              path: "crm/deals",
+              element: renderPage(<CDealListPage />),
+            },
+            {
+              path: "crm/c-contracts",
+              element: renderPage(<CContractListPage />),
+            },
+            {
+              path: "crm/c-payments",
+              element: renderPage(<CPaymentListPage />),
             },
             {
               path: "crm/enterprises",
-              element: <EnterpriseListPage />,
+              element: renderPage(<EnterpriseListPage />),
             },
             {
               path: "crm/enterprises/:id",
-              element: <EnterpriseDetailPage />,
+              element: renderPage(<EnterpriseDetailPage />),
             },
             {
               path: "crm/opportunities",
-              element: <OpportunityListPage />,
+              element: renderPage(<OpportunityListPage />),
             },
             {
               path: "crm/opportunities/:id",
-              element: <OpportunityDetailPage />,
+              element: renderPage(<OpportunityDetailPage />),
             },
             {
               path: "crm/projects",
-              element: <ProjectListPage />,
+              element: renderPage(<ProjectListPage />),
             },
             {
               path: "crm/projects/:id",
-              element: <ProjectDetailPage />,
+              element: renderPage(<ProjectDetailPage />),
             },
             {
               path: "crm/biddings",
-              element: <BiddingListPage />,
+              element: renderPage(<BiddingListPage />),
             },
             {
               path: "crm/biddings/:id",
-              element: <BiddingDetailPage />,
+              element: renderPage(<BiddingDetailPage />),
             },
             {
               path: "crm/bidding-library",
-              element: <BiddingLibraryPage />,
+              element: renderPage(<BiddingLibraryPage />),
             },
             {
               path: "crm/contracts",
-              element: <ContractListPage />,
+              element: renderPage(<ContractListPage />),
+            },
+            {
+              path: "crm/contracts/:id",
+              element: renderPage(<ContractDetailPage />),
             },
             {
               path: "auth/departments",
-              element: <DepartmentPage />,
+              element: renderPage(<DepartmentPage />),
             },
             {
               path: "auth/posts",
-              element: <PostPage />,
+              element: renderPage(<PostPage />),
             },
             {
               path: "auth/users",
-              element: <UserPage />,
+              element: renderPage(<UserPage />),
             },
             {
               path: "auth/permissions",
-              element: <PermissionPage />,
+              element: renderPage(<PermissionPage />),
+            },
+            {
+              path: "settings",
+              element: renderPage(<SystemSettingsPage />),
+            },
+            {
+              path: "notifications",
+              element: renderPage(<NotificationListPage />),
+            },
+            {
+              path: "system/operation-logs",
+              element: renderPage(<OperationLogPage />),
+            },
+            {
+              path: "settings/crm-lead-rules",
+              element: <Navigate to="/settings?tab=lead-rule" replace />,
+            },
+            {
+              path: "settings/fields",
+              element: <Navigate to="/settings?tab=dictionary" replace />,
             },
             {
               path: "approval/definitions",
-              element: <ApprovalDefinitionListPage />,
+              element: renderPage(<ApprovalDefinitionListPage />),
             },
             {
               path: "approval/definitions/:id/designer",
-              element: <ApprovalDesignerPage />,
+              element: renderPage(<ApprovalDesignerPage />),
             },
             {
               path: "approval/instances",
-              element: <ApprovalInstanceListPage />,
+              element: renderPage(<ApprovalInstanceListPage />),
             },
             {
               path: "approval/todo",
-              element: <ApprovalTodoPage />,
+              element: renderPage(<ApprovalTodoPage />),
             },
             {
               path: "approval/done",
-              element: <ApprovalDonePage />,
+              element: renderPage(<ApprovalDonePage />),
             },
             {
               path: "approval/cc",
-              element: <ApprovalCcPage />,
+              element: renderPage(<ApprovalCcPage />),
             },
             {
               path: "education/certificates",
-              element: <CertificatePage />,
+              element: renderPage(<CertificatePage />),
             },
             {
               path: "education/certificate-basic-config",
-              element: <CertificateBasicConfigPage />,
+              element: renderPage(<CertificateBasicConfigPage />),
+            },
+            {
+              path: "education/product-skus",
+              element: renderPage(<ProductSkuPage />),
+            },
+            {
+              path: "education/course-products",
+              element: renderPage(<CourseProductPage />),
+            },
+            {
+              path: "education/course-products/:id",
+              element: renderPage(<CourseProductDetailPage />),
+            },
+            {
+              path: "education/students",
+              element: renderPage(<StudentListPage />),
+            },
+            {
+              path: "education/students/:id",
+              element: renderPage(<StudentDetailPage />),
             },
           ],
         },
@@ -157,7 +305,7 @@ function AppRouter() {
     },
     {
       path: "*",
-      element: <NotFoundPage />,
+      element: renderPage(<NotFoundPage />),
     },
   ]);
 }

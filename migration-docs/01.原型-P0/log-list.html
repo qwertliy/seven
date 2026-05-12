@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>操作日志</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">操作日志</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">12,580</div>
+                <div class="stat-label">今日操作</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">登录次数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">32</div>
+                <div class="stat-label">敏感操作</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">0</div>
+                <div class="stat-label">异常操作</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="操作人/操作内容">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">操作类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>登录</option>
+                        <option>新增</option>
+                        <option>修改</option>
+                        <option>删除</option>
+                        <option>导出</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">操作模块</div>
+                    <select class="filter-select">
+                        <option>全部模块</option>
+                        <option>CRM管理</option>
+                        <option>课程管理</option>
+                        <option>教务管理</option>
+                        <option>系统管理</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">操作时间</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>日志ID</th>
+                        <th>操作人</th>
+                        <th>操作类型</th>
+                        <th>操作模块</th>
+                        <th>操作内容</th>
+                        <th>IP地址</th>
+                        <th>浏览器</th>
+                        <th>操作时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>L20260329001</td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="avatar avatar-sm">张</div>
+                                <span>张经理</span>
+                            </div>
+                        </td>
+                        <td><span class="status-tag status-info">修改</span></td>
+                        <td>CRM管理</td>
+                        <td>修改客户【张三】的跟进状态</td>
+                        <td>192.168.1.100</td>
+                        <td>Chrome 120</td>
+                        <td>2026-03-29 14:30:25</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>L20260329002</td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="avatar avatar-sm" style="background: #10b981;">李</div>
+                                <span>李丽</span>
+                            </div>
+                        </td>
+                        <td><span class="status-tag status-success">新增</span></td>
+                        <td>课程管理</td>
+                        <td>新增课程【消操初级VIP班】</td>
+                        <td>192.168.1.101</td>
+                        <td>Chrome 120</td>
+                        <td>2026-03-29 14:25:18</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>L20260329003</td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="avatar avatar-sm" style="background: #f59e0b;">王</div>
+                                <span>王小明</span>
+                            </div>
+                        </td>
+                        <td><span class="status-tag status-warning">登录</span></td>
+                        <td>系统管理</td>
+                        <td>用户登录系统</td>
+                        <td>192.168.1.102</td>
+                        <td>Safari 17</td>
+                        <td>2026-03-29 14:20:05</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>L20260329004</td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="avatar avatar-sm">张</div>
+                                <span>张经理</span>
+                            </div>
+                        </td>
+                        <td><span class="status-tag status-danger">删除</span></td>
+                        <td>题库管理</td>
+                        <td>删除题目【ID: Q20260328056】</td>
+                        <td>192.168.1.100</td>
+                        <td>Chrome 120</td>
+                        <td>2026-03-29 14:15:42</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>L20260329005</td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="avatar avatar-sm" style="background: #8b5cf6;">张</div>
+                                <span>张伟</span>
+                            </div>
+                        </td>
+                        <td><span class="status-tag status-default">导出</span></td>
+                        <td>CRM管理</td>
+                        <td>导出客户列表数据（共256条）</td>
+                        <td>192.168.1.103</td>
+                        <td>Chrome 120</td>
+                        <td>2026-03-29 14:10:33</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 12,580 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                        <option>每页100条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">629</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

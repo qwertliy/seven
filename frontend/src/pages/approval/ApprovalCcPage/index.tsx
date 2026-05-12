@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Button, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, message, type TableColumnsType } from "antd";
 import {
   type ApprovalCcItem,
   fetchApprovalCcTasks,
@@ -45,10 +46,16 @@ function ApprovalCcPage() {
   async function handleMarkAllRead() {
     try {
       const result = await markAllApprovalCcTasksRead();
-      messageApi.success(result.updatedCount > 0 ? `已批量设为已读 ${result.updatedCount} 条` : "当前没有未读抄送");
+      messageApi.success(
+        result.updatedCount > 0
+          ? `已批量设为已读 ${result.updatedCount} 条`
+          : "当前没有未读抄送"
+      );
       await loadData();
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "批量设为已读失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "批量设为已读失败"
+      );
     }
   }
 
@@ -57,12 +64,43 @@ function ApprovalCcPage() {
   }, []);
 
   const columns: TableColumnsType<ApprovalCcItem> = [
-    { title: "审批标题", dataIndex: ["instance", "title"], width: 280, render: (_, record) => record.instance?.title || "-" },
-    { title: "业务类型", dataIndex: ["instance", "bizTypeLabel"], width: 140, render: (_, record) => record.instance?.bizTypeLabel || record.instance?.bizType || "-" },
-    { title: "业务编号", dataIndex: ["instance", "bizCode"], width: 160, render: (_, record) => record.instance?.bizCode || "-" },
-    { title: "当前节点", dataIndex: ["instance", "currentNodeName"], width: 160, render: (_, record) => record.instance?.currentNodeName || "-" },
-    { title: "阅读状态", dataIndex: "status", width: 120, render: (value: string) => <ApprovalStatusTag status={value} /> },
-    { title: "阅读时间", dataIndex: "readAt", width: 220, render: (value?: string) => formatDateTime(value) },
+    {
+      title: "审批标题",
+      dataIndex: ["instance", "title"],
+      width: 280,
+      render: (_, record) => record.instance?.title || "-",
+    },
+    {
+      title: "业务类型",
+      dataIndex: ["instance", "bizTypeLabel"],
+      width: 140,
+      render: (_, record) =>
+        record.instance?.bizTypeLabel || record.instance?.bizType || "-",
+    },
+    {
+      title: "业务编号",
+      dataIndex: ["instance", "bizCode"],
+      width: 160,
+      render: (_, record) => record.instance?.bizCode || "-",
+    },
+    {
+      title: "当前节点",
+      dataIndex: ["instance", "currentNodeName"],
+      width: 160,
+      render: (_, record) => record.instance?.currentNodeName || "-",
+    },
+    {
+      title: "阅读状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: string) => <ApprovalStatusTag status={value} />,
+    },
+    {
+      title: "阅读时间",
+      dataIndex: "readAt",
+      width: 220,
+      render: (value?: string) => formatDateTime(value),
+    },
     {
       title: "操作",
       key: "actions",
@@ -98,14 +136,12 @@ function ApprovalCcPage() {
       {contextHolder}
       <PageHeader
         title="抄送我的"
-        actions={(
-          <Button onClick={() => void handleMarkAllRead()}>
-            全部设为已读
-          </Button>
-        )}
+        actions={
+          <Button onClick={() => void handleMarkAllRead()}>全部设为已读</Button>
+        }
       />
       <div className="prototype-table-card">
-        <Table<ApprovalCcItem>
+        <DataTable<ApprovalCcItem>
           rowKey="id"
           className="prototype-ant-table"
           columns={columns}

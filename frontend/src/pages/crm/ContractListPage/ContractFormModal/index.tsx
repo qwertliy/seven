@@ -1,7 +1,13 @@
 import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal,  Switch } from "antd";
-import type { ContractFormPayload, ContractItem, OptionItem, ProjectItem } from "@/api/crm";
+import { Form, Input, InputNumber, Modal, Switch } from "antd";
+import type {
+  ContractFormPayload,
+  ContractItem,
+  OptionItem,
+  ProjectItem,
+} from "@/api/crm";
 import Select from "@/components/Select";
+import { submitOnEnter } from "@/utils/form";
 
 type ContractFormModalProps = {
   open: boolean;
@@ -59,9 +65,14 @@ function ContractFormModal({
             autoRenew: false,
             attachments: [],
             ...initialPayload,
-          },
+          }
     );
   }, [form, initialPayload, initialValues, open]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit({ ...values, attachments: values.attachments || [] });
+  };
 
   return (
     <Modal
@@ -71,12 +82,9 @@ function ContractFormModal({
       width={820}
       confirmLoading={loading}
       onCancel={onCancel}
-      onOk={async () => {
-        const values = await form.validateFields();
-        await onSubmit({ ...values, attachments: values.attachments || [] });
-      }}
+      onOk={submit}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Form.Item
             label="合同编号"
@@ -111,21 +119,30 @@ function ContractFormModal({
           <Form.Item label="关联企业" name="enterpriseId">
             <Select
               allowClear
-              options={enterprises.map((item) => ({ label: item.name, value: item.id }))}
+              options={enterprises.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择企业"
             />
           </Form.Item>
           <Form.Item label="关联项目" name="projectId">
             <Select
               allowClear
-              options={projects.map((item) => ({ label: item.projectName, value: item.id }))}
+              options={projects.map((item) => ({
+                label: item.projectName,
+                value: item.id,
+              }))}
               placeholder="请选择项目"
             />
           </Form.Item>
           <Form.Item label="负责人" name="ownerId">
             <Select
               allowClear
-              options={users.map((item) => ({ label: item.name, value: item.id }))}
+              options={users.map((item) => ({
+                label: item.name,
+                value: item.id,
+              }))}
               placeholder="请选择负责人"
             />
           </Form.Item>

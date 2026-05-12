@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Table, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import { Button, Input, message, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import {
   createEnterprise,
@@ -13,8 +14,12 @@ import {
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
+import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
+import { formatRegion, type RegionCodePath } from "@/utils/region";
 import EnterpriseFormModal from "./EnterpriseFormModal";
 import Select from "@/components/Select";
 
@@ -36,7 +41,7 @@ function EnterpriseListPage() {
   const [total, setTotal] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
-  const [city, setCity] = useState<string>();
+  const [city, setCity] = useState<RegionCodePath>();
   const [industry, setIndustry] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [editingItem, setEditingItem] = useState<EnterpriseItem | null>(null);
@@ -50,7 +55,7 @@ function EnterpriseListPage() {
         fetchEnterprises({
           keyword: keyword || undefined,
           status,
-          city,
+          city: city?.at(-1),
           industry,
           ownerId,
           page,
@@ -62,7 +67,9 @@ function EnterpriseListPage() {
       setStats(response.stats);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载企业数据失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "加载企业数据失败"
+      );
     } finally {
       setLoading(false);
     }
@@ -74,13 +81,8 @@ function EnterpriseListPage() {
 
   const ownerOptions = useMemo(
     () => users.map((item) => ({ label: item.name, value: item.id })),
-    [users],
+    [users]
   );
-
-  const cityOptions = useMemo(() => {
-    const values = new Set(items.map((item) => item.city).filter(Boolean));
-    return [...values].map((item) => ({ label: item, value: item }));
-  }, [items]);
 
   const industryOptions = useMemo(() => {
     const values = new Set(items.map((item) => item.industry).filter(Boolean));
@@ -117,28 +119,15 @@ function EnterpriseListPage() {
       width: 140,
       render: (value?: string) => value || "-",
     },
-    {
-      title: "城市",
-      dataIndex: "city",
-      width: 100,
-      render: (value?: string) => value || "-",
-    },
+    { title: "城市", dataIndex: "city", width: 180, render: formatRegion },
     {
       title: "客户等级",
       dataIndex: "customerLevel",
       width: 100,
       render: (value?: string) => value || "-",
     },
-    {
-      title: "商机数",
-      dataIndex: "opportunityCount",
-      width: 90,
-    },
-    {
-      title: "项目数",
-      dataIndex: "projectCount",
-      width: 90,
-    },
+    { title: "商机数", dataIndex: "opportunityCount", width: 90 },
+    { title: "项目数", dataIndex: "projectCount", width: 90 },
     {
       title: "累计金额",
       width: 140,
@@ -147,8 +136,10 @@ function EnterpriseListPage() {
     {
       title: "负责人",
       dataIndex: "ownerName",
-      width: 120,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "操作",
@@ -223,8 +214,16 @@ function EnterpriseListPage() {
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.total}`} label="企业总数" />
-        <MetricCard value={`${stats.activeCount}`} label="合作中企业" accent="text-emerald-600" />
-        <MetricCard value={`${stats.highValueCount}`} label="高价值客户" accent="text-blue-600" />
+        <MetricCard
+          value={`${stats.activeCount}`}
+          label="合作中企业"
+          accent="text-emerald-600"
+        />
+        <MetricCard
+          value={`${stats.highValueCount}`}
+          label="高价值客户"
+          accent="text-blue-600"
+        />
         <MetricCard
           value={formatCurrency(stats.totalContractValue)}
           label="累计合作金额"
@@ -232,7 +231,13 @@ function EnterpriseListPage() {
         />
       </div>
 
-      <div className="prototype-filter-card">
+      <div
+        className="prototype-filter-card"
+        onKeyDown={submitOnEnter(() => {
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        })}
+      >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>
@@ -259,9 +264,7 @@ function EnterpriseListPage() {
           </div>
           <div>
             <label className="prototype-filter-label">城市</label>
-            <Select
-              allowClear
-              options={cityOptions}
+            <CityCascader
               placeholder="全部城市"
               value={city}
               onChange={setCity}
@@ -315,18 +318,13 @@ function EnterpriseListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<EnterpriseItem>
+        <DataTable<EnterpriseItem>
           rowKey="id"
           className="prototype-ant-table"
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-          }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           scroll={{ x: 1280 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

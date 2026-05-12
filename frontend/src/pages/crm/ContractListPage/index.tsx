@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
 import {
   Button,
   DatePicker,
   Input,
   Tooltip,
-  Table,
   message,
   type TableColumnsType,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { submitBizApproval } from "@/api/approval";
 import {
   createContract,
@@ -30,7 +30,9 @@ import MetricCard from "@/components/crm/MetricCard";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency, formatDateTime } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import "@/styles/common.css";
+import { submitOnEnter } from "@/utils/form";
 import ContractFormModal from "./ContractFormModal";
 import Select from "@/components/Select";
 
@@ -81,7 +83,8 @@ function ContractListPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ContractItem | null>(null);
-  const [prefillPayload, setPrefillPayload] = useState<Partial<ContractFormPayload>>();
+  const [prefillPayload, setPrefillPayload] =
+    useState<Partial<ContractFormPayload>>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailInstanceId, setDetailInstanceId] = useState<number>();
 
@@ -112,7 +115,7 @@ function ContractListPage() {
       setTotal(response.total);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "加载合同列表失败",
+        error instanceof Error ? error.message : "加载合同列表失败"
       );
     } finally {
       setLoading(false);
@@ -131,7 +134,11 @@ function ContractListPage() {
       return;
     }
     const now = new Date();
-    const contractNo = `HT${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+    const contractNo = `HT${now.getFullYear()}${String(
+      now.getMonth() + 1
+    ).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}${String(
+      now.getHours()
+    ).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     setPrefillPayload({
       contractNo,
       contractName: nameParam ? `${nameParam}合同` : "",
@@ -141,7 +148,9 @@ function ContractListPage() {
       paidAmount: 0,
       currency: "CNY",
       status: "DRAFT",
-      ownerId: searchParams.get("ownerId") ? Number(searchParams.get("ownerId")) : undefined,
+      ownerId: searchParams.get("ownerId")
+        ? Number(searchParams.get("ownerId"))
+        : undefined,
       autoRenew: false,
       attachments: [],
     });
@@ -154,23 +163,38 @@ function ContractListPage() {
     {
       title: "合同编号",
       dataIndex: "contractNo",
-      width: 160,
+      width: 190,
       fixed: "left",
-      render: (value: string) => (
-        <span className="prototype-link font-medium">{value}</span>
+      render: (value: string, record) => (
+        <Link
+          className="prototype-link font-medium"
+          to={`/crm/contracts/${record.id}`}
+        >
+          {value}
+        </Link>
       ),
     },
     {
       title: "合同名称",
       dataIndex: "contractName",
-      width: 220,
-      render: (value?: string) => value || "-",
+      width: 260,
+      ellipsis: { showTitle: false },
+      render: (value?: string) => (
+        <Tooltip placement="topLeft" title={value || "-"}>
+          <span>{value || "-"}</span>
+        </Tooltip>
+      ),
     },
     {
       title: "客户/企业",
       dataIndex: "enterpriseName",
-      width: 180,
-      render: (value?: string) => value || "-",
+      width: 220,
+      ellipsis: { showTitle: false },
+      render: (value?: string) => (
+        <Tooltip placement="topLeft" title={value || "-"}>
+          <span>{value || "-"}</span>
+        </Tooltip>
+      ),
     },
     {
       title: "合同类型",
@@ -220,8 +244,16 @@ function ContractListPage() {
       title: "当前审批",
       key: "currentApprovalNode",
       width: 180,
-      render: (_, record) =>
-        record.approvalSummary?.instance?.currentNodeName || "-",
+      ellipsis: { showTitle: false },
+      render: (_, record) => {
+        const nodeName =
+          record.approvalSummary?.instance?.currentNodeName || "-";
+        return (
+          <Tooltip placement="topLeft" title={nodeName}>
+            <span>{nodeName}</span>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "有效期",
@@ -232,8 +264,10 @@ function ContractListPage() {
     {
       title: "销售人员",
       dataIndex: "ownerName",
-      width: 110,
-      render: (value?: string) => value || "-",
+      width: 150,
+      render: (_, record) => (
+        <UserProfilePopover userId={record.ownerId} name={record.ownerName} />
+      ),
     },
     {
       title: "签署时间",
@@ -247,10 +281,15 @@ function ContractListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 260,
+      width: 320,
       fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
+          <Link to={`/crm/contracts/${record.id}`}>
+            <Button size="small" color="default" variant="filled">
+              查看
+            </Button>
+          </Link>
           <Button
             size="small"
             color="default"
@@ -289,7 +328,7 @@ function ContractListPage() {
                     void loadData();
                   } catch (error) {
                     messageApi.error(
-                      error instanceof Error ? error.message : "提交审批失败",
+                      error instanceof Error ? error.message : "提交审批失败"
                     );
                   }
                 }}
@@ -327,11 +366,11 @@ function ContractListPage() {
 
   const ownerOptions = useMemo(
     () => users.map((item) => ({ label: item.name, value: item.id })),
-    [users],
+    [users]
   );
   const enterpriseOptions = useMemo(
     () => enterprises.map((item) => ({ label: item.name, value: item.id })),
-    [enterprises],
+    [enterprises]
   );
 
   const submitForm = async (payload: ContractFormPayload) => {
@@ -403,7 +442,13 @@ function ContractListPage() {
         />
       </div>
 
-      <div className="prototype-filter-card">
+      <div
+        className="prototype-filter-card"
+        onKeyDown={submitOnEnter(() => {
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        })}
+      >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>
@@ -513,19 +558,14 @@ function ContractListPage() {
       </div>
 
       <div className="prototype-table-card">
-        <Table<ContractItem>
+        <DataTable<ContractItem>
           rowKey="id"
           className="prototype-ant-table crm-project-table"
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-          }}
-          scroll={{ x: 1620 }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          scroll={{ x: 1950 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
