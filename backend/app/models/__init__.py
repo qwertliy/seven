@@ -52,6 +52,10 @@ from app.models.business import (
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.db.base import Base
+from app.db.comments import apply_model_comments
+
+apply_model_comments(Base.metadata)
 
 __all__ = [
     "ApprovalActionLog",
