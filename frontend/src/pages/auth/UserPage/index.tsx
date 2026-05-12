@@ -5,6 +5,8 @@ import {
   Button,
   Checkbox,
   Col,
+  Descriptions,
+  Empty,
   Form,
   Input,
   Modal,
@@ -16,6 +18,7 @@ import {
 import {
   createUser,
   deleteUser,
+  fetchUserAiPhoneDetail,
   fetchCompanies,
   fetchDepartments,
   fetchPosts,
@@ -24,6 +27,7 @@ import {
   resetUserPassword,
   syncFeishuUsers,
   updateUser,
+  type AiPhoneUserDetail,
   type CompanyItem,
   type DepartmentItem,
   type PostItem,
@@ -379,8 +383,110 @@ type UserModalState =
   | { type: "none" }
   | { type: "create" }
   | { type: "edit"; user: UserListItem }
+  | { type: "aiPhone"; user: UserListItem }
   | { type: "resetPassword"; user: UserListItem }
   | { type: "delete"; user: UserListItem };
+
+function AiPhoneDetailModal({
+  user,
+  onClose,
+}: {
+  user: UserListItem;
+  onClose: () => void;
+}) {
+  const [detail, setDetail] = useState<AiPhoneUserDetail | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    let mounted = true;
+    async function loadDetail() {
+      setIsLoading(true);
+      setErrorMessage("");
+      try {
+        const data = await fetchUserAiPhoneDetail(user.id);
+        if (mounted) {
+          setDetail(data);
+        }
+      } catch (error) {
+        if (mounted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : "AI手机信息加载失败"
+          );
+        }
+      } finally {
+        if (mounted) {
+          setIsLoading(false);
+        }
+      }
+    }
+    loadDetail();
+    return () => {
+      mounted = false;
+    };
+  }, [user.id]);
+
+  const aiUser = detail?.aiUser;
+
+  return (
+    <Modal
+      open
+      title={`AI手机客户信息 — ${user.realName}`}
+      onCancel={onClose}
+      width={680}
+      footer={
+        <div className="d-flex gap-2 justify-content-end">
+          <Button onClick={onClose}>关闭</Button>
+        </div>
+      }
+    >
+      {errorMessage ? (
+        <div className="prototype-form-alert mb-3">{errorMessage}</div>
+      ) : null}
+      {isLoading ? (
+        <div className="ai-phone-loading">正在加载AI手机员工信息...</div>
+      ) : aiUser ? (
+        <Descriptions column={{ xs: 1, sm: 1, md: 2 }} bordered size="small">
+          <Descriptions.Item label="本系统用户">
+            {detail?.localUser.realName ?? user.realName}
+          </Descriptions.Item>
+          <Descriptions.Item label="绑定手机号">
+            {detail?.matchedMobile || user.phone || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="AI手机员工姓名">
+            {aiUser.employeeName || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="员工ID">
+            {aiUser.employeeId ?? "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="APP账号">
+            {aiUser.appAccount || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="APP昵称">
+            {aiUser.appNickName || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="职务">
+            {aiUser.position || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="所属部门">
+            {aiUser.department || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="手机号">
+            {aiUser.mobile || "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label="状态">
+            <StatusTag
+              variant={aiUser.status === 1 ? "success" : "warning"}
+              label={aiUser.statusText || "未知"}
+            />
+          </Descriptions.Item>
+        </Descriptions>
+      ) : (
+        <Empty description={detail?.message || "未找到AI手机员工信息"} />
+      )}
+    </Modal>
+  );
+}
 
 function UserPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -590,7 +696,7 @@ function UserPage() {
     {
       title: "操作",
       key: "actions",
-      width: 220,
+      width: 340,
       fixed: "right",
       render: (_, row) => {
         const rowRoleCodes = row.roleIds
@@ -619,6 +725,16 @@ function UserPage() {
                 }
               >
                 编辑
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="auth:user:ai-phone">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                onClick={() => setModal({ type: "aiPhone", user: row })}
+              >
+                AI手机系统管理
               </Button>
             </PermissionControl>
             <PermissionControl permission="auth:user:reset-password">
@@ -870,7 +986,7 @@ function UserPage() {
           columns={columns}
           dataSource={filteredUsers}
           loading={isLoading}
-          scroll={{ x: 2140 }}
+          scroll={{ x: 2260 }}
           pagination={{
             current: page,
             pageSize: 10,
@@ -904,6 +1020,13 @@ function UserPage() {
           posts={posts}
           onClose={() => setModal({ type: "none" })}
           onSaved={handleUserSaved}
+        />
+      )}
+
+      {modal.type === "aiPhone" && (
+        <AiPhoneDetailModal
+          user={modal.user}
+          onClose={() => setModal({ type: "none" })}
         />
       )}
 

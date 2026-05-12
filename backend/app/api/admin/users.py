@@ -4,12 +4,14 @@ from sqlalchemy.orm import Session
 from app.api.admin._helpers import user_role_map
 from app.api.deps import db_dependency, get_current_user, require_permission
 from app.core.config import get_settings
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.approval import UserFeishuBinding
 from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser
 from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
 from app.services.admin import create_user, delete_user, reset_user_password, update_user
+from app.services.ai_phone import get_bound_user_detail
 from app.services.data_scope import resolve_data_scope
 from app.services.feishu_contacts import sync_feishu_users_to_local
 
@@ -127,6 +129,26 @@ def sync_feishu_users_route(
     """Sync Feishu contact users into local users and binding records."""
     result = sync_feishu_users_to_local(db, operator_id=current_user.id)
     return success_response(result, get_request_id())
+
+
+@router.get("/users/{user_id}/ai-phone")
+@audit_log(
+    module="auth",
+    module_name="系统管理",
+    operation_type="PRIVATE_ACCESS",
+    action="auth:user:ai-phone",
+    default_content="查看用户AI手机信息",
+    is_sensitive=True,
+    record_query=True,
+)
+def get_user_ai_phone_route(
+    user_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:user:ai-phone")),
+):
+    """Get the AI phone employee detail bound to a local user by mobile."""
+    data = get_bound_user_detail(db, user_id)
+    return success_response(data, get_request_id())
 
 
 @router.put("/users/{user_id}")

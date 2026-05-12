@@ -1,7 +1,9 @@
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import hash_password
+from app.db.base import Base
 from app.services.approval_definition import seed_builtin_approval_definitions
 from app.models.auth import (
     SystemConfig,
@@ -30,7 +32,36 @@ OBSOLETE_PERMISSION_CODES = {
 }
 
 
+def align_postgres_sequences(db: Session) -> None:
+    """Align PostgreSQL autoincrement sequences to the current max primary key values."""
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    if dialect_name != "postgresql":
+        return
+
+    for table in Base.metadata.sorted_tables:
+        id_column = table.columns.get("id")
+        if id_column is None:
+            continue
+
+        schema_name = table.schema or "public"
+        qualified_table_name = f"{schema_name}.{table.name}"
+        sequence_name = db.execute(
+            text("SELECT pg_get_serial_sequence(:table_name, 'id')"),
+            {"table_name": qualified_table_name},
+        ).scalar_one_or_none()
+        if not sequence_name:
+            continue
+
+        max_id = db.execute(select(func.max(id_column))).scalar_one_or_none() or 0
+        db.execute(
+            text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, false)"),
+            {"sequence_name": sequence_name, "next_value": max_id + 1},
+        )
+
+
 def seed_initial_data(db: Session) -> None:
+    """Seed system bootstrap data using the connected database as the source of truth."""
+    align_postgres_sequences(db)
     settings = get_settings()
 
     company = db.query(UnifiedCompany).filter(UnifiedCompany.code == "COMPANY_1").first()
@@ -359,6 +390,7 @@ def seed_initial_data(db: Session) -> None:
         ("auth:user:export",          "导出用户", "BUTTON", None, None, "auth:user", 4),
         ("auth:user:reset-password",  "重置密码", "BUTTON", None, None, "auth:user", 5),
         ("auth:user:sync-feishu",     "同步飞书用户", "BUTTON", None, None, "auth:user", 6),
+        ("auth:user:ai-phone",        "AI手机系统管理", "BUTTON", None, None, "auth:user", 7),
         # ── auth:department button children ───────────────────────────
         ("auth:department:create", "新增部门", "BUTTON", None, None, "auth:department", 1),
         ("auth:department:update", "编辑部门", "BUTTON", None, None, "auth:department", 2),

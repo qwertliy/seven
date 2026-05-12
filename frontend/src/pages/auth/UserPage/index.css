@@ -23,3 +23,12 @@
   color: #fff;
   font-weight: 600;
 }
+
+.ai-phone-loading {
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b7280;
+  font-size: 14px;
+}
