@@ -1,0 +1,5 @@
+logs/
+*.zip
+
+# Local pydeps
+local_pydeps/

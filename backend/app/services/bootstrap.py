@@ -362,14 +362,19 @@ def seed_initial_data(db: Session) -> None:
         db.delete(legacy_permission)
         db.flush()
 
+    permission_by_code = {
+        permission.code: permission
+        for permission in db.query(UnifiedPermission).all()
+    }
+
     for code, name, permission_type, path, route_name, parent_code, sort in permissions:
         parent_id = None
         if parent_code:
-            parent_perm = db.query(UnifiedPermission).filter(UnifiedPermission.code == parent_code).first()
+            parent_perm = permission_by_code.get(parent_code)
             if parent_perm:
                 parent_id = parent_perm.id
 
-        permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == code).first()
+        permission = permission_by_code.get(code)
         if permission is None:
             if parent_code and parent_id is None:
                 continue
@@ -386,6 +391,8 @@ def seed_initial_data(db: Session) -> None:
                 updated_by=1,
             )
             db.add(permission)
+            db.flush()
+            permission_by_code[code] = permission
         else:
             permission.name = name
             permission.type = permission_type
