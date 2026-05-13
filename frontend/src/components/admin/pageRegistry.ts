@@ -75,6 +75,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/employees": {
     title: "AI手机员工",
   },
+  "/ai-phone/devices": {
+    title: "手机管控",
+  },
   "/settings": {
     title: "系统设置",
   },

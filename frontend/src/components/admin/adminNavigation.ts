@@ -195,7 +195,10 @@ export const navigationSections: NavigationSection[] = [
       {
         label: "AI手机管理",
         icon: "bi-phone",
-        children: [{ label: "AI手机员工", path: "/ai-phone/employees" }],
+        children: [
+          { label: "AI手机员工", path: "/ai-phone/employees" },
+          { label: "手机管控", path: "/ai-phone/devices" },
+        ],
       },
     ],
   },

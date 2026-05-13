@@ -22,6 +22,17 @@ SCRM_PREFIX = "/api-scrm/scrm"
 LOGIN_PATH = "/enterprise/adminUnifiedLogin"
 USER_LIST_PATH = "/enterprise/getEnterpriseUserList"
 LEGACY_USER_LIST_PATH = "/scrm/enterprise/getEnterpriseUserList"
+DEVICE_SN_LIST_PATH = "/device/getEnterpriseBoundSnList"
+DEVICE_DETAIL_PATH = "/device/loadDeviceDetail"
+DEVICE_APP_LIST_PATH = "/device/loadDeviceAppList"
+DEVICE_APP_USE_SUMMARY_PATH = "/device/loadDeviceAppUseSummaryData"
+DEVICE_APP_USE_TIMELINE_PATH = "/device/loadDeviceAppUseTimeLineData"
+SIGNALING_ACTION_PATH = "/signaling/executeAction"
+LOCK_SCREEN_PATH = "/device/lockScreen"
+UNLOCK_SCREEN_PATH = "/device/unlockScreen"
+MDM_OPERATION_LOG_PATH = "/AiPhone/loadOperationLogList"
+MDM_GEO_POSITION_PATH = "/AiPhone/loadDeviceGeoPositionList"
+APP_ICON_BASE_URL = "https://mdm.qiaoxuesi.com"
 
 
 @dataclass(frozen=True)
@@ -105,12 +116,202 @@ def list_bound_enterprise_users(
     return result
 
 
+def list_enterprise_devices(
+    page: int,
+    page_size: int,
+    keyword: str | None = None,
+    department_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Return one page of AI phone enterprise devices."""
+    normalized_page = max(1, page)
+    normalized_page_size = min(max(1, page_size), 100)
+    search_keyword = (keyword or "").strip()
+    client = AiPhoneClient()
+    result = client.list_devices(keyword=search_keyword, department_ids=department_ids)
+    items = [_build_device_payload(item) for item in result["items"]]
+    total = len(items)
+    start = (normalized_page - 1) * normalized_page_size
+    paged_items = items[start : start + normalized_page_size]
+    _audit_ai_phone_device_list(normalized_page, normalized_page_size, search_keyword, total)
+    return {
+        "items": paged_items,
+        "page": normalized_page,
+        "pageSize": normalized_page_size,
+        "total": total,
+    }
+
+
+def get_enterprise_device_detail(device_sn: str) -> dict[str, Any]:
+    """Return AI phone device detail by device serial number."""
+    normalized_sn = str(device_sn or "").strip()
+    if not normalized_sn:
+        raise AppError("AI-PHONE-DEVICE-001", "设备编号不能为空", 400)
+    client = AiPhoneClient()
+    item = client.get_device_detail(normalized_sn)
+    if item is None:
+        raise AppError("AI-PHONE-DEVICE-404", "设备不存在", 404)
+    payload = _build_device_payload(item)
+    _audit_ai_phone_device_detail(payload)
+    return payload
+
+
+def list_device_apps(
+    device_sn: str,
+    device_id: str | None = None,
+    keyword: str | None = None,
+) -> dict[str, Any]:
+    """Return installed apps for an AI phone device."""
+    normalized_sn = _normalize_required_device_sn(device_sn)
+    normalized_device_id = _normalize_device_id(device_id, normalized_sn)
+    search_keyword = (keyword or "").strip()
+    client = AiPhoneClient()
+    items = client.list_device_apps(normalized_sn, normalized_device_id, search_keyword)
+    payload_items = [_build_device_app_payload(item) for item in items]
+    _audit_ai_phone_device_private_view("已安装应用", normalized_sn, normalized_device_id, len(payload_items))
+    return {"items": payload_items, "total": len(payload_items)}
+
+
+def list_device_app_use_summary(
+    device_sn: str,
+    device_id: str | None = None,
+    begin_date: str | None = None,
+    end_date: str | None = None,
+    package_name: str | None = None,
+) -> dict[str, Any]:
+    """Return app usage summary for an AI phone device."""
+    normalized_sn = _normalize_required_device_sn(device_sn)
+    normalized_device_id = _normalize_device_id(device_id, normalized_sn)
+    client = AiPhoneClient()
+    items = client.list_device_app_use_summary(
+        device_sn=normalized_sn,
+        device_id=normalized_device_id,
+        begin_date=(begin_date or "").strip(),
+        end_date=(end_date or "").strip(),
+        package_name=(package_name or "").strip(),
+    )
+    payload_items = [_build_app_use_summary_payload(item) for item in items]
+    total_ms = sum(int(item.get("millisecond") or 0) for item in payload_items)
+    _audit_ai_phone_device_private_view("应用使用统计", normalized_sn, normalized_device_id, len(payload_items))
+    return {
+        "items": payload_items,
+        "total": len(payload_items),
+        "totalUseTime": _format_duration(total_ms),
+        "totalMillisecond": total_ms,
+    }
+
+
+def list_device_app_use_timeline(
+    device_sn: str,
+    device_id: str | None = None,
+    today: str | None = None,
+) -> dict[str, Any]:
+    """Return app usage timeline for an AI phone device."""
+    normalized_sn = _normalize_required_device_sn(device_sn)
+    normalized_device_id = _normalize_device_id(device_id, normalized_sn)
+    client = AiPhoneClient()
+    items = client.list_device_app_use_timeline(
+        device_sn=normalized_sn,
+        device_id=normalized_device_id,
+        today=(today or "").strip(),
+    )
+    payload_items = [_build_app_use_timeline_payload(item) for item in items]
+    total_ms = sum(int(item.get("millisecond") or 0) for item in payload_items)
+    _audit_ai_phone_device_private_view("使用时间轴", normalized_sn, normalized_device_id, len(payload_items))
+    return {
+        "items": payload_items,
+        "total": len(payload_items),
+        "totalUseTime": _format_duration(total_ms),
+        "totalMillisecond": total_ms,
+    }
+
+
+def list_device_operation_logs(
+    device_sn: str,
+    device_id: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+    begin_date: str | None = None,
+    end_date: str | None = None,
+    keyword: str | None = None,
+) -> dict[str, Any]:
+    """Return operation logs for an AI phone device."""
+    normalized_sn = _normalize_required_device_sn(device_sn)
+    normalized_device_id = _normalize_device_id(device_id, normalized_sn)
+    normalized_page = max(1, page)
+    normalized_page_size = min(max(1, page_size), 100)
+    client = AiPhoneClient()
+    result = client.list_device_operation_logs(
+        device_sn=normalized_sn,
+        device_id=normalized_device_id,
+        page=normalized_page,
+        page_size=normalized_page_size,
+        begin_date=(begin_date or "").strip(),
+        end_date=(end_date or "").strip(),
+        keyword=(keyword or "").strip(),
+    )
+    payload_items = [_build_operation_log_payload(item) for item in result["items"]]
+    _audit_ai_phone_device_private_view("设备操作日志", normalized_sn, normalized_device_id, result["total"])
+    return {
+        "items": payload_items,
+        "page": normalized_page,
+        "pageSize": normalized_page_size,
+        "total": result["total"],
+    }
+
+
+def list_device_geo_positions(
+    device_sn: str,
+    begin_date: str | None = None,
+    end_date: str | None = None,
+) -> dict[str, Any]:
+    """Return geo position footprints for an AI phone device."""
+    normalized_sn = _normalize_required_device_sn(device_sn)
+    client = AiPhoneClient()
+    items = client.list_device_geo_positions(normalized_sn)
+    payload_items = [_build_geo_position_payload(item) for item in items]
+    payload_items = _filter_positions_by_date(payload_items, begin_date, end_date)
+    payload_items.sort(key=lambda item: str(item.get("date") or ""), reverse=True)
+    _audit_ai_phone_device_private_view("TA的足迹", normalized_sn, None, len(payload_items))
+    return {"items": payload_items, "total": len(payload_items)}
+
+
+def execute_device_action(
+    device_sn: str,
+    action: str,
+    device_id: str | None = None,
+    employee_no: str | None = None,
+) -> dict[str, Any]:
+    """Execute an AI phone device control action."""
+    normalized_sn = str(device_sn or "").strip()
+    normalized_action = str(action or "").strip().upper()
+    if not normalized_sn:
+        raise AppError("AI-PHONE-DEVICE-001", "设备编号不能为空", 400)
+    client = AiPhoneClient()
+    if normalized_action in {"WECHAT_SYNC_ALL", "WECHAT_SYNC_DIFF", "SHUTDOWN", "REBOOT"}:
+        client.execute_signaling_action(normalized_action, [normalized_sn])
+    elif normalized_action in {"LOCK_SCREEN", "UNLOCK_SCREEN"}:
+        normalized_device_id = str(device_id or "").strip()
+        if not normalized_device_id:
+            raise AppError("AI-PHONE-DEVICE-002", "设备ID不能为空", 400)
+        client.execute_screen_action(
+            lock=normalized_action == "LOCK_SCREEN",
+            device_id=normalized_device_id,
+            device_sn=normalized_sn,
+            employee_no=employee_no,
+        )
+    else:
+        raise AppError("AI-PHONE-DEVICE-003", "不支持的设备操作", 400)
+    _audit_ai_phone_device_action(normalized_sn, normalized_action)
+    return {"submitted": True, "deviceSn": normalized_sn, "action": normalized_action}
+
+
 class AiPhoneClient:
     """Client for the Gankao AI phone SCRM admin API."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
         self.base_url = self.settings.ai_phone_base_url.rstrip("/")
+        self.mdm_base_url = self.settings.ai_phone_mdm_base_url.rstrip("/")
 
     def find_user_by_mobile(self, mobile: str) -> dict[str, Any] | None:
         """Fetch AI phone employees and return the one matching the given mobile."""
@@ -141,6 +342,180 @@ class AiPhoneClient:
             "items": [item for item in items if isinstance(item, dict)],
             "total": _extract_total(response, len(items)),
         }
+
+    def list_devices(
+        self,
+        keyword: str | None = None,
+        department_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Fetch AI phone enterprise devices by SN list and detail batch API."""
+        payload: dict[str, Any] = {}
+        if keyword:
+            payload["searchKeyword"] = keyword
+        if department_ids:
+            payload["departmentIds"] = department_ids
+        response = self._post_with_auth_refresh(DEVICE_SN_LIST_PATH, payload)
+        data = response.get("data")
+        sn_list = data.get("sn_list") if isinstance(data, dict) else None
+        if not isinstance(sn_list, list):
+            raise AppError("AI-PHONE-DEVICE-LIST-001", "AI 手机设备列表返回格式异常", 502)
+        details = self._load_device_details([str(sn) for sn in sn_list if sn])
+        return {"items": details}
+
+    def get_device_detail(self, device_sn: str) -> dict[str, Any] | None:
+        """Fetch AI phone device detail by SN."""
+        details = self._load_device_details([device_sn])
+        return details[0] if details else None
+
+    def execute_signaling_action(self, action: str, sn_list: list[str]) -> None:
+        """Submit a signaling action to AI phone devices."""
+        self._post_with_auth_refresh(SIGNALING_ACTION_PATH, {"action": action, "snList": sn_list})
+
+    def execute_screen_action(
+        self,
+        lock: bool,
+        device_id: str,
+        device_sn: str,
+        employee_no: str | None = None,
+    ) -> None:
+        """Submit a lock or unlock action to an AI phone device."""
+        payload = {"device_id": device_id, "device_sn": device_sn}
+        if employee_no:
+            payload["employee_no"] = employee_no
+        self._post_with_auth_refresh(LOCK_SCREEN_PATH if lock else UNLOCK_SCREEN_PATH, payload)
+
+    def list_device_apps(
+        self,
+        device_sn: str,
+        device_id: str,
+        keyword: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch installed apps for one device."""
+        response = self._post_with_auth_refresh(
+            DEVICE_APP_LIST_PATH,
+            {
+                "device_id": device_id,
+                "device_sn": device_sn,
+                "searchText": (keyword or "").strip(),
+            },
+        )
+        return _extract_required_data_list(response, "AI-PHONE-DEVICE-APP-001", "已安装应用返回格式异常")
+
+    def list_device_app_use_summary(
+        self,
+        device_sn: str,
+        device_id: str,
+        begin_date: str = "",
+        end_date: str = "",
+        package_name: str = "",
+    ) -> list[dict[str, Any]]:
+        """Fetch app usage summary rows for one device."""
+        response = self._post_with_auth_refresh(
+            DEVICE_APP_USE_SUMMARY_PATH,
+            {
+                "device_id": device_id,
+                "device_sn": device_sn,
+                "begin_date": begin_date,
+                "end_date": end_date,
+                "package_name": package_name,
+            },
+        )
+        return _extract_required_data_list(response, "AI-PHONE-DEVICE-USE-001", "应用使用统计返回格式异常")
+
+    def list_device_app_use_timeline(
+        self,
+        device_sn: str,
+        device_id: str,
+        today: str = "",
+    ) -> list[dict[str, Any]]:
+        """Fetch app usage timeline rows for one device."""
+        response = self._post_with_auth_refresh(
+            DEVICE_APP_USE_TIMELINE_PATH,
+            {
+                "device_id": device_id,
+                "device_sn": device_sn,
+                "today": today,
+            },
+        )
+        return _extract_required_data_list(response, "AI-PHONE-DEVICE-TIMELINE-001", "使用时间轴返回格式异常")
+
+    def list_device_operation_logs(
+        self,
+        device_sn: str,
+        device_id: str,
+        page: int,
+        page_size: int,
+        begin_date: str = "",
+        end_date: str = "",
+        keyword: str = "",
+    ) -> dict[str, Any]:
+        """Fetch MDM operation logs for one device."""
+        response = self._post_mdm_with_auth_refresh(
+            MDM_OPERATION_LOG_PATH,
+            {
+                "page": page,
+                "limit": page_size,
+                "begin_date": begin_date,
+                "end_date": end_date,
+                "searchText": keyword,
+            },
+            extra_headers={"device_id": device_id, "device_sn": device_sn},
+        )
+        result = response.get("result")
+        data = result.get("data") if isinstance(result, dict) else None
+        rows = data.get("rows") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise AppError("AI-PHONE-DEVICE-LOG-001", "设备操作日志返回格式异常", 502)
+        return {
+            "items": [item for item in rows if isinstance(item, dict)],
+            "total": _extract_count(data, len(rows)) if isinstance(data, dict) else len(rows),
+        }
+
+    def list_device_geo_positions(self, device_sn: str) -> list[dict[str, Any]]:
+        """Fetch MDM geo positions for one device."""
+        response = self._post_mdm_with_auth_refresh(MDM_GEO_POSITION_PATH, {"sn": device_sn})
+        result = response.get("result")
+        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(data, list):
+            raise AppError("AI-PHONE-DEVICE-GEO-001", "设备足迹返回格式异常", 502)
+        return [item for item in data if isinstance(item, dict)]
+
+    def _load_device_details(self, sn_list: list[str]) -> list[dict[str, Any]]:
+        """Fetch device details in one batch."""
+        normalized_sn_list = [str(sn).strip() for sn in sn_list if str(sn or "").strip()]
+        if not normalized_sn_list:
+            return []
+        response = self._post_with_auth_refresh(DEVICE_DETAIL_PATH, {"sn_list": normalized_sn_list})
+        data = response.get("data")
+        items = data.get("list") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-DEVICE-DETAIL-001", "AI 手机设备详情返回格式异常", 502)
+        return [item for item in items if isinstance(item, dict)]
+
+    def _post_with_auth_refresh(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Post to an authenticated AI phone API, refreshing the token on auth errors."""
+        auth = self._get_auth()
+        response = self._post(path, payload, auth=auth)
+        if _is_auth_error(response):
+            self._clear_cached_auth()
+            auth = self._login()
+            response = self._post(path, payload, auth=auth)
+        return response
+
+    def _post_mdm_with_auth_refresh(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Post to an authenticated AI phone MDM API, refreshing the token on auth errors."""
+        auth = self._get_auth()
+        response = self._post_mdm(path, payload, auth=auth, extra_headers=extra_headers)
+        if _is_auth_error(response):
+            self._clear_cached_auth()
+            auth = self._login()
+            response = self._post_mdm(path, payload, auth=auth, extra_headers=extra_headers)
+        return response
 
     def _post_user_list(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Request the AI phone employee list with token refresh and legacy path fallback."""
@@ -237,6 +612,51 @@ class AiPhoneClient:
             raise AppError("AI-PHONE-HTTP-003", "AI 手机接口返回格式异常", 502) from exc
         if not isinstance(parsed, dict):
             raise AppError("AI-PHONE-HTTP-003", "AI 手机接口返回格式异常", 502)
+        return parsed
+
+    def _post_mdm(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        auth: AiPhoneAuth | None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        url = f"{self.mdm_base_url}/api-mdm{path}"
+        headers = {
+            "Content-Type": "application/json",
+            "app-version": "1.0.0",
+            "platform": "web",
+            "device-id": f"web-{int(time.time() * 1000)}",
+        }
+        if auth is not None:
+            headers["authorization"] = auth.token
+            headers["enterprise-id"] = auth.enterprise_id
+            if auth.user_id:
+                headers["user-id"] = auth.user_id
+        if extra_headers:
+            headers.update({key: str(value) for key, value in extra_headers.items() if value is not None})
+
+        request = Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=30) as response:
+                raw = response.read().decode("utf-8")
+        except HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            raise AppError("AI-PHONE-MDM-HTTP-001", f"AI 手机MDM接口请求失败：HTTP {exc.code}", 502) from exc
+        except URLError as exc:
+            raise AppError("AI-PHONE-MDM-HTTP-002", f"AI 手机MDM接口连接失败：{exc.reason}", 502) from exc
+
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise AppError("AI-PHONE-MDM-HTTP-003", "AI 手机MDM接口返回格式异常", 502) from exc
+        if not isinstance(parsed, dict):
+            raise AppError("AI-PHONE-MDM-HTTP-003", "AI 手机MDM接口返回格式异常", 502)
         return parsed
 
     def _redis(self) -> redis.Redis:
@@ -340,6 +760,158 @@ def _build_ai_user_payload(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_device_payload(item: dict[str, Any]) -> dict[str, Any]:
+    bind_user = _extract_bind_user(item)
+    activation_code = item.get("activation_code") if isinstance(item.get("activation_code"), dict) else {}
+    area = activation_code.get("area") if isinstance(activation_code.get("area"), dict) else {}
+    device_sn = item.get("serial_number") or item.get("device_sn") or item.get("sn")
+    used_space = _safe_number(item.get("used_space") or item.get("usedSpace"))
+    total_space = _safe_number(item.get("total_space") or item.get("totalSpace"))
+    actual_space = _actual_space(total_space, used_space)
+    battery = _safe_number(item.get("electrical_val") or item.get("battery"))
+    online_status = item.get("online_status") if item.get("online_status") is not None else item.get("networkStatus")
+    is_locked = bool(item.get("is_locked") or item.get("isLocked"))
+    sim_mobiles = bind_user.get("currentSimMobiles") if isinstance(bind_user, dict) else None
+    return {
+        "deviceId": item.get("device_id") or item.get("deviceId"),
+        "deviceSn": device_sn,
+        "deviceName": item.get("device_nickname") or item.get("deviceName"),
+        "employeeName": bind_user.get("userName") if isinstance(bind_user, dict) else None,
+        "employeeId": bind_user.get("userId") if isinstance(bind_user, dict) else None,
+        "departmentName": bind_user.get("departmentName") if isinstance(bind_user, dict) else None,
+        "areaName": area.get("name") or item.get("areaName"),
+        "status": online_status,
+        "statusText": _device_status_text(online_status),
+        "isLocked": is_locked,
+        "brand": item.get("brand"),
+        "model": item.get("model"),
+        "battery": battery,
+        "usedSpace": used_space,
+        "actualSpace": actual_space,
+        "totalSpace": total_space,
+        "storagePercent": _percentage(actual_space, total_space),
+        "currentSimMobile": _first_string(sim_mobiles),
+        "currentSimMobiles": sim_mobiles if isinstance(sim_mobiles, list) else [],
+        "dpcVersion": item.get("dpc_version") or item.get("mcVersion"),
+        "romVersion": item.get("ota_version") or item.get("romVersion"),
+        "androidVersion": item.get("android_version"),
+        "systemVersion": item.get("android_version") or item.get("systemVersion"),
+        "harmonyVersion": item.get("hm_os_version"),
+        "screenStatus": item.get("screen_status"),
+        "activeAt": activation_code.get("active_date") or item.get("activeAt"),
+        "createdAt": item.get("created_at") or item.get("createdAt"),
+        "updatedAt": item.get("updated_at") or item.get("updatedAt"),
+    }
+
+
+def _build_device_app_payload(item: dict[str, Any]) -> dict[str, Any]:
+    status = item.get("status")
+    app_type = item.get("type")
+    version_name = item.get("version_name")
+    version_code = item.get("version_code")
+    return {
+        "deviceAppId": item.get("device_app_id"),
+        "appIcon": _normalize_app_icon_url(item.get("app_icon")),
+        "appName": item.get("app_name"),
+        "packageName": item.get("package_name"),
+        "versionName": version_name,
+        "versionCode": version_code,
+        "versionText": f"{version_name or '-'}({version_code or '-'})",
+        "status": status,
+        "statusText": _app_status_text(status),
+        "type": app_type,
+        "typeText": _app_type_text(app_type),
+        "preloadApp": bool(item.get("preload_app")),
+        "notControllableApp": bool(item.get("not_controllable_app")),
+        "notDeleteApp": bool(item.get("not_delete_app")),
+        "isRunning": bool(item.get("is_running")),
+        "controlStatusText": "不可管控" if item.get("not_controllable_app") else "可管控",
+        "firstInstallTime": item.get("first_install_time"),
+        "lastUpdateTime": item.get("last_update_time"),
+        "createdAt": item.get("created_at"),
+    }
+
+
+def _build_app_use_summary_payload(item: dict[str, Any]) -> dict[str, Any]:
+    days = item.get("days")
+    if isinstance(days, list):
+        days_text = ", ".join(str(day) for day in days if day)
+    else:
+        days_text = str(days) if days else ""
+    millisecond = int(_safe_number(item.get("millisecond")) or 0)
+    return {
+        "deviceAppId": item.get("device_app_id"),
+        "appIcon": _normalize_app_icon_url(item.get("app_icon")),
+        "appName": item.get("app_name"),
+        "packageName": item.get("package_name"),
+        "appType": item.get("app_type"),
+        "useTime": item.get("displayUseTime") or _format_duration(millisecond),
+        "launchCount": int(_safe_number(item.get("launch_count")) or 0),
+        "millisecond": millisecond,
+        "tm": item.get("tm"),
+        "days": days_text,
+    }
+
+
+def _build_app_use_timeline_payload(item: dict[str, Any]) -> dict[str, Any]:
+    package_list = item.get("package_list") if isinstance(item.get("package_list"), list) else []
+    apps = [
+        {
+            "appIcon": _normalize_app_icon_url(app.get("app_icon")),
+            "appName": app.get("app_name"),
+            "millisecond": int(_safe_number(app.get("millisecond")) or 0),
+            "useTime": app.get("use_time") or _format_duration(_safe_number(app.get("millisecond")) or 0),
+        }
+        for app in package_list
+        if isinstance(app, dict)
+    ]
+    millisecond = int(_safe_number(item.get("millisecond")) or 0)
+    return {
+        "time": item.get("time"),
+        "code": item.get("code"),
+        "codeText": item.get("display_code"),
+        "millisecond": millisecond,
+        "useTime": item.get("use_time") or _format_duration(millisecond),
+        "apps": apps,
+    }
+
+
+def _build_operation_log_payload(item: dict[str, Any]) -> dict[str, Any]:
+    action_detail = item.get("action_detail") if isinstance(item.get("action_detail"), dict) else {}
+    return {
+        "logId": item.get("log_id"),
+        "operation": item.get("remark") or action_detail.get("name") or "未知操作",
+        "content": item.get("content"),
+        "createUser": item.get("create_user"),
+        "createdAt": item.get("created_at"),
+        "deviceId": item.get("device_id"),
+        "ip": item.get("ip"),
+        "logDate": item.get("log_date"),
+        "messageType": item.get("message_type"),
+        "remark": item.get("remark"),
+        "updatedAt": item.get("updated_at"),
+    }
+
+
+def _build_geo_position_payload(item: dict[str, Any]) -> dict[str, Any]:
+    province = item.get("province") or ""
+    city = item.get("city") or ""
+    county = item.get("county") or ""
+    location = _join_location_parts(province, city, county)
+    feature_name = item.get("featureName") or ""
+    detail_address = f"{location}{feature_name}".strip()
+    return {
+        "date": item.get("date"),
+        "country": item.get("country"),
+        "province": province,
+        "city": city,
+        "county": county,
+        "location": location,
+        "address": feature_name or "未知地点",
+        "detailAddress": detail_address or "未知地点",
+    }
+
+
 def _empty_detail(user: UnifiedUser, message: str) -> dict[str, Any]:
     return {
         "bound": False,
@@ -385,6 +957,56 @@ def _audit_ai_phone_employee_list(page: int, page_size: int, keyword: str, total
             "total": total,
         }
     )
+
+
+def _audit_ai_phone_device_list(page: int, page_size: int, keyword: str, total: int) -> None:
+    set_audit_target("ai_phone_device", None, "手机管控")
+    set_audit_content("查看AI手机设备列表")
+    set_audit_diff(
+        {
+            "page": page,
+            "pageSize": page_size,
+            "keyword": keyword or None,
+            "total": total,
+        }
+    )
+
+
+def _audit_ai_phone_device_detail(device: dict[str, Any]) -> None:
+    set_audit_target("ai_phone_device", device.get("deviceSn"), device.get("deviceSn"))
+    set_audit_content(f"查看AI手机设备【{device.get('deviceSn') or '-'}】详情")
+    set_audit_diff(
+        {
+            "deviceSn": device.get("deviceSn"),
+            "deviceId": device.get("deviceId"),
+            "employeeName": device.get("employeeName"),
+        }
+    )
+
+
+def _audit_ai_phone_device_action(device_sn: str, action: str) -> None:
+    action_labels = {
+        "WECHAT_SYNC_ALL": "微信数据全量同步",
+        "WECHAT_SYNC_DIFF": "微信数据增量同步",
+        "SHUTDOWN": "关机",
+        "REBOOT": "重启",
+        "LOCK_SCREEN": "锁屏",
+        "UNLOCK_SCREEN": "解锁",
+    }
+    set_audit_target("ai_phone_device", device_sn, device_sn)
+    set_audit_content(f"对AI手机设备【{device_sn}】执行{action_labels.get(action, action)}操作")
+    set_audit_diff({"deviceSn": device_sn, "action": action})
+
+
+def _audit_ai_phone_device_private_view(
+    content_name: str,
+    device_sn: str,
+    device_id: str | None,
+    total: int,
+) -> None:
+    set_audit_target("ai_phone_device", device_sn, device_sn)
+    set_audit_content(f"查看AI手机设备【{device_sn}】{content_name}")
+    set_audit_diff({"deviceSn": device_sn, "deviceId": device_id, "contentName": content_name, "total": total})
 
 
 def _local_user_map_by_mobile(db: Session, mobiles: list[str]) -> dict[str, UnifiedUser]:
@@ -472,6 +1094,68 @@ def _normalize_mobile(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())
 
 
+def _safe_number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _percentage(value: float | None, total: float | None) -> int | None:
+    if value is None or total is None or total <= 0:
+        return None
+    return round(value / total * 100)
+
+
+def _actual_space(total: float | None, used: float | None) -> float | None:
+    if total is None or used is None:
+        return None
+    return max(0, total - used)
+
+
+def _format_duration(milliseconds: float | int | None) -> str:
+    total_seconds = max(0, int((milliseconds or 0) / 1000))
+    hours = total_seconds // 3600
+    minutes = (total_seconds % 3600) // 60
+    seconds = total_seconds % 60
+    return f"{hours}时{minutes}分{seconds}秒"
+
+
+def _first_string(value: Any) -> str | None:
+    if isinstance(value, list):
+        for item in value:
+            if item:
+                return str(item)
+    if value:
+        return str(value)
+    return None
+
+
+def _normalize_app_icon_url(value: Any) -> str | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.startswith(("http://", "https://", "/")):
+        return raw
+    return f"{APP_ICON_BASE_URL}/{raw.lstrip('/')}"
+
+
+def _join_location_parts(*parts: Any) -> str:
+    values: list[str] = []
+    for part in parts:
+        text = str(part or "").strip()
+        if text and text not in values:
+            values.append(text)
+    return "".join(values)
+
+
+def _extract_bind_user(item: dict[str, Any]) -> dict[str, Any]:
+    bind_user = item.get("bindUser")
+    if isinstance(bind_user, dict):
+        return bind_user
+    return {}
+
+
 def _first_dict(value: Any) -> dict[str, Any] | None:
     if isinstance(value, list) and value and isinstance(value[0], dict):
         return value[0]
@@ -515,6 +1199,24 @@ def _extract_total(response: dict[str, Any], fallback: int) -> int:
             except (TypeError, ValueError):
                 continue
     return fallback
+
+
+def _extract_count(data: dict[str, Any], fallback: int) -> int:
+    for key in ("count", "total", "totalCount"):
+        try:
+            if data.get(key) is not None:
+                return int(data[key])
+        except (TypeError, ValueError):
+            continue
+    return fallback
+
+
+def _extract_required_data_list(response: dict[str, Any], code: str, message: str) -> list[dict[str, Any]]:
+    data = response.get("data")
+    items = data.get("list") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise AppError(code, f"AI 手机{message}", 502)
+    return [item for item in items if isinstance(item, dict)]
 
 
 def _extract_position_names(item: dict[str, Any]) -> list[str]:
@@ -581,3 +1283,73 @@ def _is_auth_error(response: dict[str, Any]) -> bool:
 
 def _status_text(value: Any) -> str:
     return {1: "正常", 2: "停用", 3: "冻结"}.get(value, "未知")
+
+
+def _device_status_text(value: Any) -> str:
+    if value in (1, "1", True):
+        return "在线"
+    if value in (0, "0", False):
+        return "离线"
+    return "未知"
+
+
+def _app_status_text(value: Any) -> str:
+    return {0: "禁止使用", 1: "自由使用", 2: "限时使用", 3: "后台禁用", 4: "待删除"}.get(
+        _int_or_none(value),
+        "未知",
+    )
+
+
+def _app_type_text(value: Any) -> str:
+    return {0: "三方应用", 1: "系统应用", 2: "预装应用", 3: "不可卸载应用"}.get(
+        _int_or_none(value),
+        "未知",
+    )
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_required_device_sn(device_sn: str) -> str:
+    normalized_sn = str(device_sn or "").strip()
+    if not normalized_sn:
+        raise AppError("AI-PHONE-DEVICE-001", "设备编号不能为空", 400)
+    return normalized_sn
+
+
+def _normalize_device_id(device_id: str | None, device_sn: str) -> str:
+    normalized_device_id = str(device_id or "").strip()
+    if normalized_device_id:
+        return normalized_device_id
+    client = AiPhoneClient()
+    item = client.get_device_detail(device_sn)
+    if not item:
+        raise AppError("AI-PHONE-DEVICE-404", "设备不存在", 404)
+    resolved = item.get("device_id") or item.get("deviceId")
+    if not resolved:
+        raise AppError("AI-PHONE-DEVICE-002", "设备ID不能为空", 400)
+    return str(resolved)
+
+
+def _filter_positions_by_date(
+    items: list[dict[str, Any]],
+    begin_date: str | None,
+    end_date: str | None,
+) -> list[dict[str, Any]]:
+    begin = str(begin_date or "").strip()
+    end = str(end_date or "").strip()
+    if not begin and not end:
+        return items
+    filtered = []
+    for item in items:
+        value = str(item.get("date") or "")
+        if begin and value[:10] < begin:
+            continue
+        if end and value[:10] > end:
+            continue
+        filtered.append(item)
+    return filtered

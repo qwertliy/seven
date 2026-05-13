@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     qiniu_base_dir: str = Field(default="jh-edu", alias="QINIU_BASE_DIR")
     qiniu_upload_url: str = Field(default="https://up-z2.qiniup.com", alias="QINIU_UPLOAD_URL")
     ai_phone_base_url: str = Field(default="https://api6.gankao.com", alias="AI_PHONE_BASE_URL")
+    ai_phone_mdm_base_url: str = Field(default="https://api.gankao.com", alias="AI_PHONE_MDM_BASE_URL")
     ai_phone_enterprise_name: str | None = Field(default=None, alias="AI_PHONE_ENTERPRISE_NAME")
     ai_phone_username: str | None = Field(default=None, alias="AI_PHONE_USERNAME")
     ai_phone_password: str | None = Field(default=None, alias="AI_PHONE_PASSWORD")

@@ -5,6 +5,9 @@ import RouteGuard from "@/components/auth/RouteGuard";
 import AdminLayout from "@/layouts/AdminLayout";
 
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
+const AiPhoneDevicePage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneDevicePage")
+);
 const AiPhoneEmployeePage = lazy(
   () => import("@/pages/aiPhone/AiPhoneEmployeePage")
 );
@@ -233,6 +236,10 @@ function AppRouter() {
             {
               path: "ai-phone/employees",
               element: renderPage(<AiPhoneEmployeePage />),
+            },
+            {
+              path: "ai-phone/devices",
+              element: renderPage(<AiPhoneDevicePage />),
             },
             {
               path: "settings",

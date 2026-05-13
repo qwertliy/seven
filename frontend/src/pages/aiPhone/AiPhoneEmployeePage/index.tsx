@@ -208,7 +208,6 @@ function AiPhoneEmployeePage() {
       {contextHolder}
       <PageHeader
         title="AI手机员工"
-        subtitle="查看AI手机后台企业员工信息"
         actions={
           <Space wrap>
             <Input.Search
