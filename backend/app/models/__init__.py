@@ -9,6 +9,16 @@ from app.models.approval import (
     ApprovalTrigger,
     UserFeishuBinding,
 )
+from app.models.ai_phone import (
+    AiPhoneCallRecord,
+    AiPhoneCallRecordDetail,
+    AiPhoneDepartment,
+    AiPhoneSmsRecord,
+    AiPhoneSyncJob,
+    AiPhoneSyncRun,
+    AiPhoneVisitRecord,
+    AiPhoneWechatCallRecord,
+)
 from app.models.auth import (
     DataPermissionRule,
     SystemConfig,
@@ -66,6 +76,14 @@ __all__ = [
     "ApprovalSyncLog",
     "ApprovalTask",
     "ApprovalTrigger",
+    "AiPhoneCallRecord",
+    "AiPhoneCallRecordDetail",
+    "AiPhoneDepartment",
+    "AiPhoneSmsRecord",
+    "AiPhoneSyncJob",
+    "AiPhoneSyncRun",
+    "AiPhoneVisitRecord",
+    "AiPhoneWechatCallRecord",
     "Certificate",
     "BiddingLibrary",
     "CContract",

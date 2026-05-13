@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.admin.ai_phone import router as ai_phone_router
+from app.api.admin.ai_phone_messages import router as ai_phone_messages_router
 from app.api.admin.approvals import router as approvals_router
 from app.api.admin.certificates import router as certificates_router
 from app.api.admin.companies import router as companies_router
@@ -22,6 +23,7 @@ from app.api.admin.work_dimensions import router as work_dimensions_router
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
 router.include_router(ai_phone_router)
+router.include_router(ai_phone_messages_router)
 router.include_router(users_router)
 router.include_router(roles_router)
 router.include_router(storage_router)

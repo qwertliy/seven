@@ -11,6 +11,9 @@ const AiPhoneDevicePage = lazy(
 const AiPhoneEmployeePage = lazy(
   () => import("@/pages/aiPhone/AiPhoneEmployeePage")
 );
+const AiPhoneMessagePage = lazy(
+  () => import("@/pages/aiPhone/AiMessageManagementPage")
+);
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
@@ -240,6 +243,26 @@ function AppRouter() {
             {
               path: "ai-phone/devices",
               element: renderPage(<AiPhoneDevicePage />),
+            },
+            {
+              path: "ai-phone/messages/calls",
+              element: renderPage(<AiPhoneMessagePage mode="calls" />),
+            },
+            {
+              path: "ai-phone/messages/sms",
+              element: renderPage(<AiPhoneMessagePage mode="sms" />),
+            },
+            {
+              path: "ai-phone/messages/wechat-calls",
+              element: renderPage(<AiPhoneMessagePage mode="wechat-calls" />),
+            },
+            {
+              path: "ai-phone/messages/visits",
+              element: renderPage(<AiPhoneMessagePage mode="visits" />),
+            },
+            {
+              path: "ai-phone/messages/sync-jobs",
+              element: renderPage(<AiPhoneMessagePage mode="sync-jobs" />),
             },
             {
               path: "settings",

@@ -200,6 +200,17 @@ export const navigationSections: NavigationSection[] = [
           { label: "手机管控", path: "/ai-phone/devices" },
         ],
       },
+      {
+        label: "AI消息管理",
+        icon: "bi-chat-dots",
+        children: [
+          { label: "手机通话记录", path: "/ai-phone/messages/calls" },
+          { label: "手机短信记录", path: "/ai-phone/messages/sms" },
+          { label: "微信语音记录", path: "/ai-phone/messages/wechat-calls" },
+          { label: "面谈拜访记录", path: "/ai-phone/messages/visits" },
+          { label: "定时任务管理", path: "/ai-phone/messages/sync-jobs" },
+        ],
+      },
     ],
   },
   {
