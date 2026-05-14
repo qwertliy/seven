@@ -927,5 +927,23 @@ def seed_initial_data(db: Session) -> None:
                 updated_by=1,
             )
         )
+    verify_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_VERIFY_DAILY").first()
+    if verify_sync_job is None:
+        db.add(
+            AiPhoneSyncJob(
+                job_code="AI_PHONE_MESSAGE_VERIFY_DAILY",
+                job_name="AI消息同步完整性校验",
+                sync_type="VERIFY",
+                handler_key="ai_phone_message_sync",
+                interval_minutes=1440,
+                lookback_minutes=2880,
+                enabled=True,
+                next_run_at=None,
+                settings={"pageSize": 100, "maxPages": 200, "detailLimit": 5000},
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+        )
 
     db.commit()

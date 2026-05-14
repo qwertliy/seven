@@ -171,6 +171,17 @@ export type AiPhonePagedListResponse<T> = {
   page: number;
   pageSize: number;
   total: number;
+  stats?: {
+    totalCount?: number;
+    totalDurationSeconds?: number;
+    averageDurationSeconds?: number;
+    receiveCount?: number;
+    sendCount?: number;
+    unknownCount?: number;
+    boundCount?: number;
+    unboundCount?: number;
+    deletedCount?: number;
+  };
 };
 
 function cleanParams(params: Record<string, unknown>) {
@@ -302,8 +313,10 @@ export type AiPhoneCallRecordItem = {
   transcriptStatus?: string | null;
   insightStatus?: string | null;
   detail?: {
+    transcriptSegments?: Array<Record<string, unknown>>;
     transcriptText?: string | null;
     aiInsight?: string | null;
+    aiInsightJson?: unknown;
     generatedAt?: string | null;
   } | null;
 };
@@ -346,6 +359,7 @@ export type AiPhoneVisitRecordItem = {
   endedAt?: string | null;
   endLocation?: string | null;
   faceImageUrl?: string | null;
+  audioItems?: Array<Record<string, unknown>>;
 };
 
 export type AiPhoneSyncJobItem = {
@@ -482,6 +496,13 @@ export async function fetchAiPhoneVisitRecords(params: {
   const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneVisitRecordItem>>>(
     "/api/admin/ai-phone/messages/visits",
     { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneVisitRecordDetail(visitRecordId: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneVisitRecordItem>>(
+    `/api/admin/ai-phone/messages/visits/${visitRecordId}`
   );
   return response.data.data;
 }

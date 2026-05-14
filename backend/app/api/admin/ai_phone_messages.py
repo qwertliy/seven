@@ -14,6 +14,7 @@ from app.services.ai_phone_messages import (
     dispatch_due_ai_phone_sync_jobs,
     get_call_record_detail,
     get_sync_job,
+    get_visit_record_detail,
     list_ai_phone_departments,
     list_call_records,
     list_sms_records,
@@ -38,7 +39,7 @@ class SyncJobRequest(BaseModel):
     syncType: str = Field(..., min_length=1, max_length=32)
     handlerKey: str | None = Field(default=None, max_length=64)
     intervalMinutes: int = Field(default=30, ge=1, le=1440)
-    lookbackMinutes: int = Field(default=35, ge=1, le=1440)
+    lookbackMinutes: int = Field(default=35, ge=1, le=10080)
     enabled: bool = True
     nextRunAt: str | None = Field(default=None, max_length=32)
     settings: dict | None = None
@@ -51,7 +52,7 @@ class SyncJobUpdateRequest(BaseModel):
     syncType: str | None = Field(default=None, max_length=32)
     handlerKey: str | None = Field(default=None, max_length=64)
     intervalMinutes: int | None = Field(default=None, ge=1, le=1440)
-    lookbackMinutes: int | None = Field(default=None, ge=1, le=1440)
+    lookbackMinutes: int | None = Field(default=None, ge=1, le=10080)
     enabled: bool | None = None
     nextRunAt: str | None = Field(default=None, max_length=32)
     settings: dict | None = None
@@ -245,6 +246,26 @@ def list_visits_route(
         page=page,
         page_size=page_size,
     )
+    return success_response(data, get_request_id())
+
+
+@router.get("/visits/{visit_record_id}")
+@audit_log(
+    module="ai_phone",
+    module_name="AI手机管理",
+    operation_type="PRIVATE_ACCESS",
+    action="ai-phone:message:visit:detail",
+    default_content="查看面谈拜访详情",
+    is_sensitive=True,
+    record_query=True,
+)
+def get_visit_detail_route(
+    visit_record_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:message:visit:detail")),
+):
+    """Return one visit record detail."""
+    data = get_visit_record_detail(db, visit_record_id)
     return success_response(data, get_request_id())
 
 
