@@ -120,4 +120,10 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/students/:id": {
     title: "学员详情",
   },
+  "/education/lifecycle": {
+    title: "工种生命周期管理",
+  },
+  "/education/exam-scores": {
+    title: "成绩管理",
+  },
 };

@@ -126,7 +126,12 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     normalizedPath === "/settings" ||
     normalizedPath.startsWith("/settings/")
   ) {
-    return hasAnyPermission(user, ["settings:crm-lead-rule", "settings:field"]);
+    return hasAnyPermission(user, [
+      "settings:crm-lead-rule",
+      "settings:field",
+      "education:student-material:menu",
+      "education:exam-rule:menu",
+    ]);
   }
 
   if (normalizedPath.startsWith("/notifications")) {
@@ -171,6 +176,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
 
   if (normalizedPath.startsWith("/education/students")) {
     return hasPermission(user, "education:student:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/lifecycle")) {
+    return hasPermission(user, "education:lifecycle:menu");
   }
 
   return true;

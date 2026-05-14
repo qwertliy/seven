@@ -1,0 +1,104 @@
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class MaterialFieldRequest(BaseModel):
+    field_code: str = Field(alias="fieldCode", min_length=1, max_length=64)
+    field_name: str = Field(alias="fieldName", min_length=1, max_length=100)
+    field_type: str = Field(alias="fieldType", min_length=1, max_length=32)
+    value_source: str = Field(default="MATERIAL", alias="valueSource", max_length=32)
+    option_source: str | None = Field(default=None, alias="optionSource", max_length=32)
+    options_json: list[dict[str, Any]] | None = Field(default=None, alias="options")
+    validation_rules: dict[str, Any] | None = Field(default=None, alias="validationRules")
+    placeholder: str | None = Field(default=None, max_length=255)
+    help_text: str | None = Field(default=None, alias="helpText", max_length=500)
+    example_file_url: str | None = Field(default=None, alias="exampleFileUrl", max_length=2000)
+    is_sensitive: bool = Field(default=False, alias="isSensitive")
+    is_file: bool = Field(default=False, alias="isFile")
+    status: str = Field(default="ACTIVE", max_length=20)
+    remark: str | None = None
+
+
+class TemplateFieldRequest(BaseModel):
+    field_id: int = Field(alias="fieldId", ge=1)
+    group_name: str | None = Field(default=None, alias="groupName", max_length=100)
+    sort: int = Field(default=0, ge=0)
+    is_required: bool = Field(default=False, alias="isRequired")
+    allow_student_fill: bool = Field(default=True, alias="allowStudentFill")
+    allow_admin_fill: bool = Field(default=True, alias="allowAdminFill")
+    need_review: bool = Field(default=False, alias="needReview")
+    include_in_official_submit: bool = Field(default=True, alias="includeInOfficialSubmit")
+    custom_label: str | None = Field(default=None, alias="customLabel", max_length=100)
+    custom_placeholder: str | None = Field(default=None, alias="customPlaceholder", max_length=255)
+    custom_help_text: str | None = Field(default=None, alias="customHelpText", max_length=500)
+    validation_override: dict[str, Any] | None = Field(default=None, alias="validationOverride")
+    remark: str | None = None
+
+
+class WorkMaterialTemplateRequest(BaseModel):
+    work_type_id: int = Field(alias="workTypeId", ge=1)
+    template_name: str = Field(alias="templateName", min_length=1, max_length=100)
+    status: str = Field(default="ACTIVE", max_length=20)
+    description: str | None = None
+    fields: list[TemplateFieldRequest] = Field(default_factory=list)
+    remark: str | None = None
+
+
+class ExamRuleTimeNodeRequest(BaseModel):
+    exam_month_day: str = Field(alias="examMonthDay", min_length=5, max_length=5)
+    node_code: str | None = Field(default=None, alias="nodeCode", max_length=64)
+    node_name: str | None = Field(default=None, alias="nodeName", max_length=100)
+    sort: int = Field(default=0, ge=0)
+    required: bool = True
+    remark: str | None = None
+
+
+class ExamRuleSubjectRequest(BaseModel):
+    subject_code: str = Field(alias="subjectCode", min_length=1, max_length=64)
+    subject_name: str = Field(alias="subjectName", min_length=1, max_length=100)
+    pass_score: int | None = Field(default=None, alias="passScore", ge=0, le=1000)
+    sort: int = Field(default=0, ge=0)
+    required: bool = True
+    remark: str | None = None
+
+
+class ExamRuleSaveRequest(BaseModel):
+    work_type_id: int = Field(alias="workTypeId", ge=1)
+    rule_name: str | None = Field(default=None, alias="ruleName", max_length=100)
+    subject_mode: str = Field(default="SINGLE", alias="subjectMode", max_length=20)
+    time_nodes: list[ExamRuleTimeNodeRequest] = Field(default_factory=list, alias="timeNodes")
+    subjects: list[ExamRuleSubjectRequest] = Field(default_factory=list)
+    free_makeup_count: int = Field(default=0, alias="freeMakeupCount", ge=0, le=100)
+    free_makeup_valid_days: int | None = Field(default=None, alias="freeMakeupValidDays", ge=0, le=3650)
+    status: str = Field(default="ACTIVE", max_length=20)
+    remark: str | None = None
+
+
+class MaterialSubmissionItemRequest(BaseModel):
+    field_id: int = Field(alias="fieldId", ge=1)
+    value_text: str | None = Field(default=None, alias="valueText")
+    value_json: dict[str, Any] | list[Any] | bool | int | float | str | None = Field(default=None, alias="valueJson")
+    file_items: list[dict[str, Any]] | None = Field(default=None, alias="fileItems")
+
+
+class MaterialSubmissionSaveRequest(BaseModel):
+    items: list[MaterialSubmissionItemRequest] = Field(default_factory=list)
+
+
+class LifecycleAdvanceRequest(BaseModel):
+    to_node: str = Field(alias="toNode", min_length=1, max_length=40)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class ExamArrangementUpdateRequest(BaseModel):
+    rule_subject_id: int | None = Field(default=None, alias="ruleSubjectId", ge=1)
+    subject_type: str | None = Field(default=None, alias="subjectType", max_length=64)
+    subject_name: str | None = Field(default=None, alias="subjectName", max_length=100)
+    preselected_exam_time: str | None = Field(default=None, alias="preselectedExamTime")
+    admission_exam_time: str | None = Field(default=None, alias="admissionExamTime")
+    exam_site: str | None = Field(default=None, alias="examSite", max_length=255)
+    exam_address: str | None = Field(default=None, alias="examAddress", max_length=500)
+    payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
+    admission_ticket_no: str | None = Field(default=None, alias="admissionTicketNo", max_length=100)
+    remark: str | None = None

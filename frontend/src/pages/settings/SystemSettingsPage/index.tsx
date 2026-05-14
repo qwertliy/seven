@@ -15,6 +15,8 @@ import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import FieldManagementPage from "@/pages/settings/FieldManagementPage";
+import StudentMaterialPage from "@/pages/education/StudentMaterialPage";
+import ExamRuleSettingsPanel from "@/pages/settings/ExamRuleSettingsPanel";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 
@@ -23,7 +25,9 @@ type SettingsTabKey =
   | "lead-rule"
   | "rebate"
   | "notification"
-  | "dictionary";
+  | "dictionary"
+  | "student-material"
+  | "exam-rule";
 
 type SystemSettingsExtra = {
   companyName?: string;
@@ -58,6 +62,8 @@ const SETTINGS_TABS: Array<{
     permission: "settings:crm-lead-rule",
   },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
+  { key: "student-material", label: "学员资料", permission: "education:student-material:menu" },
+  { key: "exam-rule", label: "考试规则", permission: "education:exam-rule:menu" },
 ];
 
 const DEFAULT_EXTRA_SETTINGS: SystemSettingsExtra = {
@@ -482,6 +488,12 @@ function SystemSettingsPage() {
     if (activeTab === "dictionary") {
       return <FieldManagementPage embedded />;
     }
+    if (activeTab === "student-material") {
+      return <StudentMaterialPage embedded />;
+    }
+    if (activeTab === "exam-rule") {
+      return <ExamRuleSettingsPanel />;
+    }
     if (activeTab === "lead-rule") {
       return renderLeadRules();
     }
@@ -500,7 +512,7 @@ function SystemSettingsPage() {
       <PageHeader
         title="系统设置"
         actions={
-          activeTab !== "dictionary" ? (
+          !["dictionary", "student-material", "exam-rule"].includes(activeTab) ? (
             <PermissionControl permission="settings:crm-lead-rule:update">
               <Button type="primary" loading={loading} onClick={submit}>
                 保存设置
@@ -525,7 +537,7 @@ function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {activeTab === "dictionary" ? (
+      {["dictionary", "student-material", "exam-rule"].includes(activeTab) ? (
         renderActiveTab()
       ) : (
         <Form

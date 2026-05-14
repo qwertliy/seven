@@ -6,6 +6,7 @@ from app.reconciliation.runner import (
     print_source_summary,
     print_student_summary,
     print_sync_plan,
+    print_legacy_exam_summary,
     run_auth_sync,
     run_c_crm_clear,
     run_c_crm_sync,
@@ -17,6 +18,7 @@ from app.reconciliation.runner import (
     run_certificate_dimension_sync,
     run_class_product_sync,
     run_legacy_course_order_cleanup,
+    run_legacy_exam_sync,
     run_order_student_link_sync,
     run_student_sync,
     print_class_product_summary,
@@ -41,6 +43,10 @@ if __name__ == "__main__":
         print_student_summary()
     elif command == "sync-students":
         run_student_sync()
+    elif command == "summary-legacy-exams":
+        print_legacy_exam_summary()
+    elif command == "sync-legacy-exams":
+        run_legacy_exam_sync()
     elif command == "summary-c-crm":
         print_c_crm_summary()
     elif command == "clear-c-crm":

@@ -1,5 +1,5 @@
+@layer theme, base, antd, components, utilities;
 @import "tailwindcss";
-@layer base, antd;
 
 @theme {
   --color-primary: #4a90e2;

@@ -1,0 +1,309 @@
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency, require_permission
+from app.core.operation_audit import audit_log
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.auth import UnifiedUser
+from app.schemas.education_lifecycle import (
+    ExamArrangementUpdateRequest,
+    ExamRuleSaveRequest,
+    LifecycleAdvanceRequest,
+    MaterialFieldRequest,
+    MaterialSubmissionSaveRequest,
+    WorkMaterialTemplateRequest,
+)
+from app.services.education_lifecycle import (
+    advance_lifecycle,
+    create_material_field,
+    create_legacy_exam_sync_task,
+    create_sync_task,
+    get_exam_score_detail,
+    get_exam_rule_detail,
+    get_material_submissions,
+    lifecycle_overview,
+    list_exam_scores,
+    list_exam_rules,
+    list_lifecycles,
+    list_material_fields,
+    list_work_material_templates,
+    save_material_submissions,
+    save_exam_rule,
+    save_work_material_template,
+    update_exam_arrangement,
+    update_material_field,
+)
+
+
+router = APIRouter()
+
+
+@router.get("/education/exam-scores")
+def list_exam_scores_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    round_no: int | None = Query(default=None, alias="roundNo", ge=1),
+    exam_status: str | None = Query(default=None, alias="examStatus", max_length=40),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-score:menu")),
+):
+    """List education exam score management rows."""
+    items, total, status_counts = list_exam_scores(
+        db,
+        current_user,
+        keyword=keyword,
+        work_type_id=work_type_id,
+        certificate_id=certificate_id,
+        round_no=round_no,
+        exam_status=exam_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "statusCounts": status_counts}, get_request_id())
+
+
+@router.get("/education/exam-scores/{order_id}")
+def get_exam_score_detail_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-score:detail")),
+):
+    """Get one education exam score detail."""
+    return success_response(get_exam_score_detail(db, current_user, order_id), get_request_id())
+
+
+@router.post("/education/exam-scores/sync-tasks")
+@audit_log(module="education", module_name="教务管理", operation_type="SYNC", action="education:exam-score:sync", default_content="创建老系统考试成绩同步任务")
+def create_exam_score_sync_task_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-score:sync")),
+):
+    """Create one legacy exam sync task placeholder for sync-service."""
+    return success_response(create_legacy_exam_sync_task(db, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/education/exam-rules")
+def list_exam_rules_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    keyword: str | None = Query(default=None, max_length=100),
+    status: str | None = Query(default=None, max_length=20),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-rule:menu")),
+):
+    """List work-type exam rules."""
+    items, total = list_exam_rules(db, work_type_id=work_type_id, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/exam-rules/{rule_id}")
+def get_exam_rule_route(
+    rule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-rule:detail")),
+):
+    """Get one work-type exam rule detail."""
+    return success_response(get_exam_rule_detail(db, rule_id), get_request_id())
+
+
+@router.post("/education/exam-rules")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:exam-rule:create", default_content="新增考试规则")
+def create_exam_rule_route(
+    payload: ExamRuleSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-rule:create")),
+):
+    """Create one work-type exam rule."""
+    return success_response(save_exam_rule(db, current_user, payload), get_request_id(), status_code=201)
+
+
+@router.put("/education/exam-rules/{rule_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:exam-rule:update", default_content="修改考试规则")
+def update_exam_rule_route(
+    rule_id: int,
+    payload: ExamRuleSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-rule:update")),
+):
+    """Update one work-type exam rule."""
+    return success_response(save_exam_rule(db, current_user, payload, rule_id=rule_id), get_request_id())
+
+
+@router.get("/education/student-material/fields")
+def list_material_fields_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    field_type: str | None = Query(default=None, alias="fieldType", max_length=32),
+    status: str | None = Query(default=None, max_length=20),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material:menu")),
+):
+    """List student material field definitions."""
+    items, total = list_material_fields(db, keyword=keyword, field_type=field_type, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/education/student-material/fields")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:student-material-field:manage", default_content="新增学员资料字段")
+def create_material_field_route(
+    payload: MaterialFieldRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material-field:manage")),
+):
+    """Create one student material field definition."""
+    return success_response(create_material_field(db, current_user, payload), get_request_id(), status_code=201)
+
+
+@router.put("/education/student-material/fields/{field_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:student-material-field:manage", default_content="修改学员资料字段")
+def update_material_field_route(
+    field_id: int,
+    payload: MaterialFieldRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material-field:manage")),
+):
+    """Update one student material field definition."""
+    return success_response(update_material_field(db, current_user, field_id, payload), get_request_id())
+
+
+@router.get("/education/work-material-templates")
+def list_work_material_templates_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    keyword: str | None = Query(default=None, max_length=100),
+    status: str | None = Query(default=None, max_length=20),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material:menu")),
+):
+    """List work material templates."""
+    items, total = list_work_material_templates(db, work_type_id=work_type_id, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/education/work-material-templates")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:work-material-template:manage", default_content="新增工种资料模板")
+def create_work_material_template_route(
+    payload: WorkMaterialTemplateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:work-material-template:manage")),
+):
+    """Create one work material template."""
+    return success_response(save_work_material_template(db, current_user, payload), get_request_id(), status_code=201)
+
+
+@router.put("/education/work-material-templates/{template_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:work-material-template:manage", default_content="修改工种资料模板")
+def update_work_material_template_route(
+    template_id: int,
+    payload: WorkMaterialTemplateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:work-material-template:manage")),
+):
+    """Update one work material template."""
+    return success_response(save_work_material_template(db, current_user, payload, template_id=template_id), get_request_id())
+
+
+@router.get("/education/lifecycle/fire-operator/overview")
+def fire_operator_overview_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:menu")),
+):
+    """Fetch fire operator lifecycle overview stats."""
+    return success_response(lifecycle_overview(db, current_user, work_type_id=work_type_id), get_request_id())
+
+
+@router.get("/education/lifecycle/fire-operator/students")
+def fire_operator_lifecycle_list_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    current_node: str | None = Query(default=None, alias="currentNode", max_length=40),
+    node_status: str | None = Query(default=None, alias="nodeStatus", max_length=32),
+    warning_status: str | None = Query(default=None, alias="warningStatus", max_length=32),
+    material_status: str | None = Query(default=None, alias="materialStatus", max_length=32),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:menu")),
+):
+    """List fire operator lifecycle records."""
+    items, total, overview = list_lifecycles(
+        db,
+        current_user,
+        keyword=keyword,
+        current_node=current_node,
+        node_status=node_status,
+        warning_status=warning_status,
+        material_status=material_status,
+        teacher_id=teacher_id,
+        work_type_id=work_type_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "overview": overview}, get_request_id())
+
+
+@router.post("/education/lifecycle/fire-operator/students/{order_id}/advance")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:advance", default_content="推进消防设施操作员生命周期节点")
+def advance_fire_operator_lifecycle_route(
+    order_id: int,
+    payload: LifecycleAdvanceRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:advance")),
+):
+    """Advance one fire operator lifecycle record."""
+    return success_response(advance_lifecycle(db, current_user, order_id, payload), get_request_id())
+
+
+@router.post("/education/lifecycle/fire-operator/students/{order_id}/materials")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:material:update", default_content="保存消防设施操作员资料")
+def save_fire_operator_materials_route(
+    order_id: int,
+    payload: MaterialSubmissionSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:material:update")),
+):
+    """Save fire operator material submissions."""
+    return success_response(save_material_submissions(db, current_user, order_id, payload), get_request_id())
+
+
+@router.get("/education/lifecycle/fire-operator/students/{order_id}/materials")
+def get_fire_operator_materials_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:detail")),
+):
+    """Get fire operator material submissions."""
+    return success_response(get_material_submissions(db, current_user, order_id), get_request_id())
+
+
+@router.post("/education/lifecycle/fire-operator/students/{order_id}/sync-tasks")
+@audit_log(module="education", module_name="教务管理", operation_type="SYNC", action="education:lifecycle:fire-operator:sync", default_content="创建消防设施操作员鉴定站同步任务")
+def create_fire_operator_sync_task_route(
+    order_id: int,
+    task_type: str = Query(alias="taskType", max_length=40),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:score-sync")),
+):
+    """Create one fire operator sync task placeholder."""
+    return success_response(create_sync_task(db, current_user, order_id, task_type), get_request_id(), status_code=201)
+
+
+@router.put("/education/lifecycle/fire-operator/students/{order_id}/exam-arrangements")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:exam-time:update", default_content="维护消防设施操作员考试时间")
+def update_fire_operator_exam_arrangement_route(
+    order_id: int,
+    payload: ExamArrangementUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:exam-time:update")),
+):
+    """Create or update one fire operator exam arrangement."""
+    return success_response(update_exam_arrangement(db, current_user, order_id, payload), get_request_id())
