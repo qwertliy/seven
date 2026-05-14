@@ -157,7 +157,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-clipboard-check",
         children: [
           { label: "报名管理", disabled: true },
-          { label: "成绩管理", disabled: true },
+          { label: "成绩管理", path: "/education/exam-scores" },
           { label: "实操考试", disabled: true },
         ],
       },
@@ -177,7 +177,7 @@ export const navigationSections: NavigationSection[] = [
       {
         label: "工种生命周期",
         icon: "bi-arrow-repeat",
-        children: [{ label: "生命周期管理", disabled: true }],
+        path: "/education/lifecycle",
       },
     ],
   },

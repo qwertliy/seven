@@ -12,6 +12,7 @@ from app.reconciliation.c_crm_migrator import (
     sync_c_crm_orders,
     verify_c_crm_migration,
 )
+from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
 from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
 
@@ -174,6 +175,25 @@ def print_student_summary() -> None:
     print(f"- total students: {counts.source_total}")
     print(f"- not deleted students: {counts.source_not_deleted}")
     print(f"- distinct phones: {counts.source_distinct_phones}")
+
+
+def print_legacy_exam_summary() -> None:
+    """Print legacy exam source counts."""
+    counts = get_legacy_exam_source_counts()
+    print("Legacy exam source summary:")
+    print(f"- exams: {counts.source_total}")
+
+
+def run_legacy_exam_sync() -> None:
+    """Sync legacy fire operator exam time and score rows."""
+    result = sync_legacy_exams()
+    print("Legacy exam sync completed.")
+    print(f"- source exams: {result.source_total}")
+    print(f"- matched orders: {result.matched_orders}")
+    print(f"- unmatched legacy students: {result.unmatched_legacy_students}")
+    print(f"- skipped non-fire orders: {result.skipped_non_fire}")
+    print(f"- arrangements upserted: {result.arrangement_rows_upserted}")
+    print(f"- score rows upserted: {result.score_rows_upserted}")
 
 
 def run_student_sync() -> None:

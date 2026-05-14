@@ -6,7 +6,9 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
+from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
 from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
+from app.services.education_lifecycle import get_student_material_context, save_student_material_context
 from app.services.students import create_student, get_student_detail, list_students, update_student
 
 
@@ -59,6 +61,36 @@ def get_student_detail_route(
 ):
     """Fetch one student detail page payload."""
     return success_response(get_student_detail(db, current_user, student_id), get_request_id())
+
+
+@router.get("/students/{student_id}/materials")
+def get_student_materials_route(
+    student_id: int,
+    order_id: int | None = Query(default=None, alias="orderId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:detail")),
+):
+    """Fetch the material template and submitted values for one student."""
+    return success_response(get_student_material_context(db, current_user, student_id, order_id=order_id), get_request_id())
+
+
+@router.post("/students/{student_id}/materials")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:student:material:update",
+    default_content="保存学员资料",
+)
+def save_student_materials_route(
+    student_id: int,
+    payload: MaterialSubmissionSaveRequest,
+    order_id: int | None = Query(default=None, alias="orderId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:material:update")),
+):
+    """Save material submissions from the student list entry."""
+    return success_response(save_student_material_context(db, current_user, student_id, payload, order_id=order_id), get_request_id())
 
 
 @router.post("/students")

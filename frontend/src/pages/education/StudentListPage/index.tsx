@@ -24,6 +24,7 @@ import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
+import StudentMaterialDrawer from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialDrawer";
 import {
   fetchStudents,
   type StudentListItem,
@@ -136,6 +137,8 @@ function StudentListPage() {
   const [items, setItems] = useState<StudentListItem[]>([]);
   const [stats, setStats] = useState<StudentListStats>(defaultStats);
   const [selectedStudent, setSelectedStudent] = useState<StudentListItem | null>(null);
+  const [materialStudent, setMaterialStudent] = useState<StudentListItem | null>(null);
+  const [materialMode, setMaterialMode] = useState<"fill" | "view">("view");
   const [editingStudent, setEditingStudent] = useState<StudentListItem | null>(null);
   const [creatingStudent, setCreatingStudent] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -301,7 +304,7 @@ function StudentListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 150,
+      width: 220,
       render: (_, record) => (
         <div className="prototype-table-actions">
           <PermissionControl permission="education:student:detail">
@@ -322,6 +325,32 @@ function StudentListPage() {
               onClick={() => setEditingStudent(record)}
             >
               编辑
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="education:student:material:update">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => {
+                setMaterialMode("fill");
+                setMaterialStudent(record);
+              }}
+            >
+              填写资料
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="education:student:detail">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => {
+                setMaterialMode("view");
+                setMaterialStudent(record);
+              }}
+            >
+              查看资料
             </Button>
           </PermissionControl>
           <Button size="small" color="default" variant="filled" disabled>
@@ -513,6 +542,17 @@ function StudentListPage() {
           }}
         />
       ) : null}
+
+      <StudentMaterialDrawer
+        open={Boolean(materialStudent)}
+        source="student"
+        mode={materialMode}
+        record={materialStudent}
+        onClose={() => {
+          setMaterialStudent(null);
+          loadStudents(page, pageSize);
+        }}
+      />
     </div>
   );
 }

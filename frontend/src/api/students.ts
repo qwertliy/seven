@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { MaterialSubmissionItemPayload, WorkMaterialTemplate } from "./educationLifecycle";
 
 type ApiResponse<T> = {
   code: string;
@@ -174,5 +175,41 @@ export async function updateStudent(id: number, payload: StudentUpdatePayload) {
     `/api/admin/students/${id}`,
     payload,
   );
+  return response.data.data;
+}
+
+export async function fetchStudentMaterials(id: number, orderId?: number) {
+  const response = await apiClient.get<ApiResponse<{
+    lifecycleId: number;
+    studentId: number;
+    orderId: number;
+    materialStatus: string;
+    currentNode: string;
+    template: WorkMaterialTemplate | null;
+    items: Array<{
+      fieldId: number;
+      valueText?: string | null;
+      valueJson?: unknown;
+      fileItems?: Array<Record<string, unknown>>;
+      reviewStatus?: string;
+      issueReason?: string;
+    }>;
+  }>>(`/api/admin/students/${id}/materials`, { params: { orderId } });
+  return response.data.data;
+}
+
+export async function saveStudentMaterials(
+  id: number,
+  payload: { items: MaterialSubmissionItemPayload[] },
+  orderId?: number,
+) {
+  const response = await apiClient.post<ApiResponse<{
+    lifecycleId: number;
+    studentId: number;
+    orderId: number;
+    materialStatus: string;
+    currentNode: string;
+    items: Array<Record<string, unknown>>;
+  }>>(`/api/admin/students/${id}/materials`, payload, { params: { orderId } });
   return response.data.data;
 }

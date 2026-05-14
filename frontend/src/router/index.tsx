@@ -63,6 +63,10 @@ const CourseProductDetailPage = lazy(
 const CourseProductPage = lazy(
   () => import("@/pages/education/CourseProductPage")
 );
+const WorkLifecyclePage = lazy(() => import("@/pages/education/WorkLifecyclePage"));
+const ExamScoreManagementPage = lazy(
+  () => import("@/pages/education/ExamScoreManagementPage")
+);
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
 const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
@@ -298,6 +302,14 @@ function AppRouter() {
             {
               path: "education/students/:id",
               element: renderPage(<StudentDetailPage />),
+            },
+            {
+              path: "education/lifecycle",
+              element: renderPage(<WorkLifecyclePage />),
+            },
+            {
+              path: "education/exam-scores",
+              element: renderPage(<ExamScoreManagementPage />),
             },
           ],
         },

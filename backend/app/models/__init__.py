@@ -51,6 +51,18 @@ from app.models.business import (
     Student,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.education_lifecycle import (
+    EducationExamArrangement,
+    EducationExamRule,
+    EducationExamRuleSubject,
+    EducationExamRuleTimeNode,
+    EducationExamScore,
+    EducationSyncTask,
+    StudentMaterialField,
+    StudentMaterialSubmission,
+    WorkMaterialTemplate,
+    WorkMaterialTemplateField,
+)
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.db.base import Base
 from app.db.comments import apply_model_comments
@@ -75,6 +87,12 @@ __all__ = [
     "Contract",
     "Customer",
     "CrmLeadRule",
+    "EducationExamArrangement",
+    "EducationExamRule",
+    "EducationExamRuleSubject",
+    "EducationExamRuleTimeNode",
+    "EducationExamScore",
+    "EducationSyncTask",
     "EnterpriseContact",
     "DataPermissionRule",
     "EnterpriseCustomer",
@@ -93,6 +111,8 @@ __all__ = [
     "ReminderTask",
     "ReminderTaskSchedule",
     "Student",
+    "StudentMaterialField",
+    "StudentMaterialSubmission",
     "SystemConfig",
     "SystemDict",
     "SystemLog",
@@ -107,5 +127,7 @@ __all__ = [
     "UserFeishuBinding",
     "WorkDirection",
     "WorkLevel",
+    "WorkMaterialTemplate",
+    "WorkMaterialTemplateField",
     "WorkType",
 ]
