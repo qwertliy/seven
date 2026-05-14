@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -15,11 +15,24 @@ from app.models.ai_phone import (
     AiPhoneSmsRecord,
     AiPhoneSyncJob,
     AiPhoneSyncRun,
+    AiPhoneSyncRunLog,
     AiPhoneVisitRecord,
     AiPhoneWechatCallRecord,
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient, _normalize_mobile
+
+
+DEFAULT_SYNC_HANDLER_KEY = "ai_phone_message_sync"
+SYNC_HANDLER_LABELS = {DEFAULT_SYNC_HANDLER_KEY: "AI消息同步"}
+SYNC_TYPE_LABELS = {
+    "DEPARTMENT": "组织架构同步",
+    "CALL": "手机通话记录同步",
+    "SMS": "手机短信记录同步",
+    "WECHAT_CALL": "微信语音记录同步",
+    "VISIT": "面谈拜访记录同步",
+    "ALL": "AI消息全量同步",
+}
 
 
 def _now() -> datetime:
@@ -53,6 +66,133 @@ def _ensure_datetime(value: Any) -> datetime | None:
         return _parse_dt(str(value))
     except ValueError:
         return None
+
+
+def _normalize_handler_key(value: Any | None) -> str:
+    """Normalize handler key for storage and execution."""
+    handler_key = str(value or "").strip()
+    return handler_key or DEFAULT_SYNC_HANDLER_KEY
+
+
+def _append_run_log(
+    db: Session,
+    run_id: int,
+    *,
+    stage: str,
+    level: str,
+    message: str,
+    detail: dict[str, Any] | list[Any] | str | None = None,
+    ) -> None:
+    """Persist one AI message sync run log entry."""
+    db.add(
+        AiPhoneSyncRunLog(
+            run_id=run_id,
+            stage=stage,
+            level=level,
+            message=message[:255],
+            detail=detail,
+        )
+    )
+
+
+def _extract_page_items(response: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract page items from a paginated upstream response."""
+    data = response.get("data")
+    if not isinstance(data, dict):
+        return []
+    for key in ("list", "items", "records"):
+        items = data.get(key)
+        if isinstance(items, list):
+            return [item for item in items if isinstance(item, dict)]
+    return []
+
+
+def _extract_page_total(response: dict[str, Any], fallback: int) -> int:
+    """Extract total count from a paginated upstream response."""
+    data = response.get("data")
+    if not isinstance(data, dict):
+        return fallback
+    for key in ("total", "totalCount", "count"):
+        try:
+            if data.get(key) is not None:
+                return int(data[key])
+        except (TypeError, ValueError):
+            continue
+    page = data.get("page") or data.get("pagination")
+    if isinstance(page, dict):
+        for key in ("total", "totalCount", "count"):
+            try:
+                if page.get(key) is not None:
+                    return int(page[key])
+            except (TypeError, ValueError):
+                continue
+    return fallback
+
+
+def _sync_page_count(job: AiPhoneSyncJob) -> int:
+    """Return the upstream page size for one sync job."""
+    settings = job.settings if isinstance(job.settings, dict) else {}
+    try:
+        value = int(settings.get("pageSize") or settings.get("page_size") or 100)
+    except (TypeError, ValueError):
+        value = 100
+    return max(1, min(value, 200))
+
+
+def _fetch_upstream_pages(
+    client: AiPhoneClient,
+    path: str,
+    payload_factory: Callable[[int, int], dict[str, Any]],
+    *,
+    page_size: int = 100,
+    max_pages: int = 200,
+) -> list[dict[str, Any]]:
+    """Fetch all pages from one upstream paginated API."""
+    items: list[dict[str, Any]] = []
+    page = 1
+    while page <= max_pages:
+        response = client._post_with_auth_refresh(path, payload_factory(page, page_size))
+        page_items = _extract_page_items(response)
+        items.extend(page_items)
+        total = _extract_page_total(response, len(items))
+        if len(items) >= total or not page_items:
+            break
+        page += 1
+    return items
+
+
+def _serialize_sync_run(row: AiPhoneSyncRun) -> dict[str, Any]:
+    """Serialize one AI message sync run."""
+    return {
+        "id": row.id,
+        "jobId": row.job_id,
+        "syncType": row.sync_type,
+        "windowStart": _to_iso(row.window_start),
+        "windowEnd": _to_iso(row.window_end),
+        "startedAt": _to_iso(row.started_at),
+        "finishedAt": _to_iso(row.finished_at),
+        "status": row.status,
+        "fetchedCount": row.fetched_count,
+        "createdCount": row.created_count,
+        "updatedCount": row.updated_count,
+        "failedCount": row.failed_count,
+        "errorMessage": row.error_message,
+        "requestPayload": row.request_payload or {},
+        "responseSummary": row.response_summary or {},
+    }
+
+
+def _serialize_sync_run_log(row: AiPhoneSyncRunLog) -> dict[str, Any]:
+    """Serialize one AI message sync run log entry."""
+    return {
+        "id": row.id,
+        "runId": row.run_id,
+        "stage": row.stage,
+        "level": row.level,
+        "message": row.message,
+        "detail": row.detail,
+        "createdAt": _to_iso(row.created_at),
+    }
 
 
 def _upsert_department(db: Session, item: dict[str, Any]) -> tuple[bool, bool]:
@@ -113,12 +253,13 @@ def _upsert_call_record(db: Session, item: dict[str, Any]) -> tuple[AiPhoneCallR
     return row, created
 
 
-def _upsert_sms_record(db: Session, item: dict[str, Any]) -> bool:
+def _upsert_sms_record(db: Session, item: dict[str, Any]) -> tuple[bool, bool]:
     """Upsert one SMS row."""
     external_id = str(item.get("id") or item.get("smsId") or item.get("recordId") or "").strip()
     if not external_id:
-        return False
+        return False, False
     row = db.query(AiPhoneSmsRecord).filter(AiPhoneSmsRecord.external_id == external_id).first()
+    created = row is None
     if row is None:
         row = AiPhoneSmsRecord(external_id=external_id)
     row.employee_external_id = str(item.get("employeeId") or "").strip() or None
@@ -135,15 +276,16 @@ def _upsert_sms_record(db: Session, item: dict[str, Any]) -> bool:
     row.last_synced_at = _now()
     db.add(row)
     db.flush()
-    return True
+    return True, created
 
 
-def _upsert_wechat_call_record(db: Session, item: dict[str, Any]) -> bool:
+def _upsert_wechat_call_record(db: Session, item: dict[str, Any]) -> tuple[bool, bool]:
     """Upsert one WeChat voice record row."""
     external_id = str(item.get("id") or item.get("wxCallId") or item.get("recordId") or "").strip()
     if not external_id:
-        return False
+        return False, False
     row = db.query(AiPhoneWechatCallRecord).filter(AiPhoneWechatCallRecord.external_id == external_id).first()
+    created = row is None
     if row is None:
         row = AiPhoneWechatCallRecord(external_id=external_id)
     row.employee_external_id = str(item.get("employeeId") or "").strip() or None
@@ -160,7 +302,7 @@ def _upsert_wechat_call_record(db: Session, item: dict[str, Any]) -> bool:
     row.last_synced_at = _now()
     db.add(row)
     db.flush()
-    return True
+    return True, created
 
 
 def _upsert_visit_record(db: Session, item: dict[str, Any]) -> tuple[AiPhoneVisitRecord | None, bool]:
@@ -379,12 +521,45 @@ def list_sync_jobs(db: Session) -> list[dict[str, Any]]:
     return [serialize_sync_job(row) for row in rows]
 
 
+def get_sync_job(db: Session, job_id: int) -> dict[str, Any]:
+    """Return one configured sync job."""
+    row = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.id == job_id).first()
+    if row is None:
+        raise AppError("AI-PHONE-SYNC-JOB-404", "同步任务不存在", 404)
+    return serialize_sync_job(row)
+
+
+def list_sync_runs(db: Session, job_id: int, *, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+    """List sync run history for one job."""
+    query = db.query(AiPhoneSyncRun).filter(AiPhoneSyncRun.job_id == job_id)
+    total = query.count()
+    rows = (
+        query.order_by(AiPhoneSyncRun.started_at.desc(), AiPhoneSyncRun.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return {"items": [_serialize_sync_run(row) for row in rows], "page": page, "pageSize": page_size, "total": total}
+
+
+def list_sync_run_logs(db: Session, run_id: int) -> list[dict[str, Any]]:
+    """List sync run logs."""
+    rows = (
+        db.query(AiPhoneSyncRunLog)
+        .filter(AiPhoneSyncRunLog.run_id == run_id)
+        .order_by(AiPhoneSyncRunLog.id.asc())
+        .all()
+    )
+    return [_serialize_sync_run_log(row) for row in rows]
+
+
 def create_sync_job(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
     """Create one AI phone sync job."""
     job = AiPhoneSyncJob(
         job_code=str(payload["jobCode"]).strip(),
         job_name=str(payload["jobName"]).strip(),
         sync_type=str(payload["syncType"]).strip().upper(),
+        handler_key=_normalize_handler_key(payload.get("handlerKey")),
         interval_minutes=int(payload.get("intervalMinutes") or 30),
         lookback_minutes=int(payload.get("lookbackMinutes") or 35),
         enabled=bool(payload.get("enabled", True)),
@@ -407,6 +582,7 @@ def update_sync_job(db: Session, job_id: int, payload: dict[str, Any], current_u
         raise AppError("AI-PHONE-SYNC-JOB-404", "同步任务不存在", 404)
     job.job_name = str(payload.get("jobName") or job.job_name).strip()
     job.sync_type = str(payload.get("syncType") or job.sync_type).strip().upper()
+    job.handler_key = _normalize_handler_key(payload.get("handlerKey") or job.handler_key)
     job.interval_minutes = int(payload.get("intervalMinutes") or job.interval_minutes)
     job.lookback_minutes = int(payload.get("lookbackMinutes") or job.lookback_minutes)
     job.enabled = bool(payload.get("enabled", job.enabled))
@@ -458,6 +634,8 @@ def run_ai_phone_sync_job(db: Session, job_id: int, operator_id: int | None = No
     job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.id == job_id).first()
     if job is None:
         raise AppError("AI-PHONE-SYNC-JOB-404", "同步任务不存在", 404)
+    if _normalize_handler_key(job.handler_key) != DEFAULT_SYNC_HANDLER_KEY:
+        raise AppError("AI-PHONE-SYNC-JOB-UNSUPPORTED", "当前任务处理器不支持执行", 400)
     window_end = _now()
     window_start = window_end - timedelta(minutes=max(1, job.lookback_minutes))
     run = AiPhoneSyncRun(
@@ -471,6 +649,7 @@ def run_ai_phone_sync_job(db: Session, job_id: int, operator_id: int | None = No
             "jobCode": job.job_code,
             "jobName": job.job_name,
             "syncType": job.sync_type,
+            "handlerKey": job.handler_key,
             "intervalMinutes": job.interval_minutes,
             "lookbackMinutes": job.lookback_minutes,
             "operatorId": operator_id,
@@ -479,9 +658,12 @@ def run_ai_phone_sync_job(db: Session, job_id: int, operator_id: int | None = No
     db.add(run)
     db.flush()
     result = {"fetched": 0, "created": 0, "updated": 0, "failed": 0}
+    _append_run_log(db, run.id, stage="START", level="INFO", message=f"开始执行任务【{job.job_name}】", detail={"jobCode": job.job_code, "syncType": job.sync_type, "handlerKey": job.handler_key})
     try:
         client = AiPhoneClient()
+        upstream_page_size = _sync_page_count(job)
         if job.sync_type in {"DEPARTMENT", "ALL"}:
+            _append_run_log(db, run.id, stage="DEPARTMENT", level="INFO", message="开始同步组织架构")
             data = client._post_with_auth_refresh("/enterprise/getAdminEnterpriseDepartmentTree", {})
             nodes = data.get("data") if isinstance(data.get("data"), list) else data.get("data", [])
             if isinstance(nodes, list):
@@ -491,43 +673,90 @@ def run_ai_phone_sync_job(db: Session, job_id: int, operator_id: int | None = No
                         if ok:
                             result["fetched"] += 1
                             result["created" if created else "updated"] += 1
+            _append_run_log(db, run.id, stage="DEPARTMENT", level="INFO", message="组织架构同步完成", detail={"count": len(nodes) if isinstance(nodes, list) else 0})
         if job.sync_type in {"CALL", "ALL"}:
-            payload = {"pageNo": 1, "pageSize": 100, "startTime": _to_iso(window_start), "endTime": _to_iso(window_end)}
-            response = client._post_with_auth_refresh("/user/getCallRecordList", payload)
-            items = response.get("data", {}).get("list", []) if isinstance(response.get("data"), dict) else []
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, dict):
-                        row, created = _upsert_call_record(db, item)
-                        if row:
-                            result["fetched"] += 1
-                            result["created" if created else "updated"] += 1
+            _append_run_log(db, run.id, stage="CALL", level="INFO", message="开始同步通话记录")
+            items = _fetch_upstream_pages(
+                client,
+                "/user/getCallRecordList",
+                lambda page, page_size: {
+                    "pageNo": page,
+                    "pageSize": page_size,
+                    "startTime": _to_iso(window_start),
+                    "endTime": _to_iso(window_end),
+                },
+                page_size=upstream_page_size,
+            )
+            for item in items:
+                row, created = _upsert_call_record(db, item)
+                if row:
+                    result["fetched"] += 1
+                    result["created" if created else "updated"] += 1
+                    if not row.detail_synced:
+                        try:
+                            sync_call_record_detail(db, row.id)
+                            _append_run_log(db, run.id, stage="CALL_DETAIL", level="INFO", message=f"补充通话详情成功：{row.external_id}", detail={"callRecordId": row.id})
+                        except Exception as exc:
+                            result["failed"] += 1
+                            _append_run_log(db, run.id, stage="CALL_DETAIL", level="ERROR", message=f"补充通话详情失败：{row.external_id}", detail=str(exc))
+            _append_run_log(db, run.id, stage="CALL", level="INFO", message="通话记录同步完成", detail={"count": len(items)})
         if job.sync_type in {"SMS", "ALL"}:
-            response = client._post_with_auth_refresh("/user/getSmsList", {"pageNo": 1, "pageSize": 100, "startTime": _to_iso(window_start), "endTime": _to_iso(window_end)})
-            items = response.get("data", {}).get("list", []) if isinstance(response.get("data"), dict) else []
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, dict) and _upsert_sms_record(db, item):
-                        result["fetched"] += 1
-                        result["created"] += 1
+            _append_run_log(db, run.id, stage="SMS", level="INFO", message="开始同步短信记录")
+            items = _fetch_upstream_pages(
+                client,
+                "/user/getSmsList",
+                lambda page, page_size: {
+                    "pageNo": page,
+                    "pageSize": page_size,
+                    "startTime": _to_iso(window_start),
+                    "endTime": _to_iso(window_end),
+                },
+                page_size=upstream_page_size,
+            )
+            for item in items:
+                ok, created = _upsert_sms_record(db, item)
+                if ok:
+                    result["fetched"] += 1
+                    result["created" if created else "updated"] += 1
+            _append_run_log(db, run.id, stage="SMS", level="INFO", message="短信记录同步完成", detail={"count": len(items)})
         if job.sync_type in {"WECHAT_CALL", "ALL"}:
-            response = client._post_with_auth_refresh("/wechat/getWxCallList", {"pageNo": 1, "pageSize": 100, "startTime": _to_iso(window_start), "endTime": _to_iso(window_end)})
-            items = response.get("data", {}).get("list", []) if isinstance(response.get("data"), dict) else []
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, dict) and _upsert_wechat_call_record(db, item):
-                        result["fetched"] += 1
-                        result["created"] += 1
+            _append_run_log(db, run.id, stage="WECHAT_CALL", level="INFO", message="开始同步微信语音记录")
+            items = _fetch_upstream_pages(
+                client,
+                "/wechat/getWxCallList",
+                lambda page, page_size: {
+                    "pageNo": page,
+                    "pageSize": page_size,
+                    "startTime": _to_iso(window_start),
+                    "endTime": _to_iso(window_end),
+                },
+                page_size=upstream_page_size,
+            )
+            for item in items:
+                ok, created = _upsert_wechat_call_record(db, item)
+                if ok:
+                    result["fetched"] += 1
+                    result["created" if created else "updated"] += 1
+            _append_run_log(db, run.id, stage="WECHAT_CALL", level="INFO", message="微信语音记录同步完成", detail={"count": len(items)})
         if job.sync_type in {"VISIT", "ALL"}:
-            response = client._post_with_auth_refresh("/user/getVisitRecordList", {"pageNo": 1, "pageSize": 100, "startTime": _to_iso(window_start), "endTime": _to_iso(window_end)})
-            items = response.get("data", {}).get("list", []) if isinstance(response.get("data"), dict) else []
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, dict):
-                        row, created = _upsert_visit_record(db, item)
-                        if row:
-                            result["fetched"] += 1
-                            result["created" if created else "updated"] += 1
+            _append_run_log(db, run.id, stage="VISIT", level="INFO", message="开始同步面谈拜访记录")
+            items = _fetch_upstream_pages(
+                client,
+                "/user/getVisitRecordList",
+                lambda page, page_size: {
+                    "pageNo": page,
+                    "pageSize": page_size,
+                    "startTime": _to_iso(window_start),
+                    "endTime": _to_iso(window_end),
+                },
+                page_size=upstream_page_size,
+            )
+            for item in items:
+                row, created = _upsert_visit_record(db, item)
+                if row:
+                    result["fetched"] += 1
+                    result["created" if created else "updated"] += 1
+            _append_run_log(db, run.id, stage="VISIT", level="INFO", message="面谈拜访记录同步完成", detail={"count": len(items)})
         job.last_run_at = _now()
         job.last_success_at = _now()
         job.next_run_at = _now() + timedelta(minutes=max(1, job.interval_minutes))
@@ -541,6 +770,7 @@ def run_ai_phone_sync_job(db: Session, job_id: int, operator_id: int | None = No
         run.response_summary = result
         db.add(job)
         db.add(run)
+        _append_run_log(db, run.id, stage="END", level="INFO", message="任务执行成功", detail=result)
         db.commit()
         return result
     except Exception as exc:
@@ -553,6 +783,7 @@ def run_ai_phone_sync_job(db: Session, job_id: int, operator_id: int | None = No
         run.response_summary = result
         db.add(job)
         db.add(run)
+        _append_run_log(db, run.id, stage="END", level="ERROR", message="任务执行失败", detail=str(exc))
         db.commit()
         raise
 
@@ -653,11 +884,13 @@ def serialize_visit_record(row: AiPhoneVisitRecord) -> dict[str, Any]:
 
 def serialize_sync_job(row: AiPhoneSyncJob) -> dict[str, Any]:
     """Serialize one sync job."""
+    handler_key = row.handler_key or DEFAULT_SYNC_HANDLER_KEY
     return {
         "id": row.id,
         "jobCode": row.job_code,
         "jobName": row.job_name,
         "syncType": row.sync_type,
+        "handlerKey": handler_key,
         "intervalMinutes": row.interval_minutes,
         "lookbackMinutes": row.lookback_minutes,
         "enabled": row.enabled,
@@ -667,6 +900,8 @@ def serialize_sync_job(row: AiPhoneSyncJob) -> dict[str, Any]:
         "lastError": row.last_error,
         "settings": row.settings or {},
         "status": row.status,
+        "syncTypeLabel": SYNC_TYPE_LABELS.get(row.sync_type, row.sync_type),
+        "handlerLabel": SYNC_HANDLER_LABELS.get(handler_key, handler_key),
     }
 
 
@@ -698,3 +933,4 @@ def _extract_insight_text(data: Any) -> str | None:
             if value:
                 return str(value)
     return None
+

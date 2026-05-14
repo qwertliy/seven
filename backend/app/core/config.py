@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     ai_phone_redis_url: str | None = Field(default=None, alias="AI_PHONE_REDIS_URL")
     ai_phone_token_cache_key: str = Field(default="jh-edu:ai-phone:auth", alias="AI_PHONE_TOKEN_CACHE_KEY")
     ai_phone_message_sync_enabled: bool = Field(default=True, alias="AI_PHONE_MESSAGE_SYNC_ENABLED")
-    ai_phone_message_sync_interval_seconds: int = Field(default=60, alias="AI_PHONE_MESSAGE_SYNC_INTERVAL_SECONDS")
+    ai_phone_message_sync_interval_seconds: int = Field(default=1800, alias="AI_PHONE_MESSAGE_SYNC_INTERVAL_SECONDS")
     ai_phone_message_sync_batch_size: int = Field(default=5, alias="AI_PHONE_MESSAGE_SYNC_BATCH_SIZE")
     reminder_scheduler_enabled: bool = Field(default=True, alias="REMINDER_SCHEDULER_ENABLED")
     reminder_scheduler_interval_seconds: int = Field(default=60, alias="REMINDER_SCHEDULER_INTERVAL_SECONDS")

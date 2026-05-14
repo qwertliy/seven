@@ -16,6 +16,7 @@ from app.models.ai_phone import (
     AiPhoneSmsRecord,
     AiPhoneSyncJob,
     AiPhoneSyncRun,
+    AiPhoneSyncRunLog,
     AiPhoneVisitRecord,
     AiPhoneWechatCallRecord,
 )
@@ -94,6 +95,7 @@ __all__ = [
     "AiPhoneSmsRecord",
     "AiPhoneSyncJob",
     "AiPhoneSyncRun",
+    "AiPhoneSyncRunLog",
     "AiPhoneVisitRecord",
     "AiPhoneWechatCallRecord",
     "Certificate",

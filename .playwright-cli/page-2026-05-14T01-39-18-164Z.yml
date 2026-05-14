@@ -1,0 +1,230 @@
+- generic [ref=e45]:
+  - complementary [ref=e46]:
+    - generic [ref=e47]:
+      - generic [ref=e48]:
+        - heading " 瀚联教育" [level=4] [ref=e49]:
+          - generic [ref=e50]: 
+          - text: 瀚联教育
+        - paragraph [ref=e51]: 培训学校管理系统 v2.0
+      - button "收起侧边栏" [ref=e52]:
+        - generic [ref=e53]: 
+    - generic [ref=e54]:
+      - navigation [ref=e55]:
+        - generic [ref=e56]: 概览
+        - link " 数据看板" [ref=e58] [cursor=pointer]:
+          - /url: /dashboard
+          - generic [ref=e59]:
+            - generic [ref=e60]: 
+            - generic [ref=e61]: 数据看板
+        - link " 通知中心" [ref=e63] [cursor=pointer]:
+          - /url: /notifications
+          - generic [ref=e64]:
+            - generic [ref=e65]: 
+            - generic [ref=e66]: 通知中心
+      - navigation [ref=e67]:
+        - generic [ref=e68]: CRM管理
+        - button "  C端线索 12" [ref=e70] [cursor=pointer]:
+          - text: 
+          - generic [ref=e71]:
+            - generic [ref=e72]: 
+            - generic [ref=e73]: C端线索
+          - generic [ref=e74]: "12"
+        - button "  客户跟进" [ref=e76] [cursor=pointer]:
+          - text: 
+          - generic [ref=e77]:
+            - generic [ref=e78]: 
+            - generic [ref=e79]: 客户跟进
+        - button "  成交管理" [ref=e81] [cursor=pointer]:
+          - text: 
+          - generic [ref=e82]:
+            - generic [ref=e83]: 
+            - generic [ref=e84]: 成交管理
+        - button "  B端企业" [ref=e86] [cursor=pointer]:
+          - text: 
+          - generic [ref=e87]:
+            - generic [ref=e88]: 
+            - generic [ref=e89]: B端企业
+        - generic [ref=e90]:
+          - button " 合伙人" [ref=e91] [cursor=pointer]:
+            - text: 
+            - generic [ref=e93]: 合伙人
+          - text: 待实现 待实现
+      - navigation [ref=e94]:
+        - generic [ref=e95]: 审批中心
+        - link " 审批定义" [ref=e97] [cursor=pointer]:
+          - /url: /approval/definitions
+          - generic [ref=e98]:
+            - generic [ref=e99]: 
+            - generic [ref=e100]: 审批定义
+        - link " 审批实例" [ref=e102] [cursor=pointer]:
+          - /url: /approval/instances
+          - generic [ref=e103]:
+            - generic [ref=e104]: 
+            - generic [ref=e105]: 审批实例
+        - link " 我的待办" [ref=e107] [cursor=pointer]:
+          - /url: /approval/todo
+          - generic [ref=e108]:
+            - generic [ref=e109]: 
+            - generic [ref=e110]: 我的待办
+        - link " 我的已办" [ref=e112] [cursor=pointer]:
+          - /url: /approval/done
+          - generic [ref=e113]:
+            - generic [ref=e114]: 
+            - generic [ref=e115]: 我的已办
+        - link " 抄送我的" [ref=e117] [cursor=pointer]:
+          - /url: /approval/cc
+          - generic [ref=e118]:
+            - generic [ref=e119]: 
+            - generic [ref=e120]: 抄送我的
+      - navigation [ref=e121]:
+        - generic [ref=e122]: 课程管理
+        - generic [ref=e123]:
+          - button "  课程中心" [ref=e124] [cursor=pointer]:
+            - text: 
+            - generic [ref=e125]:
+              - generic [ref=e126]: 
+              - generic [ref=e127]: 课程中心
+          - text: 待实现 待实现 待实现
+        - generic [ref=e128]:
+          - button "  题库管理" [ref=e129] [cursor=pointer]:
+            - text: 
+            - generic [ref=e130]:
+              - generic [ref=e131]: 
+              - generic [ref=e132]: 题库管理
+          - text: 待实现 待实现 待实现
+        - generic [ref=e133]:
+          - button "  模拟考试" [ref=e134] [cursor=pointer]:
+            - text: 
+            - generic [ref=e135]:
+              - generic [ref=e136]: 
+              - generic [ref=e137]: 模拟考试
+          - text: 待实现 待实现 待实现
+        - generic [ref=e138]:
+          - button "  讲师管理" [ref=e139] [cursor=pointer]:
+            - text: 
+            - generic [ref=e140]:
+              - generic [ref=e141]: 
+              - generic [ref=e142]: 讲师管理
+          - text: 待实现
+      - navigation [ref=e143]:
+        - generic [ref=e144]: 教务管理
+        - generic [ref=e145]:
+          - button "  学员管理" [ref=e146] [cursor=pointer]:
+            - text: 
+            - generic [ref=e147]:
+              - generic [ref=e148]: 
+              - generic [ref=e149]: 学员管理
+          - text: 待实现
+        - generic [ref=e150]:
+          - button "  约课管理" [ref=e151] [cursor=pointer]:
+            - text: 
+            - generic [ref=e152]:
+              - generic [ref=e153]: 
+              - generic [ref=e154]: 约课管理
+          - text: 待实现 待实现 待实现
+        - generic [ref=e155]:
+          - button "  考试管理" [ref=e156] [cursor=pointer]:
+            - text: 
+            - generic [ref=e157]:
+              - generic [ref=e158]: 
+              - generic [ref=e159]: 考试管理
+          - text: 待实现 待实现
+        - button "  产品管理" [ref=e161] [cursor=pointer]:
+          - text: 
+          - generic [ref=e162]:
+            - generic [ref=e163]: 
+            - generic [ref=e164]: 产品管理
+        - link " 工种生命周期" [ref=e166] [cursor=pointer]:
+          - /url: /education/lifecycle
+          - generic [ref=e167]:
+            - generic [ref=e168]: 
+            - generic [ref=e169]: 工种生命周期
+      - navigation [ref=e170]:
+        - generic [ref=e171]: 运营管理
+        - button " 活动管理 待实现" [ref=e173]:
+          - generic [ref=e174]:
+            - generic [ref=e175]: 
+            - generic [ref=e176]: 活动管理
+          - text: 待实现
+        - button " 优惠券 待实现" [ref=e178]:
+          - generic [ref=e179]:
+            - generic [ref=e180]: 
+            - generic [ref=e181]: 优惠券
+          - text: 待实现
+        - button " 消息通知 待实现" [ref=e183]:
+          - generic [ref=e184]:
+            - generic [ref=e185]: 
+            - generic [ref=e186]: 消息通知
+          - text: 待实现
+      - navigation [ref=e187]:
+        - generic [ref=e188]: AI手机管理
+        - button "  AI手机管理" [ref=e190] [cursor=pointer]:
+          - text: 
+          - generic [ref=e191]:
+            - generic [ref=e192]: 
+            - generic [ref=e193]: AI手机管理
+        - button "  AI消息管理" [ref=e195] [cursor=pointer]:
+          - text: 
+          - generic [ref=e196]:
+            - generic [ref=e197]: 
+            - generic [ref=e198]: AI消息管理
+      - navigation [ref=e199]:
+        - generic [ref=e200]: 系统管理
+        - button " 数据报表 待实现" [ref=e202]:
+          - generic [ref=e203]:
+            - generic [ref=e204]: 
+            - generic [ref=e205]: 数据报表
+          - text: 待实现
+        - link " 组织管理" [ref=e207] [cursor=pointer]:
+          - /url: /auth/departments
+          - generic [ref=e208]:
+            - generic [ref=e209]: 
+            - generic [ref=e210]: 组织管理
+        - link " 岗位管理" [ref=e212] [cursor=pointer]:
+          - /url: /auth/posts
+          - generic [ref=e213]:
+            - generic [ref=e214]: 
+            - generic [ref=e215]: 岗位管理
+        - link " 用户管理" [ref=e217] [cursor=pointer]:
+          - /url: /auth/users
+          - generic [ref=e218]:
+            - generic [ref=e219]: 
+            - generic [ref=e220]: 用户管理
+        - link " 权限管理" [ref=e222] [cursor=pointer]:
+          - /url: /auth/permissions
+          - generic [ref=e223]:
+            - generic [ref=e224]: 
+            - generic [ref=e225]: 权限管理
+        - link " 系统设置" [ref=e227] [cursor=pointer]:
+          - /url: /settings
+          - generic [ref=e228]:
+            - generic [ref=e229]: 
+            - generic [ref=e230]: 系统设置
+        - link " 操作日志" [ref=e232] [cursor=pointer]:
+          - /url: /system/operation-logs
+          - generic [ref=e233]:
+            - generic [ref=e234]: 
+            - generic [ref=e235]: 操作日志
+  - main [ref=e236]:
+    - generic [ref=e237]:
+      - generic [ref=e238]:
+        - button "切换侧边栏" [ref=e239]:
+          - generic [ref=e240]: 
+        - generic [ref=e241]:
+          - generic [ref=e242]: 
+          - generic [ref=e243]: /
+          - generic [ref=e244]: 数据看板
+      - generic [ref=e245]:
+        - button "通知中心" [ref=e246] [cursor=pointer]:
+          - generic [ref=e248]: 
+        - generic [ref=e249]:
+          - img "冉彪" [ref=e251]
+          - generic [ref=e252]:
+            - generic [ref=e253]: 冉彪
+            - generic [ref=e254]: 超级管理员
+        - button " 退出登录" [ref=e255]:
+          - generic [ref=e256]: 
+          - text: 退出登录
+    - generic [ref=e258]:
+      - heading "欢迎使用消防培训CRM系统" [level=3] [ref=e259]
+      - paragraph [ref=e260]: 请从左侧菜单选择功能模块开始使用

@@ -1,7 +1,7 @@
 """add ai phone message local tables
 
-Revision ID: 20260513_0035
-Revises: 20260511_0034
+Revision ID: 20260514_0043
+Revises: 20260513_0042
 Create Date: 2026-05-13 16:30:00
 """
 
@@ -9,8 +9,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "20260513_0035"
-down_revision = "20260511_0034"
+revision = "20260514_0043"
+down_revision = "20260513_0042"
 branch_labels = None
 depends_on = None
 
@@ -218,8 +218,12 @@ def _apply_comments(connection) -> None:
     """Apply PostgreSQL table and column comments."""
     if connection.dialect.name != "postgresql":
         return
+
+    def _comment_literal(value: str) -> str:
+        return "'" + value.replace("'", "''") + "'"
+
     for table_name, comment in TABLE_COMMENTS.items():
-        connection.execute(sa.text(f"COMMENT ON TABLE {table_name} IS :comment"), {"comment": comment})
+        connection.execute(sa.text(f"COMMENT ON TABLE {table_name} IS {_comment_literal(comment)}"))
     for table in (
         "ai_phone_departments",
         "ai_phone_sync_jobs",
@@ -245,8 +249,7 @@ def _apply_comments(connection) -> None:
             comment = COLUMN_COMMENTS.get(column_name)
             if comment:
                 connection.execute(
-                    sa.text(f"COMMENT ON COLUMN {table}.{column_name} IS :comment"),
-                    {"comment": comment},
+                    sa.text(f"COMMENT ON COLUMN {table}.{column_name} IS {_comment_literal(comment)}"),
                 )
 
 

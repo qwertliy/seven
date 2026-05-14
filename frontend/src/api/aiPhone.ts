@@ -353,6 +353,7 @@ export type AiPhoneSyncJobItem = {
   jobCode?: string;
   jobName?: string;
   syncType?: string;
+  handlerKey?: string;
   intervalMinutes?: number;
   lookbackMinutes?: number;
   enabled?: boolean;
@@ -362,6 +363,8 @@ export type AiPhoneSyncJobItem = {
   lastError?: string | null;
   settings?: Record<string, unknown>;
   status?: string;
+  syncTypeLabel?: string;
+  handlerLabel?: string;
 };
 
 export type AiPhoneSyncRunSummary = {
@@ -371,6 +374,34 @@ export type AiPhoneSyncRunSummary = {
   fetched?: number;
   created?: number;
   updated?: number;
+};
+
+export type AiPhoneSyncRunItem = {
+  id?: number;
+  jobId?: number;
+  syncType?: string;
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  status?: string;
+  fetchedCount?: number;
+  createdCount?: number;
+  updatedCount?: number;
+  failedCount?: number;
+  errorMessage?: string | null;
+  requestPayload?: Record<string, unknown>;
+  responseSummary?: Record<string, unknown>;
+};
+
+export type AiPhoneSyncRunLogItem = {
+  id?: number;
+  runId?: number;
+  stage?: string;
+  level?: string;
+  message?: string;
+  detail?: unknown;
+  createdAt?: string | null;
 };
 
 export async function fetchAiPhoneMessageDepartments() {
@@ -460,6 +491,31 @@ export async function fetchAiPhoneSyncJobs() {
     "/api/admin/ai-phone/messages/sync-jobs"
   );
   return response.data.data.items;
+}
+
+export async function fetchAiPhoneSyncJobDetail(jobId: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneSyncJobItem>>(
+    `/api/admin/ai-phone/messages/sync-jobs/${jobId}`
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneSyncJobRuns(
+  jobId: number,
+  params: { page?: number; pageSize?: number }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneSyncRunItem>>>(
+    `/api/admin/ai-phone/messages/sync-jobs/${jobId}/runs`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneSyncJobRunLogs(runId: number) {
+  const response = await apiClient.get<ApiResponse<{ items: AiPhoneSyncRunLogItem[] }>>(
+    `/api/admin/ai-phone/messages/sync-runs/${runId}/logs`
+  );
+  return response.data.data;
 }
 
 export async function createAiPhoneSyncJob(payload: Record<string, unknown>) {

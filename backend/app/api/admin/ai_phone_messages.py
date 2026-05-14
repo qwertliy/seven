@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_permission
+from app.api.deps import db_dependency, require_permission
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
@@ -12,10 +13,13 @@ from app.services.ai_phone_messages import (
     create_sync_job,
     dispatch_due_ai_phone_sync_jobs,
     get_call_record_detail,
+    get_sync_job,
     list_ai_phone_departments,
     list_call_records,
     list_sms_records,
     list_sync_jobs,
+    list_sync_run_logs,
+    list_sync_runs,
     list_visit_records,
     list_wechat_call_records,
     run_sync_job,
@@ -24,6 +28,33 @@ from app.services.ai_phone_messages import (
 )
 
 router = APIRouter(prefix="/ai-phone/messages")
+
+
+class SyncJobRequest(BaseModel):
+    """AI phone sync job request payload."""
+
+    jobCode: str = Field(..., min_length=1, max_length=64)
+    jobName: str = Field(..., min_length=1, max_length=128)
+    syncType: str = Field(..., min_length=1, max_length=32)
+    handlerKey: str | None = Field(default=None, max_length=64)
+    intervalMinutes: int = Field(default=30, ge=1, le=1440)
+    lookbackMinutes: int = Field(default=35, ge=1, le=1440)
+    enabled: bool = True
+    nextRunAt: str | None = Field(default=None, max_length=32)
+    settings: dict | None = None
+
+
+class SyncJobUpdateRequest(BaseModel):
+    """AI phone sync job update payload."""
+
+    jobName: str | None = Field(default=None, max_length=128)
+    syncType: str | None = Field(default=None, max_length=32)
+    handlerKey: str | None = Field(default=None, max_length=64)
+    intervalMinutes: int | None = Field(default=None, ge=1, le=1440)
+    lookbackMinutes: int | None = Field(default=None, ge=1, le=1440)
+    enabled: bool | None = None
+    nextRunAt: str | None = Field(default=None, max_length=32)
+    settings: dict | None = None
 
 
 @router.get("/departments")
@@ -235,6 +266,65 @@ def list_sync_jobs_route(
     return success_response({"items": list_sync_jobs(db)}, get_request_id())
 
 
+@router.get("/sync-jobs/{job_id}")
+@audit_log(
+    module="ai_phone",
+    module_name="AI手机管理",
+    operation_type="PRIVATE_ACCESS",
+    action="ai-phone:message:sync-job:detail",
+    default_content="查看AI消息同步任务详情",
+    is_sensitive=True,
+    record_query=True,
+)
+def get_sync_job_route(
+    job_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:message:sync-job:detail")),
+):
+    """Return one sync job."""
+    return success_response(get_sync_job(db, job_id), get_request_id())
+
+
+@router.get("/sync-jobs/{job_id}/runs")
+@audit_log(
+    module="ai_phone",
+    module_name="AI手机管理",
+    operation_type="PRIVATE_ACCESS",
+    action="ai-phone:message:sync-job:run-log:list",
+    default_content="查看AI消息同步执行记录",
+    is_sensitive=True,
+    record_query=True,
+)
+def list_sync_job_runs_route(
+    job_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, alias="pageSize", ge=1, le=100),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:message:sync-job:run-log:list")),
+):
+    """List run history for one sync job."""
+    return success_response(list_sync_runs(db, job_id, page=page, page_size=page_size), get_request_id())
+
+
+@router.get("/sync-runs/{run_id}/logs")
+@audit_log(
+    module="ai_phone",
+    module_name="AI手机管理",
+    operation_type="PRIVATE_ACCESS",
+    action="ai-phone:message:sync-job:run-log:list",
+    default_content="查看AI消息同步执行日志",
+    is_sensitive=True,
+    record_query=True,
+)
+def list_sync_run_logs_route(
+    run_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:message:sync-job:run-log:list")),
+):
+    """List logs for one sync run."""
+    return success_response({"items": list_sync_run_logs(db, run_id)}, get_request_id())
+
+
 @router.post("/sync-jobs")
 @audit_log(
     module="ai_phone",
@@ -245,12 +335,12 @@ def list_sync_jobs_route(
     is_sensitive=True,
 )
 def create_sync_job_route(
-    payload: dict,
+    payload: SyncJobRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("ai-phone:message:sync-job:create")),
 ):
     """Create one sync job."""
-    return success_response(create_sync_job(db, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_sync_job(db, payload.model_dump(), current_user), get_request_id(), status_code=201)
 
 
 @router.put("/sync-jobs/{job_id}")
@@ -264,12 +354,12 @@ def create_sync_job_route(
 )
 def update_sync_job_route(
     job_id: int,
-    payload: dict,
+    payload: SyncJobUpdateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("ai-phone:message:sync-job:update")),
 ):
     """Update one sync job."""
-    return success_response(update_sync_job(db, job_id, payload, current_user), get_request_id())
+    return success_response(update_sync_job(db, job_id, payload.model_dump(exclude_unset=True), current_user), get_request_id())
 
 
 @router.post("/sync-jobs/{job_id}/run")

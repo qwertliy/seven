@@ -28,6 +28,7 @@ class AiPhoneSyncJob(AuditMixin, Base):
     job_code: Mapped[str] = mapped_column(String(64), nullable=False)
     job_name: Mapped[str] = mapped_column(String(128), nullable=False)
     sync_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    handler_key: Mapped[str | None] = mapped_column(String(64), index=True)
     interval_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     lookback_minutes: Mapped[int] = mapped_column(Integer, default=35, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
@@ -59,6 +60,16 @@ class AiPhoneSyncRun(AuditMixin, Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     request_payload: Mapped[dict | None] = mapped_column(JSON)
     response_summary: Mapped[dict | None] = mapped_column(JSON)
+
+
+class AiPhoneSyncRunLog(AuditMixin, Base):
+    __tablename__ = "ai_phone_sync_run_logs"
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("ai_phone_sync_runs.id"), index=True, nullable=False)
+    stage: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    level: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    message: Mapped[str] = mapped_column(String(255), nullable=False)
+    detail: Mapped[dict | list | str | None] = mapped_column(JSON)
 
 
 class AiPhoneCallRecord(AuditMixin, Base):

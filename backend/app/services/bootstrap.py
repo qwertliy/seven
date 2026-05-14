@@ -6,6 +6,7 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.base import Base
 from app.services.approval_definition import seed_builtin_approval_definitions
+from app.models.ai_phone import AiPhoneSyncJob
 from app.models.auth import (
     SystemConfig,
     UnifiedCompany,
@@ -361,7 +362,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:menu",
-            "AI????",
+            "AI消息管理",
             "MENU",
             None,
             "AiPhoneMessages",
@@ -370,7 +371,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:call:list",
-            "??????",
+            "手机通话记录",
             "MENU",
             "/ai-phone/messages/calls",
             "AiPhoneCallRecords",
@@ -379,7 +380,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:sms:list",
-            "??????",
+            "手机短信记录",
             "MENU",
             "/ai-phone/messages/sms",
             "AiPhoneSmsRecords",
@@ -388,7 +389,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:wechat-call:list",
-            "??????",
+            "微信语音记录",
             "MENU",
             "/ai-phone/messages/wechat-calls",
             "AiPhoneWechatCalls",
@@ -397,7 +398,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:visit:list",
-            "??????",
+            "面谈拜访记录",
             "MENU",
             "/ai-phone/messages/visits",
             "AiPhoneVisitRecords",
@@ -406,7 +407,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:sync-job:list",
-            "??????",
+            "定时任务管理",
             "MENU",
             "/ai-phone/messages/sync-jobs",
             "AiPhoneSyncJobs",
@@ -414,8 +415,17 @@ def seed_initial_data(db: Session) -> None:
             5,
         ),
         (
+            "ai-phone:message:sync-job:detail",
+            "查看任务详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            4,
+        ),
+        (
             "ai-phone:message:call:detail",
-            "??????",
+            "查看通话详情",
             "BUTTON",
             None,
             None,
@@ -424,7 +434,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:visit:detail",
-            "??????",
+            "查看拜访详情",
             "BUTTON",
             None,
             None,
@@ -433,7 +443,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:sync-job:create",
-            "??????",
+            "新增定时任务",
             "BUTTON",
             None,
             None,
@@ -442,7 +452,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:sync-job:update",
-            "??????",
+            "编辑定时任务",
             "BUTTON",
             None,
             None,
@@ -451,12 +461,21 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:message:sync-job:run",
-            "??????",
+            "执行定时任务",
             "BUTTON",
             None,
             None,
             "ai-phone:message:sync-job:list",
-            3,
+            5,
+        ),
+        (
+            "ai-phone:message:sync-job:run-log:list",
+            "查看执行日志",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            6,
         ),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (
@@ -605,51 +624,6 @@ def seed_initial_data(db: Session) -> None:
         ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "dashboard:view", 24),
         ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "dashboard:view", 25),
         ("notification:read", "标记消息已读", "BUTTON", None, None, "notification:view", 1),
-        (
-            "ai-phone:message:call:detail",
-            "??????",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:call:list",
-            1,
-        ),
-        (
-            "ai-phone:message:visit:detail",
-            "??????",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:visit:list",
-            1,
-        ),
-        (
-            "ai-phone:message:sync-job:create",
-            "??????",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            1,
-        ),
-        (
-            "ai-phone:message:sync-job:update",
-            "??????",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            2,
-        ),
-        (
-            "ai-phone:message:sync-job:run",
-            "??????",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            3,
-        ),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
         ("crm:enterprise:update", "编辑企业", "BUTTON", None, None, "crm:enterprise", 2),
@@ -935,4 +909,23 @@ def seed_initial_data(db: Session) -> None:
         )
 
     seed_builtin_approval_definitions(db)
+
+    default_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_SYNC_DEFAULT").first()
+    if default_sync_job is None:
+        db.add(
+            AiPhoneSyncJob(
+                job_code="AI_PHONE_MESSAGE_SYNC_DEFAULT",
+                job_name="AI消息增量同步",
+                sync_type="ALL",
+                handler_key="ai_phone_message_sync",
+                interval_minutes=30,
+                lookback_minutes=35,
+                enabled=True,
+                next_run_at=None,
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+        )
+
     db.commit()
