@@ -5,7 +5,7 @@ class StudentSaveRequest(BaseModel):
     student_name: str = Field(alias="studentName", min_length=1, max_length=64)
     phone: str = Field(min_length=1, max_length=32)
     id_card_no: str = Field(alias="idCardNo", min_length=1, max_length=32)
-    gender: str = Field(default="UNKNOWN", max_length=16)
+    gender: str = Field(default="0", max_length=16)
     age: int | None = Field(default=None, ge=0, le=120)
     wechat: str | None = Field(default=None, max_length=128)
     education_level: str | None = Field(default=None, alias="educationLevel", max_length=64)

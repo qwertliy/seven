@@ -35,6 +35,7 @@ import {
   type StudentOrderPreview,
   type StudentStatus,
 } from "@/api/students";
+import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
 
@@ -58,15 +59,6 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   PARTIAL_PAID: "部分支付",
   PARTIAL: "部分支付",
   AUXILIARY: "辅助数据",
-};
-
-const GENDER_LABELS: Record<string, string> = {
-  MALE: "男",
-  FEMALE: "女",
-  UNKNOWN: "未知",
-  "1": "男",
-  "2": "女",
-  "0": "未知",
 };
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -205,7 +197,7 @@ function StudentListPage() {
       title: "性别",
       dataIndex: "gender",
       width: 80,
-      render: (value) => GENDER_LABELS[value] ?? "-",
+      render: (value) => STUDENT_GENDER_LABELS[String(value)] ?? "-",
     },
     {
       title: "所在地区",

@@ -2,9 +2,6 @@ export const STUDENT_GENDER_LABELS: Record<string, string> = {
   "0": "未知",
   "1": "男",
   "2": "女",
-  UNKNOWN: "未知",
-  MALE: "男",
-  FEMALE: "女",
 };
 
 export const STUDENT_GENDER_OPTIONS = [
@@ -27,9 +24,8 @@ export const STUDENT_EDUCATION_OPTIONS = [
 
 export function normalizeStudentGenderValue(value?: string | null) {
   if (!value) return "0";
-  if (value === "MALE") return "1";
-  if (value === "FEMALE") return "2";
-  if (value === "UNKNOWN") return "0";
+  if (value === "MALE" || value === "1") return "1";
+  if (value === "FEMALE" || value === "2") return "2";
+  if (value === "UNKNOWN" || value === "0") return "0";
   return value;
 }
-

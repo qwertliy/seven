@@ -228,10 +228,10 @@ def _safe_float(value: object | None) -> float | None:
 def _gender(value: object | None) -> str:
     """Map old sex values into normalized gender codes."""
     if value == 1 or str(value) == "1":
-        return "MALE"
+        return "1"
     if value == 2 or str(value) == "2":
-        return "FEMALE"
-    return "UNKNOWN"
+        return "2"
+    return "0"
 
 
 def _refund_status(row: dict[str, Any]) -> str:
@@ -592,7 +592,7 @@ def _ensure_student_columns(connection: Connection) -> None:
                 student_name VARCHAR(64) NOT NULL,
                 phone VARCHAR(32) NOT NULL UNIQUE,
                 id_card_no VARCHAR(32),
-                gender VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
+                gender VARCHAR(16) NOT NULL DEFAULT '0',
                 age INTEGER,
                 wechat VARCHAR(128),
                 education_level VARCHAR(64),
@@ -883,7 +883,7 @@ def _upsert_student_customer(target: Connection, phone: str, row: dict[str, Any]
                 "customer_name": _clean_text(row.get("name")) or f"学员{phone}",
                 "owner_id": owner_id,
                 "phone": phone,
-                "sex": str(row.get("sex") or "0"),
+                "sex": _gender(row.get("sex")),
                 "age": row.get("age"),
                 "company_name": _clean_text(row.get("company")),
                 "remark": "由旧学员迁移自动创建的客户占位记录",

@@ -15,14 +15,14 @@ from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
 STUDENT_SCOPE_MODULE = "education:student:menu"
 STUDENT_STATUSES = {"ACTIVE", "PENDING", "COMPLETED", "REFUNDED"}
-GENDERS = {"MALE", "FEMALE", "UNKNOWN"}
+GENDERS = {"0", "1", "2"}
 STUDENT_STATUS_LABELS = {
     "ACTIVE": "在学",
     "PENDING": "待入学",
     "COMPLETED": "已结业",
     "REFUNDED": "已退费",
 }
-GENDER_LABELS = {"MALE": "男", "FEMALE": "女", "UNKNOWN": "未知"}
+GENDER_LABELS = {"0": "未知", "1": "男", "2": "女"}
 STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 

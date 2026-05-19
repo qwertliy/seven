@@ -19,6 +19,7 @@ import {
   type StudentOrderPreview,
   type StudentStatus,
 } from "@/api/students";
+import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
 import "@/pages/crm/detail.css";
@@ -34,15 +35,6 @@ const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   PENDING: "待确认",
   COMPLETED: "已完成",
   REFUNDED: "已退费",
-};
-
-const GENDER_LABELS: Record<string, string> = {
-  MALE: "男",
-  FEMALE: "女",
-  UNKNOWN: "未知",
-  "1": "男",
-  "2": "女",
-  "0": "未知",
 };
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -246,7 +238,7 @@ function StudentDetailPage() {
                   { label: "身份证号", value: detail?.idCardNo },
                   { label: "微信号", value: detail?.wechat },
                   { label: "学员状态", node: statusTag(detail?.studentStatus) },
-                  { label: "性别", value: detail?.gender ? GENDER_LABELS[detail.gender] : "-" },
+                  { label: "性别", value: detail?.gender ? STUDENT_GENDER_LABELS[String(detail.gender)] ?? detail.gender : "-" },
                   { label: "年龄", value: detail?.age ? `${detail.age}岁` : "-" },
                   { label: "所在地区", value: detail?.region },
                   { label: "是否在职", value: detail?.isEmployed === undefined || detail?.isEmployed === null ? "-" : detail.isEmployed ? "是" : "否" },

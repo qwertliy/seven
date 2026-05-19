@@ -10,6 +10,7 @@ import {
   type StudentOrderPreview,
   type StudentStatus,
 } from "@/api/students";
+import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 
 type StudentProfilePopoverProps = {
@@ -26,15 +27,6 @@ const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   PENDING: "待确认",
   COMPLETED: "已完成",
   REFUNDED: "已退费",
-};
-
-const GENDER_LABELS: Record<string, string> = {
-  MALE: "男",
-  FEMALE: "女",
-  UNKNOWN: "未知",
-  "1": "男",
-  "2": "女",
-  "0": "未知",
 };
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -182,7 +174,7 @@ function StudentProfilePopover({
 
             <Descriptions bordered size="small" column={{ xs: 1, sm: 2, md: 3 }}>
               <Descriptions.Item label="学员编号">{textOrDash(detail?.studentNo)}</Descriptions.Item>
-              <Descriptions.Item label="性别">{detail?.gender ? GENDER_LABELS[detail.gender] ?? detail.gender : "-"}</Descriptions.Item>
+              <Descriptions.Item label="性别">{detail?.gender ? STUDENT_GENDER_LABELS[String(detail.gender)] ?? detail.gender : "-"}</Descriptions.Item>
               <Descriptions.Item label="年龄">{detail?.age ? `${detail.age}岁` : "-"}</Descriptions.Item>
               <Descriptions.Item label="微信号">{textOrDash(detail?.wechat)}</Descriptions.Item>
               <Descriptions.Item label="学历">{textOrDash(detail?.educationLevel)}</Descriptions.Item>

@@ -329,7 +329,7 @@ class Student(AuditMixin, Base):
     student_name: Mapped[str] = mapped_column(String(64), nullable=False)
     phone: Mapped[str] = mapped_column(String(32), nullable=False)
     id_card_no: Mapped[str | None] = mapped_column(String(32))
-    gender: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    gender: Mapped[str] = mapped_column(String(16), default="0", nullable=False)
     age: Mapped[int | None] = mapped_column(Integer)
     wechat: Mapped[str | None] = mapped_column(String(128))
     education_level: Mapped[str | None] = mapped_column(String(64))

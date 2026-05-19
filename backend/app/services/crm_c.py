@@ -336,6 +336,16 @@ def _sex_label(value: str | None) -> str:
     return SEX_LABELS.get(normalized.upper()) or SEX_LABELS.get(normalized) or ""
 
 
+def _student_gender_code(value: str | None) -> str:
+    """Normalize gender values stored on students to 0/1/2."""
+    normalized = (value or "").strip().upper()
+    if normalized in {"1", "MALE"}:
+        return "1"
+    if normalized in {"2", "FEMALE"}:
+        return "2"
+    return "0"
+
+
 def _normalize_text(value: str | None) -> str | None:
     """Trim text and convert blank strings to None."""
     if value is None:
@@ -545,6 +555,7 @@ def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
 def _create_or_update_student_from_paid_order(db: Session, order: COrder, current_user: UnifiedUser | None) -> Student:
     """Create or update the student record after one C-end order is paid."""
     snapshot = order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
+    customer = db.query(Customer).filter(Customer.id == order.customer_id, Customer.is_deleted.is_(False)).first()
     normalized_phone = _normalize_phone(order.phone) or order.phone
     if not normalized_phone:
         raise AppError("CRM-C-DEAL-PAY-STUDENT-001", "订单缺少手机号，无法创建学员", 400)
@@ -557,7 +568,8 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
             student_name=order.customer_name,
             phone=normalized_phone,
             id_card_no=_normalize_text(snapshot.get("idCardNo")),
-            gender=snapshot.get("sex") or "UNKNOWN",
+            gender=_student_gender_code(snapshot.get("sex")),
+            education_level=_normalize_text(customer.education if customer else None),
             region=snapshot.get("studentRegionTypeLabel"),
             is_employed=bool(snapshot.get("isEmployed")),
             contact_address=None,
@@ -580,7 +592,8 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
         return student
     student.student_name = order.customer_name or student.student_name
     student.id_card_no = _normalize_text(snapshot.get("idCardNo")) or student.id_card_no
-    student.gender = snapshot.get("sex") or student.gender
+    student.gender = _student_gender_code(snapshot.get("sex")) if snapshot.get("sex") is not None else student.gender
+    student.education_level = _normalize_text(customer.education if customer else None) or student.education_level
     student.region = snapshot.get("studentRegionTypeLabel") or student.region
     student.is_employed = snapshot.get("isEmployed") if snapshot.get("isEmployed") is not None else student.is_employed
     student.latest_order_id = order.id
