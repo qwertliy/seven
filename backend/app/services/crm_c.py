@@ -354,6 +354,54 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _order_is_effective(order: COrder) -> bool:
+    """Return whether one order should be treated as an effective enrolled order."""
+    if order.is_deleted:
+        return False
+    if order.payment_status != "PAID":
+        return False
+    if order.refund_status in {"REFUNDING", "REFUNDED"}:
+        return False
+    if order.status in {"CANCELED"}:
+        return False
+    return True
+
+
+def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None) -> None:
+    """Raise when the same student already owns an effective order for the selected certificate."""
+    if certificate_id is None:
+        return
+    certificate_name = (
+        db.query(Certificate.certificate_name)
+        .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+        .scalar()
+    )
+    conflict_name = certificate_name or "证书"
+    student = db.query(Student).filter(Student.phone == phone, Student.is_deleted.is_(False)).first()
+    if student is None:
+        return
+    orders = (
+        db.query(COrder)
+        .filter(COrder.student_id == student.id, COrder.is_deleted.is_(False), COrder.certificate_id == certificate_id)
+        .order_by(COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+    for order in orders:
+        if _order_is_effective(order):
+            raise AppError(
+                "CRM-C-DEAL-STUDENT-CONFLICT-001",
+                f"该学员已经存在有效的{conflict_name}订单",
+                409,
+                details={
+                    "studentId": student.id,
+                    "studentName": student.student_name,
+                    "orderId": order.id,
+                    "orderNo": order.order_no,
+                    "certificateId": certificate_id,
+                },
+            )
+
+
 class _ContractHtmlSanitizer(HTMLParser):
     """Allow only the contract editor HTML subset used by C-end templates."""
 
@@ -3124,6 +3172,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     id_card_no = _normalize_id_card_no(payload.id_card_no)
     student_region_type_label = _student_region_label(payload.student_region_type)
     product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
+    _check_student_certificate_conflict(db, phone, product.certificate_id)
 
     lead: Lead | None = None
     if payload.source_type == "lead":

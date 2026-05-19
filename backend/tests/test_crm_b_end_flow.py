@@ -3,12 +3,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import app.models.approval  # noqa: F401
+from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import BiddingLibrary, Contract, OpportunityBidding
+from app.models.business import BiddingLibrary, COrder, Contract, Customer, OpportunityBidding, Student
+from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.schemas.crm import (
     BiddingLibraryFromBiddingRequest,
     ContractCreateRequest,
+    CConfirmDealRequest,
     EnterpriseCreateRequest,
     OpportunityBiddingCreateRequest,
     OpportunityCreateRequest,
@@ -29,6 +33,7 @@ from app.services.crm import (
     get_contract_detail,
     get_enterprise_detail,
 )
+from app.services.crm_c import confirm_c_deal
 
 
 @pytest.fixture()
@@ -101,6 +106,76 @@ def _win_opportunity_without_bidding(db_session, opportunity_id: int, user: Unif
             OpportunityStageChangeRequest(toStage=stage, changeReason=f"推进到{stage}"),
             user,
         )
+
+
+def _seed_certificate_product(db_session):
+    """Seed one active certificate and matching on-shelf course product."""
+    work_type = WorkType(id=1, name="消防设施操作员", status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+    work_level = WorkLevel(id=1, work_type_id=1, name="初级", status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+    work_direction = WorkDirection(id=1, work_type_id=1, work_level_id=1, name="方向A", status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+    certificate = Certificate(
+        id=1,
+        certificate_name="消防设施操作员",
+        certificate_code="CERT-001",
+        certificate_category="职业资格",
+        work_type_id=1,
+        work_level_id=1,
+        work_direction_id=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    sku = CourseSku(
+        id=1,
+        sku_code="SKU-001",
+        sku_name="消防设施操作员核心课",
+        category="CERT_SERVICE",
+        delivery_template="IMMEDIATE_OPEN",
+        sale_mode="SINGLE_AND_BUNDLE",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    product = CourseProduct(
+        id=1,
+        product_code="PROD-001",
+        product_name="消防设施操作员精品班",
+        certificate_id=1,
+        product_type="STANDARD_CLASS",
+        sales_channel="TO_C",
+        sale_price=1280.0,
+        original_price=1680.0,
+        is_agreement_price=False,
+        sale_scope=["ALL"],
+        status="ON_SHELF",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([work_type, work_level, work_direction, certificate, sku, product])
+    db_session.flush()
+    db_session.add(
+        CourseSkuCertificate(
+            sku_id=sku.id,
+            certificate_id=certificate.id,
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+    )
+    db_session.add(
+        CourseProductSku(
+            product_id=product.id,
+            sku_id=sku.id,
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+    )
+    db_session.flush()
+    return certificate, product
 
 
 def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
@@ -260,6 +335,91 @@ def test_b_end_flow_without_bidding_can_close_delivery(db_session) -> None:
             ProjectStageChangeRequest(toStage=stage, changeReason=f"项目推进到{stage}"),
             user,
         )
+
+
+def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session) -> None:
+    """Verify deal confirmation rejects duplicate certificate purchases for the same student."""
+    user = _seed_user(db_session)
+    certificate, product = _seed_certificate_product(db_session)
+    customer = Customer(
+        customer_name="张三",
+        phone="13800138000",
+        sex="1",
+        education="本科",
+        owner_id=user.id,
+        status="DEAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(customer)
+    db_session.flush()
+    student = Student(
+        student_no="STU202605190099",
+        student_name="张三",
+        phone=customer.phone,
+        gender="1",
+        education_level="本科",
+        student_status="ACTIVE",
+        order_count=1,
+        owner_id=user.id,
+        source_owner_id=user.id,
+        recruiter_id=user.id,
+        source_type="CRM_C_DEAL",
+        source_detail="existing",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(student)
+    db_session.flush()
+    existing_order = COrder(
+        order_no="CO202605190099",
+        customer_id=customer.id,
+        student_id=student.id,
+        owner_id=user.id,
+        customer_name=customer.customer_name,
+        phone=customer.phone,
+        product_name="消防设施操作员精品班",
+        product_id=product.id,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(existing_order)
+    db_session.commit()
+
+    with pytest.raises(AppError) as exc_info:
+        confirm_c_deal(
+            db_session,
+            CConfirmDealRequest.model_validate(
+                {
+                    "sourceType": "customer",
+                    "sourceId": customer.id,
+                    "customerName": "张三",
+                    "phone": customer.phone,
+                    "idCardNo": "110101199001011234",
+                    "sex": "1",
+                    "studentRegionType": "MAIN_CITY",
+                    "isEmployed": True,
+                    "education": "本科",
+                    "productId": product.id,
+                    "amount": 1280.0,
+                    "remark": "重复成交测试",
+                }
+            ),
+            user,
+        )
+
+    assert exc_info.value.code == "CRM-C-DEAL-STUDENT-CONFLICT-001"
+    assert exc_info.value.message == f"该学员已经存在有效的{certificate.certificate_name}订单"
 
     assert db_session.query(OpportunityBidding).count() == 0
     assert db_session.query(BiddingLibrary).count() == 0

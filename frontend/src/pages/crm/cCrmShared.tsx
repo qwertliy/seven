@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Form, Input, InputNumber, Modal } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
@@ -566,6 +566,7 @@ export function ConfirmDealModal({
   const [form] = Form.useForm<CConfirmDealPayload>();
   const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [templateOptions, setTemplateOptions] = useState<Array<{ id: number; name: string; isDefault?: boolean }>>([]);
+  const initializedKeyRef = useRef<string | null>(null);
   const submit = async () => {
     const values = await form.validateFields();
     await onSubmit({ ...values, sourceType, sourceId });
@@ -579,7 +580,9 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
-    form.resetFields();
+    const key = `${sourceType}:${sourceId}`;
+    if (initializedKeyRef.current === key) return;
+    initializedKeyRef.current = key;
     form.setFieldsValue({
       sourceType,
       sourceId,
@@ -609,7 +612,13 @@ export function ConfirmDealModal({
         }
       })
       .catch(() => setTemplateOptions([]));
-  }, [fieldOptions, form, initialValues, open, sourceId, sourceType]);
+  }, [form, open, sourceId, sourceType]);
+
+  useEffect(() => {
+    if (!open) {
+      initializedKeyRef.current = null;
+    }
+  }, [open]);
 
   return (
     <Modal
