@@ -214,6 +214,20 @@ def run_student_sync() -> None:
     print(f"- unmatched source owners: {len(result.unmatched_source_owners)}")
     for item in result.unmatched_source_owners[:20]:
         print(f"  - source_user_id {item['sourceUserId']}: legacy student {item['legacyStudentId']}")
+    print(f"- matched owners: {result.matched_owners}")
+    print(f"- unmatched owners: {len(result.unmatched_owners)}")
+    for item in result.unmatched_owners[:20]:
+        print(
+            f"  - add_user_id {item['legacyUserId']} ({item.get('legacyUserName') or '-'}): "
+            f"legacy student {item['legacyStudentId']}"
+        )
+    print(f"- matched teachers: {result.matched_teachers}")
+    print(f"- unmatched teachers: {len(result.unmatched_teachers)}")
+    for item in result.unmatched_teachers[:20]:
+        print(
+            f"  - user_id {item['legacyUserId']} ({item.get('legacyUserName') or '-'}): "
+            f"legacy student {item['legacyStudentId']}"
+        )
     print(f"- enrollment statuses: {result.enrollment_status_counts}")
     print(f"- payment statuses: {result.payment_status_counts}")
     print(f"- refund statuses: {result.refund_status_counts}")

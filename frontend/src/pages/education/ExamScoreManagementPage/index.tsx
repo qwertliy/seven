@@ -1,51 +1,53 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
-  Descriptions,
-  Drawer,
   Form,
   Input,
   InputNumber,
   Modal,
-  Select,
   Space,
-  Statistic,
   Tag,
   message,
   type TableColumnsType,
 } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
+import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
+import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
   createExamScoreSyncTask,
-  fetchExamScoreDetail,
   fetchExamScores,
-  type ExamScoreDetail,
   type ExamScoreRow,
   type ExamScoreStatus,
 } from "@/api/educationLifecycle";
-import { formatDateTime } from "@/utils/date";
+import { formatDate, formatDateTime } from "@/utils/date";
+import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
+import "@/styles/common.css";
 
 const EXAM_STATUS_OPTIONS: Array<{ label: string; value: ExamScoreStatus }> = [
-  { label: "待考试", value: "WAIT_EXAM" },
-  { label: "单科未通过(待补考)", value: "SINGLE_PENDING_MAKEUP" },
-  { label: "全科未通过(待补考)", value: "ALL_PENDING_MAKEUP" },
-  { label: "单科未通过", value: "SINGLE_FAILED" },
-  { label: "全科未通过", value: "ALL_FAILED" },
+  { label: "待考试/待出成绩", value: "WAIT_EXAM" },
+  { label: "部分科目未通过", value: "PARTIAL_FAILED" },
+  { label: "全科未通过", value: "FAILED" },
   { label: "已通过", value: "PASSED" },
 ];
 
 const STATUS_VARIANT: Record<ExamScoreStatus, "info" | "success" | "warning" | "danger"> = {
   WAIT_EXAM: "info",
-  SINGLE_PENDING_MAKEUP: "warning",
-  ALL_PENDING_MAKEUP: "warning",
-  SINGLE_FAILED: "danger",
-  ALL_FAILED: "danger",
+  PARTIAL_FAILED: "warning",
+  FAILED: "danger",
   PASSED: "success",
+};
+
+const STATUS_ACCENTS: Record<ExamScoreStatus, string> = {
+  WAIT_EXAM: "text-blue-600",
+  PARTIAL_FAILED: "text-amber-600",
+  FAILED: "text-red-600",
+  PASSED: "text-emerald-600",
 };
 
 /** Render the education exam score management page. */
@@ -56,11 +58,10 @@ function ExamScoreManagementPage() {
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detail, setDetail] = useState<ExamScoreDetail | null>(null);
+  const [detailOrderId, setDetailOrderId] = useState<number>();
 
   const loadData = async (nextPage = page, nextPageSize = pageSize) => {
     setLoading(true);
@@ -106,17 +107,9 @@ function ExamScoreManagementPage() {
     void loadData(1, pageSize);
   }, []);
 
-  const openDetail = async (record: ExamScoreRow) => {
+  const openDetail = (record: ExamScoreRow) => {
+    setDetailOrderId(record.orderId);
     setDetailOpen(true);
-    setDetail(null);
-    setDetailLoading(true);
-    try {
-      setDetail(await fetchExamScoreDetail(record.orderId));
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "考试详情加载失败");
-    } finally {
-      setDetailLoading(false);
-    }
   };
 
   const handleSync = () => {
@@ -146,10 +139,13 @@ function ExamScoreManagementPage() {
         dataIndex: "studentName",
         width: 150,
         render: (_, record) => (
-          <div className="leading-6">
-            <div className="font-medium text-slate-900">{record.studentName}</div>
-            <div className="text-xs text-slate-500">{record.phone || "-"}</div>
-          </div>
+          <StudentProfilePopover
+            studentId={record.studentId}
+            name={record.studentName}
+            phone={record.phone}
+            idCardNo={record.idCardNo}
+            certificateName={record.certificateName}
+          />
         ),
       },
       { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value) => value || "-" },
@@ -195,8 +191,8 @@ function ExamScoreManagementPage() {
       {
         title: "最近考试时间",
         dataIndex: ["summary", "latestExamTime"],
-        width: 170,
-        render: (_, record) => formatDateTime(record.summary.latestExamTime),
+        width: 140,
+        render: (_, record) => formatDate(record.summary.latestExamTime),
       },
       {
         title: "教务老师",
@@ -211,9 +207,10 @@ function ExamScoreManagementPage() {
         title: "操作",
         key: "actions",
         width: 110,
+        fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
+            <Button size="small" color="default" variant="filled" onClick={() => openDetail(record)}>
               详情
             </Button>
           </div>
@@ -224,7 +221,7 @@ function ExamScoreManagementPage() {
   );
 
   return (
-    <div>
+    <div className="prototype-page-shell">
       <PageHeader
         title="成绩管理"
         actions={
@@ -241,33 +238,37 @@ function ExamScoreManagementPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {EXAM_STATUS_OPTIONS.map((item) => (
           <button
             key={item.value}
             type="button"
-            className="rounded border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow"
+            className="text-left transition hover:-translate-y-0.5"
             onClick={() => applyStatusFilter(item.value)}
           >
-            <div className="text-sm text-slate-500">{item.label}</div>
-            <Statistic value={statusCounts[item.value] || 0} valueStyle={{ fontSize: 24, fontWeight: 700 }} />
+            <MetricCard
+              value={`${statusCounts[item.value] || 0}`}
+              label={item.label}
+              accent={STATUS_ACCENTS[item.value]}
+              className="h-full"
+            />
           </button>
         ))}
       </div>
 
-      <div className="mt-4 rounded border border-slate-200 bg-white p-4 shadow-sm">
-        <Form form={form} layout="inline" className="gap-y-3" onFinish={() => void loadData(1, pageSize)}>
-          <Form.Item name="keyword" label="关键词">
-            <Input allowClear prefix={<SearchOutlined />} placeholder="姓名/电话/身份证/订单号" className="w-64" />
-          </Form.Item>
-          <Form.Item name="examStatus" label="考试状态">
-            <Select allowClear showSearch optionFilterProp="label" options={EXAM_STATUS_OPTIONS} placeholder="全部状态" className="w-56" />
-          </Form.Item>
-          <Form.Item name="roundNo" label="考试批次">
-            <InputNumber min={1} precision={0} placeholder="全部" className="w-32" />
-          </Form.Item>
-          <Form.Item>
-            <Space>
+      <div className="prototype-filter-card">
+        <Form form={form} layout="vertical" onFinish={() => void loadData(1, pageSize)}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(220px,1fr)_minmax(180px,220px)_minmax(140px,180px)_auto] md:items-end">
+            <Form.Item name="keyword" label="关键词" className="mb-0">
+              <Input allowClear prefix={<SearchOutlined />} placeholder="姓名 / 电话 / 身份证 / 订单号" />
+            </Form.Item>
+            <Form.Item name="examStatus" label="考试状态" className="mb-0">
+              <Select allowClear options={EXAM_STATUS_OPTIONS} placeholder="全部状态" />
+            </Form.Item>
+            <Form.Item name="roundNo" label="考试批次" className="mb-0">
+              <InputNumber min={1} precision={0} placeholder="全部批次" className="w-full" />
+            </Form.Item>
+            <div className="flex gap-3">
               <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
                 查询
               </Button>
@@ -279,17 +280,19 @@ function ExamScoreManagementPage() {
               >
                 重置
               </Button>
-            </Space>
-          </Form.Item>
+            </div>
+          </div>
         </Form>
       </div>
 
-      <div className="mt-4 rounded border border-slate-200 bg-white p-3 shadow-sm">
+      <div className="prototype-table-card">
         <DataTable<ExamScoreRow>
           rowKey="id"
+          className="prototype-ant-table crm-table-spacious-pagination"
           loading={loading}
           columns={columns}
           dataSource={rows}
+          scroll={{ x: 1780 }}
           pagination={{
             current: page,
             pageSize,
@@ -301,68 +304,12 @@ function ExamScoreManagementPage() {
         />
       </div>
 
-      <Drawer
-        title="考试详情"
+      <ExamScoreDetailDrawer
         open={detailOpen}
+        orderId={detailOrderId}
         onClose={() => setDetailOpen(false)}
-        width={920}
-        destroyOnClose
-      >
-        {detailLoading ? (
-          <div className="py-10 text-center text-slate-500">加载中...</div>
-        ) : detail ? (
-          <div className="space-y-5">
-            <Descriptions bordered size="small" column={2}>
-              <Descriptions.Item label="姓名">{detail.student.name}</Descriptions.Item>
-              <Descriptions.Item label="电话">{detail.student.phone || "-"}</Descriptions.Item>
-              <Descriptions.Item label="身份证">{detail.student.idCardNo || "-"}</Descriptions.Item>
-              <Descriptions.Item label="证书">{detail.certificate.certificateName || "-"}</Descriptions.Item>
-              <Descriptions.Item label="考试批次">第 {detail.roundNo} 批次</Descriptions.Item>
-              <Descriptions.Item label="第几次缴费">第 {detail.paymentNo} 次</Descriptions.Item>
-              <Descriptions.Item label="当前状态">
-                <StatusTag variant={STATUS_VARIANT[detail.examStatus] || "info"} label={detail.examStatusName} />
-              </Descriptions.Item>
-              <Descriptions.Item label="最近同步">{formatDateTime(detail.lastSyncedAt)}</Descriptions.Item>
-            </Descriptions>
-
-            <div>
-              <div className="mb-3 text-base font-semibold text-slate-900">考试记录</div>
-              {detail.records.length ? (
-                <div className="space-y-3">
-                  {detail.records.map((record) => (
-                    <div key={`${record.roundNo}-${record.attemptNo}`} className="rounded border border-slate-200 p-4">
-                      <div className="mb-3 flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-slate-900">第 {record.attemptNo} 次考试</span>
-                        <Tag>{record.makeupType === "MAKEUP" ? "补考" : "正常考试"}</Tag>
-                        <Tag>第 {record.roundNo} 批次</Tag>
-                        <Tag>第 {record.paymentNo} 次缴费</Tag>
-                      </div>
-                      <DataTable
-                        rowKey="id"
-                        size="small"
-                        pagination={false}
-                        columns={[
-                          { title: "科目", dataIndex: "subjectName", width: 120 },
-                          { title: "考试时间", dataIndex: "examTime", width: 170, render: (value) => formatDateTime(value) },
-                          { title: "时间段", dataIndex: "examTimePeriod", width: 100, render: (value) => value || "-" },
-                          { title: "成绩", dataIndex: "score", width: 100, render: (value) => value ?? "待考" },
-                          { title: "结果", dataIndex: "passStatusName", width: 120 },
-                          { title: "同步时间", dataIndex: "syncedAt", width: 170, render: (value) => formatDateTime(value) },
-                        ]}
-                        dataSource={record.subjects}
-                      />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="rounded border border-dashed border-slate-200 py-10 text-center text-slate-400">
-                  暂无考试记录
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </Drawer>
+        onSaved={() => void loadData(page, pageSize)}
+      />
     </div>
   );
 }

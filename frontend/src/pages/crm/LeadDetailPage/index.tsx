@@ -8,6 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import ReminderModal from "@/components/ReminderModal";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import {
   assignCLead,
@@ -246,20 +247,19 @@ function RelatedStudentSection({ detail }: { detail: CLeadDetailResponse | null 
   return (
     <div className="space-y-3">
       {students.map((student) => (
-        <LinkCard
-          key={student.id}
-          to={`/education/students/${student.id}`}
-          title={student.studentName}
-          extra={<span className="text-xs text-slate-400">{student.studentNo}</span>}
-          meta={
-            <>
-              <span>手机号：{textOrDash(student.phone)}</span>
-              <span>性别：{student.gender ? genderLabels[student.gender] || student.gender : "-"}</span>
-              <span>所在地区：{textOrDash(student.region)}</span>
-              <span>在职：{student.isEmployed === undefined || student.isEmployed === null ? "-" : student.isEmployed ? "是" : "否"}</span>
-            </>
-          }
-        />
+        <div key={student.id} className="rounded-[8px] border border-slate-100 bg-white px-3 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <StudentProfilePopover studentId={student.id} name={student.studentName} phone={student.phone} />
+            <span className="text-xs text-slate-400">{student.studentNo}</span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+            <span>手机号：{textOrDash(student.phone)}</span>
+            <span>性别：{student.gender ? genderLabels[student.gender] || student.gender : "-"}</span>
+            <span>所在地区：{textOrDash(student.region)}</span>
+            <span>在职：{student.isEmployed === undefined || student.isEmployed === null ? "-" : student.isEmployed ? "是" : "否"}</span>
+            <Link to={`/education/students/${student.id}`}>进入学员详情</Link>
+          </div>
+        </div>
       ))}
     </div>
   );

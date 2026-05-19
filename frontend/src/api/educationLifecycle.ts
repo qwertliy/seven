@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { FileAsset } from "./storage";
 
 type ApiResponse<T> = {
   code: string;
@@ -9,8 +10,7 @@ type ApiResponse<T> = {
 };
 
 export type LifecycleNode =
-  | "MATERIAL_FILLING"
-  | "MATERIAL_REVIEW"
+  | "MATERIAL_REGISTRATION"
   | "PRE_REGISTRATION"
   | "EXAM_TIME_CONFIRMING"
   | "MAKEUP_STUDENT"
@@ -143,10 +143,8 @@ export type ExamRulePayload = {
 
 export type ExamScoreStatus =
   | "WAIT_EXAM"
-  | "SINGLE_PENDING_MAKEUP"
-  | "ALL_PENDING_MAKEUP"
-  | "SINGLE_FAILED"
-  | "ALL_FAILED"
+  | "PARTIAL_FAILED"
+  | "FAILED"
   | "PASSED";
 
 export type ExamScoreSubjectSummary = {
@@ -176,6 +174,8 @@ export type ExamScoreRow = {
   paymentNo: number;
   examStatus: ExamScoreStatus;
   examStatusName: string;
+  examNextAction?: string | null;
+  examNextActionName?: string | null;
   teacherId?: number;
   teacherName?: string;
   lastSyncedAt?: string;
@@ -203,23 +203,71 @@ export type ExamScoreDetail = {
   paymentNo: number;
   examStatus: ExamScoreStatus;
   examStatusName: string;
-  records: Array<{
+  nextAction?: string;
+  nextActionName?: string;
+  batches: Array<{
     roundNo: number;
-    attemptNo: number;
     paymentNo: number;
-    makeupType: string;
-    subjects: Array<ExamScoreSubjectSummary & {
-      id: number;
-      ruleSubjectId?: number;
-      makeupType: string;
-      legacyExamId?: number;
-      legacyStudentId?: number;
-      syncedAt?: string;
-      rawSnapshot?: Record<string, unknown>;
-    }>;
+    preRegistrationNo?: string | null;
+    records: ExamScoreDetailRecord[];
   }>;
+  records: ExamScoreDetailRecord[];
   summary: ExamScoreRow["summary"];
   lastSyncedAt?: string;
+};
+
+export type ExamScoreDetailRecord = {
+  arrangementId?: number;
+  roundNo: number;
+  attemptNo: number;
+  paymentNo: number;
+  makeupType: string;
+  makeupTypeName?: string;
+  isMakeup?: boolean;
+  isFreeRetake?: boolean;
+  preRegistrationNo?: string | null;
+  isShortlisted?: boolean;
+  shortlistedAt?: string | null;
+  preselectedExamTime?: string | null;
+  admissionExamTime?: string | null;
+  examSite?: string | null;
+  examAddress?: string | null;
+  admissionTicketNo?: string | null;
+  nextAction?: string;
+  nextActionName?: string;
+  subjects: Array<ExamScoreSubjectSummary & {
+    id: number;
+    ruleSubjectId?: number;
+    makeupType: string;
+    legacyExamId?: number;
+    legacyStudentId?: number;
+    syncedAt?: string;
+    rawSnapshot?: Record<string, unknown>;
+  }>;
+};
+
+export type ExamScoreSubjectSavePayload = {
+  id?: number;
+  ruleSubjectId?: number;
+  subjectType?: string;
+  subjectName?: string;
+  score?: number | null;
+  passStatus: string;
+  examTime?: string | null;
+  examTimePeriod?: string | null;
+  remark?: string;
+};
+
+export type ExamScoreAttemptSavePayload = {
+  roundNo: number;
+  paymentNo?: number;
+  attemptNo: number;
+  makeupType: string;
+  subjects: ExamScoreSubjectSavePayload[];
+};
+
+export type ExamScoreSavePayload = {
+  batches: ExamScoreAttemptSavePayload[];
 };
 
 export type MaterialSubmissionItemPayload = {
@@ -233,13 +281,19 @@ export type LifecycleOverview = {
   total: number;
   nodeCounts: Array<{ node: LifecycleNode; nodeName: string; count: number }>;
   cards: {
-    materialPending: number;
-    materialIncomplete: number;
-    registrationPending: number;
+    materialUnfilled: number;
+    materialReadyToSubmit: number;
+    materialRejected: number;
+    materialSubmitted: number;
     shortlistPending: number;
     unselectedExamTime: number;
-    scorePending: number;
+    examTimeSelected: number;
     makeupPending: number;
+    makeupSingle: number;
+    makeupReapply: number;
+    makeupFreeRetake: number;
+    passedUnreceived: number;
+    passedReceived: number;
     warningCount: number;
     archivedPassed: number;
   };
@@ -265,9 +319,34 @@ export type LifecycleStudent = {
   warningStatusName: string;
   materialStatus: string;
   materialStatusName: string;
+  examStatus?: ExamScoreStatus;
+  examStatusName?: string;
+  examNextAction?: string;
+  examNextActionName?: string;
+  certificateStatus?: "WAIT_CERTIFICATE" | "CERTIFICATE_RECEIVED";
+  certificateStatusName?: string;
+  certificateReceiverType?: "SELF" | "DELEGATE";
+  certificateReceiverTypeName?: string;
+  certificateReceivedAt?: string | null;
+  certificateReceiveFile?: FileAsset[];
+  certificateNumber?: string | null;
+  examTimeStage?: "TO_SELECT" | "TO_CONFIRM";
+  examTimeStageName?: string;
+  preselectedExamTime?: string | null;
+  admissionExamTime?: string | null;
+  admissionTicketNo?: string | null;
+  timeMismatch?: boolean;
   preRegistrationNo?: string;
   roundNo: number;
   stayDays: number;
+  latestExamTime?: string | null;
+  scoreSummary?: {
+    subjectCount: number;
+    passedSubjectCount: number;
+    latestAttemptNo: number;
+    latestExamTime?: string | null;
+    subjects: ExamScoreSubjectSummary[];
+  };
   nextAction?: string;
   isMakeup?: boolean;
   isFreeMakeup: boolean;
@@ -288,9 +367,7 @@ export type PagedResponse<T> = {
   total: number;
 };
 
-export type LifecycleListResponse = PagedResponse<LifecycleStudent> & {
-  overview: LifecycleOverview;
-};
+export type LifecycleListResponse = PagedResponse<LifecycleStudent>;
 
 export async function fetchMaterialFields(params: {
   keyword?: string;
@@ -390,7 +467,7 @@ export async function fetchExamScores(params: {
   workTypeId?: number;
   certificateId?: number;
   roundNo?: number;
-  examStatus?: string;
+  examStatus?: ExamScoreStatus;
   page?: number;
   pageSize?: number;
 }) {
@@ -407,6 +484,14 @@ export async function fetchExamScoreDetail(orderId: number) {
   return response.data.data;
 }
 
+export async function saveExamScoreDetail(orderId: number, payload: ExamScoreSavePayload) {
+  const response = await apiClient.put<ApiResponse<ExamScoreDetail>>(
+    `/api/admin/education/exam-scores/${orderId}`,
+    payload,
+  );
+  return response.data.data;
+}
+
 export async function createExamScoreSyncTask() {
   const response = await apiClient.post<ApiResponse<{ id: number; remark?: string }>>(
     "/api/admin/education/exam-scores/sync-tasks",
@@ -417,6 +502,9 @@ export async function createExamScoreSyncTask() {
 export async function fetchFireOperatorLifecycles(params: {
   keyword?: string;
   currentNode?: string;
+  examTimeStage?: string;
+  examNextAction?: string;
+  certificateStatus?: string;
   nodeStatus?: string;
   warningStatus?: string;
   materialStatus?: string;
@@ -427,6 +515,38 @@ export async function fetchFireOperatorLifecycles(params: {
 }) {
   const response = await apiClient.get<ApiResponse<LifecycleListResponse>>(
     "/api/admin/education/lifecycle/fire-operator/students",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function saveFireOperatorCertificateReceive(
+  id: number,
+  payload: {
+    receiverType: "SELF" | "DELEGATE";
+    receivedAt: string;
+    certificateNumber?: string;
+    receiveFile?: FileAsset[];
+  },
+) {
+  const response = await apiClient.put<ApiResponse<{
+    id: number;
+    orderId: number;
+    studentId: number;
+    certificateStatus: string;
+    certificateStatusName: string;
+    certificateReceiverType?: string;
+    certificateReceiverTypeName?: string;
+    certificateReceivedAt?: string | null;
+    certificateNumber?: string | null;
+    certificateReceiveFile?: FileAsset[];
+  }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/certificate-receive`, payload);
+  return response.data.data;
+}
+
+export async function fetchFireOperatorLifecycleOverview(params?: { workTypeId?: number }) {
+  const response = await apiClient.get<ApiResponse<LifecycleOverview>>(
+    "/api/admin/education/lifecycle/fire-operator/overview",
     { params },
   );
   return response.data.data;
@@ -443,12 +563,40 @@ export async function advanceFireOperatorLifecycle(
   return response.data.data;
 }
 
+export async function registerFireOperatorPreRegistration(
+  id: number,
+  payload: { preRegistrationNo: string; roundNo?: number; paymentNo?: number; attemptNo?: number; remark?: string },
+) {
+  const response = await apiClient.post<ApiResponse<{
+    id: number;
+    orderId: number;
+    studentId: number;
+    roundNo: number;
+    paymentNo: number;
+    attemptNo: number;
+    preRegistrationNo: string;
+    isShortlisted: boolean;
+    shortlistedAt?: string | null;
+  }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/pre-registration`, payload);
+  return response.data.data;
+}
+
 export async function createFireOperatorSyncTask(id: number, taskType: string) {
   const response = await apiClient.post<ApiResponse<{ id: number; remark?: string }>>(
     `/api/admin/education/lifecycle/fire-operator/students/${id}/sync-tasks`,
     null,
     { params: { taskType } },
   );
+  return response.data.data;
+}
+
+export async function importFireOperatorExamTimeShortlist(items: Array<Record<string, unknown>>) {
+  const response = await apiClient.post<ApiResponse<{
+    matchedCount: number;
+    unmatchedCount: number;
+    matchedOrderIds: number[];
+    unmatchedRows: Array<Record<string, unknown>>;
+  }>>("/api/admin/education/lifecycle/fire-operator/exam-time/import", { items });
   return response.data.data;
 }
 

@@ -39,6 +39,7 @@ export type StudentListItem = {
   latestOrderStatus?: string;
   latestEnrollmentStatus?: string;
   latestExamStatus?: string;
+  latestExamNextAction?: string;
   latestRefundStatus?: string;
   latestAmount: number;
   latestPaidAmount: number;
@@ -61,6 +62,7 @@ export type StudentCertificateSummary = {
   certificateName?: string;
   certificateNumber?: string;
   latestExamStatus?: string;
+  latestExamNextAction?: string;
   latestCertificateStatus?: string;
   latestOrderId?: number;
   orderCount: number;
@@ -96,7 +98,10 @@ export type StudentOrderPreview = {
   status?: string;
   enrollmentStatus?: string;
   examStatus?: string;
+  examNextAction?: string;
   refundStatus?: string;
+  teacherId?: number;
+  teacherName?: string;
   createdAt?: string;
 };
 

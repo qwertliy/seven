@@ -91,6 +91,14 @@ class LifecycleAdvanceRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class PreRegistrationRequest(BaseModel):
+    pre_registration_no: str = Field(alias="preRegistrationNo", min_length=1, max_length=100)
+    round_no: int | None = Field(default=None, alias="roundNo", ge=1)
+    payment_no: int | None = Field(default=None, alias="paymentNo", ge=1)
+    attempt_no: int | None = Field(default=None, alias="attemptNo", ge=1)
+    remark: str | None = None
+
+
 class ExamArrangementUpdateRequest(BaseModel):
     rule_subject_id: int | None = Field(default=None, alias="ruleSubjectId", ge=1)
     subject_type: str | None = Field(default=None, alias="subjectType", max_length=64)
@@ -102,3 +110,38 @@ class ExamArrangementUpdateRequest(BaseModel):
     payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
     admission_ticket_no: str | None = Field(default=None, alias="admissionTicketNo", max_length=100)
     remark: str | None = None
+
+
+class ExamTimeImportRequest(BaseModel):
+    items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CertificateReceiveRequest(BaseModel):
+    receiver_type: str = Field(alias="receiverType", min_length=1, max_length=32)
+    received_at: str = Field(alias="receivedAt", min_length=1, max_length=64)
+    certificate_number: str | None = Field(default=None, alias="certificateNumber", max_length=100)
+    receive_file: list[dict[str, Any]] | None = Field(default=None, alias="receiveFile")
+
+
+class ExamScoreSubjectSaveRequest(BaseModel):
+    id: int | None = Field(default=None, ge=1)
+    rule_subject_id: int | None = Field(default=None, alias="ruleSubjectId", ge=1)
+    subject_type: str | None = Field(default=None, alias="subjectType", max_length=64)
+    subject_name: str | None = Field(default=None, alias="subjectName", max_length=100)
+    score: float | None = Field(default=None, ge=0, le=1000)
+    pass_status: str = Field(default="UNKNOWN", alias="passStatus", max_length=32)
+    exam_time: str | None = Field(default=None, alias="examTime")
+    exam_time_period: str | None = Field(default=None, alias="examTimePeriod", max_length=20)
+    remark: str | None = None
+
+
+class ExamScoreAttemptSaveRequest(BaseModel):
+    round_no: int = Field(alias="roundNo", ge=1)
+    payment_no: int | None = Field(default=None, alias="paymentNo", ge=1)
+    attempt_no: int = Field(alias="attemptNo", ge=1)
+    makeup_type: str = Field(default="NORMAL", alias="makeupType", max_length=32)
+    subjects: list[ExamScoreSubjectSaveRequest] = Field(default_factory=list)
+
+
+class ExamScoreSaveRequest(BaseModel):
+    batches: list[ExamScoreAttemptSaveRequest] = Field(default_factory=list)

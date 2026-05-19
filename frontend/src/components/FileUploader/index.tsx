@@ -1,4 +1,4 @@
-import { Avatar, Button, Progress, Tag, Upload, message } from "antd";
+import { Avatar, Button, Image, Progress, Tag, Upload, message } from "antd";
 import type { UploadProps } from "antd";
 import { useState } from "react";
 import { uploadFileToQiniu, type FileAsset } from "@/api/storage";
@@ -12,6 +12,7 @@ type FileUploaderProps = {
   disabled?: boolean;
   buttonText?: string;
   showFileList?: boolean;
+  accept?: string;
   visibility?: "PUBLIC" | "PRIVATE";
   previewBizType?: string;
   previewBizId?: number;
@@ -29,9 +30,24 @@ function formatFileSize(size?: number) {
 }
 
 function getFileExtension(file?: FileAsset | null) {
-  const source = file?.name || file?.key || "";
-  const match = source.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
-  return match?.[1]?.toLowerCase() || "";
+  const sources = [file?.type, file?.name, file?.key, file?.url].filter(Boolean) as string[];
+  for (const source of sources) {
+    const normalized = source.split("?")[0];
+    const match = normalized.match(/\.([a-zA-Z0-9]+)$/) || normalized.match(/\/([a-zA-Z0-9.+-]+)$/);
+    const extension = match?.[1]?.toLowerCase().replace(/^x-/, "");
+    if (extension) {
+      if (extension.includes("jpeg")) return "jpg";
+      if (extension.includes("png")) return "png";
+      if (extension.includes("gif")) return "gif";
+      if (extension.includes("webp")) return "webp";
+      return extension;
+    }
+  }
+  return "";
+}
+
+function isImageFile(file: FileAsset) {
+  return Boolean(file.type?.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "bmp"].includes(getFileExtension(file)));
 }
 
 function getFileMeta(file: FileAsset) {
@@ -97,6 +113,7 @@ function FileUploader({
   disabled = false,
   buttonText = "上传文件",
   showFileList = true,
+  accept,
   visibility = "PRIVATE",
   previewBizType,
   previewBizId,
@@ -110,6 +127,7 @@ function FileUploader({
 
   const uploadProps: UploadProps = {
     multiple: maxCount > 1,
+    accept,
     showUploadList: false,
     disabled: disabled || uploading || value.length >= maxCount,
     customRequest: async ({ file, onSuccess, onError }) => {
@@ -169,9 +187,11 @@ function FileUploader({
           {value.map((file) => {
             const canPreview =
               file.visibility === "PUBLIC" ||
+              Boolean(file.url) ||
               Boolean(previewBizType && previewBizId);
             const fileMeta = getFileMeta(file);
             const uploaderName = file.uploadedBy?.name || "未知上传人";
+            const imageFile = isImageFile(file);
             return (
               <div
                 key={file.key || file.url}
@@ -185,11 +205,23 @@ function FileUploader({
                     canPreview ? setPreviewFile(file) : undefined
                   }
                 >
-                  <span
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] text-lg ${fileMeta.tone}`}
-                  >
-                    <i className={`bi ${fileMeta.icon}`} />
-                  </span>
+                  {imageFile && file.url ? (
+                    <Image
+                      src={file.url}
+                      alt={file.name}
+                      width={40}
+                      height={40}
+                      preview={false}
+                      className="rounded-[8px] object-cover"
+                      fallback="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+                    />
+                  ) : (
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] text-lg ${fileMeta.tone}`}
+                    >
+                      <i className={`bi ${fileMeta.icon}`} />
+                    </span>
+                  )}
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-medium text-slate-800 hover:text-blue-600">

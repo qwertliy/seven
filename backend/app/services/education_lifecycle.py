@@ -1,8 +1,9 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -23,17 +24,21 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplateField,
 )
 from app.schemas.education_lifecycle import (
+    CertificateReceiveRequest,
     ExamArrangementUpdateRequest,
     ExamRuleSaveRequest,
+    ExamScoreSaveRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
     MaterialSubmissionSaveRequest,
+    PreRegistrationRequest,
     WorkMaterialTemplateRequest,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
 
 LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:menu"
+SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 FIRE_OPERATOR_NAMES = {"消防设施操作员", "消防设施操作员证", "消操"}
 MATERIAL_FIELD_TYPES = {
     "TEXT",
@@ -57,29 +62,27 @@ STATUS_OPTIONS = {"ACTIVE", "DISABLED"}
 EXAM_SUBJECT_MODES = {"SINGLE", "MULTI"}
 EXAM_MONTH_DAY_PATTERN = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 LIFECYCLE_NODES = {
-    "MATERIAL_FILLING": "资料填写",
-    "MATERIAL_REVIEW": "资料审核",
+    "MATERIAL_REGISTRATION": "资料填写",
     "PRE_REGISTRATION": "预报名",
     "EXAM_TIME_CONFIRMING": "考试时间确认",
     "MAKEUP_STUDENT": "补考学员",
     "PASSED_STUDENT": "考试通过学员",
 }
 NODE_NEXT_ACTIONS = {
-    "MATERIAL_FILLING": "完善并提交报名资料",
-    "MATERIAL_REVIEW": "审核资料并同步报名结果",
+    "MATERIAL_REGISTRATION": "完善资料并提交审核",
     "PRE_REGISTRATION": "确认预报名信息并等待考试时间",
     "EXAM_TIME_CONFIRMING": "通知学员确认考试时间",
     "MAKEUP_STUDENT": "提交补考报名",
     "PASSED_STUDENT": "跟进证书领取",
 }
 MATERIAL_STATUSES = {
-    "NOT_STARTED": "未开始",
-    "FILLING": "填写中",
-    "INCOMPLETE": "资料不完整",
-    "PENDING_REVIEW": "待后台复核",
-    "REJECTED": "资料有问题",
-    "READY_TO_SUBMIT": "待核验报名",
-    "SUBMITTED": "已提交报名待审核",
+    "NOT_STARTED": "未填写资料",
+    "FILLING": "未填写资料",
+    "INCOMPLETE": "未填写资料",
+    "PENDING_REVIEW": "未填写资料",
+    "REJECTED": "资料驳回",
+    "READY_TO_SUBMIT": "待提交报名",
+    "SUBMITTED": "已提交审核",
 }
 WARNING_STATUS_LABELS = {"NORMAL": "正常", "TIMEOUT": "超时预警", "ABNORMAL": "异常"}
 NODE_STATUS_LABELS = {"IN_PROGRESS": "进行中", "PENDING": "待处理", "COMPLETED": "已完成", "TIMEOUT": "超时", "ABNORMAL": "异常"}
@@ -91,14 +94,29 @@ SYNC_TASK_LABELS = {
     "LEGACY_EXAM_SYNC": "同步老系统考试时间和成绩",
 }
 EXAM_SCORE_STATUS_LABELS = {
-    "WAIT_EXAM": "待考试",
-    "SINGLE_PENDING_MAKEUP": "单科未通过(待补考)",
-    "ALL_PENDING_MAKEUP": "全科未通过(待补考)",
-    "SINGLE_FAILED": "单科未通过",
-    "ALL_FAILED": "全科未通过",
+    "WAIT_EXAM": "待考试/待出成绩",
+    "PARTIAL_FAILED": "部分科目未通过",
+    "FAILED": "全科未通过",
     "PASSED": "已通过",
 }
+EXAM_TIME_CONFIRMING_SUBSTATUS_LABELS = {
+    "TO_SELECT": "待选择考试时间",
+    "TO_CONFIRM": "已选择考试时间",
+}
+EXAM_NEXT_ACTION_LABELS = {
+    "NONE": "无需处理",
+    "WAIT_RESULT": "等待考试/成绩",
+    "MAKEUP": "安排单科补考",
+    "FREE_RETAKE": "安排双科免费重考",
+    "REAPPLY": "重新缴费报名",
+}
+CERTIFICATE_STATUS_LABELS = {"NONE": "未领证", "WAIT_CERTIFICATE": "未领证", "CERTIFICATE_RECEIVED": "已领证"}
+CERTIFICATE_RECEIVER_TYPE_LABELS = {"SELF": "本人", "DELEGATE": "委托"}
 PASS_STATUS_LABELS = {"UNKNOWN": "待考试", "PASSED": "通过", "FAILED": "未通过", "ABSENT": "缺考"}
+MAKEUP_TYPE_LABELS = {"NORMAL": "正考", "MAKEUP": "补考", "FREE_RETAKE": "免费重考", "RETAKE": "重考"}
+EXAM_MAKEUP_TYPES = {"NORMAL", "MAKEUP", "FREE_RETAKE", "RETAKE"}
+EXAM_PASS_STATUSES = {"UNKNOWN", "PASSED", "FAILED", "ABSENT"}
+ARRANGEMENT_REGISTRATION_STATUSES = {"PENDING", "SUBMITTED", "REJECTED", "APPROVED"}
 
 
 def _serialize_timestamp(value: object | None) -> str | None:
@@ -106,6 +124,17 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if value is None:
         return None
     if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+def _serialize_date(value: object | None) -> str | None:
+    """Serialize one date for JSON responses."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
         return value.isoformat()
     return str(value)
 
@@ -128,6 +157,28 @@ def _parse_datetime(value: str | None) -> datetime | None:
         raise AppError("DATETIME-INVALID", "时间格式不正确", 400) from exc
 
 
+def _to_local_date(value: object | None) -> date | None:
+    """Convert a datetime-like value to Shanghai-local date."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(SHANGHAI_TZ).date() if value.tzinfo else value.date()
+    if isinstance(value, str):
+        parsed = _parse_datetime(value)
+        if parsed is None:
+            return None
+        return parsed.astimezone(SHANGHAI_TZ).date() if parsed.tzinfo else parsed.date()
+    return None
+
+
+def _stay_days_from_base(base_date: date | None) -> int:
+    """Return elapsed days from one base date to today."""
+    if base_date is None:
+        return 0
+    today = datetime.now(SHANGHAI_TZ).date()
+    return max((today - base_date).days, 0)
+
+
 def _has_submission_value(value_text: object | None, value_json: object | None, file_items: list[dict] | None) -> bool:
     """Return whether one submission actually contains a meaningful value."""
     if isinstance(value_text, str) and value_text.strip():
@@ -142,6 +193,18 @@ def _fire_work_type_ids(db: Session, work_type_id: int | None = None) -> list[in
     if work_type_id:
         return [work_type_id]
     rows = db.query(WorkType.id).filter(WorkType.is_deleted.is_(False), WorkType.name.in_(FIRE_OPERATOR_NAMES)).all()
+    return [row[0] for row in rows]
+
+
+def _certificate_ids_for_work_types(db: Session, work_type_ids: list[int]) -> list[int]:
+    """Return certificate ids belonging to the given work types."""
+    if not work_type_ids:
+        return []
+    rows = (
+        db.query(Certificate.id)
+        .filter(Certificate.is_deleted.is_(False), Certificate.work_type_id.in_(work_type_ids))
+        .all()
+    )
     return [row[0] for row in rows]
 
 
@@ -335,7 +398,7 @@ def save_material_submissions(db: Session, current_user: UnifiedUser, order_id: 
         if _has_submission_value(item.value_text, item.value_json, item.file_items)
     } | submitted_field_ids
     material_status = "READY_TO_SUBMIT" if (not required_field_ids or required_field_ids.issubset(filled_field_ids)) else "FILLING"
-    current_node = "MATERIAL_FILLING"
+    current_node = "MATERIAL_REGISTRATION"
     set_audit_target("student_material_submission", order.id, f"订单{order.id}资料提交")
     set_audit_content(f"保存学员【{student.student_name}】订单【{order.order_no}】资料")
     set_audit_diff({"orderId": order.id, "submittedFields": len(submitted_field_ids), "materialStatus": material_status, "currentNode": current_node})
@@ -739,11 +802,11 @@ def _node_status_for_node(node: str) -> str:
     return "COMPLETED" if node == "PASSED_STUDENT" else "IN_PROGRESS"
 
 
-def _attempt_groups(scores: list[EducationExamScore]) -> list[tuple[tuple[int, int], list[EducationExamScore]]]:
+def _attempt_groups(scores: list[EducationExamScore]) -> list[tuple[tuple[int, int, int], list[EducationExamScore]]]:
     """Group score rows by exam round and attempt."""
-    grouped: dict[tuple[int, int], list[EducationExamScore]] = {}
+    grouped: dict[tuple[int, int, int], list[EducationExamScore]] = {}
     for item in scores:
-        grouped.setdefault((item.round_no, item.attempt_no), []).append(item)
+        grouped.setdefault((item.round_no, item.payment_no, item.attempt_no), []).append(item)
     return [(key, grouped[key]) for key in sorted(grouped)]
 
 
@@ -771,7 +834,7 @@ def _is_makeup_candidate(scores: list[EducationExamScore]) -> bool:
         return False
     if any(item.pass_status == "UNKNOWN" for item in latest_scores):
         return False
-    return latest_scores[0].attempt_no == 1 and _failed_subject_count(latest_scores) == 1
+    return latest_scores[0].makeup_type in {"NORMAL", "FREE_RETAKE"} and _failed_subject_count(latest_scores) == 1
 
 
 def _is_double_failed_free_retake(scores: list[EducationExamScore]) -> bool:
@@ -792,9 +855,35 @@ def _needs_material_resubmission(scores: list[EducationExamScore]) -> bool:
     failed_count = _failed_subject_count(latest_scores)
     if failed_count <= 0:
         return False
-    if latest_scores[0].attempt_no == 1 and failed_count == 1:
+    if latest_scores[0].makeup_type in {"NORMAL", "FREE_RETAKE"} and failed_count == 1:
         return False
     return True
+
+
+def _exam_next_action(scores: list[EducationExamScore], exam_status: str | None = None) -> str:
+    """Return the next operational action for the latest exam result."""
+    status = exam_status or _score_exam_status(scores)
+    if status == "PASSED":
+        return "NONE"
+    if status == "WAIT_EXAM":
+        return "WAIT_RESULT"
+    latest_scores = _latest_attempt_scores(scores)
+    if not latest_scores:
+        return "WAIT_RESULT"
+    if any(item.pass_status == "UNKNOWN" for item in latest_scores):
+        return "WAIT_RESULT"
+    failed_count = _failed_subject_count(latest_scores)
+    if failed_count <= 0:
+        return "WAIT_RESULT"
+    if status == "FAILED":
+        if latest_scores[0].makeup_type == "NORMAL" and failed_count == len(latest_scores) and len(latest_scores) > 1:
+            return "FREE_RETAKE"
+        return "REAPPLY"
+    if failed_count == 1 and latest_scores[0].makeup_type in {"NORMAL", "FREE_RETAKE"}:
+        return "MAKEUP"
+    if latest_scores[0].makeup_type == "NORMAL" and failed_count == len(latest_scores):
+        return "FREE_RETAKE"
+    return "REAPPLY"
 
 
 def _derive_lifecycle_node(
@@ -808,19 +897,35 @@ def _derive_lifecycle_node(
     exam_status = _score_exam_status(scores, free_makeup_count)
     if exam_status == "PASSED" or order.exam_status == "PASSED":
         return "PASSED_STUDENT"
-    if _is_makeup_candidate(scores):
+    latest_arrangement = _latest_arrangement_row(arrangements)
+    if latest_arrangement is not None:
+        if latest_arrangement.registration_status in {"SUBMITTED", "REJECTED"} and not latest_arrangement.pre_registration_no:
+            return "MATERIAL_REGISTRATION"
+        latest_has_score = _has_scores_for_arrangement_attempt(arrangements, scores)
+        latest_has_registration = bool(latest_arrangement.pre_registration_no)
+        latest_shortlisted = bool(latest_arrangement.is_shortlisted)
+        if latest_shortlisted:
+            return "MAKEUP_STUDENT" if latest_has_score and exam_status != "PASSED" else "EXAM_TIME_CONFIRMING"
+        if latest_has_score:
+            return "MAKEUP_STUDENT" if exam_status != "PASSED" else "PASSED_STUDENT"
+        if latest_has_registration:
+            return "PRE_REGISTRATION"
+    if scores:
         return "MAKEUP_STUDENT"
-    if scores and _needs_material_resubmission(scores):
-        return "MATERIAL_FILLING"
-    if material_status not in {"READY_TO_SUBMIT", "SUBMITTED"}:
-        return "MATERIAL_FILLING"
-    if material_status == "SUBMITTED" or order.enrollment_status in {"REVIEWING", "SUBMITTED", "REJECTED", "FAILED"}:
-        return "MATERIAL_REVIEW"
-    if order.enrollment_status != "APPROVED":
-        return "MATERIAL_FILLING"
-    if not arrangements:
-        return "PRE_REGISTRATION"
-    return "EXAM_TIME_CONFIRMING"
+    if order.enrollment_status == "APPROVED":
+        return "MATERIAL_REGISTRATION"
+    return "MATERIAL_REGISTRATION"
+
+
+def _latest_arrangement_material_status(arrangement: EducationExamArrangement | None) -> str | None:
+    """Return material-stage status derived from the latest exam arrangement."""
+    if arrangement is None:
+        return None
+    if arrangement.registration_status == "SUBMITTED" and not arrangement.pre_registration_no:
+        return "SUBMITTED"
+    if arrangement.registration_status == "REJECTED" and not arrangement.pre_registration_no:
+        return "REJECTED"
+    return None
 
 
 def get_material_submissions(db: Session, current_user: UnifiedUser, order_id: int) -> dict[str, Any]:
@@ -840,7 +945,7 @@ def get_material_submissions(db: Session, current_user: UnifiedUser, order_id: i
     field_map = _template_fields(db, [template[0].id] if template else [])
     template_data = serialize_template(template[0], template[1], field_map.get(template[0].id, [])) if template else None
     material_status = "SUBMITTED" if order.enrollment_status in {"REVIEWING", "APPROVED"} else _material_status_for_order(db, order, certificate)
-    current_node = "MATERIAL_REVIEW" if material_status == "SUBMITTED" else "MATERIAL_FILLING"
+    current_node = "MATERIAL_REGISTRATION"
     return {
         "lifecycleId": order.id,
         "orderId": order.id,
@@ -940,6 +1045,202 @@ def _arrangements_for_orders(db: Session, order_ids: list[int]) -> dict[int, lis
     return grouped
 
 
+def _latest_arrangement_attempt(arrangements: list[EducationExamArrangement]) -> list[EducationExamArrangement]:
+    """Return arrangement rows for the latest exam attempt."""
+    if not arrangements:
+        return []
+    latest_key = max((item.round_no or 1, item.payment_no or 1, item.attempt_no or 1) for item in arrangements)
+    return [
+        item
+        for item in arrangements
+        if (item.round_no or 1, item.payment_no or 1, item.attempt_no or 1) == latest_key
+    ]
+
+
+def _latest_arrangement_row(arrangements: list[EducationExamArrangement]) -> EducationExamArrangement | None:
+    """Return one representative row for the latest exam arrangement attempt."""
+    latest_attempt = _latest_arrangement_attempt(arrangements)
+    if not latest_attempt:
+        return None
+    return max(
+        latest_attempt,
+        key=lambda value: (
+            value.updated_at or value.created_at or datetime.min,
+            value.id,
+        ),
+    )
+
+
+def _latest_score_attempt(scores: list[EducationExamScore]) -> list[EducationExamScore]:
+    """Return score rows for the latest exam attempt."""
+    return _latest_attempt_scores(scores)
+
+
+def _scores_for_attempt(scores: list[EducationExamScore], round_no: int, payment_no: int, attempt_no: int) -> list[EducationExamScore]:
+    """Return scores belonging to one exam arrangement attempt."""
+    return [
+        score
+        for score in scores
+        if (score.round_no or 1, score.payment_no or 1, score.attempt_no or 1) == (round_no, payment_no, attempt_no)
+    ]
+
+
+def _is_effective_score(score: EducationExamScore) -> bool:
+    """Return whether one score row represents an actual result instead of a waiting exam placeholder."""
+    return score.pass_status != "UNKNOWN" or score.score is not None
+
+
+def _has_scores_for_arrangement_attempt(arrangements: list[EducationExamArrangement], scores: list[EducationExamScore]) -> bool:
+    """Return whether actual score results exist for the latest arrangement attempt."""
+    latest_arrangement = _latest_arrangement_row(arrangements)
+    if latest_arrangement is None:
+        return False
+    key = (
+        latest_arrangement.round_no or 1,
+        latest_arrangement.payment_no or 1,
+        latest_arrangement.attempt_no or 1,
+    )
+    return any(
+        _is_effective_score(score)
+        and (score.arrangement_id == latest_arrangement.id or (score.round_no, score.payment_no, score.attempt_no) == key)
+        for score in scores
+    )
+
+
+def _has_exam_time_for_arrangement_attempt(arrangements: list[EducationExamArrangement], scores: list[EducationExamScore]) -> bool:
+    """Return whether the latest arrangement attempt already has exam time facts."""
+    latest_arrangement = _latest_arrangement_row(arrangements)
+    if latest_arrangement is None:
+        return False
+    if latest_arrangement.preselected_exam_time or latest_arrangement.admission_exam_time:
+        return True
+    key = (
+        latest_arrangement.round_no or 1,
+        latest_arrangement.payment_no or 1,
+        latest_arrangement.attempt_no or 1,
+    )
+    return any(
+        score.exam_time is not None
+        and (score.arrangement_id == latest_arrangement.id or (score.round_no, score.payment_no, score.attempt_no) == key)
+        for score in scores
+    )
+
+
+def _material_status_map_for_rows(db: Session, rows: list[tuple]) -> dict[int, str]:
+    """Return derived material statuses for many order rows without per-order queries."""
+    if not rows:
+        return {}
+    order_by_id = {row[0].id: row[0] for row in rows}
+    certificate_by_order_id = {row[0].id: row[2] for row in rows}
+    work_type_ids = {
+        certificate.work_type_id
+        for certificate in certificate_by_order_id.values()
+        if certificate is not None and certificate.work_type_id is not None
+    }
+    order_ids = list(order_by_id)
+    arrangement_material_statuses: dict[int, str] = {}
+    arrangement_rows = (
+        db.query(EducationExamArrangement)
+        .filter(EducationExamArrangement.order_id.in_(order_ids or [-1]))
+        .order_by(
+            EducationExamArrangement.order_id.asc(),
+            EducationExamArrangement.round_no.desc(),
+            EducationExamArrangement.payment_no.desc(),
+            EducationExamArrangement.attempt_no.desc(),
+            EducationExamArrangement.updated_at.desc().nullslast(),
+            EducationExamArrangement.id.desc(),
+        )
+        .all()
+    )
+    latest_arrangement_by_order: dict[int, EducationExamArrangement] = {}
+    for arrangement in arrangement_rows:
+        if arrangement.order_id is not None and arrangement.order_id not in latest_arrangement_by_order:
+            latest_arrangement_by_order[arrangement.order_id] = arrangement
+    for order_id, arrangement in latest_arrangement_by_order.items():
+        status = _latest_arrangement_material_status(arrangement)
+        if status:
+            arrangement_material_statuses[order_id] = status
+    submitted_statuses = {
+        order.id: "SUBMITTED"
+        for order in order_by_id.values()
+        if order.id not in arrangement_material_statuses and order.enrollment_status in {"REVIEWING", "SUBMITTED"}
+    }
+    rejected_statuses = {
+        order.id: "REJECTED"
+        for order in order_by_id.values()
+        if order.id not in arrangement_material_statuses and order.enrollment_status in {"REJECTED", "FAILED"}
+    }
+    templates = (
+        db.query(WorkMaterialTemplate.id, WorkMaterialTemplate.work_type_id)
+        .filter(
+            WorkMaterialTemplate.work_type_id.in_(work_type_ids or {-1}),
+            WorkMaterialTemplate.is_deleted.is_(False),
+            WorkMaterialTemplate.status == "ACTIVE",
+        )
+        .all()
+    )
+    template_id_by_work_type = {row.work_type_id: row.id for row in templates}
+    required_field_ids_by_template: dict[int, set[int]] = {}
+    if templates:
+        template_ids = [row.id for row in templates]
+        required_rows = (
+            db.query(WorkMaterialTemplateField.template_id, WorkMaterialTemplateField.field_id)
+            .filter(
+                WorkMaterialTemplateField.template_id.in_(template_ids),
+                WorkMaterialTemplateField.is_required.is_(True),
+                WorkMaterialTemplateField.allow_student_fill.is_(True),
+            )
+            .all()
+        )
+        for template_id, field_id in required_rows:
+            required_field_ids_by_template.setdefault(template_id, set()).add(field_id)
+
+    submissions_by_order: dict[int, list[StudentMaterialSubmission]] = {}
+    if order_ids:
+        submissions = (
+            db.query(StudentMaterialSubmission)
+            .filter(StudentMaterialSubmission.order_id.in_(order_ids))
+            .all()
+        )
+        for submission in submissions:
+            submissions_by_order.setdefault(submission.order_id, []).append(submission)
+
+    result: dict[int, str] = {}
+    for order_id, order in order_by_id.items():
+        if order_id in arrangement_material_statuses:
+            result[order_id] = arrangement_material_statuses[order_id]
+            continue
+        if order_id in submitted_statuses:
+            result[order_id] = submitted_statuses[order_id]
+            continue
+        if order_id in rejected_statuses:
+            result[order_id] = rejected_statuses[order_id]
+            continue
+        certificate = certificate_by_order_id.get(order_id)
+        if certificate is None or certificate.work_type_id is None:
+            result[order_id] = "NOT_STARTED"
+            continue
+        template_id = template_id_by_work_type.get(certificate.work_type_id)
+        if template_id is None:
+            result[order_id] = "READY_TO_SUBMIT"
+            continue
+        submissions = submissions_by_order.get(order_id, [])
+        if not submissions:
+            result[order_id] = "NOT_STARTED"
+            continue
+        if any(item.review_status == "REJECTED" for item in submissions):
+            result[order_id] = "REJECTED"
+            continue
+        required_ids = required_field_ids_by_template.get(template_id, set())
+        filled_ids = {
+            item.field_id
+            for item in submissions
+            if _has_submission_value(item.value_text, item.value_json, item.file_items)
+        }
+        result[order_id] = "READY_TO_SUBMIT" if (not required_ids or required_ids.issubset(filled_ids)) else "FILLING"
+    return result
+
+
 def _free_makeup_map(db: Session) -> dict[int, int]:
     """Return free makeup count keyed by work type id."""
     return {
@@ -950,20 +1251,43 @@ def _free_makeup_map(db: Session) -> dict[int, int]:
     }
 
 
-def _derived_lifecycle_rows(db: Session, rows: list[tuple]) -> list[dict[str, Any]]:
+def _derived_lifecycle_rows(
+    db: Session,
+    rows: list[tuple],
+    material_status_map: dict[int, str] | None = None,
+    score_map: dict[int, list[EducationExamScore]] | None = None,
+    arrangement_map: dict[int, list[EducationExamArrangement]] | None = None,
+    makeup_map: dict[int, int] | None = None,
+) -> list[dict[str, Any]]:
     """Decorate order rows with derived lifecycle facts."""
     order_ids = [row[0].id for row in rows]
-    score_map = _score_subjects_for_orders(db, order_ids)
-    arrangement_map = _arrangements_for_orders(db, order_ids)
-    makeup_map = _free_makeup_map(db)
+    material_status_map = material_status_map if material_status_map is not None else _material_status_map_for_rows(db, rows)
+    score_map = score_map if score_map is not None else _score_subjects_for_orders(db, order_ids)
+    arrangement_map = arrangement_map if arrangement_map is not None else _arrangements_for_orders(db, order_ids)
+    makeup_map = makeup_map if makeup_map is not None else _free_makeup_map(db)
     result: list[dict[str, Any]] = []
     for order, student, certificate, work_type in rows:
-        material_status = "SUBMITTED" if order.enrollment_status in {"REVIEWING", "APPROVED"} else _material_status_for_order(db, order, certificate)
+        material_status = material_status_map.get(order.id, "NOT_STARTED")
         scores = score_map.get(order.id, [])
         arrangements = arrangement_map.get(order.id, [])
         node = _derive_lifecycle_node(order, material_status, scores, arrangements, makeup_map.get(certificate.work_type_id if certificate else -1))
+        stay_base_date: date | None = None
+        if node == "MATERIAL_REGISTRATION":
+            stay_base_date = _to_local_date(order.paid_at) or _to_local_date(order.created_at)
+        elif node == "MAKEUP_STUDENT":
+            latest_exam_time = max((item.exam_time for item in scores if item.exam_time), default=None)
+            stay_base_date = (_to_local_date(latest_exam_time) + timedelta(days=1)) if latest_exam_time else None
+        latest_arrangement_row = _latest_arrangement_row(arrangements)
+        pre_registration_no = latest_arrangement_row.pre_registration_no if latest_arrangement_row else None
         latest_sync_at = max((item.synced_at for item in scores if item.synced_at), default=None)
-        latest_exam_round = max([item.round_no for item in scores] or [1])
+        latest_exam_round = max([item.round_no for item in scores] + [item.round_no for item in arrangements] or [1])
+        exam_status = order.exam_status or _score_exam_status(scores, makeup_map.get(certificate.work_type_id if certificate else -1))
+        exam_next_action = order.exam_next_action or _exam_next_action(scores, exam_status)
+        summary = _score_summary(scores)
+        latest_arrangement = _latest_arrangement_summary(arrangements)
+        score_attempt_exam_time = _latest_score_attempt_exam_time(arrangements, scores)
+        latest_exam_time = summary.get("latestExamTime") or _serialize_timestamp(latest_arrangement["admissionExamTime"] or latest_arrangement["preselectedExamTime"] or score_attempt_exam_time)
+        exam_time_stage = _exam_time_stage_for_order(order, arrangements, scores)
         result.append(
             {
                 "id": order.id,
@@ -985,9 +1309,28 @@ def _derived_lifecycle_rows(db: Session, rows: list[tuple]) -> list[dict[str, An
                 "warningStatusName": WARNING_STATUS_LABELS["NORMAL"],
                 "materialStatus": material_status,
                 "materialStatusName": MATERIAL_STATUSES.get(material_status, material_status),
-                "preRegistrationNo": None,
+                "examStatus": exam_status,
+                "examStatusName": EXAM_SCORE_STATUS_LABELS.get(exam_status, exam_status),
+                "examNextAction": exam_next_action,
+                "examNextActionName": EXAM_NEXT_ACTION_LABELS.get(exam_next_action, exam_next_action),
+                "certificateStatus": _certificate_status_group(order.certificate_status),
+                "certificateStatusName": CERTIFICATE_STATUS_LABELS.get(_certificate_status_group(order.certificate_status), "未领证"),
+                "certificateReceiverType": order.certificate_receiver_type,
+                "certificateReceiverTypeName": CERTIFICATE_RECEIVER_TYPE_LABELS.get(order.certificate_receiver_type, order.certificate_receiver_type),
+                "certificateReceivedAt": order.certificate_received_at,
+                "certificateReceiveFile": order.certificate_receive_file or [],
+                "certificateNumber": order.certificate_number,
+                "preRegistrationNo": pre_registration_no,
+                "examTimeStage": exam_time_stage,
+                "examTimeStageName": EXAM_TIME_CONFIRMING_SUBSTATUS_LABELS.get(exam_time_stage, exam_time_stage),
+                "admissionExamTime": _serialize_timestamp(latest_arrangement["admissionExamTime"] or score_attempt_exam_time),
+                "preselectedExamTime": _serialize_timestamp(latest_arrangement["preselectedExamTime"]),
+                "admissionTicketNo": latest_arrangement["admissionTicketNo"],
+                "timeMismatch": latest_arrangement["timeMismatch"],
                 "roundNo": latest_exam_round,
-                "stayDays": 0,
+                "stayDays": _stay_days_from_base(stay_base_date),
+                "latestExamTime": latest_exam_time,
+                "scoreSummary": summary,
                 "nextAction": NODE_NEXT_ACTIONS.get(node),
                 "isMakeup": _is_makeup_candidate(scores),
                 "isFreeMakeup": _is_makeup_candidate(scores),
@@ -1002,62 +1345,755 @@ def _derived_lifecycle_rows(db: Session, rows: list[tuple]) -> list[dict[str, An
     return result
 
 
+def _exam_time_confirming_stage_counts(derived_rows: list[dict[str, Any]]) -> dict[str, int]:
+    """Return exam-time-confirming substage counts from derived rows."""
+    counts = {key: 0 for key in EXAM_TIME_CONFIRMING_SUBSTATUS_LABELS}
+    for item in derived_rows:
+        if item["currentNode"] != "EXAM_TIME_CONFIRMING":
+            continue
+        stage = item.get("examTimeStage") or "TO_SELECT"
+        if stage in counts:
+            counts[stage] += 1
+    return counts
+
+
+def _certificate_status_group(status: str | None) -> str:
+    """Return passed-student certificate receive group."""
+    return "CERTIFICATE_RECEIVED" if status == "CERTIFICATE_RECEIVED" else "WAIT_CERTIFICATE"
+
+
+def _latest_arrangement_summary(arrangements: list[EducationExamArrangement]) -> dict[str, Any]:
+    """Return the latest arrangement summary for display and stage derivation."""
+    latest = _latest_arrangement_row(arrangements)
+    if latest is None:
+        return {
+            "preselectedExamTime": None,
+            "admissionExamTime": None,
+            "admissionTicketNo": None,
+            "timeMismatch": False,
+        }
+    return {
+        "preselectedExamTime": latest.preselected_exam_time,
+        "admissionExamTime": latest.admission_exam_time,
+        "admissionTicketNo": latest.admission_ticket_no,
+        "timeMismatch": bool(latest.time_mismatch),
+    }
+
+
+def _latest_score_attempt_exam_time(arrangements: list[EducationExamArrangement], scores: list[EducationExamScore]) -> datetime | None:
+    """Return latest exam time from score placeholders for the latest arrangement attempt."""
+    latest_arrangement = _latest_arrangement_row(arrangements)
+    if latest_arrangement is None:
+        return None
+    key = (
+        latest_arrangement.round_no or 1,
+        latest_arrangement.payment_no or 1,
+        latest_arrangement.attempt_no or 1,
+    )
+    return max(
+        (
+            score.exam_time
+            for score in scores
+            if score.exam_time
+            and (score.arrangement_id == latest_arrangement.id or (score.round_no, score.payment_no, score.attempt_no) == key)
+        ),
+        default=None,
+    )
+
+
+def _exam_time_stage_for_order(order: COrder, arrangements: list[EducationExamArrangement], scores: list[EducationExamScore]) -> str | None:
+    """Derive the exam-time confirmation sub stage for one order."""
+    latest = _latest_arrangement_row(arrangements)
+    if latest is None or not latest.is_shortlisted:
+        return None
+    if not _has_exam_time_for_arrangement_attempt(arrangements, scores):
+        return "TO_SELECT"
+    if not _has_scores_for_arrangement_attempt(arrangements, scores):
+        return "TO_CONFIRM"
+    return "TO_CONFIRM"
+
+
+def _lifecycle_exam_time_stage_sql_condition(exam_time_stage: str | None) -> str:
+    """Return SQL condition for exam-time-confirming subtages."""
+    latest_arrangement_sql = """
+        SELECT DISTINCT ON (a.order_id)
+            a.order_id,
+            a.id,
+            a.round_no,
+            a.payment_no,
+            a.attempt_no,
+            a.is_shortlisted,
+            (a.preselected_exam_time IS NOT NULL OR a.admission_exam_time IS NOT NULL) AS has_exam_time
+        FROM education_exam_arrangements a
+        WHERE a.order_id = o.id
+        ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC
+    """
+    latest_score_exists_sql = """
+        SELECT 1 FROM education_exam_scores es
+        WHERE es.order_id = o.id
+          AND (es.arrangement_id = latest.id OR (
+            es.arrangement_id IS NULL
+            AND es.round_no = latest.round_no
+            AND es.payment_no = latest.payment_no
+            AND es.attempt_no = latest.attempt_no
+          ))
+          AND (es.pass_status <> 'UNKNOWN' OR es.score IS NOT NULL)
+    """
+    latest_score_time_exists_sql = """
+        SELECT 1 FROM education_exam_scores es_time
+        WHERE es_time.order_id = o.id
+          AND es_time.exam_time IS NOT NULL
+          AND (es_time.arrangement_id = latest.id OR (
+            es_time.arrangement_id IS NULL
+            AND es_time.round_no = latest.round_no
+            AND es_time.payment_no = latest.payment_no
+            AND es_time.attempt_no = latest.attempt_no
+          ))
+    """
+    if not exam_time_stage:
+        return (
+            "EXISTS ("
+            f"SELECT 1 FROM ({latest_arrangement_sql}) latest "
+            "WHERE latest.is_shortlisted = true "
+            f"AND NOT EXISTS ({latest_score_exists_sql})"
+            ")"
+        )
+    normalized_stage = exam_time_stage.strip().upper()
+    if normalized_stage == "TO_SELECT":
+        return (
+            "EXISTS ("
+            f"SELECT 1 FROM ({latest_arrangement_sql}) latest "
+            "WHERE latest.is_shortlisted = true "
+            "AND latest.has_exam_time = false "
+            f"AND NOT EXISTS ({latest_score_time_exists_sql}) "
+            f"AND NOT EXISTS ({latest_score_exists_sql})"
+            ")"
+        )
+    if normalized_stage == "TO_CONFIRM":
+        return (
+            "EXISTS ("
+            f"SELECT 1 FROM ({latest_arrangement_sql}) latest "
+            "WHERE latest.is_shortlisted = true "
+            f"AND (latest.has_exam_time = true OR EXISTS ({latest_score_time_exists_sql})) "
+            f"AND NOT EXISTS ({latest_score_exists_sql})"
+            ")"
+        )
+    return "1 = 1"
+
+
+def _lifecycle_stage_sql_condition(current_node: str | None, exam_time_stage: str | None = None) -> str:
+    """Return SQL condition for one lifecycle stage based on fact tables."""
+    if current_node == "MATERIAL_REGISTRATION":
+        return (
+            "("
+            "EXISTS ("
+            "SELECT 1 FROM ("
+            "SELECT DISTINCT ON (a.order_id) a.order_id, a.registration_status, a.pre_registration_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
+            ") latest_material WHERE latest_material.pre_registration_no IS NULL AND latest_material.registration_status IN ('SUBMITTED', 'REJECTED')"
+            ") OR (o.exam_status = 'WAIT_EXAM' AND NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) AND (o.enrollment_status IS NULL OR o.enrollment_status NOT IN ('APPROVED')))"
+            ")"
+        )
+    if current_node in {"MATERIAL_FILLING", "MATERIAL_REVIEW"}:
+        return "o.exam_status = 'WAIT_EXAM' AND (o.enrollment_status IS NULL OR o.enrollment_status NOT IN ('APPROVED'))"
+    if current_node == "PRE_REGISTRATION":
+        return (
+            "EXISTS ("
+            "SELECT 1 FROM ("
+            "SELECT DISTINCT ON (a.order_id) a.order_id, a.id, a.round_no, a.payment_no, a.attempt_no, "
+            "(a.pre_registration_no IS NOT NULL) AS has_registration, a.is_shortlisted AS is_shortlisted "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
+            ") latest WHERE latest.has_registration = true AND latest.is_shortlisted = false "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id AND (es.pass_status <> 'UNKNOWN' OR es.score IS NOT NULL) AND (es.arrangement_id = latest.id OR (es.arrangement_id IS NULL AND es.round_no = latest.round_no AND es.payment_no = latest.payment_no AND es.attempt_no = latest.attempt_no)))"
+            ")"
+        )
+    if current_node == "EXAM_TIME_CONFIRMING":
+        return _lifecycle_exam_time_stage_sql_condition(exam_time_stage)
+    if current_node == "MAKEUP_STUDENT":
+        return (
+            "o.exam_status IN ('PARTIAL_FAILED', 'FAILED') "
+            "AND EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id) "
+            "AND NOT EXISTS ("
+            "SELECT 1 FROM ("
+            "SELECT DISTINCT ON (a.order_id) a.order_id, a.id, a.round_no, a.payment_no, a.attempt_no, a.is_shortlisted "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
+            ") latest_waiting WHERE latest_waiting.is_shortlisted = true "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_scores es_result WHERE es_result.order_id = o.id "
+            "AND (es_result.arrangement_id = latest_waiting.id OR (es_result.arrangement_id IS NULL AND es_result.round_no = latest_waiting.round_no AND es_result.payment_no = latest_waiting.payment_no AND es_result.attempt_no = latest_waiting.attempt_no)) "
+            "AND (es_result.pass_status <> 'UNKNOWN' OR es_result.score IS NOT NULL))"
+            ") "
+            "AND NOT EXISTS ("
+            "SELECT 1 FROM ("
+            "SELECT DISTINCT ON (a.order_id) a.order_id, a.registration_status, a.pre_registration_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
+            ") latest_material WHERE latest_material.pre_registration_no IS NULL AND latest_material.registration_status IN ('SUBMITTED', 'REJECTED')"
+            ")"
+        )
+    if current_node == "PASSED_STUDENT":
+        return "o.exam_status = 'PASSED'"
+    return "1 = 1"
+
+
+def _lifecycle_material_sql_condition(material_status: str | None) -> str:
+    """Return SQL condition for one material status filter."""
+    if not material_status:
+        return "1 = 1"
+    normalized_status = material_status.strip().upper()
+    if normalized_status == "SUBMITTED":
+        return (
+            "EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (a.order_id) a.order_id, a.registration_status, a.pre_registration_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC) latest_material "
+            "WHERE latest_material.pre_registration_no IS NULL AND latest_material.registration_status = 'SUBMITTED') "
+            "OR (NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) AND o.enrollment_status IN ('REVIEWING', 'SUBMITTED'))"
+        )
+    if normalized_status == "REJECTED":
+        return (
+            "EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (a.order_id) a.order_id, a.registration_status, a.pre_registration_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC) latest_material "
+            "WHERE latest_material.pre_registration_no IS NULL AND latest_material.registration_status = 'REJECTED') "
+            "OR (NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) AND o.enrollment_status IN ('REJECTED', 'FAILED')) "
+            "OR EXISTS (SELECT 1 FROM student_material_submissions sms WHERE sms.order_id = o.id AND sms.review_status = 'REJECTED')"
+        )
+    if normalized_status == "NOT_STARTED":
+        return (
+            "NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (a.order_id) a.order_id, a.registration_status, a.pre_registration_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC) latest_material "
+            "WHERE latest_material.pre_registration_no IS NULL AND latest_material.registration_status IN ('SUBMITTED', 'REJECTED')) "
+            "AND ("
+            "NOT EXISTS (SELECT 1 FROM student_material_submissions sms WHERE sms.order_id = o.id) "
+            "OR ((o.enrollment_status IS NULL OR o.enrollment_status NOT IN ('REVIEWING', 'SUBMITTED')) "
+            "AND EXISTS (SELECT 1 FROM student_material_submissions sms WHERE sms.order_id = o.id) "
+            "AND NOT EXISTS (SELECT 1 FROM student_material_submissions sms WHERE sms.order_id = o.id AND sms.review_status = 'REJECTED'))"
+            ")"
+        )
+    if normalized_status in {"FILLING", "INCOMPLETE", "PENDING_REVIEW", "READY_TO_SUBMIT"}:
+        return "(o.enrollment_status IS NULL OR o.enrollment_status NOT IN ('REVIEWING', 'SUBMITTED')) AND EXISTS (SELECT 1 FROM student_material_submissions sms WHERE sms.order_id = o.id) AND NOT EXISTS (SELECT 1 FROM student_material_submissions sms WHERE sms.order_id = o.id AND sms.review_status = 'REJECTED')"
+    return "1 = 1"
+
+
+def _scoped_lifecycle_order_ids(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None,
+    current_node: str | None,
+    node_status: str | None,
+    warning_status: str | None,
+    material_status: str | None,
+    exam_time_stage: str | None,
+    exam_next_action: str | None,
+    certificate_status: str | None,
+    teacher_id: int | None,
+    work_type_id: int | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[int], int]:
+    """Return accurately counted and paged lifecycle order ids."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    work_type_ids = _fire_work_type_ids(db, work_type_id)
+    certificate_ids = _certificate_ids_for_work_types(db, work_type_ids)
+    if not certificate_ids:
+        return [], 0
+    params: dict[str, Any] = {
+        "limit": page_size,
+        "offset": (page - 1) * page_size,
+        "keyword": f"%{keyword.strip()}%" if keyword else None,
+        "teacher_id": teacher_id,
+        "visible_user_ids": list(visible_user_ids or []),
+        "certificate_ids": certificate_ids,
+    }
+    conditions = [
+        "o.is_deleted = false",
+        "o.certificate_id = ANY(:certificate_ids)",
+        _lifecycle_stage_sql_condition(current_node, exam_time_stage),
+        _lifecycle_material_sql_condition(material_status),
+    ]
+    if keyword:
+        conditions.append(
+            "(o.order_no ILIKE :keyword OR EXISTS ("
+            "SELECT 1 FROM students s WHERE s.id = o.student_id AND s.is_deleted = false "
+            "AND (s.student_name ILIKE :keyword OR s.phone ILIKE :keyword OR s.id_card_no ILIKE :keyword)"
+            "))"
+        )
+    if teacher_id:
+        conditions.append("o.teacher_id = :teacher_id")
+    if exam_next_action:
+        params["exam_next_action"] = exam_next_action.strip().upper()
+        conditions.append("o.exam_next_action = :exam_next_action")
+    if current_node == "PASSED_STUDENT" and certificate_status:
+        normalized_certificate_status = certificate_status.strip().upper()
+        if normalized_certificate_status == "CERTIFICATE_RECEIVED":
+            conditions.append("o.certificate_status = 'CERTIFICATE_RECEIVED'")
+        elif normalized_certificate_status == "WAIT_CERTIFICATE":
+            conditions.append("(o.certificate_status IS NULL OR o.certificate_status <> 'CERTIFICATE_RECEIVED')")
+    if visible_user_ids is not None:
+        if not visible_user_ids:
+            conditions.append("false")
+        else:
+            conditions.append(
+                "(o.owner_id = ANY(:visible_user_ids) OR o.teacher_id = ANY(:visible_user_ids) OR o.recruiter_id = ANY(:visible_user_ids) "
+                "OR o.source_owner_id = ANY(:visible_user_ids) OR EXISTS ("
+                "SELECT 1 FROM students scope_s WHERE scope_s.id = o.student_id AND scope_s.is_deleted = false "
+                "AND (scope_s.owner_id = ANY(:visible_user_ids) OR scope_s.recruiter_id = ANY(:visible_user_ids) "
+                "OR scope_s.source_owner_id = ANY(:visible_user_ids) OR scope_s.created_by = ANY(:visible_user_ids))"
+                "))"
+            )
+    if node_status and node_status != "IN_PROGRESS":
+        conditions.append("false")
+    if warning_status and warning_status != "NORMAL":
+        conditions.append("false")
+    where_sql = " AND ".join(f"({condition})" for condition in conditions)
+    base_sql = f"""
+        WITH filtered AS (
+            SELECT o.id, o.created_at
+            FROM c_orders o
+            WHERE {where_sql}
+        )
+    """
+    count_sql = text(base_sql + " SELECT COUNT(*) FROM filtered")
+    page_sql = text(base_sql + " SELECT id FROM filtered ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+    total = db.execute(count_sql, params).scalar_one()
+    order_ids = [row[0] for row in db.execute(page_sql, params).all()]
+    return order_ids, total
+
+
+def _scoped_lifecycle_node_counts(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, int]:
+    """Return lifecycle node counts computed by database facts."""
+    counts: dict[str, int] = {}
+    for node in LIFECYCLE_NODES:
+        _order_ids, total = _scoped_lifecycle_order_ids(
+            db,
+            current_user,
+            keyword=None,
+            current_node=node,
+            node_status=None,
+            warning_status=None,
+            material_status=None,
+            exam_time_stage=None,
+            exam_next_action=None,
+            certificate_status=None,
+            teacher_id=None,
+            work_type_id=work_type_id,
+            page=1,
+            page_size=1,
+        )
+        counts[node] = total
+    return counts
+
+
+def _scoped_material_status_counts(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, int]:
+    """Return material sub-status counts scoped to the material lifecycle node."""
+    result = {"NOT_STARTED": 0, "READY_TO_SUBMIT": 0, "REJECTED": 0, "SUBMITTED": 0}
+    for status in result:
+        _order_ids, total = _scoped_lifecycle_order_ids(
+            db,
+            current_user,
+            keyword=None,
+            current_node="MATERIAL_REGISTRATION",
+            node_status=None,
+            warning_status=None,
+            material_status=status,
+            exam_time_stage=None,
+            exam_next_action=None,
+            certificate_status=None,
+            teacher_id=None,
+            work_type_id=work_type_id,
+            page=1,
+            page_size=1,
+        )
+        result[status] = total
+    return result
+
+
+def _scoped_makeup_action_counts(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, int]:
+    """Return makeup-stage counts grouped by the order next action snapshot."""
+    result = {"MAKEUP": 0, "REAPPLY": 0, "FREE_RETAKE": 0}
+    for action in result:
+        _order_ids, total = _scoped_lifecycle_order_ids(
+            db,
+            current_user,
+            keyword=None,
+            current_node="MAKEUP_STUDENT",
+            node_status=None,
+            warning_status=None,
+            material_status=None,
+            exam_time_stage=None,
+            exam_next_action=action,
+            certificate_status=None,
+            teacher_id=None,
+            work_type_id=work_type_id,
+            page=1,
+            page_size=1,
+        )
+        result[action] = total
+    return result
+
+
+def _scoped_passed_certificate_counts(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, int]:
+    """Return passed-student counts grouped by certificate receive status."""
+    result = {"WAIT_CERTIFICATE": 0, "CERTIFICATE_RECEIVED": 0}
+    for status in result:
+        _order_ids, total = _scoped_lifecycle_order_ids(
+            db,
+            current_user,
+            keyword=None,
+            current_node="PASSED_STUDENT",
+            node_status=None,
+            warning_status=None,
+            material_status=None,
+            exam_time_stage=None,
+            exam_next_action=None,
+            certificate_status=status,
+            teacher_id=None,
+            work_type_id=work_type_id,
+            page=1,
+            page_size=1,
+        )
+        result[status] = total
+    return result
+
+
+def _empty_lifecycle_overview_counts() -> dict[str, int]:
+    """Return zero-filled overview counters for lifecycle dashboard cards."""
+    return {
+        "material_node": 0,
+        "pre_registration_node": 0,
+        "exam_time_node": 0,
+        "makeup_node": 0,
+        "passed_node": 0,
+        "material_unfilled": 0,
+        "material_ready": 0,
+        "material_rejected": 0,
+        "material_submitted": 0,
+        "exam_time_to_select": 0,
+        "exam_time_to_confirm": 0,
+        "makeup_single": 0,
+        "makeup_reapply": 0,
+        "makeup_free_retake": 0,
+        "passed_unreceived": 0,
+        "passed_received": 0,
+    }
+
+
+def _scoped_lifecycle_overview_counts(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, int]:
+    """Return all lifecycle overview counters with one database aggregation query."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    work_type_ids = _fire_work_type_ids(db, work_type_id)
+    certificate_ids = _certificate_ids_for_work_types(db, work_type_ids)
+    if not certificate_ids:
+        return _empty_lifecycle_overview_counts()
+    params: dict[str, Any] = {"certificate_ids": certificate_ids}
+    scope_conditions = [
+        "o.is_deleted = false",
+        "s.is_deleted = false",
+        "o.certificate_id = ANY(:certificate_ids)",
+    ]
+    if visible_user_ids is not None:
+        if not visible_user_ids:
+            scope_conditions.append("false")
+        else:
+            params["visible_user_ids"] = sorted(visible_user_ids)
+            scope_conditions.append(
+                "(o.owner_id = ANY(:visible_user_ids) OR o.teacher_id = ANY(:visible_user_ids) "
+                "OR o.recruiter_id = ANY(:visible_user_ids) OR o.source_owner_id = ANY(:visible_user_ids) "
+                "OR s.owner_id = ANY(:visible_user_ids) OR s.recruiter_id = ANY(:visible_user_ids) "
+                "OR s.source_owner_id = ANY(:visible_user_ids) OR s.created_by = ANY(:visible_user_ids))"
+            )
+    where_sql = " AND ".join(f"({condition})" for condition in scope_conditions)
+    sql = text(
+        f"""
+        WITH base_orders AS (
+            SELECT
+                o.id,
+                o.enrollment_status,
+                o.exam_status,
+                o.exam_next_action,
+                o.certificate_status
+            FROM c_orders o
+            JOIN students s ON s.id = o.student_id
+            WHERE {where_sql}
+        ),
+        latest_arrangement AS (
+            SELECT DISTINCT ON (a.order_id)
+                a.order_id,
+                a.id,
+                a.round_no,
+                a.payment_no,
+                a.attempt_no,
+                a.registration_status,
+                a.pre_registration_no,
+                a.is_shortlisted,
+                (a.preselected_exam_time IS NOT NULL OR a.admission_exam_time IS NOT NULL) AS has_arrangement_exam_time
+            FROM education_exam_arrangements a
+            JOIN base_orders bo ON bo.id = a.order_id
+            ORDER BY
+                a.order_id,
+                a.round_no DESC,
+                a.payment_no DESC,
+                a.attempt_no DESC,
+                a.updated_at DESC NULLS LAST,
+                a.id DESC
+        ),
+        latest_score_by_arrangement AS (
+            SELECT
+                la.order_id,
+                COALESCE(BOOL_OR(es.pass_status <> 'UNKNOWN' OR es.score IS NOT NULL), false) AS has_result,
+                COALESCE(BOOL_OR(es.exam_time IS NOT NULL), false) AS has_exam_time
+            FROM latest_arrangement la
+            LEFT JOIN education_exam_scores es ON es.arrangement_id = la.id
+            GROUP BY la.order_id
+        ),
+        latest_score_by_attempt AS (
+            SELECT
+                la.order_id,
+                COALESCE(BOOL_OR(es.pass_status <> 'UNKNOWN' OR es.score IS NOT NULL), false) AS has_result,
+                COALESCE(BOOL_OR(es.exam_time IS NOT NULL), false) AS has_exam_time
+            FROM latest_arrangement la
+            LEFT JOIN education_exam_scores es
+                ON es.order_id = la.order_id
+                AND es.arrangement_id IS NULL
+                AND es.round_no = la.round_no
+                AND es.payment_no = la.payment_no
+                AND es.attempt_no = la.attempt_no
+            GROUP BY la.order_id
+        ),
+        order_score_flags AS (
+            SELECT es.order_id, true AS has_any_score
+            FROM education_exam_scores es
+            JOIN base_orders bo ON bo.id = es.order_id
+            GROUP BY es.order_id
+        ),
+        material_flags AS (
+            SELECT
+                bo.id AS order_id,
+                COALESCE(COUNT(sms.id) > 0, false) AS has_submission,
+                COALESCE(BOOL_OR(sms.review_status = 'REJECTED'), false) AS has_rejected_submission
+            FROM base_orders bo
+            LEFT JOIN student_material_submissions sms ON sms.order_id = bo.id
+            GROUP BY bo.id
+        ),
+        facts AS (
+            SELECT
+                bo.*,
+                la.id AS latest_arrangement_id,
+                la.registration_status,
+                la.pre_registration_no,
+                COALESCE(la.is_shortlisted, false) AS is_shortlisted,
+                COALESCE(la.has_arrangement_exam_time, false) AS has_arrangement_exam_time,
+                COALESCE(osf.has_any_score, false) AS has_any_score,
+                COALESCE(lba.has_result, false) OR COALESCE(lat.has_result, false) AS latest_has_result,
+                COALESCE(lba.has_exam_time, false) OR COALESCE(lat.has_exam_time, false) AS latest_has_exam_time,
+                COALESCE(mf.has_submission, false) AS has_submission,
+                COALESCE(mf.has_rejected_submission, false) AS has_rejected_submission,
+                (
+                    la.pre_registration_no IS NULL
+                    AND la.registration_status IN ('SUBMITTED', 'REJECTED')
+                ) AS is_latest_material_review,
+                (
+                    (
+                        la.pre_registration_no IS NULL
+                        AND la.registration_status IN ('SUBMITTED', 'REJECTED')
+                    )
+                    OR (
+                        bo.exam_status = 'WAIT_EXAM'
+                        AND la.id IS NULL
+                        AND (bo.enrollment_status IS NULL OR bo.enrollment_status NOT IN ('APPROVED'))
+                    )
+                ) AS is_material_node,
+                (
+                    la.pre_registration_no IS NOT NULL
+                    AND COALESCE(la.is_shortlisted, false) = false
+                    AND (COALESCE(lba.has_result, false) OR COALESCE(lat.has_result, false)) = false
+                ) AS is_pre_registration_node,
+                (
+                    COALESCE(la.is_shortlisted, false) = true
+                    AND (COALESCE(lba.has_result, false) OR COALESCE(lat.has_result, false)) = false
+                ) AS is_exam_time_node,
+                (
+                    bo.exam_status IN ('PARTIAL_FAILED', 'FAILED')
+                    AND COALESCE(osf.has_any_score, false) = true
+                    AND NOT (
+                        COALESCE(la.is_shortlisted, false) = true
+                        AND (COALESCE(lba.has_result, false) OR COALESCE(lat.has_result, false)) = false
+                    )
+                    AND NOT (
+                        la.pre_registration_no IS NULL
+                        AND la.registration_status IN ('SUBMITTED', 'REJECTED')
+                    )
+                ) AS is_makeup_node,
+                (bo.exam_status = 'PASSED') AS is_passed_node
+            FROM base_orders bo
+            LEFT JOIN latest_arrangement la ON la.order_id = bo.id
+            LEFT JOIN latest_score_by_arrangement lba ON lba.order_id = bo.id
+            LEFT JOIN latest_score_by_attempt lat ON lat.order_id = bo.id
+            LEFT JOIN order_score_flags osf ON osf.order_id = bo.id
+            LEFT JOIN material_flags mf ON mf.order_id = bo.id
+        )
+        SELECT
+            COUNT(*) FILTER (WHERE is_material_node) AS material_node,
+            COUNT(*) FILTER (WHERE is_pre_registration_node) AS pre_registration_node,
+            COUNT(*) FILTER (WHERE is_exam_time_node) AS exam_time_node,
+            COUNT(*) FILTER (WHERE is_makeup_node) AS makeup_node,
+            COUNT(*) FILTER (WHERE is_passed_node) AS passed_node,
+            COUNT(*) FILTER (
+                WHERE is_material_node
+                  AND NOT is_latest_material_review
+                  AND (
+                    has_submission = false
+                    OR (
+                        (enrollment_status IS NULL OR enrollment_status NOT IN ('REVIEWING', 'SUBMITTED'))
+                        AND has_submission = true
+                        AND has_rejected_submission = false
+                    )
+                  )
+            ) AS material_unfilled,
+            COUNT(*) FILTER (
+                WHERE is_material_node
+                  AND (enrollment_status IS NULL OR enrollment_status NOT IN ('REVIEWING', 'SUBMITTED'))
+                  AND has_submission = true
+                  AND has_rejected_submission = false
+            ) AS material_ready,
+            COUNT(*) FILTER (
+                WHERE is_material_node
+                  AND (
+                    (
+                        pre_registration_no IS NULL
+                        AND registration_status = 'REJECTED'
+                    )
+                    OR (
+                        latest_arrangement_id IS NULL
+                        AND enrollment_status IN ('REJECTED', 'FAILED')
+                    )
+                    OR has_rejected_submission = true
+                  )
+            ) AS material_rejected,
+            COUNT(*) FILTER (
+                WHERE is_material_node
+                  AND (
+                    (
+                        pre_registration_no IS NULL
+                        AND registration_status = 'SUBMITTED'
+                    )
+                    OR (
+                        latest_arrangement_id IS NULL
+                        AND enrollment_status IN ('REVIEWING', 'SUBMITTED')
+                    )
+                  )
+            ) AS material_submitted,
+            COUNT(*) FILTER (
+                WHERE is_exam_time_node
+                  AND has_arrangement_exam_time = false
+                  AND latest_has_exam_time = false
+            ) AS exam_time_to_select,
+            COUNT(*) FILTER (
+                WHERE is_exam_time_node
+                  AND (has_arrangement_exam_time = true OR latest_has_exam_time = true)
+            ) AS exam_time_to_confirm,
+            COUNT(*) FILTER (WHERE is_makeup_node AND exam_next_action = 'MAKEUP') AS makeup_single,
+            COUNT(*) FILTER (WHERE is_makeup_node AND exam_next_action = 'REAPPLY') AS makeup_reapply,
+            COUNT(*) FILTER (WHERE is_makeup_node AND exam_next_action = 'FREE_RETAKE') AS makeup_free_retake,
+            COUNT(*) FILTER (
+                WHERE is_passed_node
+                  AND (certificate_status IS NULL OR certificate_status <> 'CERTIFICATE_RECEIVED')
+            ) AS passed_unreceived,
+            COUNT(*) FILTER (
+                WHERE is_passed_node
+                  AND certificate_status = 'CERTIFICATE_RECEIVED'
+            ) AS passed_received
+        FROM facts
+        """
+    )
+    row = db.execute(sql, params).mappings().one()
+    counts = _empty_lifecycle_overview_counts()
+    counts.update({key: int(row[key] or 0) for key in counts})
+    return counts
+
+
 def lifecycle_overview(db: Session, current_user: UnifiedUser, work_type_id: int | None = None) -> dict[str, Any]:
     """Return lifecycle overview stats from order, material, exam time and score facts."""
-    rows = lifecycle_base_query(db, current_user, work_type_id).all()
-    derived_rows = _derived_lifecycle_rows(db, rows)
-    node_counts = {node: 0 for node in LIFECYCLE_NODES}
-    warning_count = 0
-    material_incomplete = 0
-    for item in derived_rows:
-        node_counts[item["currentNode"]] = node_counts.get(item["currentNode"], 0) + 1
-        if item["warningStatus"] != "NORMAL":
-            warning_count += 1
-        if item["materialStatus"] in {"NOT_STARTED", "FILLING", "INCOMPLETE", "REJECTED"}:
-            material_incomplete += 1
+    overview_counts = _scoped_lifecycle_overview_counts(db, current_user, work_type_id)
+    node_counts = {
+        "MATERIAL_REGISTRATION": overview_counts["material_node"],
+        "PRE_REGISTRATION": overview_counts["pre_registration_node"],
+        "EXAM_TIME_CONFIRMING": overview_counts["exam_time_node"],
+        "MAKEUP_STUDENT": overview_counts["makeup_node"],
+        "PASSED_STUDENT": overview_counts["passed_node"],
+    }
+    total = sum(node_counts.values())
     return {
-        "total": len(derived_rows),
+        "total": total,
         "nodeCounts": [{"node": node, "nodeName": LIFECYCLE_NODES[node], "count": node_counts[node]} for node in LIFECYCLE_NODES],
         "cards": {
-            "materialPending": node_counts["MATERIAL_FILLING"],
-            "materialIncomplete": material_incomplete,
-            "registrationPending": node_counts["MATERIAL_REVIEW"],
+            "materialUnfilled": overview_counts["material_unfilled"],
+            "materialReadyToSubmit": overview_counts["material_ready"],
+            "materialRejected": overview_counts["material_rejected"],
+            "materialSubmitted": overview_counts["material_submitted"],
             "shortlistPending": node_counts["PRE_REGISTRATION"],
-            "unselectedExamTime": node_counts["EXAM_TIME_CONFIRMING"],
-            "scorePending": node_counts["EXAM_TIME_CONFIRMING"],
+            "unselectedExamTime": overview_counts["exam_time_to_select"],
+            "examTimeSelected": overview_counts["exam_time_to_confirm"],
             "makeupPending": node_counts["MAKEUP_STUDENT"],
-            "warningCount": warning_count,
+            "makeupSingle": overview_counts["makeup_single"],
+            "makeupReapply": overview_counts["makeup_reapply"],
+            "makeupFreeRetake": overview_counts["makeup_free_retake"],
+            "passedUnreceived": overview_counts["passed_unreceived"],
+            "passedReceived": overview_counts["passed_received"],
+            "warningCount": 0,
             "archivedPassed": node_counts["PASSED_STUDENT"],
         },
     }
 
 
-def list_lifecycles(db: Session, current_user: UnifiedUser, keyword: str | None = None, current_node: str | None = None, node_status: str | None = None, warning_status: str | None = None, material_status: str | None = None, teacher_id: int | None = None, work_type_id: int | None = None, page: int = 1, page_size: int = 20) -> tuple[list[dict], int, dict]:
+def list_lifecycles(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    current_node: str | None = None,
+    node_status: str | None = None,
+    warning_status: str | None = None,
+    material_status: str | None = None,
+    exam_time_stage: str | None = None,
+    exam_next_action: str | None = None,
+    certificate_status: str | None = None,
+    teacher_id: int | None = None,
+    work_type_id: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
     """List lifecycle rows derived from order facts with backend filters and pagination."""
-    query = lifecycle_base_query(db, current_user, work_type_id)
-    if keyword:
-        like = f"%{keyword.strip()}%"
-        query = query.filter(or_(Student.student_name.ilike(like), Student.phone.ilike(like), Student.id_card_no.ilike(like), COrder.order_no.ilike(like)))
-    if teacher_id:
-        query = query.filter(COrder.teacher_id == teacher_id)
-    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).all()
-    decorated = _derived_lifecycle_rows(db, rows)
-    if current_node:
-        decorated = [item for item in decorated if item["currentNode"] == current_node]
-    if node_status:
-        decorated = [item for item in decorated if item["nodeStatus"] == node_status]
-    if warning_status:
-        decorated = [item for item in decorated if item["warningStatus"] == warning_status]
-    if material_status:
-        decorated = [item for item in decorated if item["materialStatus"] == material_status]
-    total = len(decorated)
-    paged = decorated[(page - 1) * page_size : page * page_size]
+    order_ids, total = _scoped_lifecycle_order_ids(
+        db,
+        current_user,
+        keyword,
+        current_node,
+        node_status,
+        warning_status,
+        material_status,
+        exam_time_stage,
+        exam_next_action,
+        certificate_status,
+        teacher_id,
+        work_type_id,
+        page,
+        page_size,
+    )
+    if not order_ids:
+        return [], total
+    order_position = {order_id: index for index, order_id in enumerate(order_ids)}
+    rows = lifecycle_base_query(db, current_user, work_type_id).filter(COrder.id.in_(order_ids)).all()
+    rows.sort(key=lambda row: order_position.get(row[0].id, 0))
+    paged = _derived_lifecycle_rows(db, rows)
     user_ids = {user_id for item in paged for user_id in (item.get("teacherId"), item.get("ownerId")) if user_id is not None}
     user_map = _get_user_profile_map(db, user_ids)
     for item in paged:
         item["teacherName"] = user_map.get(item.get("teacherId") or -1, {}).get("name")
         item["ownerName"] = user_map.get(item.get("ownerId") or -1, {}).get("name")
-    return paged, total, lifecycle_overview(db, current_user, work_type_id)
+    return paged, total
 
 
 def get_student_material_context(db: Session, current_user: UnifiedUser, student_id: int, order_id: int | None = None) -> dict[str, Any]:
@@ -1095,16 +2131,246 @@ def _student_order_for_materials(db: Session, student_id: int, order_id: int | N
     return item
 
 
+def _normalize_match_text(value: object | None) -> str:
+    """Normalize one import text cell for matching."""
+    if value is None:
+        return ""
+    return re.sub(r"\s+", "", str(value)).strip().lower()
+
+
+def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Import shortlisted students and mark their latest exam arrangement as shortlisted."""
+    if not items:
+        return {"matchedCount": 0, "unmatchedCount": 0, "matchedOrderIds": [], "unmatchedRows": []}
+    rows = lifecycle_base_query(db, current_user).all()
+    if not rows:
+        return {"matchedCount": 0, "unmatchedCount": len(items), "matchedOrderIds": [], "unmatchedRows": items}
+
+    order_rows = {order.id: (order, student, certificate, work_type) for order, student, certificate, work_type in rows}
+    matched_order_ids: list[int] = []
+    unmatched_rows: list[dict[str, Any]] = []
+
+    for raw_row in items:
+        phone = _normalize_match_text(raw_row.get("phone") or raw_row.get("手机号") or raw_row.get("电话"))
+        id_card = _normalize_match_text(raw_row.get("idCardNo") or raw_row.get("身份证号") or raw_row.get("身份证"))
+        name = _normalize_match_text(raw_row.get("studentName") or raw_row.get("姓名") or raw_row.get("学员姓名"))
+        matched = None
+        for order, student, _certificate, _work_type in order_rows.values():
+            if phone and _normalize_match_text(student.phone) == phone:
+                matched = order
+                break
+            if id_card and _normalize_match_text(student.id_card_no) == id_card:
+                matched = order
+                break
+            if name and _normalize_match_text(student.student_name) == name:
+                matched = order
+                break
+        if matched is None:
+            unmatched_rows.append(raw_row)
+            continue
+        arrangement = (
+            db.query(EducationExamArrangement)
+            .filter(
+                EducationExamArrangement.order_id == matched.id,
+                EducationExamArrangement.pre_registration_no.is_not(None),
+            )
+            .order_by(
+                EducationExamArrangement.round_no.desc(),
+                EducationExamArrangement.payment_no.desc(),
+                EducationExamArrangement.attempt_no.desc(),
+                EducationExamArrangement.updated_at.desc().nullslast(),
+                EducationExamArrangement.id.desc(),
+            )
+            .first()
+        )
+        if arrangement is None:
+            unmatched_rows.append({**raw_row, "未匹配原因": "系统内未找到当前预报名考试记录"})
+            continue
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = datetime.now(UTC)
+        arrangement.updated_by = current_user.id
+        matched.enrollment_status = "APPROVED" if matched.enrollment_status != "APPROVED" else matched.enrollment_status
+        matched.updated_by = current_user.id
+        matched.updated_at = datetime.now(UTC)
+        matched_order_ids.append(matched.id)
+
+    db.commit()
+    set_audit_target("education_exam_shortlist_import", 0, "鉴定站入围名单导入")
+    set_audit_content(f"导入鉴定站入围名单，匹配 {len(matched_order_ids)} 人")
+    set_audit_diff({"matchedOrderIds": matched_order_ids, "unmatchedCount": len(unmatched_rows)})
+    return {
+        "matchedCount": len(matched_order_ids),
+        "unmatchedCount": len(unmatched_rows),
+        "matchedOrderIds": matched_order_ids,
+        "unmatchedRows": unmatched_rows,
+    }
+
+
 def advance_lifecycle(db: Session, current_user: UnifiedUser, order_id: int, payload: LifecycleAdvanceRequest) -> dict:
     """Create an auditable manual lifecycle transition hint for one order."""
     to_node = payload.to_node.strip().upper()
     if to_node not in LIFECYCLE_NODES:
         raise AppError("LIFECYCLE-NODE-INVALID", "生命周期节点不正确", 400)
     order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    if to_node == "MATERIAL_REGISTRATION":
+        arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
+        scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
+        round_no, payment_no, attempt_no = _next_arrangement_numbers(arrangements, scores)
+        makeup_type = order.exam_next_action if order.exam_next_action in EXAM_MAKEUP_TYPES else "MAKEUP"
+        arrangement = EducationExamArrangement(
+            order_id=order.id,
+            student_id=student.id,
+            round_no=round_no,
+            payment_no=payment_no,
+            attempt_no=attempt_no,
+            makeup_type=makeup_type,
+            registration_status="SUBMITTED",
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=payload.reason,
+        )
+        db.add(arrangement)
+        order.enrollment_status = "REVIEWING"
+        order.updated_by = current_user.id
+        order.updated_at = datetime.now(UTC)
+        db.commit()
+        db.refresh(arrangement)
+        set_audit_target("education_exam_arrangement", arrangement.id, student.student_name)
+        set_audit_content(f"安排学员【{student.student_name}】第{round_no}批次第{attempt_no}次补考，并标记报名已提交审核")
+        set_audit_diff({"orderId": order.id, "roundNo": round_no, "paymentNo": payment_no, "attemptNo": attempt_no, "makeupType": makeup_type, "registrationStatus": "SUBMITTED"})
+        return {"id": order.id, "currentNode": "MATERIAL_REGISTRATION", "currentNodeName": LIFECYCLE_NODES["MATERIAL_REGISTRATION"], "arrangementId": arrangement.id}
     set_audit_target("education_lifecycle_order", order.id, order.order_no)
     set_audit_content(f"登记学员【{student.student_name}】订单【{order.order_no}】生命周期操作【{LIFECYCLE_NODES[to_node]}】")
     set_audit_diff({"orderId": order.id, "toNode": to_node, "reason": payload.reason})
     return {"id": order.id, "currentNode": to_node, "currentNodeName": LIFECYCLE_NODES[to_node]}
+
+
+def _next_arrangement_numbers(arrangements: list[EducationExamArrangement], scores: list[EducationExamScore]) -> tuple[int, int, int]:
+    """Return default batch/payment/attempt numbers for a new exam arrangement."""
+    keys = [
+        (item.round_no or 1, item.payment_no or 1, item.attempt_no or 1, bool(item.pre_registration_no))
+        for item in arrangements
+    ]
+    score_keys = [
+        (item.round_no or 1, item.payment_no or 1, item.attempt_no or 1, True)
+        for item in scores
+    ]
+    if not keys and not score_keys:
+        return 1, 1, 1
+    latest_round, latest_payment, latest_attempt, _has_fact = max(keys + score_keys)
+    latest_arrangement = _latest_arrangement_row(arrangements)
+    if latest_arrangement is not None and not _has_scores_for_arrangement_attempt(arrangements, scores):
+        return latest_arrangement.round_no or 1, latest_arrangement.payment_no or 1, latest_arrangement.attempt_no or 1
+    return latest_round, latest_payment, latest_attempt + 1
+
+
+def register_pre_registration(db: Session, current_user: UnifiedUser, order_id: int, payload: PreRegistrationRequest) -> dict[str, Any]:
+    """Register a pre-registration number and create the current exam attempt arrangement."""
+    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
+    scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
+    default_round_no, default_payment_no, default_attempt_no = _next_arrangement_numbers(arrangements, scores)
+    round_no = payload.round_no or default_round_no
+    payment_no = payload.payment_no or payload.round_no or default_payment_no
+    attempt_no = payload.attempt_no or default_attempt_no
+    existing = (
+        db.query(EducationExamArrangement)
+        .filter(
+            EducationExamArrangement.order_id == order.id,
+            EducationExamArrangement.round_no == round_no,
+            EducationExamArrangement.payment_no == payment_no,
+            EducationExamArrangement.attempt_no == attempt_no,
+        )
+        .order_by(EducationExamArrangement.updated_at.desc().nullslast(), EducationExamArrangement.id.desc())
+        .first()
+    )
+    if existing is None:
+        existing = EducationExamArrangement(
+            order_id=order.id,
+            student_id=student.id,
+            round_no=round_no,
+            payment_no=payment_no,
+            attempt_no=attempt_no,
+            makeup_type=order.exam_next_action if order.exam_next_action in EXAM_MAKEUP_TYPES else "NORMAL",
+            created_by=current_user.id,
+        )
+        db.add(existing)
+    existing.student_id = student.id
+    existing.pre_registration_no = payload.pre_registration_no.strip()
+    existing.registration_status = "APPROVED"
+    existing.is_shortlisted = False
+    existing.shortlisted_at = None
+    existing.updated_by = current_user.id
+    existing.remark = payload.remark
+    order.enrollment_status = "APPROVED"
+    order.updated_by = current_user.id
+    order.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(existing)
+    set_audit_target("education_exam_arrangement", existing.id, student.student_name)
+    set_audit_content(f"登记学员【{student.student_name}】第{round_no}批次预报名编号【{existing.pre_registration_no}】")
+    set_audit_diff({"orderId": order.id, "roundNo": round_no, "paymentNo": payment_no, "attemptNo": attempt_no, "preRegistrationNo": existing.pre_registration_no})
+    return {
+        "id": existing.id,
+        "orderId": order.id,
+        "studentId": student.id,
+        "roundNo": existing.round_no,
+        "paymentNo": existing.payment_no,
+        "attemptNo": existing.attempt_no,
+        "preRegistrationNo": existing.pre_registration_no,
+        "isShortlisted": existing.is_shortlisted,
+        "shortlistedAt": _serialize_timestamp(existing.shortlisted_at),
+    }
+
+
+def save_certificate_receive_info(db: Session, current_user: UnifiedUser, order_id: int, payload: CertificateReceiveRequest) -> dict[str, Any]:
+    """Save certificate receive information for one passed student order."""
+    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    receiver_type = payload.receiver_type.strip().upper()
+    if receiver_type not in CERTIFICATE_RECEIVER_TYPE_LABELS:
+        raise AppError("CERTIFICATE-RECEIVER-TYPE-INVALID", "领取人类型不正确", 400)
+    if receiver_type == "DELEGATE" and not payload.receive_file:
+        raise AppError("CERTIFICATE-RECEIVE-FILE-REQUIRED", "委托领取需要上传委托文件", 400)
+    if order.exam_status != "PASSED":
+        raise AppError("CERTIFICATE-RECEIVE-EXAM-NOT-PASSED", "只有考试通过学员可以登记领证", 400)
+    before = {
+        "certificateStatus": order.certificate_status,
+        "certificateReceiverType": order.certificate_receiver_type,
+        "certificateReceivedAt": order.certificate_received_at,
+        "certificateNumber": order.certificate_number,
+        "certificateReceiveFile": order.certificate_receive_file,
+    }
+    order.certificate_status = "CERTIFICATE_RECEIVED"
+    order.certificate_receiver_type = receiver_type
+    order.certificate_received_at = payload.received_at.strip()
+    order.certificate_number = _normalize_text(payload.certificate_number)
+    order.certificate_receive_file = payload.receive_file or []
+    order.updated_by = current_user.id
+    order.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(order)
+    after = {
+        "certificateStatus": order.certificate_status,
+        "certificateReceiverType": order.certificate_receiver_type,
+        "certificateReceivedAt": order.certificate_received_at,
+        "certificateNumber": order.certificate_number,
+        "certificateReceiveFile": order.certificate_receive_file,
+    }
+    set_audit_target("education_certificate_receive", order.id, student.student_name)
+    set_audit_content(f"登记学员【{student.student_name}】订单【{order.order_no}】领证信息")
+    set_audit_diff({"before": before, "after": after})
+    return {
+        "id": order.id,
+        "orderId": order.id,
+        "studentId": student.id,
+        "certificateStatus": _certificate_status_group(order.certificate_status),
+        "certificateStatusName": CERTIFICATE_STATUS_LABELS[_certificate_status_group(order.certificate_status)],
+        "certificateReceiverType": order.certificate_receiver_type,
+        "certificateReceiverTypeName": CERTIFICATE_RECEIVER_TYPE_LABELS.get(order.certificate_receiver_type, order.certificate_receiver_type),
+        "certificateReceivedAt": order.certificate_received_at,
+        "certificateNumber": order.certificate_number,
+        "certificateReceiveFile": order.certificate_receive_file or [],
+    }
 
 
 def create_sync_task(db: Session, current_user: UnifiedUser, order_id: int, task_type: str) -> dict:
@@ -1150,33 +2416,24 @@ def create_legacy_exam_sync_task(db: Session, current_user: UnifiedUser) -> dict
 
 
 def update_exam_arrangement(db: Session, current_user: UnifiedUser, order_id: int, payload: ExamArrangementUpdateRequest) -> dict:
-    """Create or update one subject exam arrangement."""
-    order, student, certificate, _work_type = _order_context_or_404(db, order_id)
-    subject_query = (
-        db.query(EducationExamRuleSubject)
-        .join(EducationExamRule, EducationExamRuleSubject.rule_id == EducationExamRule.id)
-        .filter(
-            EducationExamRule.work_type_id == (certificate.work_type_id if certificate else None),
-            EducationExamRule.status == "ACTIVE",
-            EducationExamRule.is_deleted.is_(False),
-        )
-    )
-    if payload.rule_subject_id:
-        subject_query = subject_query.filter(EducationExamRuleSubject.id == payload.rule_subject_id)
-    elif payload.subject_type:
-        subject_query = subject_query.filter(EducationExamRuleSubject.subject_code == payload.subject_type.strip().upper())
-    else:
-        raise AppError("EXAM-RULE-SUBJECT-REQUIRED", "请选择考试科目", 400)
-    subject = subject_query.first()
-    if subject is None:
-        raise AppError("EXAM-RULE-SUBJECT-NOT-FOUND", "该工种未配置对应考试科目", 400)
-    item = db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == order.id, EducationExamArrangement.rule_subject_id == subject.id).first()
+    """Create or update the latest exam attempt arrangement time."""
+    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
+    scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
+    item = _latest_arrangement_row(arrangements)
     if item is None:
-        item = EducationExamArrangement(order_id=order.id, student_id=student.id, rule_subject_id=subject.id, subject_type=subject.subject_code, subject_name=subject.subject_name, created_by=current_user.id)
+        round_no, payment_no, attempt_no = _next_arrangement_numbers(arrangements, scores)
+        item = EducationExamArrangement(
+            order_id=order.id,
+            student_id=student.id,
+            round_no=round_no,
+            payment_no=payment_no,
+            attempt_no=attempt_no,
+            makeup_type=order.exam_next_action if order.exam_next_action in EXAM_MAKEUP_TYPES else "NORMAL",
+            created_by=current_user.id,
+        )
         db.add(item)
-    item.rule_subject_id = subject.id
-    item.subject_type = subject.subject_code
-    item.subject_name = subject.subject_name
+    item.student_id = student.id
     item.preselected_exam_time = _parse_datetime(payload.preselected_exam_time)
     item.admission_exam_time = _parse_datetime(payload.admission_exam_time)
     item.exam_site = _normalize_text(payload.exam_site)
@@ -1184,13 +2441,16 @@ def update_exam_arrangement(db: Session, current_user: UnifiedUser, order_id: in
     item.payment_method = _normalize_text(payload.payment_method)
     item.admission_ticket_no = _normalize_text(payload.admission_ticket_no)
     item.time_mismatch = bool(item.preselected_exam_time and item.admission_exam_time and item.preselected_exam_time != item.admission_exam_time)
+    if item.preselected_exam_time or item.admission_exam_time:
+        item.is_shortlisted = True
+        item.shortlisted_at = item.shortlisted_at or datetime.now(UTC)
     item.updated_by = current_user.id
     item.remark = payload.remark
     db.commit()
     db.refresh(item)
-    set_audit_target("education_exam_arrangement", item.id, item.subject_name)
-    set_audit_content(f"维护订单【{order.order_no}】考试时间【{item.subject_name}】")
-    return {"id": item.id, "lifecycleId": item.order_id, "orderId": item.order_id, "ruleSubjectId": item.rule_subject_id, "subjectId": item.rule_subject_id, "subjectType": item.subject_type, "subjectName": item.subject_name, "preselectedExamTime": _serialize_timestamp(item.preselected_exam_time), "admissionExamTime": _serialize_timestamp(item.admission_exam_time), "examSite": item.exam_site, "examAddress": item.exam_address, "paymentMethod": item.payment_method, "timeMismatch": item.time_mismatch, "admissionTicketNo": item.admission_ticket_no, "remark": item.remark}
+    set_audit_target("education_exam_arrangement", item.id, student.student_name)
+    set_audit_content(f"维护订单【{order.order_no}】第{item.round_no}批次考试时间")
+    return {"id": item.id, "lifecycleId": item.order_id, "orderId": item.order_id, "roundNo": item.round_no, "paymentNo": item.payment_no, "attemptNo": item.attempt_no, "preRegistrationNo": item.pre_registration_no, "preselectedExamTime": _serialize_timestamp(item.preselected_exam_time), "admissionExamTime": _serialize_timestamp(item.admission_exam_time), "examSite": item.exam_site, "examAddress": item.exam_address, "paymentMethod": item.payment_method, "timeMismatch": item.time_mismatch, "admissionTicketNo": item.admission_ticket_no, "remark": item.remark}
 
 
 def _score_subjects_for_orders(db: Session, order_ids: list[int]) -> dict[int, list[EducationExamScore]]:
@@ -1228,11 +2488,21 @@ def _score_exam_status(scores: list[EducationExamScore], free_makeup_count: int 
     failed_count = sum(1 for item in latest_scores if item.pass_status in {"FAILED", "ABSENT"})
     if failed_count <= 0:
         return "WAIT_EXAM"
-    latest_attempt = latest_scores[0].attempt_no
-    latest_makeup_type = latest_scores[0].makeup_type
     if failed_count == len(latest_scores):
-        return "ALL_PENDING_MAKEUP" if latest_attempt == 1 and latest_makeup_type != "FREE_RETAKE" else "ALL_FAILED"
-    return "SINGLE_PENDING_MAKEUP" if latest_attempt == 1 else "SINGLE_FAILED"
+        return "FAILED"
+    return "PARTIAL_FAILED"
+
+
+def _refresh_order_exam_status(db: Session, order: COrder, scores: list[EducationExamScore] | None = None) -> str:
+    """Refresh one order exam status snapshot from its score rows."""
+    if scores is None:
+        scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
+    status = _score_exam_status(scores)
+    next_action = _exam_next_action(scores, status)
+    order.exam_status = status
+    order.exam_next_action = next_action
+    order.updated_at = datetime.now(UTC)
+    return status
 
 
 def _score_summary(scores: list[EducationExamScore]) -> dict[str, Any]:
@@ -1264,6 +2534,106 @@ def _score_summary(scores: list[EducationExamScore]) -> dict[str, Any]:
     }
 
 
+def _exam_score_base_sql(where_sql: str) -> str:
+    """Return shared SQL CTEs for exam score list count, stats and pagination."""
+    return f"""
+        WITH scored AS (
+            SELECT
+                o.id,
+                o.created_at,
+                COALESCE(o.exam_status, 'WAIT_EXAM') AS exam_status
+            FROM c_orders o
+            JOIN students s ON o.student_id = s.id
+            LEFT JOIN certificates c ON o.certificate_id = c.id
+            WHERE {where_sql}
+        )
+    """
+
+
+def _scoped_exam_score_order_ids(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None,
+    work_type_id: int | None,
+    certificate_id: int | None,
+    round_no: int | None,
+    exam_status: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[int], int, dict[str, int]]:
+    """Return accurately counted and paged exam score order ids."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    work_type_ids = _fire_work_type_ids(db, work_type_id)
+    params: dict[str, Any] = {
+        "limit": page_size,
+        "offset": (page - 1) * page_size,
+        "keyword": f"%{keyword.strip()}%" if keyword else None,
+        "work_type_ids": work_type_ids or [-1],
+        "certificate_id": certificate_id,
+        "round_no": round_no,
+        "exam_status": exam_status,
+        "visible_user_ids": list(visible_user_ids or []),
+    }
+    conditions = [
+        "o.is_deleted = false",
+        "s.is_deleted = false",
+        "c.work_type_id = ANY(:work_type_ids)",
+    ]
+    if keyword:
+        conditions.append("(s.student_name ILIKE :keyword OR s.phone ILIKE :keyword OR s.id_card_no ILIKE :keyword OR o.order_no ILIKE :keyword)")
+    if certificate_id:
+        conditions.append("o.certificate_id = :certificate_id")
+    if round_no:
+        conditions.append(
+            "COALESCE((SELECT MAX(es.round_no) FROM education_exam_scores es WHERE es.order_id = o.id), 1) = :round_no"
+        )
+    if visible_user_ids is not None:
+        if not visible_user_ids:
+            conditions.append("false")
+        else:
+            conditions.append(
+                "(o.owner_id = ANY(:visible_user_ids) OR o.teacher_id = ANY(:visible_user_ids) OR o.recruiter_id = ANY(:visible_user_ids) "
+                "OR o.source_owner_id = ANY(:visible_user_ids) OR s.owner_id = ANY(:visible_user_ids) OR s.recruiter_id = ANY(:visible_user_ids) "
+                "OR s.source_owner_id = ANY(:visible_user_ids) OR s.created_by = ANY(:visible_user_ids))"
+            )
+    where_sql = " AND ".join(f"({condition})" for condition in conditions)
+    base_sql = _exam_score_base_sql(where_sql)
+    status_filter = " WHERE exam_status = :exam_status" if exam_status else ""
+    result = db.execute(
+        text(
+            base_sql
+            + f"""
+            , status_counts AS (
+                SELECT exam_status, COUNT(*) AS cnt
+                FROM scored
+                GROUP BY exam_status
+            ),
+            paged AS (
+                SELECT array_agg(id ORDER BY created_at DESC, id DESC) AS order_ids
+                FROM (
+                    SELECT id, created_at
+                    FROM scored
+                    {status_filter}
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :limit OFFSET :offset
+                ) page_rows
+            )
+            SELECT
+                COALESCE((SELECT order_ids FROM paged), ARRAY[]::integer[]) AS order_ids,
+                COALESCE((SELECT jsonb_object_agg(exam_status, cnt) FROM status_counts), '{{}}'::jsonb) AS status_counts
+            """
+        ),
+        params,
+    ).one()
+    status_counts = {status: 0 for status in EXAM_SCORE_STATUS_LABELS}
+    raw_counts = result.status_counts or {}
+    for status, count in raw_counts.items():
+        status_counts[status] = int(count)
+    total = status_counts.get(exam_status, 0) if exam_status else sum(status_counts.values())
+    order_ids = list(result.order_ids or [])
+    return order_ids, int(total), status_counts
+
+
 def list_exam_scores(
     db: Session,
     current_user: UnifiedUser,
@@ -1276,54 +2646,43 @@ def list_exam_scores(
     page_size: int = 20,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """List exam score management rows with backend filters and pagination."""
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
-    query = (
+    order_ids, total, status_counts = _scoped_exam_score_order_ids(
+        db,
+        current_user,
+        keyword,
+        work_type_id,
+        certificate_id,
+        round_no,
+        exam_status,
+        page,
+        page_size,
+    )
+    if not order_ids:
+        return [], total, status_counts
+    order_position = {order_id: index for index, order_id in enumerate(order_ids)}
+    rows = (
         db.query(COrder, Student, Certificate, WorkType)
         .join(Student, COrder.student_id == Student.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
-        .filter(COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+        .filter(COrder.id.in_(order_ids))
+        .all()
     )
-    work_type_ids = _fire_work_type_ids(db, work_type_id)
-    if work_type_ids:
-        query = query.filter(Certificate.work_type_id.in_(work_type_ids))
-    if keyword:
-        like = f"%{keyword.strip()}%"
-        query = query.filter(or_(Student.student_name.ilike(like), Student.phone.ilike(like), Student.id_card_no.ilike(like), COrder.order_no.ilike(like)))
-    if certificate_id:
-        query = query.filter(COrder.certificate_id == certificate_id)
-    query = _apply_order_scope(query, visible_user_ids)
-
-    rows_for_stats = query.order_by(COrder.created_at.desc(), COrder.id.desc()).all()
-    score_map = _score_subjects_for_orders(db, [row[0].id for row in rows_for_stats])
+    rows.sort(key=lambda row: order_position.get(row[0].id, 0))
+    score_map = _score_subjects_for_orders(db, order_ids)
     rule_rows = (
         db.query(EducationExamRule.work_type_id, EducationExamRule.free_makeup_count)
         .filter(EducationExamRule.is_deleted.is_(False), EducationExamRule.status == "ACTIVE")
         .all()
     )
     free_makeup_map = {row.work_type_id: row.free_makeup_count for row in rule_rows}
-    decorated_rows: list[tuple[tuple, str]] = []
-    status_counts = {status: 0 for status in EXAM_SCORE_STATUS_LABELS}
-    for row in rows_for_stats:
-        order, _student, certificate, _work_type = row
-        scores = score_map.get(order.id, [])
-        effective_round_no = max([item.round_no for item in scores] or [1])
-        if round_no and effective_round_no != round_no:
-            continue
-        status = _score_exam_status(scores, free_makeup_map.get(certificate.work_type_id if certificate else None))
-        status_counts[status] = status_counts.get(status, 0) + 1
-        if exam_status and status != exam_status:
-            continue
-        decorated_rows.append((row, status))
-
-    total = len(decorated_rows)
-    paged_rows = decorated_rows[(page - 1) * page_size : page * page_size]
-    user_ids = {user_id for row, _ in paged_rows for user_id in (row[0].teacher_id, row[0].owner_id) if user_id is not None}
+    user_ids = {user_id for row in rows for user_id in (row[0].teacher_id, row[0].owner_id) if user_id is not None}
     user_map = _get_user_profile_map(db, user_ids)
     items: list[dict[str, Any]] = []
-    for row, status in paged_rows:
+    for row in rows:
         order, student, certificate, work_type = row
         scores = score_map.get(order.id, [])
+        status = order.exam_status or _score_exam_status(scores, free_makeup_map.get(certificate.work_type_id if certificate else None))
         summary = _score_summary(scores)
         items.append(
             {
@@ -1342,6 +2701,8 @@ def list_exam_scores(
                 "paymentNo": max([item.payment_no for item in scores] or [1]),
                 "examStatus": status,
                 "examStatusName": EXAM_SCORE_STATUS_LABELS.get(status, status),
+                "examNextAction": order.exam_next_action,
+                "examNextActionName": EXAM_NEXT_ACTION_LABELS.get(order.exam_next_action, order.exam_next_action) if order.exam_next_action else None,
                 "teacherId": order.teacher_id,
                 "teacherName": user_map.get(order.teacher_id or -1, {}).get("name"),
                 "lastSyncedAt": _serialize_timestamp(max((item.synced_at for item in scores if item.synced_at), default=None)),
@@ -1367,22 +2728,81 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
         raise AppError("EXAM-SCORE-NOT-FOUND", "考试成绩记录不存在或无权查看", 404)
     order, student, certificate, work_type = row
     scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
+    arrangements = (
+        db.query(EducationExamArrangement)
+        .filter(
+            EducationExamArrangement.order_id == order.id,
+            EducationExamArrangement.student_id == student.id,
+        )
+        .order_by(
+            EducationExamArrangement.round_no.asc(),
+            EducationExamArrangement.payment_no.asc(),
+            EducationExamArrangement.attempt_no.asc(),
+            EducationExamArrangement.updated_at.asc().nullslast(),
+            EducationExamArrangement.id.asc(),
+        )
+        .all()
+    )
     rule = (
         db.query(EducationExamRule)
         .filter(EducationExamRule.work_type_id == (certificate.work_type_id if certificate else None), EducationExamRule.status == "ACTIVE", EducationExamRule.is_deleted.is_(False))
         .first()
     )
-    status = _score_exam_status(scores, rule.free_makeup_count if rule else None)
-    attempts: dict[tuple[int, int], dict[str, Any]] = {}
-    for score in scores:
-        key = (score.round_no, score.attempt_no)
+    status = order.exam_status or _score_exam_status(scores, rule.free_makeup_count if rule else None)
+    attempts: dict[tuple[int, int, int], dict[str, Any]] = {}
+    arrangement_by_key: dict[tuple[int, int, int], EducationExamArrangement] = {}
+    for arrangement in arrangements:
+        key = (arrangement.round_no or 1, arrangement.payment_no or 1, arrangement.attempt_no or 1)
+        arrangement_by_key[key] = arrangement
+    for key, arrangement in arrangement_by_key.items():
         attempts.setdefault(
             key,
             {
+                "arrangementId": arrangement.id,
+                "roundNo": arrangement.round_no,
+                "attemptNo": arrangement.attempt_no,
+                "paymentNo": arrangement.payment_no,
+                "makeupType": arrangement.makeup_type,
+                "makeupTypeName": MAKEUP_TYPE_LABELS.get(arrangement.makeup_type, arrangement.makeup_type),
+                "isMakeup": arrangement.makeup_type in {"MAKEUP", "FREE_RETAKE", "RETAKE"},
+                "isFreeRetake": arrangement.makeup_type == "FREE_RETAKE",
+                "preRegistrationNo": arrangement.pre_registration_no,
+                "isShortlisted": arrangement.is_shortlisted,
+                "shortlistedAt": _serialize_timestamp(arrangement.shortlisted_at),
+                "preselectedExamTime": _serialize_timestamp(arrangement.preselected_exam_time),
+                "admissionExamTime": _serialize_timestamp(arrangement.admission_exam_time),
+                "examSite": arrangement.exam_site,
+                "examAddress": arrangement.exam_address,
+                "admissionTicketNo": arrangement.admission_ticket_no,
+                "nextAction": "WAIT_RESULT",
+                "nextActionName": EXAM_NEXT_ACTION_LABELS["WAIT_RESULT"],
+                "subjects": [],
+            },
+        )
+    for score in scores:
+        key = (score.round_no, score.payment_no, score.attempt_no)
+        arrangement = arrangement_by_key.get(key)
+        attempts.setdefault(
+            key,
+            {
+                "arrangementId": score.arrangement_id,
                 "roundNo": score.round_no,
                 "attemptNo": score.attempt_no,
                 "paymentNo": score.payment_no,
                 "makeupType": score.makeup_type,
+                "makeupTypeName": MAKEUP_TYPE_LABELS.get(score.makeup_type, score.makeup_type),
+                "isMakeup": score.makeup_type in {"MAKEUP", "FREE_RETAKE", "RETAKE"},
+                "isFreeRetake": score.makeup_type == "FREE_RETAKE",
+                "preRegistrationNo": arrangement.pre_registration_no if arrangement else None,
+                "isShortlisted": arrangement.is_shortlisted if arrangement else False,
+                "shortlistedAt": _serialize_timestamp(arrangement.shortlisted_at if arrangement else None),
+                "preselectedExamTime": _serialize_timestamp(arrangement.preselected_exam_time if arrangement else None),
+                "admissionExamTime": _serialize_timestamp(arrangement.admission_exam_time if arrangement else None),
+                "examSite": arrangement.exam_site if arrangement else None,
+                "examAddress": arrangement.exam_address if arrangement else None,
+                "admissionTicketNo": arrangement.admission_ticket_no if arrangement else None,
+                "nextAction": "WAIT_RESULT",
+                "nextActionName": EXAM_NEXT_ACTION_LABELS["WAIT_RESULT"],
                 "subjects": [],
             },
         )
@@ -1407,7 +2827,43 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
     records = list(attempts.values())
     for record in records:
         record["subjects"] = sorted(record["subjects"], key=lambda item: (item["subjectType"], item["id"]))
+        record_next_action = _exam_next_action(
+            [
+                score
+                for score in scores
+                if score.round_no == record["roundNo"]
+                and score.payment_no == record["paymentNo"]
+                and score.attempt_no == record["attemptNo"]
+            ],
+            "PASSED" if record["subjects"] and all(subject["passStatus"] == "PASSED" for subject in record["subjects"]) else None,
+        )
+        record["nextAction"] = record_next_action
+        record["nextActionName"] = EXAM_NEXT_ACTION_LABELS.get(record_next_action, record_next_action)
     records.sort(key=lambda item: (item["roundNo"], item["attemptNo"]))
+    batch_map: dict[tuple[int, int], dict[str, Any]] = {}
+    for record in records:
+        batch_key = (record["roundNo"], record["paymentNo"])
+        batch_map.setdefault(
+            batch_key,
+            {
+                "roundNo": record["roundNo"],
+                "paymentNo": record["paymentNo"],
+                "records": [],
+            },
+        )
+        batch_map[batch_key]["records"].append(record)
+    batches = sorted(batch_map.values(), key=lambda item: (item["roundNo"], item["paymentNo"]))
+    for batch in batches:
+        batch["records"] = sorted(batch["records"], key=lambda item: item["attemptNo"])
+        batch["preRegistrationNo"] = next(
+            (
+                record.get("preRegistrationNo")
+                for record in batch["records"]
+                if record.get("preRegistrationNo")
+            ),
+            None,
+        )
+    next_action = order.exam_next_action or _exam_next_action(scores, status)
     return {
         "id": order.id,
         "student": {"id": student.id, "name": student.student_name, "phone": student.phone, "idCardNo": student.id_card_no},
@@ -1418,11 +2874,187 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
             "workTypeId": certificate.work_type_id if certificate else None,
             "workTypeName": work_type.name if work_type else None,
         },
-        "roundNo": max([item.round_no for item in scores] or [1]),
-        "paymentNo": max([item.payment_no for item in scores] or [1]),
+        "roundNo": max([item.round_no for item in scores] + [item.round_no for item in arrangements] or [1]),
+        "paymentNo": max([item.payment_no for item in scores] + [item.payment_no for item in arrangements] or [1]),
         "examStatus": status,
         "examStatusName": EXAM_SCORE_STATUS_LABELS.get(status, status),
+        "nextAction": next_action,
+        "nextActionName": EXAM_NEXT_ACTION_LABELS.get(next_action, next_action),
+        "batches": batches,
         "records": records,
         "summary": _score_summary(scores),
         "lastSyncedAt": _serialize_timestamp(max((item.synced_at for item in scores if item.synced_at), default=None)),
     }
+
+
+def _exam_subject_by_payload(
+    db: Session,
+    certificate: Certificate | None,
+    rule_subject_id: int | None,
+    subject_type: str | None,
+) -> EducationExamRuleSubject | None:
+    """Resolve one exam rule subject for manual score editing."""
+    if certificate is None or certificate.work_type_id is None:
+        return None
+    query = (
+        db.query(EducationExamRuleSubject)
+        .join(EducationExamRule, EducationExamRuleSubject.rule_id == EducationExamRule.id)
+        .filter(
+            EducationExamRule.work_type_id == certificate.work_type_id,
+            EducationExamRule.status == "ACTIVE",
+            EducationExamRule.is_deleted.is_(False),
+        )
+    )
+    if rule_subject_id:
+        return query.filter(EducationExamRuleSubject.id == rule_subject_id).first()
+    if subject_type:
+        return query.filter(EducationExamRuleSubject.subject_code == subject_type.strip().upper()).first()
+    return None
+
+
+def save_exam_scores(db: Session, current_user: UnifiedUser, order_id: int, payload: ExamScoreSaveRequest) -> dict[str, Any]:
+    """Create, update or remove exam score records for one order."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    query = (
+        db.query(COrder, Student, Certificate, WorkType)
+        .join(Student, COrder.student_id == Student.id)
+        .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
+        .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
+        .filter(COrder.id == order_id, COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+    )
+    row = _apply_order_scope(query, visible_user_ids).first()
+    if row is None:
+        raise AppError("EXAM-SCORE-NOT-FOUND", "考试成绩记录不存在或无权编辑", 404)
+    order, student, certificate, _work_type = row
+    incoming_ids: set[int] = set()
+    changed_subjects: list[str] = []
+    for batch in payload.batches:
+        makeup_type = batch.makeup_type.strip().upper()
+        if makeup_type not in EXAM_MAKEUP_TYPES:
+            raise AppError("EXAM-SCORE-MAKEUP-TYPE-INVALID", "考试类型不正确", 400)
+        for subject_payload in batch.subjects:
+            pass_status = subject_payload.pass_status.strip().upper()
+            if pass_status not in EXAM_PASS_STATUSES:
+                raise AppError("EXAM-SCORE-PASS-STATUS-INVALID", "考试结果不正确", 400)
+            subject = _exam_subject_by_payload(db, certificate, subject_payload.rule_subject_id, subject_payload.subject_type)
+            subject_type = subject.subject_code if subject else (subject_payload.subject_type or "").strip().upper()
+            subject_name = subject.subject_name if subject else _normalize_text(subject_payload.subject_name)
+            if not subject_type or not subject_name:
+                raise AppError("EXAM-SCORE-SUBJECT-REQUIRED", "请选择考试科目", 400)
+            score = subject_payload.score
+            exam_time = _parse_datetime(subject_payload.exam_time)
+            item = None
+            if subject_payload.id:
+                item = (
+                    db.query(EducationExamScore)
+                    .filter(
+                        EducationExamScore.id == subject_payload.id,
+                        EducationExamScore.order_id == order.id,
+                    )
+                    .first()
+                )
+                if item is None:
+                    raise AppError("EXAM-SCORE-ROW-NOT-FOUND", "考试科目记录不存在或无权编辑", 404)
+            if item is None:
+                item = (
+                    db.query(EducationExamScore)
+                    .filter(
+                        EducationExamScore.order_id == order.id,
+                        EducationExamScore.round_no == batch.round_no,
+                        EducationExamScore.attempt_no == batch.attempt_no,
+                        EducationExamScore.subject_type == subject_type,
+                        EducationExamScore.legacy_exam_id.is_(None),
+                    )
+                    .first()
+                )
+            if item is None:
+                arrangement = (
+                    db.query(EducationExamArrangement)
+                    .filter(
+                        EducationExamArrangement.order_id == order.id,
+                        EducationExamArrangement.round_no == batch.round_no,
+                        EducationExamArrangement.payment_no == (batch.payment_no or batch.round_no),
+                        EducationExamArrangement.attempt_no == batch.attempt_no,
+                    )
+                    .order_by(EducationExamArrangement.updated_at.desc().nullslast(), EducationExamArrangement.id.desc())
+                    .first()
+                )
+                if arrangement is None:
+                    arrangement = EducationExamArrangement(
+                        order_id=order.id,
+                        student_id=student.id,
+                        round_no=batch.round_no,
+                        payment_no=batch.payment_no or batch.round_no,
+                        attempt_no=batch.attempt_no,
+                        makeup_type=makeup_type,
+                        created_by=current_user.id,
+                    )
+                    db.add(arrangement)
+                    db.flush()
+                item = EducationExamScore(
+                    order_id=order.id,
+                    student_id=student.id,
+                    arrangement_id=arrangement.id,
+                    created_by=current_user.id,
+                    raw_snapshot={"source": "manual"},
+                )
+                db.add(item)
+            else:
+                arrangement = (
+                    db.query(EducationExamArrangement)
+                    .filter(
+                        EducationExamArrangement.order_id == order.id,
+                        EducationExamArrangement.round_no == batch.round_no,
+                        EducationExamArrangement.payment_no == (batch.payment_no or batch.round_no),
+                        EducationExamArrangement.attempt_no == batch.attempt_no,
+                    )
+                    .order_by(EducationExamArrangement.updated_at.desc().nullslast(), EducationExamArrangement.id.desc())
+                    .first()
+                )
+            item.order_id = order.id
+            item.student_id = student.id
+            if arrangement is not None:
+                arrangement.makeup_type = makeup_type
+                arrangement.student_id = student.id
+                arrangement.updated_by = current_user.id
+                item.arrangement_id = arrangement.id
+            item.round_no = batch.round_no
+            item.payment_no = batch.payment_no or batch.round_no
+            item.attempt_no = batch.attempt_no
+            item.makeup_type = makeup_type
+            item.rule_subject_id = subject.id if subject else subject_payload.rule_subject_id
+            item.subject_type = subject_type
+            item.subject_name = subject_name
+            item.score = score
+            item.pass_status = pass_status
+            item.exam_time = exam_time
+            item.exam_time_period = _normalize_text(subject_payload.exam_time_period)
+            if arrangement is not None and exam_time is not None:
+                arrangement.is_shortlisted = True
+                arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
+            item.remark = subject_payload.remark
+            item.updated_by = current_user.id
+            item.synced_at = datetime.now(UTC)
+            item.raw_snapshot = {"source": "manual", "operatorId": current_user.id}
+            db.flush()
+            incoming_ids.add(item.id)
+            changed_subjects.append(f"第{batch.round_no}批次第{batch.attempt_no}次{subject_name}")
+
+    existing_score_ids = {
+        row_id
+        for (row_id,) in db.query(EducationExamScore.id)
+        .filter(
+            EducationExamScore.order_id == order.id,
+        )
+        .all()
+    }
+    delete_ids = sorted(existing_score_ids - incoming_ids)
+    if delete_ids:
+        db.query(EducationExamScore).filter(EducationExamScore.id.in_(delete_ids)).delete(synchronize_session=False)
+    db.flush()
+    _refresh_order_exam_status(db, order)
+    db.commit()
+    set_audit_target("education_exam_scores", order.id, student.student_name)
+    set_audit_content(f"维护学员【{student.student_name}】考试信息")
+    set_audit_diff({"updatedSubjects": changed_subjects, "deletedScoreIds": delete_ids})
+    return get_exam_score_detail(db, current_user, order.id)

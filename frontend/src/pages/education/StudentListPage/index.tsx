@@ -20,11 +20,13 @@ import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
   type ProductCascadeValue,
 } from "@/components/ProductCascadeSelector";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
 import StudentMaterialDrawer from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialDrawer";
+import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
 import {
   fetchStudents,
   type StudentListItem,
@@ -86,12 +88,6 @@ const defaultStats: StudentListStats = {
   refundedCount: 0,
 };
 
-function maskPhone(value?: string) {
-  if (!value) return "-";
-  if (value.length < 7) return value;
-  return `${value.slice(0, 3)}****${value.slice(-4)}`;
-}
-
 function money(value?: number) {
   return new Intl.NumberFormat("zh-CN", {
     style: "currency",
@@ -122,6 +118,8 @@ function renderOrderPreview(order: StudentOrderPreview) {
       <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
         <span>{PAYMENT_STATUS_LABELS[order.paymentStatus || ""] ?? order.paymentStatus ?? "-"}</span>
         <span>{ORDER_STATUS_LABELS[order.status || ""] ?? order.status ?? "-"}</span>
+        <OrderExamStatusButton orderId={order.id} examStatus={order.examStatus} examNextAction={order.examNextAction} />
+        <span>教务：{order.teacherName || "未分配"}</span>
         <span>{formatDateTime(order.createdAt)}</span>
       </div>
     </div>
@@ -187,24 +185,15 @@ function StudentListPage() {
       title: "学员姓名",
       dataIndex: "studentName",
       width: 130,
-      render: (value, record) => (
-        <div>
-          <button
-            className="prototype-link border-0 bg-transparent p-0 text-left"
-            type="button"
-            onClick={() => navigate(`/education/students/${record.id}`)}
-          >
-            {value}
-          </button>
-          <div className="text-xs text-slate-400">{record.studentNo}</div>
-        </div>
+      render: (_, record) => (
+        <StudentProfilePopover
+          studentId={record.id}
+          name={record.studentName}
+          phone={record.phone}
+          idCardNo={record.idCardNo}
+          certificateName={record.latestCertificateName}
+        />
       ),
-    },
-    {
-      title: "联系电话",
-      dataIndex: "phone",
-      width: 130,
-      render: (value) => maskPhone(value),
     },
     {
       title: "身份证号",
@@ -280,12 +269,12 @@ function StudentListPage() {
     },
     {
       title: "负责人",
-      dataIndex: "sourceOwnerName",
+      dataIndex: "ownerName",
       width: 150,
       render: (_, record) => (
         <UserProfilePopover
-          userId={record.sourceOwnerId || record.ownerId}
-          name={record.sourceOwnerName || record.ownerName}
+          userId={record.ownerId || record.sourceOwnerId}
+          name={record.ownerName || record.sourceOwnerName}
         />
       ),
     },
@@ -490,6 +479,18 @@ function StudentListPage() {
               dataIndex: "status",
               width: 120,
               render: (value) => ORDER_STATUS_LABELS[value] ?? value ?? "-",
+            },
+            {
+              title: "考试状态",
+              dataIndex: "examStatus",
+              width: 150,
+              render: (_, record) => <OrderExamStatusButton orderId={record.id} examStatus={record.examStatus} examNextAction={record.examNextAction} />,
+            },
+            {
+              title: "教务老师",
+              dataIndex: "teacherName",
+              width: 140,
+              render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName || "未分配"} />,
             },
             {
               title: "报名时间",

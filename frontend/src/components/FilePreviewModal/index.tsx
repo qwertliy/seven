@@ -14,9 +14,21 @@ const imageExtensions = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp"]);
 const officeExtensions = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx"]);
 
 function getFileExtension(file?: FileAsset | null) {
-  const source = file?.name || file?.key || "";
-  const match = source.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
-  return match?.[1]?.toLowerCase() || "";
+  const sources = [file?.type, file?.name, file?.key, file?.url].filter(Boolean) as string[];
+  for (const source of sources) {
+    const normalized = source.split("?")[0];
+    const match = normalized.match(/\.([a-zA-Z0-9]+)$/) || normalized.match(/\/([a-zA-Z0-9.+-]+)$/);
+    const extension = match?.[1]?.toLowerCase().replace(/^x-/, "");
+    if (extension) {
+      if (extension.includes("jpeg")) return "jpg";
+      if (extension.includes("png")) return "png";
+      if (extension.includes("gif")) return "gif";
+      if (extension.includes("webp")) return "webp";
+      if (extension.includes("pdf")) return "pdf";
+      return extension;
+    }
+  }
+  return "";
 }
 
 function getPreviewType(file?: FileAsset | null) {
@@ -47,6 +59,14 @@ function FilePreviewModal({
   const previewType = getPreviewType(file);
 
   useEffect(() => {
+    if (!open) {
+      setAccessUrl("");
+      return;
+    }
+    if (file?.url) {
+      setAccessUrl(file.url);
+      return;
+    }
     if (!open || !file?.key) {
       setAccessUrl("");
       return;

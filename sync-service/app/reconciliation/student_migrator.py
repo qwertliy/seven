@@ -42,14 +42,36 @@ PAYMENT_STATUS_MAP = {
 }
 
 EXAM_STATUS_MAP = {
-    "0": "UNKNOWN",
+    "0": "WAIT_EXAM",
     "1": "WAIT_EXAM",
-    "2": "FAILED_BOTH",
-    "3": "FAILED_PARTIAL",
+    "2": "FAILED",
+    "3": "PARTIAL_FAILED",
     "4": "PASSED",
-    "5": "WAIT_CERTIFICATE",
-    "6": "CERTIFICATE_RECEIVED",
+    "5": "PASSED",
+    "6": "PASSED",
 }
+
+CERTIFICATE_STATE_MAP = {
+    "5": "WAIT_CERTIFICATE",
+    "6": "WAIT_CERTIFICATE",
+}
+
+EXAM_NEXT_ACTION_MAP = {
+    "WAIT_EXAM": "WAIT_RESULT",
+    "PARTIAL_FAILED": "MAKEUP",
+    "FAILED": "FREE_RETAKE",
+    "PASSED": "NONE",
+}
+
+LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn"
+
+LEGACY_MATERIAL_FIELD_CONFIGS = [
+    {"code": "data_card_front", "name": "身份证正面", "type": "IMAGE", "sort": 10},
+    {"code": "data_card_verso", "name": "身份证反面", "type": "IMAGE", "sort": 20},
+    {"code": "data_edu_file", "name": "学历证明", "type": "FILE", "sort": 30},
+    {"code": "data_work_file", "name": "工作证明", "type": "FILE", "sort": 40},
+    {"code": "data_exam_file", "name": "鉴定考试承诺书", "type": "FILE", "sort": 50},
+]
 
 MATERIAL_FIELDS = [
     "data_photo",
@@ -95,7 +117,6 @@ LEGACY_PAYLOAD_FIELDS = [
     "cancel_refund_status",
     "is_refund",
     "textual_state",
-    "card_people",
     "certificate_number",
     "apply_time",
     "apply_code",
@@ -122,6 +143,10 @@ class StudentMigrationSummary:
     unmatched_products: dict[int, list[int]] = field(default_factory=dict)
     matched_source_owners: int = 0
     unmatched_source_owners: list[dict[str, Any]] = field(default_factory=list)
+    matched_owners: int = 0
+    unmatched_owners: list[dict[str, Any]] = field(default_factory=list)
+    matched_teachers: int = 0
+    unmatched_teachers: list[dict[str, Any]] = field(default_factory=list)
     enrollment_status_counts: dict[str, int] = field(default_factory=dict)
     payment_status_counts: dict[str, int] = field(default_factory=dict)
     refund_status_counts: dict[str, int] = field(default_factory=dict)
@@ -190,6 +215,16 @@ def _amount(value: object | None) -> Decimal:
     return Decimal(str(value))
 
 
+def _safe_float(value: object | None) -> float | None:
+    """Convert a nullable scalar into float."""
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _gender(value: object | None) -> str:
     """Map old sex values into normalized gender codes."""
     if value == 1 or str(value) == "1":
@@ -210,12 +245,9 @@ def _refund_status(row: dict[str, Any]) -> str:
 
 def _certificate_status(exam_status: str, row: dict[str, Any]) -> str:
     """Derive certificate status from exam and certificate fields."""
-    if _clean_text(row.get("certificate_number")):
-        return "CERTIFICATE_RECEIVED"
-    if exam_status == "CERTIFICATE_RECEIVED":
-        return "CERTIFICATE_RECEIVED"
-    if exam_status == "WAIT_CERTIFICATE":
-        return "WAIT_CERTIFICATE"
+    legacy_certificate_status = CERTIFICATE_STATE_MAP.get(str(row.get("textual_state") or "0"))
+    if legacy_certificate_status:
+        return legacy_certificate_status
     if exam_status == "PASSED":
         return "WAIT_CERTIFICATE"
     return "NONE"
@@ -248,9 +280,9 @@ def _student_status(rows: list[dict[str, Any]]) -> str:
         derived.append((enrollment_status, refund_status, exam_status))
     if derived and all(refund_status in {"REFUNDED", "REFUNDING"} for _, refund_status, _ in derived):
         return "REFUNDED"
-    if any(enrollment == "APPROVED" and refund_status == "NONE" and exam_status != "CERTIFICATE_RECEIVED" for enrollment, refund_status, exam_status in derived):
+    if any(enrollment == "APPROVED" and refund_status == "NONE" and exam_status != "PASSED" for enrollment, refund_status, exam_status in derived):
         return "ACTIVE"
-    if any(exam_status == "CERTIFICATE_RECEIVED" for _, _, exam_status in derived):
+    if any(exam_status == "PASSED" for _, _, exam_status in derived):
         return "COMPLETED"
     return "PENDING"
 
@@ -302,6 +334,75 @@ def _source_owner_map(source: Connection, target: Connection) -> dict[int, int]:
         for row in old_users
         if row.get("username") in new_users
     }
+
+
+def _legacy_user_name_map(source: Connection) -> dict[int, str]:
+    """Return old jh-oa user display names keyed by legacy user id."""
+    return {
+        int(row["id"]): row["name"]
+        for row in _fetchall(
+            source,
+            """
+            SELECT id, name
+            FROM users
+            WHERE name IS NOT NULL AND name <> '' AND deleted_at IS NULL
+            """,
+        )
+        if _clean_text(row.get("name"))
+    }
+
+
+def _legacy_user_real_name_map(source: Connection, target: Connection) -> tuple[dict[int, int], dict[int, str]]:
+    """Return old jh-oa user id to new unified_users.id by matching display names."""
+    old_user_names = _legacy_user_name_map(source)
+    names = sorted({_clean_text(name) for name in old_user_names.values() if _clean_text(name)})
+    if not names:
+        return {}, old_user_names
+    new_users = {
+        row["real_name"]: row["id"]
+        for row in _fetchall(
+            target,
+            """
+            SELECT MIN(id) AS id, BTRIM(real_name) AS real_name
+            FROM unified_users
+            WHERE BTRIM(real_name) IN :ids AND is_deleted = FALSE
+            GROUP BY BTRIM(real_name)
+            """,
+            {"ids": names},
+        )
+    }
+    return {
+        legacy_user_id: int(new_users[name])
+        for legacy_user_id, raw_name in old_user_names.items()
+        if (name := _clean_text(raw_name)) in new_users
+    }, old_user_names
+
+
+def _standard_class_map(source: Connection) -> dict[int, str]:
+    """Return old education level names keyed by standard_class id."""
+    return {
+        int(row["id"]): row["name"]
+        for row in _fetchall(
+            source,
+            """
+            SELECT id, name
+            FROM standard_class
+            WHERE name IS NOT NULL AND name <> '' AND deleted_at IS NULL
+            """,
+        )
+        if _clean_text(row.get("name"))
+    }
+
+
+def _legacy_education_level(row: dict[str, Any], standard_class_map: dict[int, str]) -> str | None:
+    """Map one legacy standard_class_id into the education level display name."""
+    value = row.get("standard_class_id")
+    if value is None:
+        return None
+    value_text = str(value).strip()
+    if not value_text.isdigit():
+        return None
+    return _clean_text(standard_class_map.get(int(value_text)))
 
 
 def _product_map(target: Connection) -> dict[int, dict[str, Any]]:
@@ -363,6 +464,7 @@ def sync_students_and_orders() -> StudentMigrationSummary:
     summary = StudentMigrationSummary()
     with source_engine.connect() as source, target_engine.begin() as target:
         _ensure_student_columns(target)
+        legacy_material_field_ids = _ensure_legacy_material_fields(target)
         rows = _fetchall(
             source,
             """
@@ -380,6 +482,8 @@ def sync_students_and_orders() -> StudentMigrationSummary:
         summary.source_distinct_phones = len(phone_groups)
 
         source_owner_map = _source_owner_map(source, target)
+        real_name_user_map, legacy_user_names = _legacy_user_real_name_map(source, target)
+        standard_class_map = _standard_class_map(source)
         product_map = _product_map(target)
         customer_map = _customer_map(target)
         order_sample: list[dict[str, Any]] = []
@@ -390,31 +494,64 @@ def sync_students_and_orders() -> StudentMigrationSummary:
             latest = _latest_row(group_rows)
             first = _first_row(group_rows)
             source_owner_id = source_owner_map.get(latest.get("source_user_id") or -1)
-            student_id = _upsert_student(target, phone, group_rows, first, latest, source_owner_id)
+            latest_owner_id = real_name_user_map.get(latest.get("add_user_id") or -1)
+            student_id = _upsert_student(target, phone, group_rows, first, latest, source_owner_id, standard_class_map)
             summary.students_upserted += 1
 
             customer_id = customer_map.get(phone)
             if customer_id is None:
-                customer_id = _upsert_student_customer(target, phone, latest, source_owner_id)
+                customer_id = _upsert_student_customer(target, phone, latest, latest_owner_id)
                 customer_map[phone] = customer_id
                 summary.customers_upserted += 1
 
             order_ids: list[int] = []
             for row in group_rows:
-                owner_id = source_owner_map.get(row.get("source_user_id") or -1)
-                if owner_id is not None:
+                source_owner_id = source_owner_map.get(row.get("source_user_id") or -1)
+                owner_id = real_name_user_map.get(row.get("add_user_id") or -1)
+                teacher_id = real_name_user_map.get(row.get("user_id") or -1)
+                if source_owner_id is not None:
                     summary.matched_source_owners += 1
                 elif row.get("source_user_id"):
                     summary.unmatched_source_owners.append(
                         {"sourceUserId": row.get("source_user_id"), "legacyStudentId": row["id"]}
+                    )
+                if owner_id is not None:
+                    summary.matched_owners += 1
+                elif row.get("add_user_id"):
+                    summary.unmatched_owners.append(
+                        {
+                            "legacyUserId": row.get("add_user_id"),
+                            "legacyUserName": legacy_user_names.get(int(row.get("add_user_id") or -1)),
+                            "legacyStudentId": row["id"],
+                        }
+                    )
+                if teacher_id is not None:
+                    summary.matched_teachers += 1
+                elif row.get("user_id"):
+                    summary.unmatched_teachers.append(
+                        {
+                            "legacyUserId": row.get("user_id"),
+                            "legacyUserName": legacy_user_names.get(int(row.get("user_id") or -1)),
+                            "legacyStudentId": row["id"],
+                        }
                     )
                 product = product_map.get(row.get("class_class_id") or -1)
                 if product:
                     summary.matched_products += 1
                 elif row.get("class_class_id"):
                     summary.unmatched_products.setdefault(int(row["class_class_id"]), []).append(int(row["id"]))
-                order_id, order_stats = _upsert_student_order(target, row, student_id, customer_id, product, owner_id)
+                order_id, order_stats = _upsert_student_order(
+                    target,
+                    row,
+                    student_id,
+                    customer_id,
+                    product,
+                    owner_id,
+                    source_owner_id,
+                    teacher_id,
+                )
                 order_ids.append(order_id)
+                _sync_legacy_student_materials(target, row, student_id, order_id, legacy_material_field_ids)
                 summary.orders_upserted += 1
                 summary.enrollment_status_counts[order_stats["enrollmentStatus"]] = (
                     summary.enrollment_status_counts.get(order_stats["enrollmentStatus"], 0) + 1
@@ -495,7 +632,11 @@ def _ensure_student_columns(connection: Connection) -> None:
         "enrollment_status": "VARCHAR(32)",
         "student_order_type": "VARCHAR(32)",
         "exam_status": "VARCHAR(32)",
+        "exam_next_action": "VARCHAR(32)",
         "certificate_status": "VARCHAR(32)",
+        "certificate_receiver_type": "VARCHAR(32)",
+        "certificate_received_at": "VARCHAR(64)",
+        "certificate_receive_file": "JSONB",
         "receivable_amount": "NUMERIC(18, 2)",
         "unpaid_amount": "NUMERIC(18, 2)",
         "paid_at": "VARCHAR(64)",
@@ -517,6 +658,109 @@ def _ensure_student_columns(connection: Connection) -> None:
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_c_orders_legacy_student_id ON c_orders (legacy_student_id) WHERE legacy_student_id IS NOT NULL"))
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_student_id ON c_orders (student_id)"))
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_legacy_class_id ON c_orders (legacy_class_id)"))
+    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_exam_next_action ON c_orders (exam_next_action)"))
+
+
+def _ensure_legacy_material_fields(connection: Connection) -> dict[str, int]:
+    """Ensure legacy fire-operator material field definitions and template links exist."""
+    field_ids: dict[str, int] = {}
+    for config in LEGACY_MATERIAL_FIELD_CONFIGS:
+        payload = {
+            "field_code": config["code"],
+            "field_name": config["name"],
+            "field_type": config["type"],
+            "sort": config["sort"],
+        }
+        existing_id = connection.execute(
+            text(
+                """
+                SELECT id
+                FROM student_material_fields
+                WHERE field_code = :field_code AND is_deleted = FALSE
+                LIMIT 1
+                """
+            ),
+            payload,
+        ).scalar_one_or_none()
+        if existing_id is None:
+            field_id = int(
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO student_material_fields (
+                            field_code, field_name, field_type, value_source, is_sensitive,
+                            is_file, status, is_deleted, created_by, updated_by, remark
+                        )
+                        VALUES (
+                            :field_code, :field_name, :field_type, 'MATERIAL', TRUE,
+                            TRUE, 'ACTIVE', FALSE, 1, 1, '旧系统报名资料字段迁移自动创建'
+                        )
+                        RETURNING id
+                        """
+                    ),
+                    payload,
+                ).scalar_one()
+            )
+        else:
+            field_id = int(existing_id)
+            connection.execute(
+                text(
+                    """
+                    UPDATE student_material_fields
+                    SET field_name = :field_name,
+                        field_type = :field_type,
+                        value_source = 'MATERIAL',
+                        is_sensitive = TRUE,
+                        is_file = TRUE,
+                        status = 'ACTIVE',
+                        updated_by = 1,
+                        updated_at = NOW()
+                    WHERE id = :field_id
+                    """
+                ),
+                {**payload, "field_id": field_id},
+            )
+        field_ids[config["code"]] = field_id
+    fire_templates = _fetchall(
+        connection,
+        """
+        SELECT wmt.id AS template_id
+        FROM work_material_templates wmt
+        JOIN work_types wt ON wt.id = wmt.work_type_id AND wt.is_deleted = FALSE
+        WHERE wmt.is_deleted = FALSE
+          AND wmt.status = 'ACTIVE'
+          AND wt.name IN ('消防设施操作员', '消防设施操作员证', '消操')
+        """,
+    )
+    for template in fire_templates:
+        for config in LEGACY_MATERIAL_FIELD_CONFIGS:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO work_material_template_fields (
+                        template_id, field_id, sort, is_required, allow_student_fill,
+                        allow_admin_fill, need_review, include_in_official_submit,
+                        created_by, updated_by, remark
+                    )
+                    VALUES (
+                        :template_id, :field_id, :sort, TRUE, TRUE,
+                        TRUE, TRUE, TRUE, 1, 1, '旧系统报名资料字段迁移自动挂载'
+                    )
+                    ON CONFLICT (template_id, field_id)
+                    DO UPDATE SET
+                        sort = EXCLUDED.sort,
+                        is_required = TRUE,
+                        allow_student_fill = TRUE,
+                        allow_admin_fill = TRUE,
+                        need_review = TRUE,
+                        include_in_official_submit = TRUE,
+                        updated_by = 1,
+                        updated_at = NOW()
+                    """
+                ),
+                {"template_id": int(template["template_id"]), "field_id": field_ids[config["code"]], "sort": config["sort"]},
+            )
+    return field_ids
 
 
 def _upsert_student(
@@ -526,6 +770,7 @@ def _upsert_student(
     first: dict[str, Any],
     latest: dict[str, Any],
     source_owner_id: int | None,
+    standard_class_map: dict[int, str],
 ) -> int:
     """Create or update one normalized student master record."""
     payload = {
@@ -535,7 +780,7 @@ def _upsert_student(
         "id_card_no": _most_common_non_empty(rows, "identity_num"),
         "gender": _gender(latest.get("sex")),
         "age": latest.get("age"),
-        "education_level": None,
+        "education_level": _legacy_education_level(latest, standard_class_map),
         "region": _clean_text(latest.get("region")),
         "company_name": _clean_text(latest.get("company")),
         "company_post": _clean_text(latest.get("company_post")),
@@ -656,12 +901,15 @@ def _upsert_student_order(
     customer_id: int,
     product: dict[str, Any] | None,
     owner_id: int | None,
+    source_owner_id: int | None,
+    teacher_id: int | None,
 ) -> tuple[int, dict[str, str]]:
     """Create or update one unified order from one legacy student row."""
     enrollment_status = ENROLLMENT_STATUS_MAP.get(row.get("status"), "UNKNOWN")
     student_order_type = STUDENT_ORDER_TYPE_MAP.get(row.get("user_status"), "OTHER")
     payment_status = PAYMENT_STATUS_MAP.get(row.get("is_pay"), "UNPAID")
     exam_status = EXAM_STATUS_MAP.get(str(row.get("textual_state") or "0"), "UNKNOWN")
+    exam_next_action = EXAM_NEXT_ACTION_MAP.get(exam_status, "WAIT_RESULT")
     refund_status = _refund_status(row)
     certificate_status = _certificate_status(exam_status, row)
     amount = _amount(row.get("receivable_money") or row.get("training_cost_money"))
@@ -672,7 +920,7 @@ def _upsert_student_order(
         "student_id": student_id,
         "customer_id": customer_id,
         "owner_id": owner_id,
-        "source_owner_id": owner_id,
+        "source_owner_id": source_owner_id,
         "customer_name": _clean_text(row.get("name")) or _clean_text(row.get("phone_number")) or f"学员{row['id']}",
         "phone": _normalize_phone(row.get("phone_number")),
         "product_id": product.get("id") if product else None,
@@ -692,17 +940,18 @@ def _upsert_student_order(
         "enrollment_status": enrollment_status,
         "student_order_type": student_order_type,
         "exam_status": exam_status,
+        "exam_next_action": exam_next_action,
         "certificate_status": certificate_status,
         "receivable_amount": amount,
         "unpaid_amount": unpaid_amount,
         "paid_at": _dt_text(row.get("pay_time")),
         "invoice_status": "INVOICED" if row.get("is_make_invoice") == 1 else ("REQUESTED" if row.get("is_invoice") == 1 else "NONE"),
         "refund_status": refund_status,
-        "teacher_id": row.get("teacher_id"),
-        "recruiter_id": row.get("add_user_id"),
+        "teacher_id": teacher_id,
+        "recruiter_id": None,
         "teaching_class_id": row.get("teaching_class_id"),
         "apply_time": _dt_text(row.get("apply_time")),
-        "certificate_number": _clean_text(row.get("certificate_number")),
+        "certificate_number": None,
         "student_material_snapshot": _json_dumps(_material_snapshot(row)),
         "legacy_payload": _json_dumps(_legacy_payload(row)),
         "remark": _clean_text(row.get("remark")),
@@ -735,6 +984,100 @@ def _upsert_student_order(
 def _material_snapshot(row: dict[str, Any]) -> dict[str, Any]:
     """Build a material snapshot from old JSON/file fields."""
     return {field: _json_safe(row.get(field)) for field in MATERIAL_FIELDS if row.get(field) is not None}
+
+
+def _legacy_json_items(value: Any) -> list[dict[str, Any]]:
+    """Normalize one legacy JSON file field into object list."""
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+        return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+    return []
+
+
+def _legacy_file_url(value: str) -> str:
+    """Return a browser-accessible URL for one legacy uploaded file path."""
+    if value.startswith(("http://", "https://")):
+        return value
+    if value.startswith("/"):
+        return f"{LEGACY_FILE_BASE_URL}{value}"
+    return f"{LEGACY_FILE_BASE_URL}/{value}"
+
+
+def _legacy_material_files(value: Any) -> list[dict[str, Any]]:
+    """Convert legacy material JSON into shared file asset objects."""
+    files: list[dict[str, Any]] = []
+    for item in _legacy_json_items(value):
+        file_url = _clean_text(item.get("fileUrl") or item.get("url") or item.get("key"))
+        if not file_url:
+            continue
+        file_name = _clean_text(item.get("fileName")) or file_url.rsplit("/", 1)[-1]
+        files.append(
+            {
+                "name": file_name,
+                "key": file_url,
+                "url": _legacy_file_url(file_url),
+                "size": _safe_float(item.get("realsize")),
+                "type": _clean_text(item.get("fileType")),
+                "visibility": "PRIVATE",
+            }
+        )
+    return files
+
+
+def _sync_legacy_student_materials(connection: Connection, row: dict[str, Any], student_id: int, order_id: int, field_ids: dict[str, int]) -> None:
+    """Sync legacy student signup materials into normalized material submissions."""
+    for config in LEGACY_MATERIAL_FIELD_CONFIGS:
+        files = _legacy_material_files(row.get(config["code"]))
+        if not files:
+            continue
+        payload = {
+            "order_id": order_id,
+            "student_id": student_id,
+            "field_id": field_ids[config["code"]],
+            "field_code": config["code"],
+            "field_name": config["name"],
+            "file_items": _json_dumps(files),
+            "submitted_at": row.get("updated_at") or row.get("created_at"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at") or row.get("created_at"),
+        }
+        connection.execute(
+            text(
+                """
+                INSERT INTO student_material_submissions (
+                    order_id, student_id, field_id, field_code, field_name,
+                    value_text, value_json, file_items, review_status,
+                    submitted_by, submitted_at, created_by, updated_by, remark,
+                    created_at, updated_at
+                )
+                VALUES (
+                    :order_id, :student_id, :field_id, :field_code, :field_name,
+                    NULL, NULL, CAST(:file_items AS JSONB), 'APPROVED',
+                    1, :submitted_at, 1, 1, '旧系统报名资料迁移',
+                    :created_at, :updated_at
+                )
+                ON CONFLICT (order_id, field_id)
+                DO UPDATE SET
+                    student_id = EXCLUDED.student_id,
+                    field_code = EXCLUDED.field_code,
+                    field_name = EXCLUDED.field_name,
+                    file_items = EXCLUDED.file_items,
+                    review_status = 'APPROVED',
+                    submitted_at = EXCLUDED.submitted_at,
+                    updated_by = 1,
+                    remark = EXCLUDED.remark,
+                    updated_at = EXCLUDED.updated_at
+                """
+            ),
+            payload,
+        )
 
 
 def _legacy_payload(row: dict[str, Any]) -> dict[str, Any]:
@@ -844,7 +1187,7 @@ INSERT INTO c_orders (
     certificate_type, certificate_id, certificate_name,
     amount, paid_amount, payment_status, status, source_type, source_id,
     legacy_student_id, legacy_student_num, legacy_class_id, enrollment_status,
-    student_order_type, exam_status, certificate_status, receivable_amount,
+    student_order_type, exam_status, exam_next_action, certificate_status, receivable_amount,
     unpaid_amount, paid_at, invoice_status, refund_status, teacher_id,
     recruiter_id, teaching_class_id, apply_time, certificate_number,
     student_material_snapshot, legacy_payload, is_deleted, created_by,
@@ -856,7 +1199,7 @@ VALUES (
     :certificate_type, :certificate_id, :certificate_name,
     :amount, :paid_amount, :payment_status, :status, 'legacy_student', :source_id,
     :legacy_student_id, :legacy_student_num, :legacy_class_id, :enrollment_status,
-    :student_order_type, :exam_status, :certificate_status, :receivable_amount,
+    :student_order_type, :exam_status, :exam_next_action, :certificate_status, :receivable_amount,
     :unpaid_amount, :paid_at, :invoice_status, :refund_status, :teacher_id,
     :recruiter_id, :teaching_class_id, :apply_time, :certificate_number,
     CAST(:student_material_snapshot AS JSONB), CAST(:legacy_payload AS JSONB), FALSE, 1,
@@ -888,8 +1231,18 @@ SET customer_id = :customer_id,
     legacy_class_id = :legacy_class_id,
     enrollment_status = :enrollment_status,
     student_order_type = :student_order_type,
-    exam_status = :exam_status,
-    certificate_status = :certificate_status,
+    exam_status = CASE
+        WHEN EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = c_orders.id) THEN c_orders.exam_status
+        ELSE :exam_status
+    END,
+    exam_next_action = CASE
+        WHEN EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = c_orders.id) THEN c_orders.exam_next_action
+        ELSE :exam_next_action
+    END,
+    certificate_status = CASE
+        WHEN EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = c_orders.id) THEN c_orders.certificate_status
+        ELSE :certificate_status
+    END,
     receivable_amount = :receivable_amount,
     unpaid_amount = :unpaid_amount,
     paid_at = :paid_at,
@@ -899,7 +1252,7 @@ SET customer_id = :customer_id,
     recruiter_id = :recruiter_id,
     teaching_class_id = :teaching_class_id,
     apply_time = :apply_time,
-    certificate_number = :certificate_number,
+    certificate_number = c_orders.certificate_number,
     student_material_snapshot = CAST(:student_material_snapshot AS JSONB),
     legacy_payload = CAST(:legacy_payload AS JSONB),
     is_deleted = FALSE,

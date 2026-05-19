@@ -7,9 +7,11 @@ import {
 } from "@ant-design/icons";
 import { Link, useParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
+import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
 import {
   fetchStudentDetail,
   type StudentCertificateSummary,
@@ -63,12 +65,10 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 
 const EXAM_STATUS_LABELS: Record<string, string> = {
   UNKNOWN: "待定",
-  WAIT_EXAM: "待考",
-  FAILED_BOTH: "双科未通过",
-  FAILED_PARTIAL: "一科未通过",
-  PASSED: "双科通过",
-  WAIT_CERTIFICATE: "待领证",
-  CERTIFICATE_RECEIVED: "已领证",
+  WAIT_EXAM: "待考试/待出成绩",
+  PARTIAL_FAILED: "部分科目未通过",
+  FAILED: "全科未通过",
+  PASSED: "已通过",
 };
 
 function textOrDash(value?: string | number | null) {
@@ -253,7 +253,7 @@ function StudentDetailPage() {
                   { label: "工作单位", value: detail?.companyName },
                   { label: "职务", value: detail?.companyPost },
                   { label: "联系地址", value: detail?.contactAddress },
-                  { label: "负责人", value: detail?.sourceOwnerName || detail?.ownerName },
+                  { label: "负责人", value: detail?.ownerName || detail?.sourceOwnerName },
                   { label: "招生老师", value: detail?.recruiterName },
                 ]}
               />
@@ -303,6 +303,18 @@ function StudentDetailPage() {
                   dataIndex: "status",
                   width: 110,
                   render: (value) => ORDER_STATUS_LABELS[value] ?? value ?? "-",
+                },
+                {
+                  title: "考试状态",
+                  dataIndex: "examStatus",
+                  width: 150,
+                  render: (_, record) => <OrderExamStatusButton orderId={record.id} examStatus={record.examStatus} examNextAction={record.examNextAction} />,
+                },
+                {
+                  title: "教务老师",
+                  dataIndex: "teacherName",
+                  width: 140,
+                  render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName || "未分配"} />,
                 },
                 {
                   title: "报名时间",

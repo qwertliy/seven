@@ -1,78 +1,139 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Form, Input, Modal, Select, Space, Statistic, message, type TableColumnsType } from "antd";
+import { Button, Card, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Tag, Tooltip, message, type TableColumnsType } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
+import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
+import ExcelImportModal from "@/components/ExcelImportModal";
+import FileAssetList from "@/components/FileAssetList";
+import FileUploader from "@/components/FileUploader";
 import StatusTag from "@/components/StatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import type { FileAsset } from "@/api/storage";
 import {
   advanceFireOperatorLifecycle,
   createFireOperatorSyncTask,
+  importFireOperatorExamTimeShortlist,
   fetchFireOperatorLifecycles,
+  fetchFireOperatorLifecycleOverview,
+  registerFireOperatorPreRegistration,
+  saveFireOperatorCertificateReceive,
+  type LifecycleOverview,
   type LifecycleListResponse,
   type LifecycleNode,
   type LifecycleStudent,
 } from "@/api/educationLifecycle";
-import { formatDateTime } from "@/utils/date";
+import { formatDate, formatDateTime } from "@/utils/date";
+import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import StudentMaterialDrawer from "./StudentMaterialDrawer";
 
 type FilterValues = {
   keyword?: string;
-  warningStatus?: string;
   materialStatus?: string;
-  nodeStatus?: string;
+};
+
+type CertificateReceiveFormValues = {
+  receiverType: "SELF" | "DELEGATE";
+  receivedAt?: dayjs.Dayjs;
+  certificateNumber?: string;
+  receiveFile?: FileAsset[];
+};
+
+const LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn";
+
+type LifecycleSummaryTab = {
+  key: string;
+  label: string;
+  count: number;
+  active?: boolean;
+  dotClassName: string;
+  onClick?: () => void;
 };
 
 const NODE_OPTIONS: Array<{ value: LifecycleNode; label: string }> = [
-  { value: "MATERIAL_FILLING", label: "资料填写" },
-  { value: "MATERIAL_REVIEW", label: "资料审核" },
+  { value: "MATERIAL_REGISTRATION", label: "资料填写" },
   { value: "PRE_REGISTRATION", label: "预报名" },
   { value: "EXAM_TIME_CONFIRMING", label: "考试时间确认" },
   { value: "MAKEUP_STUDENT", label: "补考学员" },
   { value: "PASSED_STUDENT", label: "考试通过学员" },
 ];
 
-const WARNING_OPTIONS = [
-  { value: "NORMAL", label: "正常" },
-  { value: "TIMEOUT", label: "超时预警" },
-  { value: "ABNORMAL", label: "异常" },
-];
-
 const MATERIAL_OPTIONS = [
-  { value: "NOT_STARTED", label: "未开始" },
-  { value: "FILLING", label: "填写中" },
-  { value: "INCOMPLETE", label: "资料不完整" },
-  { value: "PENDING_REVIEW", label: "待后台复核" },
-  { value: "REJECTED", label: "资料有问题" },
-  { value: "READY_TO_SUBMIT", label: "待核验报名" },
-  { value: "SUBMITTED", label: "已提交报名待审核" },
+  { value: "NOT_STARTED", label: "未填写资料" },
+  { value: "READY_TO_SUBMIT", label: "待提交报名" },
+  { value: "REJECTED", label: "资料驳回" },
+  { value: "SUBMITTED", label: "已提交审核" },
 ];
 
-const NODE_STATUS_OPTIONS = [
-  { value: "PENDING", label: "待处理" },
-  { value: "IN_PROGRESS", label: "进行中" },
-  { value: "COMPLETED", label: "已完成" },
-  { value: "TIMEOUT", label: "超时" },
-  { value: "ABNORMAL", label: "异常" },
-];
-
-const DEFAULT_COUNT_MAP: Record<LifecycleNode, number> = {
-  MATERIAL_FILLING: 0,
-  MATERIAL_REVIEW: 0,
-  PRE_REGISTRATION: 0,
-  EXAM_TIME_CONFIRMING: 0,
-  MAKEUP_STUDENT: 0,
-  PASSED_STUDENT: 0,
+const NODE_DESCRIPTIONS: Record<LifecycleNode, string> = {
+  MATERIAL_REGISTRATION: "资料收集、补充与提交审核",
+  PRE_REGISTRATION: "报名通过后生成预报名信息",
+  EXAM_TIME_CONFIRMING: "确认考试时间并等待成绩",
+  MAKEUP_STUDENT: "未通过学员的补考处理",
+  PASSED_STUDENT: "考试通过后的归档与领证",
 };
 
-function maskPhone(value?: string) {
-  if (!value) return "-";
-  return value.length > 7 ? `${value.slice(0, 3)}****${value.slice(-4)}` : value;
+function formatScoreSummary(record: LifecycleStudent) {
+  const summary = record.scoreSummary;
+  if (!summary || !summary.subjectCount) {
+    return "-";
+  }
+  return summary.subjects.length ? (
+    <Space wrap size={[4, 4]}>
+      {summary.subjects.map((subject) => (
+        <Tag
+          key={subject.subjectType}
+          color={subject.passStatus === "PASSED" ? "green" : subject.passStatus === "FAILED" ? "red" : "default"}
+        >
+          {subject.subjectName}: {subject.score ?? "待考"}
+        </Tag>
+      ))}
+    </Space>
+  ) : (
+    "-"
+  );
 }
 
-function warningTag(value: string, label: string) {
-  if (value === "ABNORMAL") return <StatusTag variant="danger" label={label} />;
-  if (value === "TIMEOUT") return <StatusTag variant="warning" label={label} />;
-  return <StatusTag variant="success" label={label} />;
+function normalizeLegacyFileUrl(file: FileAsset) {
+  const source = file.url || file.key;
+  if (!source) return file;
+  if (source.startsWith("http://") || source.startsWith("https://")) return { ...file, url: source };
+  const url = source.startsWith("/") ? `${LEGACY_FILE_BASE_URL}${source}` : `${LEGACY_FILE_BASE_URL}/${source}`;
+  return { ...file, url };
+}
+
+function normalizeLegacyFiles(files?: FileAsset[]) {
+  return (files || []).map((file) => normalizeLegacyFileUrl(file));
+}
+
+const DEFAULT_OVERVIEW: LifecycleOverview = {
+  total: 0,
+  nodeCounts: NODE_OPTIONS.map((item) => ({ node: item.value, nodeName: item.label, count: 0 })),
+    cards: {
+      materialUnfilled: 0,
+      materialReadyToSubmit: 0,
+      materialRejected: 0,
+      materialSubmitted: 0,
+      shortlistPending: 0,
+      unselectedExamTime: 0,
+      examTimeSelected: 0,
+      makeupPending: 0,
+      makeupSingle: 0,
+      makeupReapply: 0,
+      makeupFreeRetake: 0,
+      passedUnreceived: 0,
+      passedReceived: 0,
+      warningCount: 0,
+      archivedPassed: 0,
+  },
+};
+
+function examStatusTag(record: LifecycleStudent) {
+  if (!record.examStatus || !record.examStatusName) return "-";
+  if (record.examStatus === "PASSED") return <StatusTag variant="success" label={record.examStatusName} />;
+  if (record.examStatus === "FAILED") return <StatusTag variant="danger" label={record.examStatusName} />;
+  if (record.examStatus === "PARTIAL_FAILED") return <StatusTag variant="warning" label={record.examStatusName} />;
+  return <StatusTag variant="info" label={record.examStatusName} />;
 }
 
 function FireOperatorLifecyclePanel() {
@@ -80,42 +141,57 @@ function FireOperatorLifecyclePanel() {
   const [data, setData] = useState<LifecycleListResponse>({
     items: [],
     page: 1,
-    pageSize: 20,
+    pageSize: 10,
     total: 0,
-    overview: {
-      total: 0,
-      nodeCounts: NODE_OPTIONS.map((item) => ({ node: item.value, nodeName: item.label, count: 0 })),
-      cards: {
-        materialPending: 0,
-        materialIncomplete: 0,
-        registrationPending: 0,
-        shortlistPending: 0,
-        unselectedExamTime: 0,
-        scorePending: 0,
-        makeupPending: 0,
-        warningCount: 0,
-        archivedPassed: 0,
-      },
-    },
   });
+  const [overview, setOverview] = useState<LifecycleOverview>(DEFAULT_OVERVIEW);
   const [loading, setLoading] = useState(false);
+  const [overviewLoading, setOverviewLoading] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [activeNode, setActiveNode] = useState<LifecycleNode>("MATERIAL_FILLING");
+  const [pageSize, setPageSize] = useState(10);
+  const [activeNode, setActiveNode] = useState<LifecycleNode>("MATERIAL_REGISTRATION");
+  const [activeMaterialStatus, setActiveMaterialStatus] = useState<string | undefined>();
+  const [activeExamTimeStage, setActiveExamTimeStage] = useState<string | undefined>();
+  const [activeExamNextAction, setActiveExamNextAction] = useState<string | undefined>();
+  const [activeCertificateStatus, setActiveCertificateStatus] = useState<string | undefined>();
+  const [activeSummaryKey, setActiveSummaryKey] = useState<string>("all");
   const [materialDrawerOpen, setMaterialDrawerOpen] = useState(false);
   const [materialDrawerMode, setMaterialDrawerMode] = useState<"fill" | "view">("fill");
   const [materialDrawerRecord, setMaterialDrawerRecord] = useState<LifecycleStudent | null>(null);
+  const [examDrawerOpen, setExamDrawerOpen] = useState(false);
+  const [examDrawerOrderId, setExamDrawerOrderId] = useState<number>();
+  const [examImportOpen, setExamImportOpen] = useState(false);
+  const [preRegistrationForm] = Form.useForm<{ preRegistrationNo: string }>();
+  const [preRegistrationOpen, setPreRegistrationOpen] = useState(false);
+  const [preRegistrationRecord, setPreRegistrationRecord] = useState<LifecycleStudent | null>(null);
+  const [certificateReceiveForm] = Form.useForm<CertificateReceiveFormValues>();
+  const [certificateReceiveOpen, setCertificateReceiveOpen] = useState(false);
+  const [certificateReceiveMode, setCertificateReceiveMode] = useState<"view" | "edit">("edit");
+  const [certificateReceiveRecord, setCertificateReceiveRecord] = useState<LifecycleStudent | null>(null);
 
-  async function loadData(nextPage = page, nextPageSize = pageSize, node = activeNode) {
+  async function loadData(
+    nextPage = page,
+    nextPageSize = pageSize,
+    node = activeNode,
+    materialStatus = activeMaterialStatus,
+    examTimeStage = activeExamTimeStage,
+    examNextAction = activeExamNextAction,
+    certificateStatus = activeCertificateStatus,
+  ) {
     const values = form.getFieldsValue();
+    const currentMaterialStatus = node === "MATERIAL_REGISTRATION" ? (materialStatus ?? values.materialStatus) : undefined;
+    const currentExamTimeStage = node === "EXAM_TIME_CONFIRMING" ? examTimeStage : undefined;
+    const currentExamNextAction = node === "MAKEUP_STUDENT" ? examNextAction : undefined;
+    const currentCertificateStatus = node === "PASSED_STUDENT" ? certificateStatus : undefined;
     setLoading(true);
     try {
       const result = await fetchFireOperatorLifecycles({
         keyword: values.keyword?.trim(),
         currentNode: node,
-        warningStatus: values.warningStatus,
-        materialStatus: values.materialStatus,
-        nodeStatus: values.nodeStatus,
+        examTimeStage: currentExamTimeStage,
+        examNextAction: currentExamNextAction,
+        certificateStatus: currentCertificateStatus,
+        materialStatus: currentMaterialStatus,
         page: nextPage,
         pageSize: nextPageSize,
       });
@@ -129,35 +205,167 @@ function FireOperatorLifecyclePanel() {
     }
   }
 
-  useEffect(() => {
-    loadData(1, pageSize);
-  }, []);
-
-  const nodeCountMap = useMemo(() => {
-    const map = { ...DEFAULT_COUNT_MAP };
-    data.overview.nodeCounts.forEach((item) => {
-      map[item.node] = item.count;
-    });
-    return map;
-  }, [data.overview.nodeCounts]);
-
-  const activeNodeLabel = NODE_OPTIONS.find((item) => item.value === activeNode)?.label || "消防设施操作员";
-
-  function handleCardClick(node: LifecycleNode) {
-    setActiveNode(node);
-    loadData(1, pageSize, node);
+  async function loadOverview() {
+    setOverviewLoading(true);
+    try {
+      const result = await fetchFireOperatorLifecycleOverview();
+      setOverview(result);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "生命周期统计加载失败");
+    } finally {
+      setOverviewLoading(false);
+    }
   }
 
-  function handleVerifyRegistration(record: LifecycleStudent) {
+  useEffect(() => {
+    loadData(1, pageSize);
+    loadOverview();
+  }, []);
+
+  const activeNodeLabel = NODE_OPTIONS.find((item) => item.value === activeNode)?.label || "消防设施操作员";
+  const activeNodeCount = overview.nodeCounts.find((item) => item.node === activeNode)?.count ?? 0;
+  const summaryTabs = useMemo<LifecycleSummaryTab[]>(() => {
+    if (activeNode === "MATERIAL_REGISTRATION") {
+      return [
+        {
+          key: "all",
+          label: "全部",
+          count: activeNodeCount,
+          active: activeSummaryKey === "all",
+          dotClassName: "bg-slate-500",
+          onClick: () => handleSummaryTabClick("all"),
+        },
+        {
+          key: "material-unfilled",
+          label: "未填写资料",
+          count: overview.cards.materialUnfilled,
+          active: activeSummaryKey === "material-unfilled",
+          dotClassName: "bg-slate-500",
+          onClick: () => handleSummaryTabClick("material-unfilled", "NOT_STARTED"),
+        },
+        {
+          key: "material-ready",
+          label: "待提交报名",
+          count: overview.cards.materialReadyToSubmit,
+          active: activeSummaryKey === "material-ready",
+          dotClassName: "bg-blue-500",
+          onClick: () => handleSummaryTabClick("material-ready", "READY_TO_SUBMIT"),
+        },
+        {
+          key: "material-rejected",
+          label: "资料驳回",
+          count: overview.cards.materialRejected,
+          active: activeSummaryKey === "material-rejected",
+          dotClassName: "bg-rose-500",
+          onClick: () => handleSummaryTabClick("material-rejected", "REJECTED"),
+        },
+        {
+          key: "material-submitted",
+          label: "已提交审核",
+          count: overview.cards.materialSubmitted,
+          active: activeSummaryKey === "material-submitted",
+          dotClassName: "bg-emerald-500",
+          onClick: () => handleSummaryTabClick("material-submitted", "SUBMITTED"),
+        },
+      ];
+    }
+    if (activeNode === "PRE_REGISTRATION") {
+      return [
+        { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
+      ];
+    }
+    if (activeNode === "EXAM_TIME_CONFIRMING") {
+      return [
+        { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
+        { key: "to-select", label: "待选择考试时间", count: overview.cards.unselectedExamTime, active: activeSummaryKey === "to-select", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("to-select", undefined, "TO_SELECT") },
+        { key: "to-confirm", label: "已选择考试时间", count: overview.cards.examTimeSelected, active: activeSummaryKey === "to-confirm", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("to-confirm", undefined, "TO_CONFIRM") },
+      ];
+    }
+    if (activeNode === "MAKEUP_STUDENT") {
+      return [
+        { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
+        { key: "makeup", label: "单科补考", count: overview.cards.makeupSingle, active: activeSummaryKey === "makeup", dotClassName: "bg-orange-500", onClick: () => handleSummaryTabClick("makeup", undefined, undefined, "MAKEUP") },
+        { key: "reapply", label: "重新缴费报名", count: overview.cards.makeupReapply, active: activeSummaryKey === "reapply", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("reapply", undefined, undefined, "REAPPLY") },
+        { key: "free-retake", label: "双科免费重考", count: overview.cards.makeupFreeRetake, active: activeSummaryKey === "free-retake", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("free-retake", undefined, undefined, "FREE_RETAKE") },
+      ];
+    }
+    return [
+      { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
+      { key: "wait-certificate", label: "未领证", count: overview.cards.passedUnreceived, active: activeSummaryKey === "wait-certificate", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("wait-certificate", undefined, undefined, undefined, "WAIT_CERTIFICATE") },
+      { key: "certificate-received", label: "已领证", count: overview.cards.passedReceived, active: activeSummaryKey === "certificate-received", dotClassName: "bg-emerald-500", onClick: () => handleSummaryTabClick("certificate-received", undefined, undefined, undefined, "CERTIFICATE_RECEIVED") },
+    ];
+  }, [activeMaterialStatus, activeNode, activeNodeCount, activeSummaryKey, overview.cards]);
+
+  function handleNodeClick(node: LifecycleNode) {
+    setActiveNode(node);
+    setActiveSummaryKey("all");
+    if (node !== "MATERIAL_REGISTRATION") {
+      setActiveMaterialStatus(undefined);
+      form.setFieldValue("materialStatus", undefined);
+    }
+    if (node !== "EXAM_TIME_CONFIRMING") {
+      setActiveExamTimeStage(undefined);
+    }
+    if (node !== "MAKEUP_STUDENT") {
+      setActiveExamNextAction(undefined);
+    }
+    if (node !== "PASSED_STUDENT") {
+      setActiveCertificateStatus(undefined);
+    }
+    loadData(1, pageSize, node, undefined, undefined, undefined, undefined);
+  }
+
+  function handleMaterialCardClick(status?: string) {
+    setActiveNode("MATERIAL_REGISTRATION");
+    setActiveSummaryKey(status ? {
+      READY_TO_SUBMIT: "material-ready",
+      REJECTED: "material-rejected",
+      SUBMITTED: "material-submitted",
+    }[status] || "material-unfilled" : "all");
+    setActiveMaterialStatus(status);
+    form.setFieldValue("materialStatus", status);
+    loadData(1, pageSize, "MATERIAL_REGISTRATION", status);
+  }
+
+  function handleSummaryTabClick(key: string, materialStatus?: string, examTimeStage?: string, examNextAction?: string, certificateStatus?: string) {
+    setActiveSummaryKey(key);
+    if (activeNode === "MATERIAL_REGISTRATION") {
+      handleMaterialCardClick(materialStatus);
+      return;
+    }
+    if (activeNode === "PRE_REGISTRATION") {
+      loadData(1, pageSize, activeNode);
+      return;
+    }
+    if (activeNode === "EXAM_TIME_CONFIRMING") {
+      setActiveExamTimeStage(examTimeStage);
+      loadData(1, pageSize, activeNode, undefined, examTimeStage);
+      return;
+    }
+    if (activeNode === "MAKEUP_STUDENT") {
+      setActiveExamNextAction(examNextAction);
+      loadData(1, pageSize, activeNode, undefined, undefined, examNextAction);
+      return;
+    }
+    if (activeNode === "PASSED_STUDENT") {
+      setActiveCertificateStatus(certificateStatus);
+      loadData(1, pageSize, activeNode, undefined, undefined, undefined, certificateStatus);
+      return;
+    }
+    loadData(1, pageSize, activeNode);
+  }
+
+  function handleSubmitReview(record: LifecycleStudent) {
     Modal.confirm({
-      title: "核验报名",
-      content: `确认将 ${record.studentName} 进入待核验报名流程吗？`,
-      okText: "确认核验",
+      title: "提交审核",
+      content: `确认将 ${record.studentName} 的资料提交审核吗？`,
+      okText: "提交审核",
       cancelText: "取消",
       onOk: async () => {
-        await advanceFireOperatorLifecycle(record.id, { toNode: "MATERIAL_REVIEW" });
-        message.success("已登记为资料审核");
+        await advanceFireOperatorLifecycle(record.id, { toNode: "MATERIAL_REGISTRATION" });
+        message.success("已提交审核");
         loadData();
+        loadOverview();
       },
     });
   }
@@ -168,19 +376,75 @@ function FireOperatorLifecyclePanel() {
     setMaterialDrawerOpen(true);
   }
 
+  function openExamDrawer(record: LifecycleStudent) {
+    setExamDrawerOrderId(record.orderId || record.id);
+    setExamDrawerOpen(true);
+  }
+
+  function openPreRegistrationModal(record: LifecycleStudent) {
+    setPreRegistrationRecord(record);
+    preRegistrationForm.setFieldsValue({
+      preRegistrationNo: record.preRegistrationNo,
+    });
+    setPreRegistrationOpen(true);
+  }
+
+  async function submitPreRegistration() {
+    if (!preRegistrationRecord) return;
+    const values = await preRegistrationForm.validateFields();
+    await registerFireOperatorPreRegistration(preRegistrationRecord.orderId || preRegistrationRecord.id, values);
+    message.success("预报名编号已登记");
+    setPreRegistrationOpen(false);
+    loadData(1, pageSize, activeNode);
+    loadOverview();
+  }
+
+  function openCertificateReceiveModal(record: LifecycleStudent) {
+    const mode = record.certificateStatus === "CERTIFICATE_RECEIVED" ? "view" : "edit";
+    setCertificateReceiveRecord(record);
+    setCertificateReceiveMode(mode);
+    certificateReceiveForm.setFieldsValue({
+      receiverType: record.certificateReceiverType || "SELF",
+      receivedAt: record.certificateReceivedAt ? dayjs(record.certificateReceivedAt) : dayjs(),
+      certificateNumber: record.certificateNumber || undefined,
+      receiveFile: record.certificateReceiveFile || [],
+    });
+    setCertificateReceiveOpen(true);
+  }
+
+  async function submitCertificateReceive() {
+    if (!certificateReceiveRecord) return;
+    const values = await certificateReceiveForm.validateFields();
+    if (!values.receivedAt) return;
+    await saveFireOperatorCertificateReceive(certificateReceiveRecord.orderId || certificateReceiveRecord.id, {
+      receiverType: values.receiverType,
+      receivedAt: values.receivedAt.format("YYYY-MM-DD"),
+      certificateNumber: values.certificateNumber?.trim(),
+      receiveFile: values.receiveFile || [],
+    });
+    message.success("领证信息已保存");
+    setCertificateReceiveOpen(false);
+    loadData(page, pageSize, activeNode);
+    loadOverview();
+  }
+
   function handleAdvance(record: LifecycleStudent) {
     const currentIndex = NODE_OPTIONS.findIndex((item) => item.value === record.currentNode);
     const nextNode = NODE_OPTIONS[Math.min(currentIndex + 1, NODE_OPTIONS.length - 1)];
     if (!nextNode || nextNode.value === record.currentNode) return;
+    const isMakeupArrangement = record.currentNode === "MAKEUP_STUDENT";
     Modal.confirm({
-      title: "推进生命周期节点",
-      content: `确认将 ${record.studentName} 推进到「${nextNode.label}」吗？`,
-      okText: "确认推进",
+      title: isMakeupArrangement ? "安排补考" : "推进生命周期节点",
+      content: isMakeupArrangement
+        ? `确认给 ${record.studentName} 创建下一轮考试报名，并标记为已提交审核吗？`
+        : `确认将 ${record.studentName} 推进到「${nextNode.label}」吗？`,
+      okText: isMakeupArrangement ? "安排补考" : "确认推进",
       cancelText: "取消",
       onOk: async () => {
-        await advanceFireOperatorLifecycle(record.id, { toNode: nextNode.value });
-        message.success("节点已推进");
+        await advanceFireOperatorLifecycle(record.id, { toNode: isMakeupArrangement ? "MATERIAL_REGISTRATION" : nextNode.value });
+        message.success(isMakeupArrangement ? "已创建下一轮考试报名" : "节点已推进");
         loadData();
+        loadOverview();
       },
     });
   }
@@ -189,22 +453,43 @@ function FireOperatorLifecyclePanel() {
     await createFireOperatorSyncTask(record.id, taskType);
     message.success("同步任务已创建");
     loadData();
+    loadOverview();
+  }
+
+  async function handleImportExamTimeShortlist(items: Array<Record<string, unknown>>) {
+    const result = await importFireOperatorExamTimeShortlist(items);
+    message.success(`匹配成功 ${result.matchedCount} 人，未匹配 ${result.unmatchedCount} 人`);
+    setExamImportOpen(false);
+    loadData(1, pageSize, "EXAM_TIME_CONFIRMING");
+    loadOverview();
+  }
+
+  function studentColumns(): TableColumnsType<LifecycleStudent> {
+    return [
+      {
+        title: "学员姓名",
+        dataIndex: "studentName",
+        width: 150,
+        fixed: "left",
+        render: (_, record) => (
+          <StudentProfilePopover
+            studentId={record.studentId}
+            name={record.studentName}
+            phone={record.phone}
+            idCardNo={record.idCardNo}
+            certificateName={record.certificateName}
+          />
+        ),
+      },
+      { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value) => value || "-" },
+      { title: "证书名称", dataIndex: "certificateName", width: 220, render: (value) => value || "-" },
+    ];
   }
 
   const columns: TableColumnsType<LifecycleStudent> = useMemo(() => {
-    if (activeNode === "MATERIAL_FILLING") {
+    if (activeNode === "MATERIAL_REGISTRATION") {
       return [
-        {
-          title: "学员姓名",
-          dataIndex: "studentName",
-          width: 150,
-          render: (value, record) => (
-            <div>
-              <div className="font-medium text-slate-800">{value}</div>
-              <div className="text-xs text-slate-400">{maskPhone(record.phone)}</div>
-            </div>
-          ),
-        },
+        ...studentColumns(),
         { title: "资料状态", dataIndex: "materialStatusName", width: 140, render: (value) => <StatusTag variant="warning" label={value} /> },
         { title: "停留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
         { title: "下一步操作", dataIndex: "nextAction", width: 220, render: (value) => value || "-" },
@@ -219,12 +504,16 @@ function FireOperatorLifecyclePanel() {
           title: "操作",
           key: "actions",
           width: 260,
+          fixed: "right",
           render: (_, record) => (
             <div className="prototype-table-actions">
               <Button size="small" color="primary" variant="filled" onClick={() => openMaterialDrawer(record, "fill")}>填写</Button>
-              <Button size="small" color="default" variant="filled" onClick={() => openMaterialDrawer(record, "view")}>查看</Button>
+              <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
               {record.materialStatus === "READY_TO_SUBMIT" ? (
-                <Button size="small" color="default" variant="filled" onClick={() => handleVerifyRegistration(record)}>核验报名</Button>
+                <Button size="small" color="default" variant="filled" onClick={() => handleSubmitReview(record)}>提交审核</Button>
+              ) : null}
+              {record.materialStatus === "SUBMITTED" ? (
+                <Button size="small" color="default" variant="filled" onClick={() => openPreRegistrationModal(record)}>预报名</Button>
               ) : null}
             </div>
           ),
@@ -232,156 +521,176 @@ function FireOperatorLifecyclePanel() {
       ];
     }
 
-    if (activeNode === "MATERIAL_REVIEW") {
-      return [
-        { title: "学员姓名", dataIndex: "studentName", width: 150 },
-        { title: "预报名编号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
-        { title: "资料状态", dataIndex: "materialStatusName", width: 130 },
-        { title: "当前状态", dataIndex: "nodeStatusName", width: 110 },
-        { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "教务老师", dataIndex: "teacherName", width: 140, render: (value, record) => <UserProfilePopover userId={record.teacherId} name={value || "未分配"} /> },
-        { title: "操作", key: "actions", width: 240, render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleVerifyRegistration(record)}>核验报名</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "AUDIT_STATUS_SYNC")}>同步审核</Button></div> },
-      ];
-    }
-
     if (activeNode === "PRE_REGISTRATION") {
       return [
-        { title: "学员姓名", dataIndex: "studentName", width: 150 },
+        ...studentColumns(),
         { title: "预报名编号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
-        { title: "资料状态", dataIndex: "materialStatusName", width: 130 },
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "操作", key: "actions", width: 220, render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>登记预报名</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步考试时间</Button></div> },
+        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => openPreRegistrationModal(record)}>修改预报名</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步考试时间</Button></div> },
       ];
     }
 
     if (activeNode === "EXAM_TIME_CONFIRMING") {
       return [
-        { title: "学员姓名", dataIndex: "studentName", width: 150 },
-        { title: "预报名编号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
+        ...studentColumns(),
         { title: "考试批次", dataIndex: "roundNo", width: 90 },
-        { title: "时间差异", dataIndex: "warningStatusName", width: 120, render: (value, record) => (record.warningStatus === "NORMAL" ? value : <StatusTag variant="warning" label={value} />) },
+        { title: "预报名号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
+        { title: "最新考试时间", dataIndex: "latestExamTime", width: 140, render: (value) => (value ? formatDate(value) : "-") },
+        {
+          title: "考试时间状态",
+          dataIndex: "examTimeStageName",
+          width: 160,
+          render: (value, record) =>
+            record.examTimeStage === "TO_CONFIRM" && record.timeMismatch ? (
+              <Tooltip title={`选择时间：${record.preselectedExamTime ? formatDate(record.preselectedExamTime) : "-"}`}>
+                <StatusTag variant="warning" label={value || "-"} />
+              </Tooltip>
+            ) : (
+              <StatusTag variant="info" label={value || "-"} />
+            ),
+        },
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "操作", key: "actions", width: 220, render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>维护时间</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "SCORE_SYNC")}>同步成绩</Button></div> },
+        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>维护时间</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button></div> },
       ];
     }
 
     if (activeNode === "MAKEUP_STUDENT") {
       return [
-        { title: "学员姓名", dataIndex: "studentName", width: 150 },
+        ...studentColumns(),
         { title: "轮次", dataIndex: "roundNo", width: 90 },
-        { title: "资料状态", dataIndex: "materialStatusName", width: 130 },
-        { title: "补考标记", dataIndex: "isMakeup", width: 120, render: (value) => value ? <StatusTag variant="warning" label="单科补考" /> : "-" },
-        { title: "操作", key: "actions", width: 220, render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>安排补考</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步补考时间</Button></div> },
+        { title: "下一步", dataIndex: "examNextActionName", width: 160, render: (value) => value ? <StatusTag variant="info" label={value} /> : "-" },
+        { title: "最新成绩", key: "scoreSummary", width: 260, render: (_, record) => formatScoreSummary(record) },
+        { title: "滞留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
+        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>安排补考</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步补考时间</Button></div> },
       ];
     }
 
     return [
-      {
-        title: "学员姓名",
-        dataIndex: "studentName",
-        width: 150,
-        render: (value, record) => (
-          <div>
-            <div className="font-medium text-slate-800">{value}</div>
-            <div className="text-xs text-slate-400">{maskPhone(record.phone)}</div>
-          </div>
-        ),
-      },
-      { title: "工种/订单", dataIndex: "workTypeName", width: 220, render: (_, record) => record.workTypeName || record.orderNo },
-      { title: "当前节点", dataIndex: "currentNodeName", width: 140, render: (value) => <StatusTag variant="info" label={value} /> },
-      { title: "资料状态", dataIndex: "materialStatusName", width: 130, render: (value) => <StatusTag variant="warning" label={value} /> },
-      { title: "考试标记", key: "examFlags", width: 180, render: (_, record) => record.isDoubleFailedFreeRetake ? <StatusTag variant="danger" label="双科未过免费重考" /> : record.isMakeup ? <StatusTag variant="warning" label="补考" /> : "-" },
-      { title: "停留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
-      { title: "预警", dataIndex: "warningStatusName", width: 110, render: (value, record) => warningTag(record.warningStatus, value) },
-      { title: "下一步操作", dataIndex: "nextAction", width: 220, render: (value) => value || "-" },
+      ...studentColumns(),
+      { title: "考试状态", dataIndex: "examStatusName", width: 150, render: (_, record) => examStatusTag(record) },
+      { title: "最新成绩", key: "scoreSummary", width: 260, render: (_, record) => formatScoreSummary(record) },
+      { title: "领证状态", dataIndex: "certificateStatusName", width: 120, render: (value, record) => <StatusTag variant={record.certificateStatus === "CERTIFICATE_RECEIVED" ? "success" : "warning"} label={value || "未领证"} /> },
+      { title: "领取人", dataIndex: "certificateReceiverTypeName", width: 100, render: (value) => value || "-" },
+      { title: "领证时间", dataIndex: "certificateReceivedAt", width: 120, render: (value) => (value ? formatDate(value) : "-") },
+      { title: "证书编号", dataIndex: "certificateNumber", width: 160, render: (value) => value || "-" },
       { title: "教务老师", dataIndex: "teacherName", width: 140, render: (value, record) => <UserProfilePopover userId={record.teacherId} name={value || "未分配"} /> },
-      { title: "最近同步", dataIndex: "lastSyncedAt", width: 160, render: (value) => formatDateTime(value) },
-      { title: "操作", key: "actions", width: 250, render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>推进</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步时间</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "SCORE_SYNC")}>同步成绩</Button></div> },
+      { title: "操作", key: "actions", width: 180, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button></div> },
     ];
-  }, [activeNode]);
+    }, [activeNode, activeSummaryKey]);
 
   return (
     <div>
-      <Card className="mb-4" title="流程总览">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5 xl:grid-cols-9">
-          {data.overview.nodeCounts.map((item) => (
+      <div className="mb-4 rounded-[12px] border border-slate-200 bg-white p-4">
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <span className="text-xs font-semibold text-slate-400">当前阶段</span>
+          <span className="text-lg font-semibold text-slate-900">
+            {activeNodeLabel}
+          </span>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+            {overviewLoading ? "统计中" : `${activeNodeCount} 人`}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-3 md:flex-nowrap">
+          {overview.nodeCounts.map((item) => {
+            const isCurrent = activeNode === item.node;
+            return (
+              <button
+                key={item.node}
+                type="button"
+                className={`min-w-[calc(50%-6px)] flex-1 rounded-[12px] border px-4 py-3 text-left transition md:min-w-0 ${
+                  isCurrent
+                    ? "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]"
+                    : "border-slate-200 bg-white hover:border-blue-100 hover:bg-slate-50"
+                }`}
+                onClick={() => handleNodeClick(item.node)}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ${
+                      isCurrent ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {NODE_OPTIONS.findIndex((node) => node.value === item.node) + 1}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      isCurrent ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                </div>
+                <div className="mt-4 truncate text-sm font-semibold text-slate-900 md:text-[13px]">
+                  {item.nodeName}
+                </div>
+                <div className="mt-2 text-xs leading-5 text-slate-500">
+                  {NODE_DESCRIPTIONS[item.node]}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {summaryTabs.length > 1 ? (
+        <div className="crm-project-stage-tabs">
+          {summaryTabs.map((item) => (
             <button
-              key={item.node}
+              key={item.key}
               type="button"
-              className={`rounded-md border px-3 py-3 text-left transition ${activeNode === item.node ? "border-blue-500 bg-blue-50" : "border-slate-100 bg-slate-50 hover:bg-slate-100"}`}
-              onClick={() => handleCardClick(item.node)}
+              className={`crm-project-stage-tab ${item.active ? "active" : ""}`}
+              onClick={item.onClick}
             >
-              <div className="text-xl font-semibold text-slate-900">{nodeCountMap[item.node]}</div>
-              <div className="mt-1 text-xs text-slate-500">{item.nodeName}</div>
+              <span className={`h-2 w-2 rounded-full ${item.dotClassName}`} />
+              <span>{item.label}</span>
+              <span className="crm-project-stage-count">{item.count}</span>
             </button>
           ))}
         </div>
-      </Card>
-
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {activeNode === "MATERIAL_FILLING" ? (
-          <>
-            <Card><Statistic title="未填完资料" value={data.overview.cards.materialPending} /></Card>
-            <Card><Statistic title="资料有问题" value={data.overview.cards.materialIncomplete} /></Card>
-            <Card><Statistic title="待核验报名" value={data.overview.cards.registrationPending} /></Card>
-            <Card><Statistic title="预警/异常" value={data.overview.cards.warningCount} /></Card>
-          </>
-        ) : activeNode === "MATERIAL_REVIEW" ? (
-          <>
-            <Card><Statistic title="待审核资料" value={data.overview.cards.registrationPending} /></Card>
-            <Card><Statistic title="待预报名" value={data.overview.cards.shortlistPending} /></Card>
-            <Card><Statistic title="未选择考试时间" value={data.overview.cards.unselectedExamTime} /></Card>
-            <Card><Statistic title="预警/异常" value={data.overview.cards.warningCount} /></Card>
-          </>
-        ) : activeNode === "PRE_REGISTRATION" ? (
-          <>
-            <Card><Statistic title="待预报名" value={data.overview.cards.shortlistPending} /></Card>
-            <Card><Statistic title="待确认考试时间" value={data.overview.cards.unselectedExamTime} /></Card>
-            <Card><Statistic title="待同步成绩" value={data.overview.cards.scorePending} /></Card>
-            <Card><Statistic title="预警/异常" value={data.overview.cards.warningCount} /></Card>
-          </>
-        ) : activeNode === "MAKEUP_STUDENT" ? (
-          <>
-            <Card><Statistic title="待补考学员" value={data.overview.cards.makeupPending} /></Card>
-            <Card><Statistic title="待确认考试时间" value={data.overview.cards.unselectedExamTime} /></Card>
-            <Card><Statistic title="待同步成绩" value={data.overview.cards.scorePending} /></Card>
-            <Card><Statistic title="预警/异常" value={data.overview.cards.warningCount} /></Card>
-          </>
-        ) : activeNode === "PASSED_STUDENT" ? (
-          <>
-            <Card><Statistic title="考试通过学员" value={data.overview.cards.archivedPassed} /></Card>
-            <Card><Statistic title="补考学员" value={data.overview.cards.makeupPending} /></Card>
-            <Card><Statistic title="待同步成绩" value={data.overview.cards.scorePending} /></Card>
-            <Card><Statistic title="预警/异常" value={data.overview.cards.warningCount} /></Card>
-          </>
-        ) : (
-          <>
-            <Card><Statistic title="待确认考试时间" value={data.overview.cards.unselectedExamTime} /></Card>
-            <Card><Statistic title="待同步成绩" value={data.overview.cards.scorePending} /></Card>
-            <Card><Statistic title="补考学员" value={data.overview.cards.makeupPending} /></Card>
-            <Card><Statistic title="预警/异常" value={data.overview.cards.warningCount} /></Card>
-          </>
-        )}
-      </div>
+      ) : null}
 
       <Card className="mb-4">
         <Form form={form} layout="vertical">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-            <Form.Item name="keyword" label="学员姓名/电话/身份证"><Input allowClear placeholder="输入关键字" /></Form.Item>
-            {activeNode === "MATERIAL_FILLING" ? <Form.Item name="materialStatus" label="资料状态"><Select allowClear showSearch options={MATERIAL_OPTIONS} placeholder="全部状态" /></Form.Item> : null}
-            {activeNode !== "MATERIAL_FILLING" ? <Form.Item name="nodeStatus" label="当前状态"><Select allowClear options={NODE_STATUS_OPTIONS} placeholder="全部状态" /></Form.Item> : null}
-            {activeNode !== "MATERIAL_FILLING" ? <Form.Item name="warningStatus" label="预警状态"><Select allowClear showSearch options={WARNING_OPTIONS} placeholder="全部预警" /></Form.Item> : null}
-            <Form.Item label="当前节点"><Input value={activeNodeLabel} readOnly /></Form.Item>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(260px,1fr)_minmax(180px,240px)_auto] md:items-end">
+            <Form.Item name="keyword" label="学员姓名/电话/身份证" className="mb-0"><Input allowClear placeholder="输入关键字" /></Form.Item>
+            {activeNode === "MATERIAL_REGISTRATION" ? (
+              <Form.Item name="materialStatus" label="资料状态" className="mb-0">
+                <Select
+                  allowClear
+                  showSearch
+                  options={MATERIAL_OPTIONS}
+                  placeholder="全部状态"
+                  onChange={(value) => setActiveMaterialStatus(value)}
+                />
+              </Form.Item>
+            ) : null}
+            <Space className="md:pb-0">
+              <Button type="primary" icon={<SearchOutlined />} onClick={() => loadData(1, pageSize, activeNode)}>查询</Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  form.resetFields();
+                  setActiveMaterialStatus(undefined);
+                  setActiveExamTimeStage(undefined);
+                  setActiveExamNextAction(undefined);
+                  setActiveCertificateStatus(undefined);
+                  loadData(1, pageSize, activeNode, undefined, undefined, undefined, undefined);
+                }}
+              >
+                重置
+              </Button>
+              <Button icon={<SyncOutlined />} onClick={() => { loadData(page, pageSize, activeNode); loadOverview(); }}>刷新</Button>
+            </Space>
           </div>
-          <Space>
-            <Button type="primary" icon={<SearchOutlined />} onClick={() => loadData(1, pageSize, activeNode)}>查询</Button>
-            <Button icon={<ReloadOutlined />} onClick={() => { form.resetFields(); loadData(1, pageSize, activeNode); }}>重置</Button>
-            <Button icon={<SyncOutlined />} onClick={() => loadData()}>刷新</Button>
-          </Space>
         </Form>
       </Card>
 
       <Card title={activeNodeLabel}>
+        {activeNode === "EXAM_TIME_CONFIRMING" ? (
+          <div className="mb-3 flex justify-end">
+            <Button type="primary" onClick={() => setExamImportOpen(true)}>导入鉴定站名单</Button>
+          </div>
+        ) : null}
         <DataTable<LifecycleStudent>
           rowKey="id"
           loading={loading}
@@ -404,6 +713,126 @@ function FireOperatorLifecyclePanel() {
         record={materialDrawerRecord}
         onClose={() => setMaterialDrawerOpen(false)}
       />
+      <ExamScoreDetailDrawer
+        open={examDrawerOpen}
+        orderId={examDrawerOrderId}
+        onClose={() => setExamDrawerOpen(false)}
+        onSaved={() => {
+          loadData(page, pageSize, activeNode);
+          loadOverview();
+        }}
+      />
+      <ExcelImportModal
+        open={examImportOpen}
+        title="导入鉴定站名单"
+        description="请上传鉴定站返回的入围名单 Excel，系统会按姓名、手机号、身份证号自动匹配学员并标记为已入围待选择考试时间。"
+        sampleColumns={["姓名", "手机号", "身份证号"]}
+        onClose={() => setExamImportOpen(false)}
+        onImport={handleImportExamTimeShortlist}
+      />
+      <Modal
+        title="登记预报名编号"
+        open={preRegistrationOpen}
+        okText="提交"
+        cancelText="取消"
+        onOk={submitPreRegistration}
+        onCancel={() => setPreRegistrationOpen(false)}
+        destroyOnClose
+      >
+        <Form form={preRegistrationForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="preRegistrationNo"
+            label="预报名编号"
+            rules={[{ required: true, message: "请输入预报名编号" }, { max: 100, message: "预报名编号不能超过100个字符" }]}
+          >
+            <Input placeholder="请输入鉴定站返回的预报名编号" />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        title={certificateReceiveMode === "view" ? "领证信息" : "登记领证信息"}
+        open={certificateReceiveOpen}
+        okText={certificateReceiveMode === "view" ? undefined : "保存"}
+        cancelText="取消"
+        onOk={certificateReceiveMode === "view" ? undefined : submitCertificateReceive}
+        onCancel={() => setCertificateReceiveOpen(false)}
+        footer={
+          certificateReceiveMode === "view"
+            ? [
+                <Button key="close" onClick={() => setCertificateReceiveOpen(false)}>
+                  关闭
+                </Button>,
+              ]
+            : undefined
+        }
+        destroyOnClose
+      >
+        {certificateReceiveMode === "view" ? (
+          <Descriptions column={1} size="small" bordered>
+            <Descriptions.Item label="学员">{certificateReceiveRecord?.studentName || "-"}</Descriptions.Item>
+            <Descriptions.Item label="领取人">{certificateReceiveRecord?.certificateReceiverTypeName || "-"}</Descriptions.Item>
+            <Descriptions.Item label="领证时间">{formatDate(certificateReceiveRecord?.certificateReceivedAt)}</Descriptions.Item>
+            <Descriptions.Item label="证书编号">{certificateReceiveRecord?.certificateNumber || "-"}</Descriptions.Item>
+            <Descriptions.Item label="委托文件">
+              <FileAssetList files={normalizeLegacyFiles(certificateReceiveRecord?.certificateReceiveFile)} size="small" emptyText="暂无委托文件" />
+            </Descriptions.Item>
+          </Descriptions>
+        ) : (
+          <Form form={certificateReceiveForm} layout="vertical" preserve={false} initialValues={{ receiverType: "SELF" }}>
+            <Form.Item
+              name="receiverType"
+              label="领取人"
+              rules={[{ required: true, message: "请选择领取人" }]}
+            >
+              <Select
+                options={[
+                  { value: "SELF", label: "本人" },
+                  { value: "DELEGATE", label: "委托" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="receivedAt"
+              label="领证时间"
+              rules={[{ required: true, message: "请选择领证时间" }]}
+            >
+              <DatePicker className="w-full" />
+            </Form.Item>
+            <Form.Item
+              name="certificateNumber"
+              label="证书编号"
+              rules={[{ max: 100, message: "证书编号不能超过100个字符" }]}
+            >
+              <Input allowClear placeholder="选填" />
+            </Form.Item>
+            <Form.Item noStyle shouldUpdate={(prev, next) => prev.receiverType !== next.receiverType}>
+              {({ getFieldValue }) =>
+                getFieldValue("receiverType") === "DELEGATE" ? (
+                  <Form.Item
+                    name="receiveFile"
+                    label="委托文件"
+                    rules={[
+                      {
+                        validator: (_, value) =>
+                          Array.isArray(value) && value.length > 0
+                            ? Promise.resolve()
+                            : Promise.reject(new Error("请上传委托文件")),
+                      },
+                    ]}
+                  >
+                    <FileUploader
+                      bizType="education-certificate-receive"
+                      maxCount={1}
+                      accept="image/*"
+                      buttonText="上传委托图片"
+                    />
+                  </Form.Item>
+                ) : null
+              }
+            </Form.Item>
+          </Form>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Descriptions, Drawer, Form, Input, InputNumber, Switch, Tag, message } from "antd";
 import FileUploader from "@/components/FileUploader";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import {
   fetchWorkMaterialTemplates,
   fetchFireOperatorMaterials,
@@ -37,6 +38,16 @@ function fieldPlaceholder(field: WorkMaterialTemplate["fields"][number]) {
 
 function requiredRule(field: WorkMaterialTemplate["fields"][number]) {
   return field.isRequired ? [{ required: true, message: `请填写${fieldLabel(field)}` }] : [];
+}
+
+function materialRecordCertificateName(record: LifecycleStudent | StudentListItem | null) {
+  if (!record) return undefined;
+  const values = record as Record<string, unknown>;
+  return typeof values.latestCertificateName === "string"
+    ? values.latestCertificateName
+    : typeof values.certificateName === "string"
+      ? values.certificateName
+      : undefined;
 }
 
 function renderFieldEditor(field: WorkMaterialTemplate["fields"][number], disabled: boolean) {
@@ -112,7 +123,7 @@ function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClo
           workTypeId: "workTypeId" in record ? record.workTypeId : undefined,
           status: "ACTIVE",
           page: 1,
-          pageSize: 20,
+          pageSize: 10,
         });
         if (cancelled) {
           return;
@@ -202,7 +213,15 @@ function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClo
     >
       <div className="space-y-4">
         <Descriptions size="small" bordered column={2}>
-          <Descriptions.Item label="学员姓名">{record?.studentName || "-"}</Descriptions.Item>
+          <Descriptions.Item label="学员姓名">
+            <StudentProfilePopover
+              studentId={record ? ("studentId" in record ? record.studentId : record.id) : undefined}
+              name={record?.studentName}
+              phone={record?.phone}
+              idCardNo={record?.idCardNo}
+              certificateName={materialRecordCertificateName(record)}
+            />
+          </Descriptions.Item>
           <Descriptions.Item label="手机号">{record?.phone || "-"}</Descriptions.Item>
           <Descriptions.Item label="身份证号">{record?.idCardNo || "-"}</Descriptions.Item>
           <Descriptions.Item label="订单编号">{record ? ("orderNo" in record ? record.orderNo : record.latestOrderNo) || "-" : "-"}</Descriptions.Item>

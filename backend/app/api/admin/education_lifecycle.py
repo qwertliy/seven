@@ -7,11 +7,15 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.education_lifecycle import (
+    CertificateReceiveRequest,
     ExamArrangementUpdateRequest,
+    ExamScoreSaveRequest,
     ExamRuleSaveRequest,
+    ExamTimeImportRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
     MaterialSubmissionSaveRequest,
+    PreRegistrationRequest,
     WorkMaterialTemplateRequest,
 )
 from app.services.education_lifecycle import (
@@ -28,8 +32,12 @@ from app.services.education_lifecycle import (
     list_lifecycles,
     list_material_fields,
     list_work_material_templates,
+    import_exam_time_shortlist,
+    register_pre_registration,
     save_material_submissions,
     save_exam_rule,
+    save_exam_scores,
+    save_certificate_receive_info,
     save_work_material_template,
     update_exam_arrangement,
     update_material_field,
@@ -47,7 +55,7 @@ def list_exam_scores_route(
     round_no: int | None = Query(default=None, alias="roundNo", ge=1),
     exam_status: str | None = Query(default=None, alias="examStatus", max_length=40),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:exam-score:menu")),
 ):
@@ -76,6 +84,18 @@ def get_exam_score_detail_route(
     return success_response(get_exam_score_detail(db, current_user, order_id), get_request_id())
 
 
+@router.put("/education/exam-scores/{order_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:exam-score:update", default_content="维护考试信息")
+def save_exam_scores_route(
+    order_id: int,
+    payload: ExamScoreSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-score:update")),
+):
+    """Save one education exam score detail."""
+    return success_response(save_exam_scores(db, current_user, order_id, payload), get_request_id())
+
+
 @router.post("/education/exam-scores/sync-tasks")
 @audit_log(module="education", module_name="教务管理", operation_type="SYNC", action="education:exam-score:sync", default_content="创建老系统考试成绩同步任务")
 def create_exam_score_sync_task_route(
@@ -92,7 +112,7 @@ def list_exam_rules_route(
     keyword: str | None = Query(default=None, max_length=100),
     status: str | None = Query(default=None, max_length=20),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:exam-rule:menu")),
 ):
@@ -140,7 +160,7 @@ def list_material_fields_route(
     field_type: str | None = Query(default=None, alias="fieldType", max_length=32),
     status: str | None = Query(default=None, max_length=20),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:student-material:menu")),
 ):
@@ -178,7 +198,7 @@ def list_work_material_templates_route(
     keyword: str | None = Query(default=None, max_length=100),
     status: str | None = Query(default=None, max_length=20),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:student-material:menu")),
 ):
@@ -224,22 +244,28 @@ def fire_operator_overview_route(
 def fire_operator_lifecycle_list_route(
     keyword: str | None = Query(default=None, max_length=100),
     current_node: str | None = Query(default=None, alias="currentNode", max_length=40),
+    exam_time_stage: str | None = Query(default=None, alias="examTimeStage", max_length=32),
+    exam_next_action: str | None = Query(default=None, alias="examNextAction", max_length=32),
+    certificate_status: str | None = Query(default=None, alias="certificateStatus", max_length=32),
     node_status: str | None = Query(default=None, alias="nodeStatus", max_length=32),
     warning_status: str | None = Query(default=None, alias="warningStatus", max_length=32),
     material_status: str | None = Query(default=None, alias="materialStatus", max_length=32),
     teacher_id: int | None = Query(default=None, alias="teacherId"),
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:menu")),
 ):
     """List fire operator lifecycle records."""
-    items, total, overview = list_lifecycles(
+    items, total = list_lifecycles(
         db,
         current_user,
         keyword=keyword,
         current_node=current_node,
+        exam_time_stage=exam_time_stage,
+        exam_next_action=exam_next_action,
+        certificate_status=certificate_status,
         node_status=node_status,
         warning_status=warning_status,
         material_status=material_status,
@@ -248,7 +274,7 @@ def fire_operator_lifecycle_list_route(
         page=page,
         page_size=page_size,
     )
-    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "overview": overview}, get_request_id())
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
 @router.post("/education/lifecycle/fire-operator/students/{order_id}/advance")
@@ -261,6 +287,18 @@ def advance_fire_operator_lifecycle_route(
 ):
     """Advance one fire operator lifecycle record."""
     return success_response(advance_lifecycle(db, current_user, order_id, payload), get_request_id())
+
+
+@router.post("/education/lifecycle/fire-operator/students/{order_id}/pre-registration")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:lifecycle:fire-operator:pre-registration", default_content="登记消防设施操作员预报名编号")
+def register_fire_operator_pre_registration_route(
+    order_id: int,
+    payload: PreRegistrationRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:pre-registration")),
+):
+    """Register pre-registration number and create the current exam arrangement."""
+    return success_response(register_pre_registration(db, current_user, order_id, payload), get_request_id(), status_code=201)
 
 
 @router.post("/education/lifecycle/fire-operator/students/{order_id}/materials")
@@ -307,3 +345,26 @@ def update_fire_operator_exam_arrangement_route(
 ):
     """Create or update one fire operator exam arrangement."""
     return success_response(update_exam_arrangement(db, current_user, order_id, payload), get_request_id())
+
+
+@router.post("/education/lifecycle/fire-operator/exam-time/import")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:lifecycle:fire-operator:exam-time:import", default_content="导入鉴定站入围名单")
+def import_fire_operator_exam_time_shortlist_route(
+    payload: ExamTimeImportRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:exam-time:import")),
+):
+    """Import shortlisted students for exam time confirmation."""
+    return success_response(import_exam_time_shortlist(db, current_user, payload.items), get_request_id())
+
+
+@router.put("/education/lifecycle/fire-operator/students/{order_id}/certificate-receive")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:certificate:receive", default_content="登记消防设施操作员领证信息")
+def save_fire_operator_certificate_receive_route(
+    order_id: int,
+    payload: CertificateReceiveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:certificate:receive")),
+):
+    """Save certificate receive information for one passed fire-operator student."""
+    return success_response(save_certificate_receive_info(db, current_user, order_id, payload), get_request_id())

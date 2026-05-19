@@ -212,21 +212,27 @@ def _student_order_counts(db: Session, student_ids: list[int]) -> dict[int, int]
     return {int(student_id): int(count) for student_id, count in rows if student_id is not None}
 
 
-def student_order_preview_map(db: Session, student_ids: list[int]) -> dict[int, list[dict]]:
+def student_order_preview_map(
+    db: Session,
+    student_ids: list[int],
+    teacher_name_map: dict[int, str] | None = None,
+    rows: list[COrder] | None = None,
+) -> dict[int, list[dict]]:
     """Return compact order previews grouped by student id."""
     if not student_ids:
         return {}
-    rows = (
-        db.query(COrder)
-        .filter(COrder.student_id.in_(student_ids), COrder.is_deleted.is_(False))
-        .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
-        .all()
-    )
+    if rows is None:
+        rows = (
+            db.query(COrder)
+            .filter(COrder.student_id.in_(student_ids), COrder.is_deleted.is_(False))
+            .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
+            .all()
+        )
     grouped: dict[int, list[dict]] = {}
     for row in rows:
         if row.student_id is None:
             continue
-        grouped.setdefault(row.student_id, []).append(serialize_student_order_preview(row))
+        grouped.setdefault(row.student_id, []).append(serialize_student_order_preview(row, teacher_name_map))
     return grouped
 
 
@@ -243,7 +249,7 @@ def _latest_order_map(db: Session, students: list[Student]) -> dict[int, COrder]
     }
 
 
-def serialize_student_order_preview(item: COrder) -> dict:
+def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, str] | None = None) -> dict:
     """Serialize one compact student order preview."""
     return {
         "id": item.id,
@@ -258,7 +264,10 @@ def serialize_student_order_preview(item: COrder) -> dict:
         "status": item.status,
         "enrollmentStatus": item.enrollment_status,
         "examStatus": item.exam_status,
+        "examNextAction": item.exam_next_action,
         "refundStatus": item.refund_status,
+        "teacherId": item.teacher_id,
+        "teacherName": (teacher_name_map or {}).get(item.teacher_id or -1),
         "createdAt": _serialize_timestamp(item.created_at),
     }
 
@@ -276,6 +285,7 @@ def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:
                 "certificateName": order.certificate_name,
                 "certificateNumber": order.certificate_number,
                 "latestExamStatus": order.exam_status,
+                "latestExamNextAction": order.exam_next_action,
                 "latestCertificateStatus": order.certificate_status,
                 "latestOrderId": order.id,
                 "orderCount": 0,
@@ -285,6 +295,7 @@ def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:
         if order.certificate_number:
             item["certificateNumber"] = order.certificate_number
         item["latestExamStatus"] = order.exam_status or item["latestExamStatus"]
+        item["latestExamNextAction"] = order.exam_next_action or item.get("latestExamNextAction")
         item["latestCertificateStatus"] = order.certificate_status or item["latestCertificateStatus"]
         item["latestOrderId"] = order.id
     return list(grouped.values())
@@ -296,6 +307,7 @@ def serialize_student_detail(
     owner_name: str | None,
     source_owner_name: str | None,
     recruiter_name: str | None,
+    user_name_map: dict[int, str] | None = None,
 ) -> dict:
     """Serialize one student detail page payload."""
     latest_order = orders[0] if orders else None
@@ -331,7 +343,7 @@ def serialize_student_detail(
         "lastEnrolledAt": _serialize_timestamp(item.last_enrolled_at),
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
-        "orders": [serialize_student_order_preview(order) for order in orders],
+        "orders": [serialize_student_order_preview(order, user_name_map) for order in orders],
         "certificates": _certificate_summary_from_orders(orders),
         "learningCourses": [],
         "learningRecords": [],
@@ -382,6 +394,7 @@ def serialize_student_list_item(
         "latestOrderStatus": latest_order.status if latest_order else None,
         "latestEnrollmentStatus": latest_order.enrollment_status if latest_order else None,
         "latestExamStatus": latest_order.exam_status if latest_order else None,
+        "latestExamNextAction": latest_order.exam_next_action if latest_order else None,
         "latestRefundStatus": latest_order.refund_status if latest_order else None,
         "latestAmount": _money(latest_order.amount) if latest_order else 0,
         "latestPaidAmount": _money(latest_order.paid_amount) if latest_order else 0,
@@ -458,9 +471,22 @@ def list_students(
     rows = query.order_by(Student.created_at.desc(), Student.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     latest_order_map = _latest_order_map(db, rows)
     order_count_map = _student_order_counts(db, [item.id for item in rows])
-    order_preview_map = student_order_preview_map(db, [item.id for item in rows])
-    user_ids = {item.owner_id for item in rows if item.owner_id} | {item.source_owner_id for item in rows if item.source_owner_id}
+    student_ids = [item.id for item in rows]
+    raw_orders = (
+        db.query(COrder)
+        .filter(COrder.student_id.in_(student_ids or [-1]), COrder.is_deleted.is_(False))
+        .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+    teacher_ids = {order.teacher_id for order in raw_orders if order.teacher_id}
+    user_ids = (
+        {item.owner_id for item in rows if item.owner_id}
+        | {item.source_owner_id for item in rows if item.source_owner_id}
+        | teacher_ids
+    )
     owner_map = _get_user_profile_map(db, user_ids)
+    teacher_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
+    order_preview_map = student_order_preview_map(db, student_ids, teacher_name_map, raw_orders)
     stats = {
         "total": summary_query.count(),
         "activeCount": summary_query.filter(Student.student_status == "ACTIVE").count(),
@@ -495,14 +521,16 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
-    user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id}
+    user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id} | {order.teacher_id for order in orders if order.teacher_id}
     owner_map = _get_user_profile_map(db, {user_id for user_id in user_ids if user_id})
+    user_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
     return serialize_student_detail(
         item,
         orders,
         owner_map.get(item.owner_id or -1, {}).get("name"),
         owner_map.get(item.source_owner_id or -1, {}).get("name"),
         owner_map.get(item.recruiter_id or -1, {}).get("name"),
+        user_name_map,
     )
 
 

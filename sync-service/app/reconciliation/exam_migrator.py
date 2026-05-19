@@ -19,6 +19,7 @@ SUBJECTS = {
 }
 PASS_STATUS_MAP = {0: "FAILED", 1: "PASSED", 2: "UNKNOWN"}
 FAILED_STATUSES = {"FAILED", "ABSENT"}
+LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn"
 
 
 @dataclass
@@ -67,6 +68,80 @@ def _scalar(connection: Connection, query: str, params: dict | None = None) -> i
     return int(connection.execute(_statement(query), params or {}).scalar_one() or 0)
 
 
+def _derive_exam_status_from_legacy(row: dict[str, Any]) -> str:
+    """Derive persisted four-state order exam status from legacy final pass fields."""
+    learn_pass = _safe_int(row.get("zx_learn_pass"), 2)
+    theory_pass = _safe_int(row.get("zx_theory_pass"), 2)
+    statuses = [learn_pass, theory_pass]
+    passed_count = sum(1 for item in statuses if item == 1)
+    pending_count = sum(1 for item in statuses if item == 2)
+    if passed_count == 2:
+        return "PASSED"
+    if pending_count > 0:
+        return "WAIT_EXAM"
+    if passed_count == 1:
+        return "PARTIAL_FAILED"
+    return "FAILED"
+
+
+def _latest_attempt_payloads(payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return payloads belonging to the latest synced attempt."""
+    if not payloads:
+        return []
+    latest_key = max((item["round_no"], item["payment_no"], item["attempt_no"]) for item in payloads)
+    return [item for item in payloads if (item["round_no"], item["payment_no"], item["attempt_no"]) == latest_key]
+
+
+def _has_actual_result(payload: dict[str, Any]) -> bool:
+    """Return whether one payload carries an actual result instead of a pending placeholder."""
+    return payload.get("score") is not None or payload.get("pass_status") != "UNKNOWN"
+
+
+def _derive_exam_status_from_payloads(payloads: list[dict[str, Any]], row: dict[str, Any]) -> str:
+    """Derive persisted four-state order exam status from synced attempt payloads."""
+    if not payloads:
+        return _derive_exam_status_from_legacy(row)
+    latest_payloads = _latest_attempt_payloads(payloads)
+    if not latest_payloads:
+        return _derive_exam_status_from_legacy(row)
+    if any(not _has_actual_result(item) for item in latest_payloads):
+        return "WAIT_EXAM"
+    if all(item.get("pass_status") == "PASSED" for item in latest_payloads):
+        return "PASSED"
+    failed_count = _failed_subject_count(latest_payloads)
+    if failed_count <= 0:
+        return "WAIT_EXAM"
+    if failed_count == len(latest_payloads):
+        return "FAILED"
+    return "PARTIAL_FAILED"
+
+
+def _derive_exam_next_action(payloads: list[dict[str, Any]], exam_status: str) -> str:
+    """Derive the operational next action snapshot from assigned exam payloads."""
+    if exam_status == "PASSED":
+        return "NONE"
+    if exam_status == "WAIT_EXAM":
+        return "WAIT_RESULT"
+    latest_payloads = _latest_attempt_payloads(payloads)
+    if not latest_payloads:
+        return "WAIT_RESULT"
+    if any(not _has_actual_result(item) for item in latest_payloads):
+        return "WAIT_RESULT"
+    makeup_type = str(latest_payloads[0].get("makeup_type") or "NORMAL")
+    failed_count = _failed_subject_count(latest_payloads)
+    if failed_count <= 0:
+        return "WAIT_RESULT"
+    if exam_status == "FAILED":
+        if makeup_type == "NORMAL" and failed_count == len(latest_payloads) and len(latest_payloads) > 1:
+            return "FREE_RETAKE"
+        return "REAPPLY"
+    if failed_count == 1 and makeup_type in {"NORMAL", "FREE_RETAKE"}:
+        return "MAKEUP"
+    if makeup_type == "NORMAL" and failed_count == len(latest_payloads):
+        return "FREE_RETAKE"
+    return "REAPPLY"
+
+
 def _json_dumps(value: Any) -> str:
     """Serialize a value into JSON text for JSONB parameters."""
     return json.dumps(value, ensure_ascii=False, default=str)
@@ -90,9 +165,30 @@ def _safe_int(value: object | None, default: int = 0) -> int:
         return default
 
 
+def _legacy_json_items(value: Any) -> list[dict[str, Any]]:
+    """Normalize one legacy JSON field into object list."""
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+        return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+    return []
+
+
 def _safe_float(value: object | None) -> float | None:
     """Convert a nullable scalar into float."""
     if value is None or value == "":
+        return None
+    if isinstance(value, Decimal):
+        return float(value)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
         return None
 
 
@@ -103,12 +199,6 @@ def _has_real_score(payload: dict[str, Any]) -> bool:
         or payload.get("score") is not None
         or payload.get("pass_status") != "UNKNOWN"
     )
-    if isinstance(value, Decimal):
-        return float(value)
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _parse_date(value: object | None) -> datetime | None:
@@ -126,17 +216,47 @@ def _parse_date(value: object | None) -> datetime | None:
 
 def _legacy_makeup_items(value: Any) -> list[dict[str, Any]]:
     """Normalize legacy make_up_data into a list."""
-    if not value:
-        return []
-    if isinstance(value, list):
+    return _legacy_json_items(value)
+
+
+def _certificate_receiver_type(value: object | None) -> str | None:
+    """Map legacy exam certificate receiver type into order snapshot code."""
+    normalized = _clean_text(value)
+    if normalized == "2":
+        return "DELEGATE"
+    if normalized == "1":
+        return "SELF"
+    return None
+
+
+def _legacy_file_url(value: str) -> str:
+    """Return a browser-accessible URL for one legacy uploaded file path."""
+    if value.startswith(("http://", "https://")):
         return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-        return parsed if isinstance(parsed, list) else []
-    return []
+    if value.startswith("/"):
+        return f"{LEGACY_FILE_BASE_URL}{value}"
+    return f"{LEGACY_FILE_BASE_URL}/{value}"
+
+
+def _certificate_receive_files(value: Any) -> str | None:
+    """Convert legacy exam certificate receive files into shared file asset JSON text."""
+    files: list[dict[str, Any]] = []
+    for item in _legacy_json_items(value):
+        file_url = _clean_text(item.get("fileUrl") or item.get("url") or item.get("key"))
+        if not file_url:
+            continue
+        file_name = _clean_text(item.get("fileName")) or file_url.rsplit("/", 1)[-1]
+        files.append(
+            {
+                "name": file_name,
+                "key": file_url,
+                "url": _legacy_file_url(file_url),
+                "size": _safe_float(item.get("realsize")),
+                "type": _clean_text(item.get("fileType")),
+                "visibility": "PRIVATE",
+            }
+        )
+    return _json_dumps(files) if files else None
 
 
 def _normalize_makeup_group_key(item: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -166,8 +286,10 @@ def sync_legacy_exams() -> ExamSyncSummary:
     with source_engine.connect() as source, target_engine.begin() as target:
         _ensure_exam_sync_columns(target)
         rows = _fetchall(source, "SELECT * FROM exams WHERE deleted_at IS NULL ORDER BY id")
+        apply_code_map = _legacy_apply_code_map(source)
         summary.source_total = len(rows)
         for row in rows:
+            row["apply_code"] = apply_code_map.get(_safe_int(row.get("student_id")))
             order = _find_exam_order(target, _safe_int(row.get("student_id")))
             if order is None:
                 summary.unmatched_legacy_students += 1
@@ -177,9 +299,15 @@ def sync_legacy_exams() -> ExamSyncSummary:
                 continue
             summary.matched_orders += 1
             subject_map = _subject_map(target, order["work_type_id"])
-            summary.arrangement_rows_upserted += _sync_exam_arrangements(target, order, row, subject_map)
-            summary.score_rows_upserted += _sync_exam_scores(target, order, row, subject_map)
-            _refresh_order_after_scores(target, order["order_id"])
+            assigned_scores = _assigned_exam_payloads(target, order, row, subject_map)
+            _delete_legacy_scores(target, order["order_id"], row["id"])
+            _dedupe_unreferenced_order_arrangements(target, order["order_id"])
+            arrangement_map = _sync_exam_arrangements(target, order, row, assigned_scores)
+            summary.arrangement_rows_upserted += len(arrangement_map)
+            _attach_arrangements_to_payloads(assigned_scores, arrangement_map)
+            assigned_scores = _sync_exam_scores(target, order, row, assigned_scores)
+            summary.score_rows_upserted += len(assigned_scores)
+            _refresh_order_after_scores(target, order["order_id"], row, assigned_scores)
     return summary
 
 
@@ -188,6 +316,7 @@ def _ensure_exam_sync_columns(connection: Connection) -> None:
     required_columns = {
         "education_exam_scores": {
             "order_id",
+            "arrangement_id",
             "payment_no",
             "attempt_no",
             "exam_time_period",
@@ -197,7 +326,19 @@ def _ensure_exam_sync_columns(connection: Connection) -> None:
             "round_no",
             "subject_type",
         },
-        "education_exam_arrangements": {"order_id", "student_id", "subject_type"},
+        "education_exam_arrangements": {
+            "order_id",
+            "student_id",
+            "round_no",
+            "payment_no",
+            "attempt_no",
+            "makeup_type",
+            "registration_status",
+            "pre_registration_no",
+            "is_shortlisted",
+            "shortlisted_at",
+            "admission_exam_time",
+        },
     }
     for table_name, expected_columns in required_columns.items():
         actual_columns = _table_columns(connection, table_name)
@@ -230,6 +371,26 @@ def _find_exam_order(connection: Connection, legacy_student_id: int) -> dict[str
     ).mappings().first()
 
 
+def _legacy_apply_code_map(connection: Connection) -> dict[int, str]:
+    """Return legacy pre-registration numbers keyed by old student id."""
+    rows = _fetchall(
+        connection,
+        """
+        SELECT id, apply_code
+        FROM students
+        WHERE deleted_at IS NULL
+          AND apply_code IS NOT NULL
+          AND apply_code <> ''
+        """,
+    )
+    result: dict[int, str] = {}
+    for row in rows:
+        apply_code = _clean_text(row.get("apply_code"))
+        if apply_code:
+            result[_safe_int(row.get("id"))] = apply_code
+    return result
+
+
 def _is_fire_operator(order: dict[str, Any]) -> bool:
     """Return whether one order belongs to fire operator."""
     return str(order.get("work_type_name") or "") in {"消防设施操作员", "消防设施操作员证", "消操"}
@@ -260,59 +421,131 @@ def _subject_map(connection: Connection, work_type_id: int | None) -> dict[str, 
     return result
 
 
-def _sync_exam_arrangements(connection: Connection, order: dict[str, Any], row: dict[str, Any], subject_map: dict[str, dict[str, Any]]) -> int:
-    """Upsert current exam arrangements from legacy exam time fields."""
-    count = 0
-    for code, config in SUBJECTS.items():
-        source_prefix = "theory" if code == "THEORY" else "learn"
-        exam_time = _parse_date(row.get(f"zx_{source_prefix}_time") or row.get(f"{source_prefix}_time"))
-        if exam_time is None:
-            continue
-        subject = subject_map.get(code)
+def _attempt_key(payload: dict[str, Any]) -> tuple[int, int, int]:
+    """Return the arrangement grouping key for one score payload."""
+    return (int(payload["round_no"]), int(payload["payment_no"]), int(payload["attempt_no"]))
+
+
+def _attempt_groups(payloads: list[dict[str, Any]]) -> dict[tuple[int, int, int], list[dict[str, Any]]]:
+    """Group score payloads by exam arrangement attempt."""
+    result: dict[tuple[int, int, int], list[dict[str, Any]]] = {}
+    for payload in payloads:
+        result.setdefault(_attempt_key(payload), []).append(payload)
+    return result
+
+
+def _latest_datetime(values: list[datetime | None]) -> datetime | None:
+    """Return the latest non-empty datetime from a list."""
+    candidates = [item for item in values if item is not None]
+    return max(candidates) if candidates else None
+
+
+def _attempt_remark(payloads: list[dict[str, Any]]) -> str | None:
+    """Build a compact remark from subject time periods in an attempt."""
+    parts: list[str] = []
+    for payload in payloads:
+        period = _clean_text(payload.get("exam_time_period"))
+        if period:
+            parts.append(f"{payload.get('subject_name')}: {period}")
+    return "；".join(parts) if parts else None
+
+
+def _registration_status_for_attempt(payloads: list[dict[str, Any]]) -> str:
+    """Return registration status for a synced legacy attempt."""
+    if any(_has_real_score(item) for item in payloads):
+        return "APPROVED"
+    return "PENDING"
+
+
+def _pre_registration_no_for_attempt(row: dict[str, Any], round_no: int, payment_no: int, attempt_no: int) -> str | None:
+    """Return legacy pre-registration number for the first synced attempt."""
+    _ = payment_no
+    if round_no == 1 and attempt_no == 1:
+        return _clean_text(row.get("apply_code"))
+    return None
+
+
+def _sync_exam_arrangements(
+    connection: Connection,
+    order: dict[str, Any],
+    row: dict[str, Any],
+    payloads: list[dict[str, Any]],
+) -> dict[tuple[int, int, int], int]:
+    """Upsert exam arrangements by order round/payment/attempt and return ids."""
+    groups = _attempt_groups(payloads)
+    result: dict[tuple[int, int, int], int] = {}
+    for key, attempt_payloads in groups.items():
+        round_no, payment_no, attempt_no = key
+        admission_exam_time = _latest_datetime([item.get("exam_time") for item in attempt_payloads])
+        is_shortlisted = admission_exam_time is not None
+        pre_registration_no = _pre_registration_no_for_attempt(row, round_no, payment_no, attempt_no)
         payload = {
             "order_id": order["order_id"],
             "student_id": order["student_id"],
-            "rule_subject_id": subject.get("id") if subject else None,
-            "subject_type": subject.get("subject_code") if subject else code,
-            "subject_name": subject.get("subject_name") if subject else config["name"],
-            "admission_exam_time": exam_time,
-            "remark": _clean_text(row.get(f"zx_{source_prefix}_time_quan") or row.get(f"{source_prefix}_time_quan")),
+            "round_no": round_no,
+            "payment_no": payment_no,
+            "attempt_no": attempt_no,
+            "makeup_type": str(attempt_payloads[0].get("makeup_type") or "NORMAL"),
+            "registration_status": _registration_status_for_attempt(attempt_payloads),
+            "pre_registration_no": pre_registration_no,
+            "admission_exam_time": admission_exam_time,
+            "is_shortlisted": is_shortlisted,
+            "remark": _attempt_remark(attempt_payloads),
         }
-        existing_id = connection.execute(
+        existing = connection.execute(
             text(
                 """
-                SELECT id FROM education_exam_arrangements
-                WHERE order_id = :order_id AND subject_type = :subject_type
+                SELECT id, shortlisted_at
+                FROM education_exam_arrangements
+                WHERE order_id = :order_id
+                  AND round_no = :round_no
+                  AND payment_no = :payment_no
+                  AND attempt_no = :attempt_no
                 LIMIT 1
                 """
             ),
             payload,
-        ).scalar_one_or_none()
-        if existing_id is None:
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO education_exam_arrangements (
-                        order_id, student_id, rule_subject_id, subject_type, subject_name,
-                        admission_exam_time, time_mismatch, created_by, updated_by, remark
-                    )
-                    VALUES (
-                        :order_id, :student_id, :rule_subject_id, :subject_type, :subject_name,
-                        :admission_exam_time, FALSE, 1, 1, :remark
-                    )
-                    """
-                ),
-                payload,
+        ).mappings().first()
+        if existing is None:
+            arrangement_id = int(
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO education_exam_arrangements (
+                            order_id, student_id, round_no, payment_no, attempt_no,
+                            makeup_type, registration_status, pre_registration_no, is_shortlisted, shortlisted_at,
+                            admission_exam_time, time_mismatch, created_by, updated_by, remark
+                        )
+                        VALUES (
+                            :order_id, :student_id, :round_no, :payment_no, :attempt_no,
+                            :makeup_type, :registration_status, :pre_registration_no, :is_shortlisted,
+                            CASE WHEN :is_shortlisted THEN NOW() ELSE NULL END,
+                            :admission_exam_time, FALSE, 1, 1, :remark
+                        )
+                        RETURNING id
+                        """
+                    ),
+                    payload,
+                ).scalar_one()
             )
         else:
-            payload["id"] = existing_id
+            payload["id"] = int(existing["id"])
             connection.execute(
                 text(
                     """
                     UPDATE education_exam_arrangements
-                    SET rule_subject_id = :rule_subject_id,
-                        subject_name = :subject_name,
+                    SET student_id = :student_id,
+                        makeup_type = :makeup_type,
+                        registration_status = :registration_status,
+                        pre_registration_no = COALESCE(:pre_registration_no, pre_registration_no),
+                        is_shortlisted = :is_shortlisted,
+                        shortlisted_at = CASE
+                            WHEN :is_shortlisted AND shortlisted_at IS NULL THEN NOW()
+                            WHEN NOT :is_shortlisted THEN NULL
+                            ELSE shortlisted_at
+                        END,
                         admission_exam_time = :admission_exam_time,
+                        time_mismatch = FALSE,
                         updated_by = 1,
                         updated_at = NOW(),
                         remark = :remark
@@ -321,8 +554,9 @@ def _sync_exam_arrangements(connection: Connection, order: dict[str, Any], row: 
                 ),
                 payload,
             )
-        count += 1
-    return count
+            arrangement_id = int(existing["id"])
+        result[key] = arrangement_id
+    return result
 
 
 def _normal_subject_score(code: str, row: dict[str, Any], order: dict[str, Any], subject_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -403,6 +637,44 @@ def _free_makeup_count(connection: Connection, work_type_id: int | None) -> int:
     )
 
 
+def _delete_legacy_scores(connection: Connection, order_id: int, legacy_exam_id: int) -> None:
+    """Delete score rows for one legacy exam before rebuilding them."""
+    connection.execute(
+        text(
+            """
+            DELETE FROM education_exam_scores
+            WHERE legacy_exam_id = :legacy_exam_id AND order_id = :order_id
+            """
+        ),
+        {"legacy_exam_id": legacy_exam_id, "order_id": order_id},
+    )
+
+
+def _dedupe_unreferenced_order_arrangements(connection: Connection, order_id: int) -> None:
+    """Remove duplicate unreferenced legacy arrangements left by older subject-level sync."""
+    connection.execute(
+        text(
+            """
+            DELETE FROM education_exam_arrangements a
+            WHERE a.order_id = :order_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM education_exam_scores s WHERE s.arrangement_id = a.id
+              )
+              AND EXISTS (
+                  SELECT 1
+                  FROM education_exam_arrangements newer
+                  WHERE newer.order_id = a.order_id
+                    AND newer.round_no = a.round_no
+                    AND newer.payment_no = a.payment_no
+                    AND newer.attempt_no = a.attempt_no
+                    AND newer.id > a.id
+              )
+            """
+        ),
+        {"order_id": order_id},
+    )
+
+
 def _failed_subject_count(payloads: list[dict[str, Any]]) -> int:
     """Count failed or absent subjects inside one attempt payload set."""
     return sum(1 for item in payloads if item.get("pass_status") in FAILED_STATUSES)
@@ -435,7 +707,7 @@ def _should_start_new_round(previous_attempt: list[dict[str, Any]] | None, attem
     if previous_failed <= 0:
         return True
     if previous_failed == 1:
-        return previous_attempt[0].get("attempt_no", 1) > 1
+        return previous_attempt[0].get("makeup_type") != "FREE_RETAKE" and previous_attempt[0].get("attempt_no", 1) > 1
     if previous_failed == len(previous_attempt):
         return previous_attempt[0].get("makeup_type") == "FREE_RETAKE"
     return True
@@ -452,8 +724,22 @@ def _assign_batches(payloads: list[dict[str, Any]], free_makeup_count: int) -> l
     current_payment_no = 1
     current_attempt_no = 1
     previous_attempt: list[dict[str, Any]] | None = None
+    passed_subjects: set[str] = set()
     for group_index, legacy_attempt_index in enumerate(sorted(grouped)):
-        attempt_payloads = sorted(grouped[legacy_attempt_index], key=lambda item: (item["subject_type"], item["subject_name"]))
+        raw_attempt_payloads = sorted(grouped[legacy_attempt_index], key=lambda item: (item["subject_type"], item["subject_name"]))
+        previous_failed_subjects = {
+            item["subject_type"]
+            for item in previous_attempt or []
+            if item.get("pass_status") in FAILED_STATUSES
+        }
+        if group_index == 0:
+            attempt_payloads = raw_attempt_payloads
+        elif previous_attempt and _failed_subject_count(previous_attempt) == 1:
+            attempt_payloads = [item for item in raw_attempt_payloads if item["subject_type"] in previous_failed_subjects]
+        else:
+            attempt_payloads = [item for item in raw_attempt_payloads if item["subject_type"] not in passed_subjects]
+        if not attempt_payloads:
+            continue
         if group_index == 0:
             makeup_type = "NORMAL"
         else:
@@ -461,29 +747,50 @@ def _assign_batches(payloads: list[dict[str, Any]], free_makeup_count: int) -> l
                 current_round_no += 1
                 current_payment_no += 1
                 current_attempt_no = 1
+                passed_subjects = set()
+                attempt_payloads = raw_attempt_payloads
+                makeup_type = "NORMAL"
             else:
                 current_attempt_no += 1
-            makeup_type = _attempt_makeup_type(previous_attempt, attempt_payloads)
+                makeup_type = _attempt_makeup_type(previous_attempt, attempt_payloads)
         for payload in attempt_payloads:
             payload["round_no"] = current_round_no
             payload["payment_no"] = current_payment_no
             payload["attempt_no"] = current_attempt_no
             payload["makeup_type"] = makeup_type
             assigned.append(payload)
+            if payload.get("pass_status") == "PASSED":
+                passed_subjects.add(payload["subject_type"])
         if not _is_unknown_attempt(attempt_payloads):
             previous_attempt = attempt_payloads
     return assigned
 
 
-def _sync_exam_scores(connection: Connection, order: dict[str, Any], row: dict[str, Any], subject_map: dict[str, dict[str, Any]]) -> int:
-    """Upsert normal and makeup exam scores."""
+def _assigned_exam_payloads(
+    connection: Connection,
+    order: dict[str, Any],
+    row: dict[str, Any],
+    subject_map: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build assigned legacy exam score payloads with round and attempt numbers."""
     legacy_payloads = [
         _normal_subject_score("THEORY", row, order, subject_map),
         _normal_subject_score("PRACTICE", row, order, subject_map),
         *_makeup_score_payloads(row, order, subject_map),
     ]
-    payloads = _assign_batches(legacy_payloads, _free_makeup_count(connection, order.get("work_type_id")))
-    count = 0
+    return _assign_batches(legacy_payloads, _free_makeup_count(connection, order.get("work_type_id")))
+
+
+def _attach_arrangements_to_payloads(payloads: list[dict[str, Any]], arrangement_map: dict[tuple[int, int, int], int]) -> None:
+    """Attach arrangement ids onto score payloads in-place."""
+    for payload in payloads:
+        payload["arrangement_id"] = arrangement_map.get(_attempt_key(payload))
+
+
+def _sync_exam_scores(connection: Connection, order: dict[str, Any], row: dict[str, Any], payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Insert rebuilt normal and makeup exam scores."""
+    _ = order
+    inserted_payloads: list[dict[str, Any]] = []
     for payload in payloads:
         if not _has_real_score(payload):
             continue
@@ -492,13 +799,13 @@ def _sync_exam_scores(connection: Connection, order: dict[str, Any], row: dict[s
                 """
                 INSERT INTO education_exam_scores (
                     order_id, student_id, round_no, payment_no, attempt_no,
-                    rule_subject_id, subject_type, subject_name, score, pass_status,
+                    arrangement_id, rule_subject_id, subject_type, subject_name, score, pass_status,
                     exam_time, exam_time_period, makeup_type, legacy_exam_id, legacy_student_id,
                     synced_at, raw_snapshot, created_by, updated_by
                 )
                 VALUES (
                     :order_id, :student_id, :round_no, :payment_no, :attempt_no,
-                    :rule_subject_id, :subject_type, :subject_name, :score, :pass_status,
+                    :arrangement_id, :rule_subject_id, :subject_type, :subject_name, :score, :pass_status,
                     :exam_time, :exam_time_period, :makeup_type, :legacy_exam_id, :legacy_student_id,
                     NOW(), CAST(:raw_snapshot AS JSONB), 1, 1
                 )
@@ -508,6 +815,7 @@ def _sync_exam_scores(connection: Connection, order: dict[str, Any], row: dict[s
                     student_id = EXCLUDED.student_id,
                     round_no = EXCLUDED.round_no,
                     payment_no = EXCLUDED.payment_no,
+                    arrangement_id = EXCLUDED.arrangement_id,
                     rule_subject_id = EXCLUDED.rule_subject_id,
                     subject_name = EXCLUDED.subject_name,
                     score = EXCLUDED.score,
@@ -524,19 +832,40 @@ def _sync_exam_scores(connection: Connection, order: dict[str, Any], row: dict[s
             ),
             payload,
         )
-        count += 1
-    return count
+        inserted_payloads.append(payload)
+    return inserted_payloads
 
 
-def _refresh_order_after_scores(connection: Connection, order_id: int) -> None:
-    """Update related order sync marker from synced scores."""
+def _refresh_order_after_scores(connection: Connection, order_id: int, row: dict[str, Any], payloads: list[dict[str, Any]]) -> None:
+    """Update related order exam status and next-action snapshots."""
+    exam_status = _derive_exam_status_from_payloads(payloads, row)
+    exam_next_action = _derive_exam_next_action(payloads, exam_status)
+    certificate_received_at = _clean_text(row.get("get_card_time"))
+    certificate_receive_file = _certificate_receive_files(row.get("get_card_file"))
+    has_certificate_receive_fact = bool(certificate_received_at or certificate_receive_file)
+    certificate_status = "CERTIFICATE_RECEIVED" if has_certificate_receive_fact else ("WAIT_CERTIFICATE" if exam_status == "PASSED" else "NONE")
     connection.execute(
         text(
             """
             UPDATE c_orders
-            SET exam_status = 'SYNCED', updated_at = NOW(), updated_by = 1
+            SET exam_status = :exam_status,
+                exam_next_action = :exam_next_action,
+                certificate_status = :certificate_status,
+                certificate_receiver_type = :certificate_receiver_type,
+                certificate_received_at = :certificate_received_at,
+                certificate_receive_file = CAST(:certificate_receive_file AS JSONB),
+                updated_at = NOW(),
+                updated_by = 1
             WHERE id = :order_id
             """
         ),
-        {"order_id": order_id},
+        {
+            "order_id": order_id,
+            "exam_status": exam_status,
+            "exam_next_action": exam_next_action,
+            "certificate_status": certificate_status,
+            "certificate_receiver_type": _certificate_receiver_type(row.get("card_people")) if has_certificate_receive_fact else None,
+            "certificate_received_at": certificate_received_at if has_certificate_receive_fact else None,
+            "certificate_receive_file": certificate_receive_file,
+        },
     )
