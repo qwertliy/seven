@@ -198,6 +198,48 @@
             <a class="nav-item" onclick="loadPage('notice-list.html')"><i class="bi bi-bell"></i> 消息通知</a>
         </nav>
         <nav class="nav-section">
+            <div class="nav-section-title">财务管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-grid-1x2"></i> 财务工作台</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-dashboard.html')">财务总览</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-wallet2"></i> 资金管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-payment-ledger.html')">收款流水</a>
+                <a class="nav-item" onclick="loadPage('fin-receivables.html')">应收账款</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-receipt"></i> 收入与开票</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-revenue-confirmation.html')">收入确认</a>
+                <a class="nav-item" onclick="loadPage('fin-invoice-list.html')">发票管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-diagram-3"></i> 专项处理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-appraisal-payment.html')">鉴定费代付</a>
+                <a class="nav-item" onclick="loadPage('fin-adjustment.html')">财务异常</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-bar-chart-line"></i> 财务分析</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-project-profit-report.html')">项目利润</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-sliders"></i> 财务设置</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-rule-center.html')">财务规则</a>
+                <a class="nav-item" onclick="loadPage('fin-initial-data-import.html')">期初导入</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">供应链管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-building"></i> 供应商管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('supply-supplier-list.html')">供应商档案</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-receipt-cutoff"></i> 供应商结算</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('supply-settlement-list.html')">结算列表</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
             <div class="nav-section-title">系统管理</div>
             <a class="nav-item" onclick="loadPage('report.html')"><i class="bi bi-bar-chart"></i> 数据报表</a>
             <a class="nav-item" onclick="loadPage('permission.html')"><i class="bi bi-shield-lock"></i> 权限管理</a>

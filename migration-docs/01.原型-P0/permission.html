@@ -58,6 +58,77 @@
             <div class="tab-item active">角色管理</div>
             <div class="tab-item">用户管理</div>
             <div class="tab-item">数据权限</div>
+            <div class="tab-item">财务权限</div>
+        </div>
+
+        <div class="role-card" style="border:1px solid #dbeafe;">
+            <div class="role-header">
+                <div>
+                    <div class="role-name">财务主管</div>
+                    <div class="role-desc">负责收款确认、收入确认、开票审批、规则发布、历史快照和成本口径审核</div>
+                </div>
+                <div class="role-stats">
+                    <div class="role-stat">用户数: <strong>2</strong></div>
+                    <div class="role-stat">权限数: <strong>34</strong></div>
+                </div>
+                <div>
+                    <button class="action-btn action-btn-primary">编辑</button>
+                </div>
+            </div>
+            <div class="permission-section">
+                <div class="permission-group">
+                    <div class="permission-group-title"><i class="bi bi-wallet2" style="color:#4A90E2;"></i> 财务动作权限</div>
+                    <div class="permission-list">
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 查看财务总览</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 确认收款</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 手动确收</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 代付确认</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 发起退款</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 开票登记</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 关闭应收</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 导出财务数据</div>
+                    </div>
+                </div>
+                <div class="permission-group">
+                    <div class="permission-group-title"><i class="bi bi-file-earmark-code" style="color:#7c3aed;"></i> 财务规则权限</div>
+                    <div class="permission-list">
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 查看规则 Markdown 原文</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 编辑规则草稿</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 触发大模型翻译</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 提交规则审批</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 发布规则版本</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 查看历史快照</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 发起规则迁移</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="role-card">
+            <div class="role-header">
+                <div>
+                    <div class="role-name">财务经办</div>
+                    <div class="role-desc">可处理日常收款、应收、发票和异常，不允许发布规则和关闭历史快照</div>
+                </div>
+                <div class="role-stats">
+                    <div class="role-stat">用户数: <strong>5</strong></div>
+                    <div class="role-stat">权限数: <strong>21</strong></div>
+                </div>
+                <div><button class="action-btn action-btn-secondary">编辑</button></div>
+            </div>
+            <div class="permission-section">
+                <div class="permission-group">
+                    <div class="permission-group-title"><i class="bi bi-shield-lock" style="color:#10b981;"></i> 受限权限</div>
+                    <div class="permission-list">
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 查看规则原文</div>
+                        <div class="permission-item checked"><i class="bi bi-check-circle-fill"></i> 编辑规则草稿</div>
+                        <div class="permission-item"><i class="bi bi-circle"></i> 发布规则版本</div>
+                        <div class="permission-item"><i class="bi bi-circle"></i> 关闭应收</div>
+                        <div class="permission-item"><i class="bi bi-circle"></i> 规则迁移重算</div>
+                        <div class="permission-item"><i class="bi bi-circle"></i> 导出全部财务数据</div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="role-card">

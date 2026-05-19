@@ -7,6 +7,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
     <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
     <style>
         .category-list { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05); overflow:hidden; }
         .category-item { padding:12px 14px; display:flex; align-items:center; gap:10px; cursor:pointer; border-bottom:1px solid #f0f0f0; }
@@ -25,6 +26,7 @@
         <div class="page-title">SKU服务项</div>
         <div class="page-actions">
             <button class="btn btn-secondary"><i class="bi bi-upload"></i> 批量导入</button>
+            <button class="btn btn-secondary" onclick="location.href='fin-rule-center.html'"><i class="bi bi-file-earmark-code"></i> 财务规则</button>
             <button class="btn btn-primary" onclick="openModal('skuModal')"><i class="bi bi-plus-lg"></i> 新增 SKU</button>
         </div>
     </div>
@@ -45,6 +47,44 @@
         <div class="stat-card">
             <div class="stat-value">6</div>
             <div class="stat-label">可单独售卖</div>
+        </div>
+    </div>
+
+    <div class="detail-card">
+        <div class="detail-header">
+            <div>
+                <div class="detail-title">SKU 财务规则覆盖</div>
+                <div class="page-subtitle">财务规则不在 SKU 页面硬编码，SKU 只展示规则摘要和版本，原文进入财务规则中心查看</div>
+            </div>
+            <button class="btn btn-sm btn-primary" onclick="location.href='fin-rule-center.html'"><i class="bi bi-file-earmark-code"></i> 查看 Markdown 原文</button>
+        </div>
+        <div class="detail-body">
+            <div class="finance-grid-4">
+                <div class="mini-card">
+                    <div class="mini-card-title">资料服务费</div>
+                    <div class="mini-card-value">营收</div>
+                    <div class="rule-source">规则 v0.1 · 课程结束后确收草稿</div>
+                </div>
+                <div class="mini-card">
+                    <div class="mini-card-title">鉴定费</div>
+                    <div class="mini-card-value amount-warning">代收代付</div>
+                    <div class="rule-source">不可开票 · 不计收入 · 防重复代付</div>
+                </div>
+                <div class="mini-card">
+                    <div class="mini-card-title">线下实操</div>
+                    <div class="mini-card-value">营收</div>
+                    <div class="rule-source">课程结束后确收 · 成本关联供应商</div>
+                </div>
+                <div class="mini-card">
+                    <div class="mini-card-title">规则异常</div>
+                    <div class="mini-card-value amount-danger">2</div>
+                    <div class="rule-source">费用性质缺失或开票规则冲突</div>
+                </div>
+            </div>
+            <div class="finance-alert" style="margin-top:12px;">
+                <i class="bi bi-shield-check"></i>
+                <div>订单创建时会保存 SKU 财务规则快照；后续 SKU 规则调整不会反向影响历史订单。</div>
+            </div>
         </div>
     </div>
 
@@ -294,6 +334,34 @@
                             <input class="form-control" value="600">
                         </div>
                     </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">费用性质</label>
+                            <select class="form-control">
+                                <option>营收</option>
+                                <option>代收代付</option>
+                                <option>押金/预收</option>
+                                <option>成本关联</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">默认确收规则</label>
+                            <select class="form-control">
+                                <option>支付即确收</option>
+                                <option>考试日期后确收</option>
+                                <option>课程结束后确收</option>
+                                <option>人工确收</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">规则版本</label>
+                            <input class="form-control" value="FIN-RULES-CURRENT v0.1" readonly>
+                        </div>
+                    </div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">绑定资源</label>
@@ -303,9 +371,14 @@
                         <span class="resource-tag">错题强化卷</span>
                     </div>
                 </div>
+                <div class="finance-alert">
+                    <i class="bi bi-info-circle"></i>
+                    <div>财务字段在这里展示摘要；完整 Markdown 原文、自然语言修改和生效时间统一在财务规则中心维护。</div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeModal('skuModal')">取消</button>
+                <button class="btn btn-secondary" onclick="location.href='fin-rule-center.html'">查看规则原文</button>
                 <button class="btn btn-primary" onclick="closeModal('skuModal')">保存</button>
             </div>
         </div>

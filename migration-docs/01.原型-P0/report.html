@@ -7,6 +7,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
     <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
     <style>
         .report-card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; }
         .report-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
@@ -38,6 +39,50 @@
             <div class="report-tab">学员报表</div>
             <div class="report-tab">课程报表</div>
             <div class="report-tab">财务报表</div>
+        </div>
+
+        <div class="report-card" style="border:1px solid #dbeafe;">
+            <div class="report-title"><i class="bi bi-wallet2"></i> 财务口径看板</div>
+            <div class="finance-grid-4">
+                <div class="mini-card">
+                    <div class="mini-card-title">实收金额</div>
+                    <div class="mini-card-value amount-positive">¥1,268,400</div>
+                    <div class="rule-source">来自收款流水，不等同确收收入</div>
+                </div>
+                <div class="mini-card">
+                    <div class="mini-card-title">确收收入</div>
+                    <div class="mini-card-value">¥936,200</div>
+                    <div class="rule-source">按规则快照确认，剔除代收代付</div>
+                </div>
+                <div class="mini-card">
+                    <div class="mini-card-title">应收余额</div>
+                    <div class="mini-card-value amount-warning">¥486,000</div>
+                    <div class="rule-source">合同/订单应收未结清部分</div>
+                </div>
+                <div class="mini-card">
+                    <div class="mini-card-title">已开票</div>
+                    <div class="mini-card-value">¥682,000</div>
+                    <div class="rule-source">含提前开票审批通过金额</div>
+                </div>
+            </div>
+            <div class="quick-report" style="margin-top:12px;">
+                <div class="quick-item" onclick="location.href='fin-revenue-confirmation.html'">
+                    <div class="quick-icon" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-check2-circle"></i></div>
+                    <div class="quick-name">收入确认表</div>
+                </div>
+                <div class="quick-item" onclick="location.href='fin-receivables.html'">
+                    <div class="quick-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-hourglass-split"></i></div>
+                    <div class="quick-name">应收账龄</div>
+                </div>
+                <div class="quick-item" onclick="location.href='fin-invoice-list.html'">
+                    <div class="quick-icon" style="background:#e0f2fe;color:#0284c7;"><i class="bi bi-receipt"></i></div>
+                    <div class="quick-name">开票台账</div>
+                </div>
+                <div class="quick-item" onclick="location.href='fin-project-profit-report.html'">
+                    <div class="quick-icon" style="background:#f3e8ff;color:#7c3aed;"><i class="bi bi-bar-chart"></i></div>
+                    <div class="quick-name">项目利润</div>
+                </div>
+            </div>
         </div>
 
         <div class="stats-row">
@@ -146,7 +191,7 @@
                     <div class="quick-name">学员统计</div>
                 </div>
                 <div class="quick-item">
-                    <div class="quick-icon" style="background: #dcfce7; color: #16a34a;"><i class="bi bi-graph-up-arrow"></i></div>
+                    <div class="quick-icon" style="background: #dcfce7; color: #16a34a;"><i class="bi bi-bar-chart-line"></i></div>
                     <div class="quick-name">销售报表</div>
                 </div>
                 <div class="quick-item">

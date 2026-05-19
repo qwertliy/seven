@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>B端合同财务页</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+    <style>
+        .contract-header {
+            background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%);
+            border-radius: 8px;
+            padding: 22px;
+            margin-bottom: 16px;
+            color: #fff;
+        }
+        .contract-name { font-size:24px; font-weight:700; margin-bottom:10px; }
+        .contract-meta { display:flex; flex-wrap:wrap; gap:24px; font-size:13px; opacity:0.92; }
+    </style>
+</head>
+<body style="padding: 16px;">
+    <div style="margin-bottom: 16px;">
+        <a href="crm-contract-detail.html" class="link"><i class="bi bi-arrow-left"></i> 返回合同详情</a>
+    </div>
+
+    <div class="contract-header">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <div style="font-size:14px; opacity:.82;">合同编号：HT-2026-001</div>
+                <div class="contract-name">2026年度消防培训框架合同</div>
+                <div class="contract-meta">
+                    <div><i class="bi bi-building"></i> 重庆XX物业有限公司</div>
+                    <div><i class="bi bi-person"></i> 负责人：张伟</div>
+                    <div><i class="bi bi-calendar"></i> 有效期：2026-01-01 至 2026-12-31</div>
+                    <div><i class="bi bi-tag"></i> 先服务后收费 · 分两期支付</div>
+                </div>
+            </div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="financeAction('contract-paycode')"><i class="bi bi-qr-code"></i> 合同支付码</button>
+                <button class="btn btn-primary" onclick="financeAction('contract-plan')"><i class="bi bi-plus-lg"></i> 新增收款计划</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="finance-grid-4" style="margin-bottom:16px;">
+        <div class="mini-card">
+            <div class="mini-card-title">合同金额</div>
+            <div class="mini-card-value">¥580,000</div>
+        </div>
+        <div class="mini-card">
+            <div class="mini-card-title">已收款</div>
+            <div class="mini-card-value amount-positive">¥290,000</div>
+        </div>
+        <div class="mini-card">
+            <div class="mini-card-title">应收余额</div>
+            <div class="mini-card-value amount-warning">¥290,000</div>
+        </div>
+        <div class="mini-card">
+            <div class="mini-card-title">逾期应收</div>
+            <div class="mini-card-value amount-danger">¥145,000</div>
+        </div>
+    </div>
+
+    <div class="finance-grid-4" style="margin-bottom:16px;">
+        <div class="mini-card">
+            <div class="mini-card-title">已确收</div>
+            <div class="mini-card-value">¥198,000</div>
+        </div>
+        <div class="mini-card">
+            <div class="mini-card-title">已开票</div>
+            <div class="mini-card-value">¥145,000</div>
+        </div>
+        <div class="mini-card">
+            <div class="mini-card-title">个人扫码归集</div>
+            <div class="mini-card-value amount-positive">¥36,000</div>
+        </div>
+        <div class="mini-card">
+            <div class="mini-card-title">垫资鉴定费</div>
+            <div class="mini-card-value amount-warning">¥18,600</div>
+        </div>
+    </div>
+
+    <div class="tab-nav">
+        <div class="tab-item active" onclick="financeTab(this,'contract-overview-section')">财务概览</div>
+        <div class="tab-item" onclick="financeTab(this,'contract-plan-section')">收款计划</div>
+        <div class="tab-item" onclick="financeTab(this,'contract-payment-section')">收款记录</div>
+        <div class="tab-item" onclick="financeTab(this,'contract-personal-section')">个人缴费归集</div>
+        <div class="tab-item" onclick="financeTab(this,'contract-invoice-section')">发票记录</div>
+        <div class="tab-item" onclick="financeTab(this,'contract-appraisal-section')">垫资鉴定费</div>
+    </div>
+
+    <div class="finance-layout" id="contract-overview-section" style="margin-top:16px;">
+        <div>
+            <div class="detail-card" id="contract-plan-section">
+                <div class="detail-header">
+                    <div class="detail-title">收款计划</div>
+                    <button class="btn btn-sm btn-primary" onclick="financeAction('contract-plan')"><i class="bi bi-plus"></i> 添加计划</button>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>阶段</th>
+                                <th>计划金额</th>
+                                <th>计划日期</th>
+                                <th>已收金额</th>
+                                <th>未收金额</th>
+                                <th>状态</th>
+                                <th>关联应收</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>首款 50%</td>
+                                <td class="money-cell">¥290,000</td>
+                                <td>2026-01-08</td>
+                                <td class="money-cell amount-positive">¥290,000</td>
+                                <td class="money-cell">¥0</td>
+                                <td><span class="status-tag status-success">已结清</span></td>
+                                <td>AR2026010002</td>
+                                <td><button class="btn btn-sm btn-secondary" onclick="financeAction('contract-plan-detail')">详情</button></td>
+                            </tr>
+                            <tr>
+                                <td>尾款 50%</td>
+                                <td class="money-cell">¥290,000</td>
+                                <td>2026-04-30</td>
+                                <td class="money-cell amount-positive">¥145,000</td>
+                                <td class="money-cell amount-danger">¥145,000</td>
+                                <td><span class="status-tag status-danger">逾期</span></td>
+                                <td><a class="object-link" onclick="go('fin-receivables.html','应收账款')">AR2026040018</a></td>
+                                <td>
+                                    <button class="btn btn-sm btn-primary" onclick="financeAction('receivable-match')">匹配收款</button>
+                                    <button class="btn btn-sm btn-secondary" onclick="financeAction('receivable-collect')">催收</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="detail-card" id="contract-payment-section">
+                <div class="detail-header">
+                    <div class="detail-title">收款记录</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('fin-payment-ledger.html','收款流水')"><i class="bi bi-wallet2"></i> 查看流水</button>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>收款单号</th>
+                                <th>收款日期</th>
+                                <th>付款方</th>
+                                <th>收款金额</th>
+                                <th>匹配计划</th>
+                                <th>确认状态</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>BANK20260108002</td>
+                                <td>2026-01-08</td>
+                                <td>重庆XX物业有限公司</td>
+                                <td class="money-cell amount-positive">¥290,000</td>
+                                <td>首款 50%</td>
+                                <td><span class="status-tag status-success">已确认</span></td>
+                                <td><button class="btn btn-sm btn-secondary" onclick="financeAction('payment-detail')">详情</button></td>
+                            </tr>
+                            <tr>
+                                <td>BANK20260517031</td>
+                                <td>2026-05-17</td>
+                                <td>重庆XX物业有限公司</td>
+                                <td class="money-cell amount-positive">¥58,000</td>
+                                <td>尾款 50%</td>
+                                <td><span class="status-tag status-warning">待确认</span></td>
+                                <td>
+                                    <button class="btn btn-sm btn-primary" onclick="financeAction('receivable-match')">匹配</button>
+                                    <button class="btn btn-sm btn-secondary" onclick="financeAction('payment-detail')">详情</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="detail-card" id="contract-personal-section">
+                <div class="detail-header">
+                    <div class="detail-title">个人缴费归集</div>
+                    <button class="btn btn-sm btn-secondary" onclick="financeAction('contract-paycode')"><i class="bi bi-qr-code"></i> 生成支付码</button>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>学员</th>
+                                <th>支付码批次</th>
+                                <th>个人订单号</th>
+                                <th>应缴金额</th>
+                                <th>已缴金额</th>
+                                <th>订单状态</th>
+                                <th>是否进入交付</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>陈一<br><span class="table-note">138****1201</span></td>
+                                <td>PAY-HT001-02</td>
+                                <td>D-B202605001</td>
+                                <td class="money-cell">¥1,200</td>
+                                <td class="money-cell amount-positive">¥1,200</td>
+                                <td><span class="status-tag status-success">已支付</span></td>
+                                <td><span class="status-tag status-success">已进入</span></td>
+                                <td><button class="btn btn-sm btn-secondary" onclick="financeAction('contract-plan-detail')">详情</button></td>
+                            </tr>
+                            <tr>
+                                <td>赵二<br><span class="table-note">139****7721</span></td>
+                                <td>PAY-HT001-02</td>
+                                <td>D-B202605002</td>
+                                <td class="money-cell">¥1,200</td>
+                                <td class="money-cell amount-muted">¥0</td>
+                                <td><span class="status-tag status-warning">待支付</span></td>
+                                <td><span class="status-tag status-default">未进入</span></td>
+                                <td><button class="btn btn-sm btn-primary" onclick="financeAction('contract-remind')">提醒</button></td>
+                            </tr>
+                            <tr>
+                                <td>周三<br><span class="table-note">136****8820</span></td>
+                                <td>PAY-HT999-01</td>
+                                <td>D-B202605003</td>
+                                <td class="money-cell">¥1,200</td>
+                                <td class="money-cell amount-positive">¥1,200</td>
+                                <td><span class="status-tag status-danger">错绑合同</span></td>
+                                <td><span class="status-tag status-default">已暂停</span></td>
+                                <td><button class="btn btn-sm btn-danger" onclick="financeAction('payment-rebind')">重绑</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="detail-card" id="contract-invoice-section">
+                <div class="detail-header">
+                    <div class="detail-title">发票记录</div>
+                    <button class="btn btn-sm btn-primary" onclick="go('fin-invoice-list.html','发票管理')"><i class="bi bi-receipt"></i> 发起开票</button>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>申请号</th>
+                                <th>开票金额</th>
+                                <th>已收金额</th>
+                                <th>是否提前</th>
+                                <th>状态</th>
+                                <th>发票号码</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>INV2026020003</td>
+                                <td class="money-cell">¥145,000</td>
+                                <td class="money-cell amount-positive">¥290,000</td>
+                                <td>否</td>
+                                <td><span class="status-tag status-success">已开票</span></td>
+                                <td>50002026000031</td>
+                                <td><button class="btn btn-sm btn-secondary" onclick="financeAction('contract-plan-detail')">详情</button></td>
+                            </tr>
+                            <tr>
+                                <td>INV2026050012</td>
+                                <td class="money-cell amount-warning">¥145,000</td>
+                                <td class="money-cell amount-positive">¥145,000</td>
+                                <td><span class="status-tag status-warning">是</span></td>
+                                <td><span class="status-tag status-info">审批中</span></td>
+                                <td>-</td>
+                                <td><button class="btn btn-sm btn-secondary" onclick="financeAction('invoice-approve')">审批进度</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="side-summary">
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">合同收款进度</div>
+                <div class="progress-stack" style="margin-bottom:10px;">
+                    <span style="width:50%; background:#10b981;"></span>
+                    <span style="width:25%; background:#f59e0b;"></span>
+                    <span style="width:25%; background:#ef4444;"></span>
+                </div>
+                <div class="pill-group">
+                    <span class="pill"><i class="bi bi-circle-fill" style="color:#10b981;"></i> 已收 ¥290k</span>
+                    <span class="pill"><i class="bi bi-circle-fill" style="color:#f59e0b;"></i> 未到期 ¥145k</span>
+                    <span class="pill"><i class="bi bi-circle-fill" style="color:#ef4444;"></i> 逾期 ¥145k</span>
+                </div>
+            </div>
+
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title" id="contract-appraisal-section">垫资鉴定费</div>
+                <div class="mini-card" style="margin-bottom:10px;">
+                    <div class="mini-card-title">已垫付待回收</div>
+                    <div class="mini-card-value amount-warning">¥18,600</div>
+                </div>
+                <div class="rule-source">
+                    企业项目下 31 名学员已由学校先行代付鉴定费，系统已生成合同应收组成部分，回款后自动冲减垫资余额。
+                </div>
+            </div>
+
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">合同支付码规则</div>
+                <div class="rule-source">
+                    <div>支付码展示企业名称、合同名称、产品/服务和应缴金额。</div>
+                    <div>学员扫码后生成个人订单，收款归集到合同已收款。</div>
+                    <div>支付错合同进入财务异常处理，不直接进入交付。</div>
+                </div>
+            </div>
+
+            <div class="workbench-card">
+                <div class="workbench-title">关联入口</div>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-secondary" onclick="go('crm-contract-detail.html','合同详情')"><i class="bi bi-file-earmark-text"></i> 现有合同详情</button>
+                    <button class="btn btn-secondary" onclick="go('b-project-detail.html','项目详情')"><i class="bi bi-kanban"></i> B端项目详情</button>
+                    <button class="btn btn-secondary" onclick="go('fin-receivables.html','应收账款')"><i class="bi bi-hourglass-split"></i> 应收账款</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page, name) {
+            location.href = page;
+        }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

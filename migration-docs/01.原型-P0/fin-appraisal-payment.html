@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鉴定费代付</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+</head>
+<body style="padding: 16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">鉴定费代付</div>
+            <div class="page-subtitle">按教务入围/考试名单生成鉴定费代付批次，校验已收款、重复代付和金额异常</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="go('edu-lifecycle.html','工种生命周期')"><i class="bi bi-arrow-repeat"></i> 查看生命周期</button>
+            <button class="btn btn-primary" onclick="financeAction('appraisal-create')"><i class="bi bi-plus-lg"></i> 生成代付批次</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">128</div>
+            <div class="stat-label">可代付学员</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">¥84,600</div>
+            <div class="stat-label">待代付金额</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">3</div>
+            <div class="stat-label">待提交批次</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">11</div>
+            <div class="stat-label">异常名单</div>
+        </div>
+    </div>
+
+    <div class="tab-nav">
+        <div class="tab-item active">待生成批次</div>
+        <div class="tab-item">待提交审批</div>
+        <div class="tab-item">审批中</div>
+        <div class="tab-item">待付款</div>
+        <div class="tab-item">已付款</div>
+        <div class="tab-item">异常名单</div>
+    </div>
+    <div class="tab-panel-card" style="padding:16px; margin-bottom:16px;">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">工种/证书</div>
+                <select class="filter-select">
+                    <option>全部工种</option>
+                    <option selected>消防设施操作员</option>
+                    <option>应急救援员</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">考试批次</div>
+                <select class="filter-select">
+                    <option>全部批次</option>
+                    <option selected>2026-05 第2批</option>
+                    <option>2026-05 第3批</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">鉴定站</div>
+                <select class="filter-select">
+                    <option>全部鉴定站</option>
+                    <option>重庆市消防鉴定站</option>
+                    <option>两江新区鉴定点</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">教务节点</div>
+                <select class="filter-select">
+                    <option>全部节点</option>
+                    <option>入围确认</option>
+                    <option>考试安排</option>
+                    <option>缴费确认</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">学员</div>
+                <input class="filter-input" placeholder="姓名/电话">
+            </div>
+            <div class="filter-item" style="flex-direction:row; gap:8px; align-items:flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="finance-layout">
+        <div>
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th><input type="checkbox" class="checkbox"></th>
+                            <th>批次/候选来源</th>
+                            <th>工种/考试批次</th>
+                            <th>鉴定站</th>
+                            <th>人数</th>
+                            <th>应代付金额</th>
+                            <th>异常人数</th>
+                            <th>审批状态</th>
+                            <th>付款状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox"></td>
+                            <td>
+                                <div style="font-weight:600;">待生成：入围名单 20260517-A</div>
+                                <div class="table-note">来源：工种生命周期 · 入围确认</div>
+                            </td>
+                            <td>
+                                <div>消防设施操作员</div>
+                                <div class="table-note">2026-05 第2批</div>
+                            </td>
+                            <td>重庆市消防鉴定站</td>
+                            <td>36</td>
+                            <td class="money-cell amount-warning">¥21,600</td>
+                            <td><span class="status-tag status-warning">2 人</span></td>
+                            <td><span class="status-tag status-default">未提交</span></td>
+                            <td><span class="status-tag status-default">未付款</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="financeAction('appraisal-create')">生成批次</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('appraisal-members')">名单</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox"></td>
+                            <td>
+                                <div style="font-weight:600;">AP20260516002</div>
+                                <div class="table-note">已生成未提交</div>
+                            </td>
+                            <td>
+                                <div>消防设施操作员</div>
+                                <div class="table-note">2026-05 第1批</div>
+                            </td>
+                            <td>两江新区鉴定点</td>
+                            <td>42</td>
+                            <td class="money-cell amount-warning">¥25,200</td>
+                            <td><span class="status-tag status-success">0 人</span></td>
+                            <td><span class="status-tag status-warning">待提交</span></td>
+                            <td><span class="status-tag status-default">未付款</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="financeAction('appraisal-submit')">提交审批</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('export')">导出</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox"></td>
+                            <td>
+                                <div style="font-weight:600;">AP20260515001</div>
+                                <div class="table-note">飞书审批 FS-20260515-019</div>
+                            </td>
+                            <td>
+                                <div>消防设施操作员</div>
+                                <div class="table-note">2026-04 补缴批</div>
+                            </td>
+                            <td>重庆市消防鉴定站</td>
+                            <td>18</td>
+                            <td class="money-cell amount-warning">¥10,800</td>
+                            <td><span class="status-tag status-success">0 人</span></td>
+                            <td><span class="status-tag status-info">审批中</span></td>
+                            <td><span class="status-tag status-default">未付款</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('appraisal-approval')">审批进度</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox"></td>
+                            <td>
+                                <div style="font-weight:600;">AP20260512006</div>
+                                <div class="table-note">审批通过，待付款</div>
+                            </td>
+                            <td>
+                                <div>消防设施操作员</div>
+                                <div class="table-note">2026-04 第4批</div>
+                            </td>
+                            <td>重庆市消防鉴定站</td>
+                            <td>32</td>
+                            <td class="money-cell amount-warning">¥19,200</td>
+                            <td><span class="status-tag status-success">0 人</span></td>
+                            <td><span class="status-tag status-success">已通过</span></td>
+                            <td><span class="status-tag status-warning">待付款</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="financeAction('appraisal-pay')">确认付款</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('appraisal-upload')">上传凭证</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="pagination-area">
+                    <div class="pagination-info">共 28 条记录，第 1/2 页</div>
+                    <div class="pagination-btns">
+                        <button class="page-btn" disabled>上一页</button>
+                        <button class="page-btn active">1</button>
+                        <button class="page-btn">2</button>
+                        <button class="page-btn">下一页</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card" style="margin-top:16px;">
+                <div class="detail-header">
+                    <div class="detail-title">候选名单明细</div>
+                    <div class="page-actions">
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('export')">导出人员名单</button>
+                        <button class="btn btn-sm btn-primary" onclick="financeAction('appraisal-create')">勾选生成批次</button>
+                    </div>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" class="checkbox"></th>
+                                <th>学员</th>
+                                <th>订单号</th>
+                                <th>产品</th>
+                                <th>鉴定费 SKU</th>
+                                <th>已收鉴定费</th>
+                                <th>本次代付</th>
+                                <th>历史代付</th>
+                                <th>校验结果</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><input type="checkbox" class="checkbox"></td>
+                                <td>张三<br><span class="table-note">138****5678</span></td>
+                                <td><a class="object-link" onclick="go('fin-order-detail.html','订单财务详情')">D20260517001</a></td>
+                                <td>消操VIP班</td>
+                                <td>SKU-CERT-FEE-001</td>
+                                <td class="money-cell amount-positive">¥300</td>
+                                <td class="money-cell amount-warning">¥300</td>
+                                <td>无</td>
+                                <td><span class="status-tag status-success">可代付</span></td>
+                            </tr>
+                            <tr>
+                                <td><input type="checkbox" class="checkbox"></td>
+                                <td>李四<br><span class="table-note">139****2211</span></td>
+                                <td>D20260516012</td>
+                                <td>消操基础班</td>
+                                <td>SKU-CERT-FEE-001</td>
+                                <td class="money-cell amount-muted">¥0</td>
+                                <td class="money-cell amount-muted">¥0</td>
+                                <td>无</td>
+                                <td><span class="status-tag status-danger">未收款</span></td>
+                            </tr>
+                            <tr>
+                                <td><input type="checkbox" class="checkbox"></td>
+                                <td>王五<br><span class="table-note">136****8821</span></td>
+                                <td>D20260514008</td>
+                                <td>企业专班</td>
+                                <td>SKU-CERT-FEE-001</td>
+                                <td class="money-cell amount-positive">¥300</td>
+                                <td class="money-cell amount-warning">¥300</td>
+                                <td>AP20260506003</td>
+                                <td><span class="status-tag status-warning">疑似重复</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="side-summary">
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">代付规则说明</div>
+                <div class="rule-source">
+                    <div>1. 候选名单来自教务入围确认、考试安排或缴费确认节点。</div>
+                    <div>2. 系统只筛选含鉴定费 SKU 且已收款的订单费用明细。</div>
+                    <div>3. 同学员、同考试批次、同鉴定费 SKU 不允许重复代付。</div>
+                    <div>4. 特殊提前支出必须提交审批，审批结果回写系统。</div>
+                </div>
+            </div>
+
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">异常分布</div>
+                <div class="todo-item">
+                    <div class="todo-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-x-circle"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-title">未收鉴定费</div>
+                        <div class="todo-desc">5 人，不能进入代付批次</div>
+                    </div>
+                    <span class="status-tag status-danger">阻断</span>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-exclamation-triangle"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-title">疑似重复</div>
+                        <div class="todo-desc">4 人，需财务复核</div>
+                    </div>
+                    <span class="status-tag status-warning">复核</span>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-icon" style="background:#dbeafe;color:#2563eb;"><i class="bi bi-question-circle"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-title">金额不一致</div>
+                        <div class="todo-desc">2 人，订单快照与批次金额不一致</div>
+                    </div>
+                    <span class="status-tag status-info">待处理</span>
+                </div>
+            </div>
+
+            <div class="workbench-card">
+                <div class="workbench-title">关联入口</div>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-secondary" onclick="go('exam-register-list.html','考试报名管理')"><i class="bi bi-clipboard-check"></i> 考试报名管理</button>
+                    <button class="btn btn-secondary" onclick="go('edu-lifecycle.html','工种生命周期')"><i class="bi bi-arrow-repeat"></i> 工种生命周期</button>
+                    <button class="btn btn-secondary" onclick="go('course-sku-list.html','SKU服务项')"><i class="bi bi-box"></i> SKU 财务属性</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page, name) {
+            location.href = page;
+        }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

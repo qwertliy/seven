@@ -7,6 +7,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
     <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
     <style>
         .summary-card { background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
         .summary-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; color: #1a1f36; }
@@ -40,6 +41,7 @@
         <div class="page-actions">
             <button class="btn btn-secondary"><i class="bi bi-files"></i> 复制产品</button>
             <button class="btn btn-secondary"><i class="bi bi-eye"></i> 交付预览</button>
+            <button class="btn btn-secondary" onclick="location.href='fin-rule-center.html'"><i class="bi bi-file-earmark-code"></i> 财务规则</button>
             <button class="btn btn-primary"><i class="bi bi-check2"></i> 保存并上架</button>
         </div>
     </div>
@@ -64,6 +66,7 @@
         <div class="tab-item" data-tab="sku">SKU组合</div>
         <div class="tab-item" data-tab="delivery">交付预览</div>
         <div class="tab-item" data-tab="sale">销售设置</div>
+        <div class="tab-item" data-tab="finance">财务规则</div>
     </div>
 
     <div class="config-layout">
@@ -269,6 +272,79 @@
                             <label style="margin-right:16px;"><input type="checkbox" checked> 小程序</label>
                             <label><input type="checkbox"> 企业项目</label>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card tab-panel" id="tab-finance">
+                <div class="detail-header">
+                    <div>
+                        <div class="detail-title">产品财务规则</div>
+                        <div class="page-subtitle">产品级覆盖 SKU 默认规则，订单创建时固化规则快照</div>
+                    </div>
+                    <button class="btn btn-sm btn-primary" onclick="location.href='fin-rule-center.html'"><i class="bi bi-file-earmark-code"></i> 查看 MD 原文</button>
+                </div>
+                <div class="detail-body">
+                    <div class="finance-grid-3">
+                        <div class="mini-card">
+                            <div class="mini-card-title">当前规则版本</div>
+                            <div class="mini-card-value">v0.1</div>
+                            <div class="rule-source">FIN-RULES-CURRENT.md</div>
+                        </div>
+                        <div class="mini-card">
+                            <div class="mini-card-title">默认确收口径</div>
+                            <div class="mini-card-value">节点确收</div>
+                            <div class="rule-source">培训费考试日期后，资料费课程结束后</div>
+                        </div>
+                        <div class="mini-card">
+                            <div class="mini-card-title">开票口径</div>
+                            <div class="mini-card-value">收款后</div>
+                            <div class="rule-source">代收代付费用不可开票</div>
+                        </div>
+                    </div>
+                    <div class="data-card" style="margin-top:12px;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>费用项/SKU</th>
+                                    <th>费用性质</th>
+                                    <th>收入确认</th>
+                                    <th>开票规则</th>
+                                    <th>代付/成本</th>
+                                    <th>规则来源</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>消操全套视频课程</td>
+                                    <td><span class="status-tag status-success">营收</span></td>
+                                    <td>考试日期后确收</td>
+                                    <td>收款后可开票</td>
+                                    <td>无代付</td>
+                                    <td>SKU 默认规则</td>
+                                </tr>
+                                <tr>
+                                    <td>线下实操约课</td>
+                                    <td><span class="status-tag status-success">营收</span></td>
+                                    <td>课程结束后确收</td>
+                                    <td>收款后可开票</td>
+                                    <td>供应链价格关联</td>
+                                    <td>产品覆盖规则</td>
+                                </tr>
+                                <tr>
+                                    <td>鉴定费</td>
+                                    <td><span class="status-tag status-info">代收代付</span></td>
+                                    <td>不计收入</td>
+                                    <td>不可开票</td>
+                                    <td>生成代付批次</td>
+                                    <td>全局代收代付规则</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="finance-alert" style="margin-top:12px;">
+                        <i class="bi bi-shield-check"></i>
+                        <div>新规则必须设置生效时间；已购买订单继续按订单财务规则快照执行。</div>
                     </div>
                 </div>
             </div>
