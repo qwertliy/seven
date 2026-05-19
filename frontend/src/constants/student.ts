@@ -1,0 +1,35 @@
+export const STUDENT_GENDER_LABELS: Record<string, string> = {
+  "0": "未知",
+  "1": "男",
+  "2": "女",
+  UNKNOWN: "未知",
+  MALE: "男",
+  FEMALE: "女",
+};
+
+export const STUDENT_GENDER_OPTIONS = [
+  { label: "未知", value: "0" },
+  { label: "男", value: "1" },
+  { label: "女", value: "2" },
+];
+
+export const STUDENT_EDUCATION_OPTIONS = [
+  { label: "小学", value: "小学" },
+  { label: "初中", value: "初中" },
+  { label: "中专/职高", value: "中专/职高" },
+  { label: "高中", value: "高中" },
+  { label: "大专", value: "大专" },
+  { label: "本科", value: "本科" },
+  { label: "硕士", value: "硕士" },
+  { label: "博士", value: "博士" },
+  { label: "其他", value: "其他" },
+];
+
+export function normalizeStudentGenderValue(value?: string | null) {
+  if (!value) return "0";
+  if (value === "MALE") return "1";
+  if (value === "FEMALE") return "2";
+  if (value === "UNKNOWN") return "0";
+  return value;
+}
+

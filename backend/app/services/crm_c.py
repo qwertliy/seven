@@ -22,6 +22,7 @@ from app.models.business import (
     CContractTemplate,
     CContractTemplateVersion,
     COrder,
+    CPaymentOrder,
     CPaymentRecord,
     CrmLeadRule,
     Customer,
@@ -541,7 +542,7 @@ def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
     return f"{prefix}{today}{count + 1:04d}"
 
 
-def _create_or_update_student_from_paid_order(db: Session, order: COrder, current_user: UnifiedUser) -> Student:
+def _create_or_update_student_from_paid_order(db: Session, order: COrder, current_user: UnifiedUser | None) -> Student:
     """Create or update the student record after one C-end order is paid."""
     snapshot = order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
     normalized_phone = _normalize_phone(order.phone) or order.phone
@@ -550,6 +551,7 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
     student = db.query(Student).filter(Student.phone == normalized_phone, Student.is_deleted.is_(False)).first()
     now = datetime.now(UTC)
     if student is None:
+        operator_id = current_user.id if current_user else (order.created_by or 1)
         student = Student(
             student_no=_generate_biz_no(db, Student, "student_no", "STU"),
             student_name=order.customer_name,
@@ -565,12 +567,12 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
             last_enrolled_at=now,
             order_count=1,
             owner_id=order.owner_id,
-            recruiter_id=current_user.id,
+            recruiter_id=operator_id,
             source_owner_id=order.owner_id,
             source_type="CRM_C_DEAL",
             source_detail=order.order_no,
-            created_by=current_user.id,
-            updated_by=current_user.id,
+            created_by=operator_id,
+            updated_by=operator_id,
             remark=f"模拟支付创建学员；在职：{snapshot.get('isEmployedLabel', '-')}",
         )
         db.add(student)
@@ -586,7 +588,7 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
     student.order_count = (student.order_count or 0) + (0 if order.student_id == student.id else 1)
     student.owner_id = student.owner_id or order.owner_id
     student.source_owner_id = student.source_owner_id or order.owner_id
-    student.updated_by = current_user.id
+    student.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     db.add(student)
     db.flush()
     return student
@@ -1038,6 +1040,7 @@ def serialize_c_payment_record(
     order: COrder | None = None,
     customer: Customer | None = None,
     owner_name: str | None = None,
+    payment_order_id: int | None = None,
 ) -> dict:
     """Serialize one C-end payment record."""
     return {
@@ -1048,6 +1051,7 @@ def serialize_c_payment_record(
         "customerId": item.customer_id,
         "customerName": customer.customer_name if customer else None,
         "contractId": item.contract_id,
+        "paymentOrderId": payment_order_id,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "amount": _money(item.amount),
@@ -3569,13 +3573,29 @@ def list_c_payment_records(
     rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
     customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
+    payment_order_map = {
+        item.pay_seq_id: item
+        for item in db.query(CPaymentOrder)
+        .filter(
+            CPaymentOrder.order_id.in_([row.order_id for row in rows] or [-1]),
+            CPaymentOrder.pay_seq_id.in_([row.transaction_no for row in rows if row.transaction_no] or [""]),
+        )
+        .all()
+        if item.pay_seq_id
+    }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     stats = {
         "total": summary_query.count(),
         "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(CPaymentRecord.amount), 0)).scalar()),
     }
     return [
-        serialize_c_payment_record(row, order_map.get(row.order_id), customer_map.get(row.customer_id), owner_map.get(row.owner_id, {}).get("name"))
+        serialize_c_payment_record(
+            row,
+            order_map.get(row.order_id),
+            customer_map.get(row.customer_id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            payment_order_map.get(row.transaction_no).id if row.transaction_no and payment_order_map.get(row.transaction_no) else None,
+        )
         for row in rows
     ], total, stats
 
@@ -3621,47 +3641,25 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     _assert_c_order_access(db, current_user, order)
     if order.payment_status == "PAID":
         raise AppError("CRM-C-DEAL-PAY-001", "订单已支付，无需重复支付", 409)
-    if order.product_id and not order.certificate_id:
-        product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
-        if product is not None:
-            order.certificate_id = product.certificate_id
-            order.certificate_name = (
-                db.query(Certificate.certificate_name)
-                .filter(Certificate.id == product.certificate_id)
-                .scalar()
-            )
-    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
-    payment = CPaymentRecord(
-        payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "CP"),
-        order_id=order.id,
-        customer_id=order.customer_id,
-        contract_id=contract.id if contract else None,
-        owner_id=order.owner_id,
-        amount=_money(order.amount) - _money(order.paid_amount),
+    from app.services.chinaums_pay import finalize_paid_order
+
+    result = finalize_paid_order(
+        db,
+        order=order,
+        amount_cent=int((_money(order.amount) - _money(order.paid_amount)) * 100),
         pay_method="SIMULATED",
         transaction_no=f"SIM-{order.order_no}",
-        paid_at=_now_iso(),
-        status="PAID",
-        created_by=current_user.id,
-        updated_by=current_user.id,
+        paid_at=datetime.now(UTC),
+        current_user=current_user,
+        source="SIMULATED",
         remark="临时模拟支付，后续接入真实支付后替换",
     )
-    order.paid_amount = _money(order.amount)
-    order.unpaid_amount = 0
-    order.payment_status = "PAID"
-    order.status = "PAID"
-    order.updated_by = current_user.id
-    student = _create_or_update_student_from_paid_order(db, order, current_user)
-    order.student_id = student.id
-    db.add(payment)
-    db.add(order)
-    db.commit()
-    db.refresh(order)
     customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     return {
         "order": serialize_c_order(order, contract, current_user.real_name),
-        "studentId": student.id,
-        "paymentId": payment.id,
+        "studentId": result["studentId"],
+        "paymentId": result["paymentId"],
         "customer": serialize_c_customer(customer) if customer else None,
     }
 

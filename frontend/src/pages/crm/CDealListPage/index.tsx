@@ -4,11 +4,11 @@ import { Button, Input, Tooltip, message, type TableColumnsType } from "antd";
 import {
   fetchCCrmMetaOptions,
   fetchCDeals,
-  simulateCDealPayment,
   type COrderItem,
   type OptionItem,
 } from "@/api/crm";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -52,6 +52,7 @@ function CDealListPage() {
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
 
   const loadMeta = async () => {
     try {
@@ -213,17 +214,7 @@ function CDealListPage() {
                 size="small"
                 type="primary"
                 disabled={record.paymentStatus === "PAID"}
-                onClick={async () => {
-                  try {
-                    await simulateCDealPayment(record.id);
-                    messageApi.success("模拟支付成功，已创建学员");
-                    void loadData();
-                  } catch (error) {
-                    messageApi.error(
-                      error instanceof Error ? error.message : "支付失败",
-                    );
-                  }
-                }}
+                onClick={() => setPaymentOrder(record)}
               >
                 去支付
               </Button>
@@ -350,9 +341,17 @@ function CDealListPage() {
         open={Boolean(detailOrder)}
         order={detailOrder}
         onClose={() => setDetailOrder(null)}
+        onPay={(order) => setPaymentOrder(order)}
+      />
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        onClose={() => setPaymentOrder(null)}
         onPaid={async () => {
           await loadData();
+          setPaymentOrder(null);
           setDetailOrder(null);
+          messageApi.success("订单支付成功");
         }}
       />
     </div>

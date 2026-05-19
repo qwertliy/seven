@@ -1,0 +1,401 @@
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+import pytest
+from fastapi.testclient import TestClient
+
+import app.models.approval  # noqa: F401
+from app.core.exceptions import AppError
+from app.core.config import get_settings
+from app.db.base import Base
+from app.core.app import create_app
+from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.business import COrder, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, Customer
+from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
+from app.services.chinaums_pay import (
+    create_chinaums_payment_qrcode,
+    get_chinaums_payment_status,
+    handle_chinaums_payment_notify,
+    refund_chinaums_payment,
+    sync_chinaums_payment_status,
+)
+
+
+class _FakeChinaumsClient:
+    """Provide deterministic gateway behavior for payment service tests."""
+
+    response: dict = {}
+    verify_result: bool = True
+    post_called: int = 0
+    last_path: str | None = None
+    last_payload: dict[str, object] | None = None
+
+    def __init__(self) -> None:
+        self._settings = get_settings()
+
+    def post(self, path: str, payload: dict[str, object]) -> dict:
+        """Return the configured response and record one remote call."""
+        type(self).post_called += 1
+        type(self).last_path = path
+        type(self).last_payload = dict(payload)
+        return dict(type(self).response)
+
+    def verify_notify_sign(self, payload: dict[str, object]) -> bool:
+        """Return the configured signature verification result."""
+        return type(self).verify_result
+
+
+def _make_db():
+    """Create one isolated SQLite database for Chinaums payment tests."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    db = SessionLocal()
+    return db
+
+
+def _seed_user(db) -> UnifiedUser:
+    """Seed one ALL-scope operator."""
+    role = UnifiedRole(id=1, code="SUPER_ADMIN", name="超级管理员", data_scope="ALL")
+    user = UnifiedUser(
+        id=1,
+        username="admin",
+        password_hash="hashed",
+        real_name="管理员",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    db.add_all([role, user, UnifiedUserRole(user_id=1, role_id=1)])
+    db.commit()
+    return user
+
+
+def _seed_payment_order(db, *, order_amount: float = 1280.0) -> tuple[COrder, CPaymentOrder]:
+    """Seed one unpaid C-end order and one QR payment order."""
+    customer = Customer(
+        customer_name="张三",
+        phone="13800138000",
+        owner_id=1,
+        status="DEAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(customer)
+    db.flush()
+    order = COrder(
+        order_no="CO202605190001",
+        customer_id=customer.id,
+        owner_id=1,
+        customer_name=customer.customer_name,
+        phone=customer.phone,
+        product_name="消防设施操作员精品班",
+        amount=order_amount,
+        paid_amount=0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        student_material_snapshot={"idCardNo": "110101199001011234", "sex": "1", "isEmployed": True},
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(order)
+    db.flush()
+    payment_order = CPaymentOrder(
+        payment_no="PO202605190001",
+        order_id=order.id,
+        provider="CHINAUMS",
+        channel="BILLS_QR",
+        bill_no="MSG202605190001",
+        bill_date="2026-05-19",
+        qr_code_id="qr001",
+        bill_qrcode="https://example.test/pay",
+        amount_cent=int(order_amount * 100),
+        status="QR_CREATED",
+        expire_at=datetime.now(UTC) + timedelta(minutes=30),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(payment_order)
+    db.commit()
+    return order, payment_order
+
+
+def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
+    """Verify status polling only reads local data."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = get_chinaums_payment_status(db, ChinaumsPaymentSyncRequest.model_validate({"orderId": order.id}), user)
+
+        assert result["status"] == "QR_CREATED"
+        assert result["billQRCode"] == "https://example.test/pay"
+        assert _FakeChinaumsClient.post_called == 0
+    finally:
+        db.close()
+
+
+def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) -> None:
+    """Verify qrcode creation sends Chinaums timestamp fields and returns a usable payment link."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+            "CHINAUMS_ENV": "test",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_chinaums_payment_qrcode(db, ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}), user)
+
+        assert _FakeChinaumsClient.post_called == 1
+        assert _FakeChinaumsClient.last_path == "/v1/netpay/bills/get-qrcode"
+        assert isinstance(_FakeChinaumsClient.last_payload["expireTime"], str)
+        assert len(str(_FakeChinaumsClient.last_payload["expireTime"])) == 19
+        assert result["billQRCode"].startswith("https://qr-test2.chinaums.com/bills/qrCode.do?id=")
+        assert result["billQRCode"].endswith(str(_FakeChinaumsClient.last_payload["qrCodeId"]))
+    finally:
+        db.close()
+
+
+def test_sync_paid_status_finalizes_order(monkeypatch) -> None:
+    """Verify remote paid status creates one payment record and marks the order paid."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        _FakeChinaumsClient.response = {
+            "billStatus": "PAID",
+            "seqId": "seq001",
+            "billPayment": {"status": "TRADE_SUCCESS", "paySeqId": "pay001", "totalAmount": payment_order.amount_cent},
+        }
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = sync_chinaums_payment_status(db, ChinaumsPaymentSyncRequest.model_validate({"orderId": order.id}), user)
+
+        db.refresh(order)
+        db.refresh(payment_order)
+        payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.order_id == order.id).one()
+        assert result["status"] == "PAID"
+        assert order.payment_status == "PAID"
+        assert payment_order.pay_seq_id == "pay001"
+        assert payment_record.transaction_no == "pay001"
+        assert _FakeChinaumsClient.post_called == 1
+    finally:
+        db.close()
+
+
+def test_sync_status_raises_on_gateway_business_error(monkeypatch) -> None:
+    """Verify query business errors are surfaced instead of being stored as WAIT_PAY."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        _FakeChinaumsClient.response = {"errCode": "ABNORMAL_REQUEST_TIME", "errMsg": "请求时间跟当前系统时间差异过大。"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        with pytest.raises(AppError) as exc_info:
+            sync_chinaums_payment_status(db, ChinaumsPaymentSyncRequest.model_validate({"orderId": order.id}), user)
+
+        db.refresh(payment_order)
+        assert exc_info.value.code == "CHINAUMS-PAY-QUERY-001"
+        assert payment_order.status == "QR_CREATED"
+        assert len(str(_FakeChinaumsClient.last_payload["requestTimestamp"])) == 19
+    finally:
+        db.close()
+
+
+def test_notify_is_idempotent(monkeypatch) -> None:
+    """Verify a duplicate notifyId does not create duplicate payment records."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        order, payment_order = _seed_payment_order(db)
+        _FakeChinaumsClient.verify_result = True
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+        raw_payload = {
+            "notifyId": "notify001",
+            "billNo": payment_order.bill_no,
+            "billStatus": "PAID",
+            "billPayment": {"status": "TRADE_SUCCESS", "paySeqId": "pay001", "totalAmount": payment_order.amount_cent},
+            "sign": "valid",
+        }
+        notify_payload = ChinaumsPaymentNotifyPayload.model_validate(raw_payload)
+
+        first_result = handle_chinaums_payment_notify(db, notify_payload, raw_payload)
+        second_result = handle_chinaums_payment_notify(db, notify_payload, raw_payload)
+
+        db.refresh(order)
+        assert first_result["ok"] is True
+        assert second_result == {"ok": True, "duplicate": True}
+        assert order.payment_status == "PAID"
+        assert db.query(CPaymentNotification).count() == 1
+        assert db.query(CPaymentRecord).count() == 1
+    finally:
+        db.close()
+
+
+def test_public_notify_route_accepts_form_payload(monkeypatch) -> None:
+    """Verify the public callback accepts Chinaums form-encoded payloads and returns plain SUCCESS."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    app = create_app()
+    client = TestClient(app)
+    db = _make_db()
+    try:
+        order, payment_order = _seed_payment_order(db)
+        _FakeChinaumsClient.verify_result = True
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        response = client.post(
+            "/api/public/payments/chinaums/notify",
+            data={
+                "notifyId": "notify-form-001",
+                "billNo": payment_order.bill_no,
+                "billStatus": "PAID",
+                "billPayment": '{"status":"TRADE_SUCCESS","paySeqId":"pay001","totalAmount":128000}',
+                "sign": "valid",
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.text == "SUCCESS"
+    finally:
+        db.close()
+
+
+def test_refund_calls_gateway_and_updates_status(monkeypatch) -> None:
+    """Verify refund starts from payment record and persists gateway response."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        payment_order.status = "PAID"
+        payment_order.pay_seq_id = "pay001"
+        payment_record = CPaymentRecord(
+            payment_no="CP202605190001",
+            order_id=order.id,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            amount=order.amount,
+            pay_method="CHINAUMS_BILLS_QR",
+            transaction_no="pay001",
+            paid_at=datetime.now(UTC).isoformat(),
+            status="PAID",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add_all([payment_order, payment_record])
+        db.commit()
+        _FakeChinaumsClient.response = {
+            "billStatus": "TRADE_REFUND",
+            "refundStatus": "SUCCESS",
+            "refundOrderId": "refund001",
+            "refundAmount": payment_order.amount_cent,
+        }
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = refund_chinaums_payment(
+            db,
+            ChinaumsRefundRequest.model_validate(
+                {"paymentRecordId": payment_record.id, "refundAmountCent": payment_order.amount_cent, "refundReason": "学员退费"}
+            ),
+            user,
+        )
+
+        db.refresh(order)
+        db.refresh(payment_order)
+        refund = db.query(CPaymentRefund).one()
+        assert result["refundStatus"] == "SUCCESS"
+        assert refund.refund_status == "SUCCESS"
+        assert refund.request_payload["refundOrderId"] == refund.refund_no
+        assert payment_order.status == "REFUNDED"
+        assert order.refund_status == "REFUNDED"
+        assert _FakeChinaumsClient.post_called == 1
+    finally:
+        db.close()

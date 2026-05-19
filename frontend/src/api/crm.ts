@@ -263,6 +263,7 @@ export type CPaymentRecordItem = {
   customerId: number;
   customerName?: string;
   contractId?: number;
+  paymentOrderId?: number;
   ownerId?: number;
   ownerName?: string;
   amount: number;
@@ -273,6 +274,42 @@ export type CPaymentRecordItem = {
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type ChinaumsPaymentOrderStatus = {
+  paymentOrderId: number;
+  paymentNo: string;
+  billNo: string;
+  billDate: string;
+  billQRCode?: string;
+  expireAt?: string;
+  status: string;
+  billStatus?: string;
+  billPayment?: Record<string, unknown>;
+  order: COrderItem;
+  customer?: {
+    id: number;
+    customerName: string;
+  } | null;
+};
+
+export type ChinaumsPaymentQrCodePayload = {
+  expireMinutes?: number;
+  remark?: string;
+};
+
+export type ChinaumsRefundPayload = {
+  refundAmountCent: number;
+  refundReason?: string;
+  remark?: string;
+};
+
+export type ChinaumsRefundResult = {
+  refundId: number;
+  refundNo: string;
+  refundAmountCent: number;
+  refundStatus: string;
+  response?: Record<string, unknown>;
 };
 
 export type CConfirmDealPayload = {
@@ -1523,6 +1560,32 @@ export async function simulateCDealPayment(id: number) {
   return response.data.data;
 }
 
+export async function createCDealPaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.post<ApiResponse<ChinaumsPaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/${id}/payment/qrcode`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function fetchCDealPaymentStatus(id: number) {
+  const response = await apiClient.get<ApiResponse<ChinaumsPaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/${id}/payment/status`,
+  );
+  return response.data.data;
+}
+
+export async function syncCDealPaymentStatus(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<ChinaumsPaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/${id}/payment/sync`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
 export async function fetchCContracts(params?: {
   keyword?: string;
   status?: string;
@@ -1697,6 +1760,14 @@ export async function fetchCPayments(params?: {
 export async function createCPayment(payload: CPaymentRecordPayload) {
   const response = await apiClient.post<ApiResponse<CPaymentRecordItem>>(
     "/api/admin/crm/c-payments",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function refundCPayment(id: number, payload: ChinaumsRefundPayload) {
+  const response = await apiClient.post<ApiResponse<ChinaumsRefundResult>>(
+    `/api/admin/crm/c-payments/${id}/refund`,
     payload,
   );
   return response.data.data;

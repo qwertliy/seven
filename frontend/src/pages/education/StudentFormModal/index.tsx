@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { Form, Input, InputNumber, Modal, message } from "antd";
 import Select from "@/components/Select";
 import {
+  STUDENT_EDUCATION_OPTIONS,
+  STUDENT_GENDER_OPTIONS,
+  normalizeStudentGenderValue,
+} from "@/constants/student";
+import {
   createStudent,
   updateStudent,
   type StudentDetail,
@@ -21,12 +26,6 @@ const STUDENT_STATUS_OPTIONS: { label: string; value: StudentStatus }[] = [
   { label: "待确认", value: "PENDING" },
   { label: "已完成", value: "COMPLETED" },
   { label: "已退费", value: "REFUNDED" },
-];
-
-const GENDER_OPTIONS = [
-  { label: "未知", value: "UNKNOWN" },
-  { label: "男", value: "MALE" },
-  { label: "女", value: "FEMALE" },
 ];
 
 const EMPLOYMENT_OPTIONS = [
@@ -77,7 +76,7 @@ function StudentFormModal({
       studentName: student.studentName,
       phone: student.phone,
       idCardNo: student.idCardNo,
-      gender: student.gender || "UNKNOWN",
+      gender: normalizeStudentGenderValue(student.gender),
       age: student.age,
       wechat: student.wechat,
       educationLevel: student.educationLevel,
@@ -150,7 +149,7 @@ function StudentFormModal({
             <Input placeholder="请输入微信号" />
           </Form.Item>
           <Form.Item label="性别" name="gender" rules={[{ required: true, message: "请选择性别" }]}>
-            <Select options={GENDER_OPTIONS} searchMode="off" />
+            <Select options={STUDENT_GENDER_OPTIONS} searchMode="off" />
           </Form.Item>
           <Form.Item label="年龄" name="age" rules={[{ type: "number", min: 0, max: 120, message: "年龄范围为0-120" }]}>
             <InputNumber className="w-full" placeholder="请输入年龄" />
@@ -159,7 +158,7 @@ function StudentFormModal({
             <Select options={STUDENT_STATUS_OPTIONS} searchMode="off" />
           </Form.Item>
           <Form.Item label="学历" name="educationLevel" rules={[{ max: 64, message: "最多64个字符" }]}>
-            <Input placeholder="请输入学历" />
+            <Select allowClear options={STUDENT_EDUCATION_OPTIONS} placeholder="请选择学历" />
           </Form.Item>
           <Form.Item label="所在地区" name="region">
             <Select

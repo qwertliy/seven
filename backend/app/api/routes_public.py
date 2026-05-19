@@ -4,7 +4,7 @@ from html import escape
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,9 @@ from app.core.request_context import get_request_id
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
 from app.schemas.crm import CContractPublicSignRequest
+from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
+from app.services.chinaums_pay import handle_chinaums_payment_notify
 from app.services.crm_c import (
     create_public_c_contract_signature_upload_credential,
     get_public_c_contract_signing,
@@ -239,6 +241,38 @@ def create_public_c_contract_signature_upload_credential_route(
             create_public_c_contract_signature_upload_credential(db, payload.token, payload.filename),
             get_request_id(),
         )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/payments/chinaums/notify")
+async def chinaums_payment_notify_route(
+    request: Request,
+    db: Session = Depends(db_dependency),
+):
+    """Handle one public Chinaums payment notification."""
+    try:
+        content_type = (request.headers.get("content-type") or "").lower()
+        if "application/json" in content_type:
+            payload_data = await request.json()
+        elif "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+            form_data = await request.form()
+            payload_data = dict(form_data)
+        else:
+            body = await request.body()
+            if body:
+                try:
+                    payload_data = await request.json()
+                except Exception:
+                    payload_data = dict(await request.form())
+            else:
+                payload_data = {}
+        notify_payload = ChinaumsPaymentNotifyPayload.model_validate({**payload_data, "raw": payload_data})
+        handle_chinaums_payment_notify(db, notify_payload, payload_data)
+        return PlainTextResponse("SUCCESS")
     except AppError as exc:
         return JSONResponse(
             status_code=exc.status_code,

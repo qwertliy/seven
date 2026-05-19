@@ -28,6 +28,7 @@ import {
 } from "@/api/crm";
 import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import "@/styles/common.css";
 import "../detail.css";
 import {
@@ -314,6 +315,7 @@ function LeadDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
   const stageMeta = optionMeta(fieldOptions, "CLUE_STAGE", lead?.stage);
@@ -687,7 +689,18 @@ function LeadDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPaid={loadData}
+        onPay={(order) => setPaymentOrder(order)}
+      />
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        onClose={() => setPaymentOrder(null)}
+        onPaid={async () => {
+          await loadData();
+          setPaymentOrder(null);
+          setOrderDetail(null);
+          messageApi.success("订单支付成功");
+        }}
       />
 
       <ReminderModal

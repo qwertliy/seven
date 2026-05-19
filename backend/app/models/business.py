@@ -448,6 +448,77 @@ class CPaymentRecord(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class CPaymentOrder(AuditMixin, Base):
+    __tablename__ = "c_payment_orders"
+    __table_args__ = (
+        UniqueConstraint("payment_no", name="uq_c_payment_orders_payment_no"),
+        UniqueConstraint("bill_no", name="uq_c_payment_orders_bill_no"),
+        UniqueConstraint("qr_code_id", name="uq_c_payment_orders_qr_code_id"),
+        UniqueConstraint("notify_id", name="uq_c_payment_orders_notify_id"),
+    )
+
+    payment_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), default="CHINAUMS", nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), default="BILLS_QR", nullable=False)
+    bill_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    bill_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    qr_code_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    bill_qrcode: Mapped[str | None] = mapped_column(Text)
+    amount_cent: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="INIT", index=True, nullable=False)
+    expire_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    notify_id: Mapped[str | None] = mapped_column(String(64))
+    seq_id: Mapped[str | None] = mapped_column(String(64))
+    pay_seq_id: Mapped[str | None] = mapped_column(String(64))
+    target_order_id: Mapped[str | None] = mapped_column(String(64))
+    target_sys: Mapped[str | None] = mapped_column(String(32))
+    request_payload: Mapped[dict | None] = mapped_column(JSON)
+    response_payload: Mapped[dict | None] = mapped_column(JSON)
+    notify_payload: Mapped[dict | None] = mapped_column(JSON)
+    closed_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CPaymentNotification(AuditMixin, Base):
+    __tablename__ = "c_payment_notifications"
+    __table_args__ = (UniqueConstraint("notify_id", name="uq_c_payment_notifications_notify_id"),)
+
+    payment_order_id: Mapped[int | None] = mapped_column(ForeignKey("c_payment_orders.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), default="CHINAUMS", nullable=False)
+    notify_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    bill_no: Mapped[str | None] = mapped_column(String(64), index=True)
+    sign_valid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    process_status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    bill_status: Mapped[str | None] = mapped_column(String(32), index=True)
+    raw_payload: Mapped[dict | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class CPaymentRefund(AuditMixin, Base):
+    __tablename__ = "c_payment_refunds"
+    __table_args__ = (UniqueConstraint("refund_no", name="uq_c_payment_refunds_refund_no"),)
+
+    payment_order_id: Mapped[int] = mapped_column(ForeignKey("c_payment_orders.id"), index=True, nullable=False)
+    refund_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    refund_amount_cent: Mapped[int] = mapped_column(Integer, nullable=False)
+    refund_status: Mapped[str] = mapped_column(String(32), default="INIT", index=True, nullable=False)
+    refund_reason: Mapped[str | None] = mapped_column(Text)
+    bill_no: Mapped[str | None] = mapped_column(String(64), index=True)
+    refund_bill_no: Mapped[str | None] = mapped_column(String(64))
+    request_payload: Mapped[dict | None] = mapped_column(JSON)
+    response_payload: Mapped[dict | None] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class EnterpriseCustomer(AuditMixin, Base):
     __tablename__ = "enterprise_customers"
 

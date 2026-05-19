@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Button, Descriptions, Drawer, Empty, Tag, message } from "antd";
 import type { COrderItem } from "@/api/crm";
-import { simulateCDealPayment } from "@/api/crm";
 import PermissionControl from "@/components/auth/PermissionControl";
 import {
   DELIVERY_TEMPLATE_LABELS,
@@ -29,13 +28,13 @@ function COrderDetailDrawer({
   open,
   payLoading = false,
   onClose,
-  onPaid,
+  onPay,
 }: {
   order: COrderItem | null;
   open: boolean;
   payLoading?: boolean;
   onClose: () => void;
-  onPaid?: () => Promise<void> | void;
+  onPay?: (order: COrderItem) => void;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [paying, setPaying] = useState(false);
@@ -46,9 +45,7 @@ function COrderDetailDrawer({
     if (!order) return;
     setPaying(true);
     try {
-      await simulateCDealPayment(order.id);
-      messageApi.success("模拟支付成功，已创建或更新学员");
-      await onPaid?.();
+      onPay?.(order);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "支付失败");
     } finally {
@@ -76,7 +73,7 @@ function COrderDetailDrawer({
       <div className="space-y-4">
         {unpaid ? (
           <div className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            当前订单尚未支付，支付成功后会自动创建或关联学员。
+            当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。
           </div>
         ) : null}
 

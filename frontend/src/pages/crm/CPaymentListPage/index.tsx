@@ -14,6 +14,7 @@ import type { Dayjs } from "dayjs";
 import {
   createCPayment,
   fetchCPayments,
+  refundCPayment,
   type CPaymentRecordItem,
   type CPaymentRecordPayload,
 } from "@/api/crm";
@@ -38,6 +39,12 @@ type CPaymentFormValues = Omit<CPaymentRecordPayload, "paidAt"> & {
   paidAt?: Dayjs;
 };
 
+type RefundFormValues = {
+  refundAmount: number;
+  refundReason?: string;
+  remark?: string;
+};
+
 /**
  * Render C-end payment records page.
  */
@@ -54,7 +61,9 @@ function CPaymentListPage() {
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
+  const [refundRecord, setRefundRecord] = useState<CPaymentRecordItem | null>(null);
   const [form] = Form.useForm<CPaymentFormValues>();
+  const [refundForm] = Form.useForm<RefundFormValues>();
 
   const loadData = async () => {
     setLoading(true);
@@ -149,8 +158,36 @@ function CPaymentListPage() {
         width: 180,
         render: dateTimeOrDash,
       },
+      {
+        title: "操作",
+        key: "actions",
+        width: 110,
+        fixed: "right",
+        render: (_, record) => (
+          <div className="prototype-table-actions">
+            <PermissionControl permission="crm:c-payment:refund">
+              <Button
+                size="small"
+                color="danger"
+                variant="filled"
+                disabled={record.payMethod !== "CHINAUMS_BILLS_QR" || !record.paymentOrderId}
+                onClick={() => {
+                  setRefundRecord(record);
+                  refundForm.setFieldsValue({
+                    refundAmount: record.amount,
+                    refundReason: undefined,
+                    remark: undefined,
+                  });
+                }}
+              >
+                退款
+              </Button>
+            </PermissionControl>
+          </div>
+        ),
+      },
     ],
-    []
+    [refundForm]
   );
 
   const search = () => {
@@ -176,6 +213,27 @@ function CPaymentListPage() {
       search();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "登记收款失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitRefund = async () => {
+    if (!refundRecord) return;
+    const values = await refundForm.validateFields();
+    setSubmitting(true);
+    try {
+      await refundCPayment(refundRecord.id, {
+        refundAmountCent: Math.round(Number(values.refundAmount) * 100),
+        refundReason: values.refundReason,
+        remark: values.remark,
+      });
+      messageApi.success("退款已发起");
+      setRefundRecord(null);
+      refundForm.resetFields();
+      search();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "发起退款失败");
     } finally {
       setSubmitting(false);
     }
@@ -249,7 +307,7 @@ function CPaymentListPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1480 }}
+          scroll={{ x: 1590 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -311,6 +369,61 @@ function CPaymentListPage() {
             rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}
           >
             <Input.TextArea rows={3} />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        destroyOnHidden
+        open={Boolean(refundRecord)}
+        title="发起退款"
+        confirmLoading={submitting}
+        okText="提交退款"
+        okButtonProps={{ danger: true }}
+        onCancel={() => setRefundRecord(null)}
+        onOk={submitRefund}
+      >
+        <div className="mb-3 rounded-[8px] bg-slate-50 p-3 text-sm text-slate-700">
+          <div>收款编号：{textOrDash(refundRecord?.paymentNo)}</div>
+          <div>订单编号：{textOrDash(refundRecord?.orderNo)}</div>
+          <div>可退金额：{formatCurrency(refundRecord?.amount)}</div>
+        </div>
+        <Form
+          form={refundForm}
+          layout="vertical"
+          onKeyDown={submitOnEnter(submitRefund)}
+        >
+          <Form.Item
+            label="退款金额"
+            name="refundAmount"
+            rules={[
+              { required: true, message: "请输入退款金额" },
+              {
+                validator: (_, value) => {
+                  if (value === undefined || value === null) return Promise.resolve();
+                  if (Number(value) <= 0) return Promise.reject(new Error("退款金额必须大于 0"));
+                  if (refundRecord && Number(value) > Number(refundRecord.amount)) {
+                    return Promise.reject(new Error("退款金额不能超过收款金额"));
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <InputNumber min={0.01} precision={2} className="w-full" />
+          </Form.Item>
+          <Form.Item
+            label="退款原因"
+            name="refundReason"
+            rules={[{ max: 255, message: "退款原因不能超过 255 个字符" }]}
+          >
+            <Input.TextArea rows={3} placeholder="请输入退款原因" />
+          </Form.Item>
+          <Form.Item
+            label="备注"
+            name="remark"
+            rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}
+          >
+            <Input.TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>

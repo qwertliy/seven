@@ -48,6 +48,7 @@ from app.schemas.crm import (
     ProjectStageChangeRequest,
     ProjectUpdateRequest,
 )
+from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.crm_c import (
     add_c_contract_template_variable,
     assign_c_lead,
@@ -102,6 +103,7 @@ from app.services.crm_c import (
     serialize_c_customer,
     serialize_c_lead,
 )
+from app.services.chinaums_pay import create_chinaums_payment_qrcode, get_chinaums_payment_status, refund_chinaums_payment, sync_chinaums_payment_status
 from app.services.crm import (
     create_bidding_library,
     create_bidding_library_from_bidding,
@@ -539,6 +541,67 @@ def simulate_c_order_payment_route(
 ):
     """Temporarily mark one C-end deal order as paid."""
     return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/{order_id}/payment/qrcode")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:pay", default_content="生成银联支付码")
+def create_c_deal_payment_qrcode_route(
+    order_id: int,
+    payload: ChinaumsBillQrCodeCreateRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+):
+    """Create one Chinaums payment QR code for a C-end deal order."""
+    payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
+    payload = ChinaumsBillQrCodeCreateRequest.model_validate(
+        {"orderId": order_id, "expireMinutes": payload.expire_minutes, "remark": payload.remark}
+    )
+    return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/payment/status")
+def get_c_deal_payment_status_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+):
+    """Get one Chinaums payment status for a C-end deal order."""
+    payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id})
+    return success_response(get_chinaums_payment_status(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/{order_id}/payment/sync")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-deal:pay-sync", default_content="同步银联支付状态")
+def sync_c_deal_payment_status_route(
+    order_id: int,
+    payload: ChinaumsPaymentSyncRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay-sync")),
+):
+    """Synchronize one Chinaums payment status for a C-end deal order."""
+    payload = payload or ChinaumsPaymentSyncRequest.model_validate({})
+    payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id, "remark": payload.remark})
+    return success_response(sync_chinaums_payment_status(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-payments/{payment_id}/refund")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-payment:refund", default_content="发起银联退款")
+def refund_c_payment_route(
+    payment_id: int,
+    payload: ChinaumsRefundRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-payment:refund")),
+):
+    """Create one Chinaums refund request for a paid order."""
+    payload = ChinaumsRefundRequest.model_validate(
+        {
+            "paymentRecordId": payment_id,
+            "refundAmountCent": payload.refund_amount_cent,
+            "refundReason": payload.refund_reason,
+            "remark": payload.remark,
+        }
+    )
+    return success_response(refund_chinaums_payment(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-contracts")

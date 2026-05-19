@@ -1492,11 +1492,17 @@ def _lifecycle_stage_sql_condition(current_node: str | None, exam_time_stage: st
             "FROM education_exam_arrangements a WHERE a.order_id = o.id "
             "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
             ") latest_material WHERE latest_material.pre_registration_no IS NULL AND latest_material.registration_status IN ('SUBMITTED', 'REJECTED')"
-            ") OR (o.exam_status = 'WAIT_EXAM' AND NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) AND (o.enrollment_status IS NULL OR o.enrollment_status NOT IN ('APPROVED')))"
+            ") OR (COALESCE(o.exam_status, 'WAIT_EXAM') = 'WAIT_EXAM' "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id))"
             ")"
         )
     if current_node in {"MATERIAL_FILLING", "MATERIAL_REVIEW"}:
-        return "o.exam_status = 'WAIT_EXAM' AND (o.enrollment_status IS NULL OR o.enrollment_status NOT IN ('APPROVED'))"
+        return (
+            "COALESCE(o.exam_status, 'WAIT_EXAM') = 'WAIT_EXAM' "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id)"
+        )
     if current_node == "PRE_REGISTRATION":
         return (
             "EXISTS ("
@@ -1901,9 +1907,9 @@ def _scoped_lifecycle_overview_counts(db: Session, current_user: UnifiedUser, wo
                         AND la.registration_status IN ('SUBMITTED', 'REJECTED')
                     )
                     OR (
-                        bo.exam_status = 'WAIT_EXAM'
+                        COALESCE(bo.exam_status, 'WAIT_EXAM') = 'WAIT_EXAM'
                         AND la.id IS NULL
-                        AND (bo.enrollment_status IS NULL OR bo.enrollment_status NOT IN ('APPROVED'))
+                        AND COALESCE(osf.has_any_score, false) = false
                     )
                 ) AS is_material_node,
                 (

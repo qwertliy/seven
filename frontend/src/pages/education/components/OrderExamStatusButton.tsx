@@ -33,7 +33,7 @@ function statusLabel(value?: string | null) {
 /**
  * Render one clickable order exam status and open exam detail drawer.
  */
-function OrderExamStatusButton({ orderId, examStatus, examNextAction, onSaved }: OrderExamStatusButtonProps) {
+function OrderExamStatusButton({ orderId, examStatus, onSaved }: OrderExamStatusButtonProps) {
   const [open, setOpen] = useState(false);
   const disabled = !orderId;
 

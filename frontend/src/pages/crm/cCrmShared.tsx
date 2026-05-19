@@ -44,6 +44,24 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     PAID: "已支付",
     REFUNDED: "已退款",
   },
+  C_PAYMENT_ORDER_STATUS: {
+    INIT: "待生成",
+    QR_CREATED: "待支付",
+    WAIT_PAY: "待支付",
+    PAID: "已支付",
+    CLOSED: "已关闭",
+    EXPIRED: "已过期",
+    REFUNDING: "退款中",
+    REFUNDED: "已退款",
+  },
+  PAY_METHOD: {
+    CHINAUMS_BILLS_QR: "银联商务二维码",
+    wechat: "微信",
+    alipay: "支付宝",
+    bank: "银行转账",
+    cash: "现金",
+    other: "其他",
+  },
   C_CONTRACT_STATUS: {
     DRAFT: "草稿",
     PENDING_REVIEW: "待审批",
@@ -53,13 +71,6 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     VOID: "已作废",
   },
   C_SIGN_STATUS: { UNSIGNED: "待签署", PENDING_SIGN: "签署中", SIGNED: "已签署" },
-  PAY_METHOD: {
-    wechat: "微信",
-    alipay: "支付宝",
-    bank: "银行转账",
-    cash: "现金",
-    other: "其他",
-  },
   FOLLOW_WAY: {
     phone: "电话跟进",
     wechat: "微信跟进",
