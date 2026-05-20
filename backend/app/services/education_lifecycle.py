@@ -757,7 +757,11 @@ def _order_context_or_404(db: Session, order_id: int) -> tuple[COrder, Student, 
         .join(Student, COrder.student_id == Student.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
-        .filter(COrder.id == order_id, COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+        .filter(
+            COrder.id == order_id,
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+        )
         .first()
     )
     if row is None:
@@ -1025,7 +1029,10 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
         .join(Student, COrder.student_id == Student.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
-        .filter(COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+        .filter(
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+        )
     )
     work_type_ids = _fire_work_type_ids(db, work_type_id)
     if work_type_ids:

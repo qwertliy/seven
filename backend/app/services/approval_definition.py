@@ -10,6 +10,7 @@ def _seed_default_definition(
     name: str,
     biz_type: str,
     remark: str,
+    category: str = "crm",
 ) -> None:
     """Seed one default approval definition and publish the first version."""
     definition = (
@@ -25,7 +26,7 @@ def _seed_default_definition(
             code=code,
             name=name,
             biz_type=biz_type,
-            category="crm",
+            category=category,
             status="ACTIVE",
             created_by=1,
             updated_by=1,
@@ -202,7 +203,7 @@ def _seed_default_definition(
 
 
 def seed_builtin_approval_definitions(db: Session) -> None:
-    """Seed default B-end and C-end contract approval definitions."""
+    """Seed default business approval definitions."""
     _seed_default_definition(
         db,
         code="CONTRACT_APPROVAL",
@@ -216,4 +217,12 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         name="C端合同审批",
         biz_type="crm_c_contract",
         remark="C端电子合同存在特殊条款或价格变更时提交审批",
+    )
+    _seed_default_definition(
+        db,
+        code="FINANCE_REFUND_APPROVAL",
+        name="退费审批",
+        biz_type="finance_refund",
+        remark="C端订单退费申请默认提交审批",
+        category="finance",
     )

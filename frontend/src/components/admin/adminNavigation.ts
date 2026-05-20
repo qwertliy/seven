@@ -96,6 +96,18 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
+    title: "财务管理",
+    items: [
+      {
+        label: "专项处理",
+        icon: "bi-kanban",
+        children: [
+          { label: "退费申请", path: "/finance/special/refund-applications" },
+        ],
+      },
+    ],
+  },
+  {
     title: "课程管理",
     items: [
       {

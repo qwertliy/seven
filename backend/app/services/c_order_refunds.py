@@ -1,0 +1,796 @@
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
+from app.models.auth import UnifiedUser
+from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, Student
+from app.models.product import CourseProductSku, CourseSku
+from app.schemas.chinaums_pay import ChinaumsRefundRequest
+from app.schemas.crm import COrderRefundApplicationCreateRequest
+from app.services.chinaums_pay import refund_chinaums_payment
+from app.services.crm import _get_user_profile_map
+from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
+
+
+REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
+ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"}
+FINAL_APPROVAL_STATUSES = {"APPROVED", "REJECTED", "CANCELED", "TERMINATED"}
+
+
+def _to_decimal(value: object | None) -> Decimal:
+    """Convert a numeric value into a two-decimal Decimal."""
+    return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _to_cent(value: object | None) -> int:
+    """Convert a money value into integer cents."""
+    return int((_to_decimal(value) * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _from_cent(value: int | None) -> Decimal:
+    """Convert integer cents into Decimal yuan."""
+    return (Decimal(str(value or 0)) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _refund_source_type(order: COrder, payment_order: CPaymentOrder | None) -> str:
+    """Determine whether refund can be automatic or should be handled by finance."""
+    if payment_order is not None and payment_order.status in {"PAID", "REFUNDING", "REFUNDED"}:
+        return "NEW_SYSTEM_PAYMENT"
+    if order.source_type and str(order.source_type).upper() in {"NEW_SYSTEM", "CRM", "C_LEAD", "LEAD"}:
+        return "NEW_SYSTEM_PAYMENT" if payment_order is not None else "LEGACY_SYNC"
+    return "LEGACY_SYNC" if order.legacy_student_id or order.legacy_student_num else "NEW_SYSTEM_PAYMENT"
+
+
+def _latest_paid_payment_order(db: Session, order_id: int) -> CPaymentOrder | None:
+    """Return the latest paid payment order for one order."""
+    return (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order_id, CPaymentOrder.status.in_(["PAID", "REFUNDING", "REFUNDED"]))
+        .order_by(CPaymentOrder.id.desc())
+        .first()
+    )
+
+
+def _latest_payment_record(db: Session, order: COrder, payment_order: CPaymentOrder | None) -> CPaymentRecord | None:
+    """Return the payment record that can be used for payment-provider refunds."""
+    query = db.query(CPaymentRecord).filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+    if payment_order and payment_order.pay_seq_id:
+        matched = query.filter(CPaymentRecord.transaction_no == payment_order.pay_seq_id).order_by(CPaymentRecord.id.desc()).first()
+        if matched is not None:
+            return matched
+    return query.order_by(CPaymentRecord.id.desc()).first()
+
+
+def _paid_refund_amount(db: Session, order_id: int) -> Decimal:
+    """Return successful or processing refund amount for an order."""
+    payment_order_ids = [row[0] for row in db.query(CPaymentOrder.id).filter(CPaymentOrder.order_id == order_id).all()]
+    if not payment_order_ids:
+        return Decimal("0.00")
+    amount_cent = (
+        db.query(func.coalesce(func.sum(CPaymentRefund.refund_amount_cent), 0))
+        .filter(CPaymentRefund.payment_order_id.in_(payment_order_ids), CPaymentRefund.refund_status.in_(["SUCCESS", "PROCESSING"]))
+        .scalar()
+    )
+    return _from_cent(int(amount_cent or 0))
+
+
+def _current_refundable_amount(db: Session, order: COrder) -> Decimal:
+    """Return the latest refundable amount for an order."""
+    paid_amount = _to_decimal(order.paid_amount)
+    refunded_amount = _to_decimal(order.refunded_amount)
+    payment_refunded_amount = _paid_refund_amount(db, order.id)
+    if payment_refunded_amount > refunded_amount:
+        refunded_amount = payment_refunded_amount
+    application_amount = (
+        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            COrderRefundApplication.refund_status == "REFUND_SUCCESS",
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    application_refunded_amount = _to_decimal(application_amount)
+    if application_refunded_amount > refunded_amount:
+        refunded_amount = application_refunded_amount
+    return max(Decimal("0.00"), paid_amount - refunded_amount)
+
+
+def _assert_refund_amount_available(refund_amount: Decimal, refundable_amount: Decimal, *, message: str | None = None) -> None:
+    """Ensure a refund amount is positive and within the latest refundable amount."""
+    if refund_amount <= 0:
+        raise AppError("C-ORDER-REFUND-AMOUNT-002", "退费金额必须大于0", 400)
+    if refund_amount > refundable_amount:
+        raise AppError("C-ORDER-REFUND-AMOUNT-003", message or "退费金额不能超过订单可退金额", 400)
+
+
+def _sync_order_refund_state(db: Session, order: COrder, *, operator_id: int | None) -> None:
+    """Recalculate order refund amount and unified order status."""
+    refunded_amount = _paid_refund_amount(db, order.id)
+    application_amount = (
+        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            COrderRefundApplication.refund_status == "REFUND_SUCCESS",
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    refunded_amount = max(refunded_amount, _to_decimal(application_amount))
+    order.refunded_amount = refunded_amount
+    paid_amount = _to_decimal(order.paid_amount)
+    if refunded_amount >= paid_amount and paid_amount > 0:
+        order.status = "REFUNDED"
+        order.payment_status = "REFUNDED"
+        order.refund_status = "REFUNDED"
+    elif refunded_amount > 0:
+        order.status = "PARTIAL_REFUNDED"
+        order.payment_status = "PAID"
+        order.refund_status = "PARTIAL_REFUNDED"
+    order.updated_by = operator_id
+    db.add(order)
+
+
+def _refundable_sku_items(db: Session, order: COrder) -> list[dict[str, Any]]:
+    """Return product SKU items with positive amount for refund selection."""
+    if not order.product_id:
+        return []
+    rows = (
+        db.query(CourseProductSku, CourseSku)
+        .join(CourseSku, CourseProductSku.sku_id == CourseSku.id)
+        .filter(
+            CourseProductSku.product_id == order.product_id,
+            CourseProductSku.status == "ACTIVE",
+            CourseSku.is_deleted.is_(False),
+        )
+        .order_by(CourseProductSku.sort.asc(), CourseProductSku.id.asc())
+        .all()
+    )
+    items: list[dict[str, Any]] = []
+    for relation, sku in rows:
+        amount = _to_decimal(sku.base_price)
+        if amount <= 0:
+            continue
+        items.append(
+            {
+                "id": relation.id,
+                "skuId": sku.id,
+                "skuCode": sku.sku_code,
+                "skuName": relation.display_name or sku.sku_name,
+                "basePrice": float(amount),
+                "quantity": relation.quantity,
+                "amount": float(amount * Decimal(str(relation.quantity or 1))),
+            }
+        )
+    return items
+
+
+def _serialize_refund_application(item: COrderRefundApplication, order: COrder | None = None, applicant_name: str | None = None) -> dict:
+    """Serialize one refund application."""
+    return {
+        "id": item.id,
+        "applicationNo": item.application_no,
+        "orderId": item.order_id,
+        "orderNo": item.order_no,
+        "studentId": item.student_id,
+        "customerId": item.customer_id,
+        "customerName": order.customer_name if order else None,
+        "phone": order.phone if order else None,
+        "productName": order.product_name if order else None,
+        "refundSourceType": item.refund_source_type,
+        "refundMethod": item.refund_method,
+        "refundAmount": _money(item.refund_amount),
+        "refundableAmount": _money(item.refundable_amount),
+        "paidAmount": _money(item.paid_amount),
+        "refundSkuItems": item.refund_sku_items or [],
+        "refundReason": item.refund_reason,
+        "convertToRefundStudent": item.convert_to_refund_student,
+        "approvalStatus": item.approval_status,
+        "refundStatus": item.refund_status,
+        "approvalInstanceId": item.approval_instance_id,
+        "paymentOrderId": item.payment_order_id,
+        "paymentRefundId": item.payment_refund_id,
+        "financeProcessedAt": item.finance_processed_at,
+        "financeProcessorId": item.finance_processor_id,
+        "financeRemark": item.finance_remark,
+        "failureReason": item.failure_reason,
+        "applicantName": applicant_name,
+        "createdBy": item.created_by,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _sync_refund_application_approval_instance(
+    db: Session,
+    item: COrderRefundApplication,
+    instance: ApprovalInstance | None,
+    *,
+    operator_id: int | None,
+) -> bool:
+    """Sync refund application state from its approval instance when the instance has finished."""
+    if instance is None or instance.status not in FINAL_APPROVAL_STATUSES:
+        return False
+    changed = False
+    if instance.status == "APPROVED":
+        if item.approval_status != "APPROVED":
+            item.approval_status = "APPROVED"
+            changed = True
+        if item.refund_status in {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND"}:
+            item.refund_status = "FINANCE_PENDING" if item.refund_source_type == "LEGACY_SYNC" else "PENDING_REFUND"
+            changed = True
+    elif instance.status == "REJECTED":
+        if item.approval_status != "APPROVAL_REJECTED":
+            item.approval_status = "APPROVAL_REJECTED"
+            changed = True
+        if item.refund_status != "APPROVAL_REJECTED":
+            item.refund_status = "APPROVAL_REJECTED"
+            changed = True
+    elif instance.status == "CANCELED":
+        if item.approval_status != "CANCELLED":
+            item.approval_status = "CANCELLED"
+            changed = True
+        if item.refund_status != "CANCELLED":
+            item.refund_status = "CANCELLED"
+            changed = True
+    elif instance.status == "TERMINATED":
+        if item.approval_status != "CANCELLED":
+            item.approval_status = "CANCELLED"
+            changed = True
+        if item.refund_status != "CANCELLED":
+            item.refund_status = "CANCELLED"
+            changed = True
+    if changed:
+        item.updated_by = operator_id
+        db.add(item)
+    return changed
+
+
+def _sync_refund_application_by_instance_id(
+    db: Session,
+    item: COrderRefundApplication,
+    *,
+    operator_id: int | None,
+) -> bool:
+    """Sync refund application state from its linked approval instance."""
+    if not item.approval_instance_id:
+        return False
+    instance = (
+        db.query(ApprovalInstance)
+        .filter(ApprovalInstance.id == item.approval_instance_id, ApprovalInstance.is_deleted.is_(False))
+        .first()
+    )
+    return _sync_refund_application_approval_instance(db, item, instance, operator_id=operator_id)
+
+
+def _sync_order_refund_status_from_application(
+    db: Session,
+    item: COrderRefundApplication,
+    *,
+    operator_id: int | None,
+) -> bool:
+    """Sync the parent order refund status from a refund application."""
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None or order.refund_status == item.refund_status:
+        return False
+    order.refund_status = item.refund_status
+    order.updated_by = operator_id
+    db.add(order)
+    return True
+
+
+def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser) -> dict:
+    """Return refundable amount and SKU options for one C-end order."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
+    _assert_c_order_access(db, current_user, order)
+    paid_amount = _to_decimal(order.paid_amount)
+    refundable_amount = _current_refundable_amount(db, order)
+    refunded_amount = max(Decimal("0.00"), paid_amount - refundable_amount)
+    payment_order = _latest_paid_payment_order(db, order.id)
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "paidAmount": float(paid_amount),
+        "refundedAmount": float(refunded_amount),
+        "refundableAmount": float(refundable_amount),
+        "refundSourceType": _refund_source_type(order, payment_order),
+        "skuItems": _refundable_sku_items(db, order),
+    }
+
+
+def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build an approval snapshot for a refund application."""
+    order = db.query(COrder).filter(COrder.id == item.order_id).first()
+    return {
+        "applicationNo": item.application_no,
+        "orderNo": item.order_no,
+        "studentName": order.customer_name if order else None,
+        "phone": order.phone if order else None,
+        "productName": order.product_name if order else None,
+        "paidAmount": _money(item.paid_amount),
+        "refundableAmount": _money(item.refundable_amount),
+        "refundAmount": _money(item.refund_amount),
+        "refundMethod": item.refund_method,
+        "refundSkuItems": item.refund_sku_items or [],
+        "refundReason": item.refund_reason,
+        "convertToRefundStudent": item.convert_to_refund_student,
+        "refundSourceType": item.refund_source_type,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _build_refund_variables(item: COrderRefundApplication, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build approval variables for refund routing."""
+    return {
+        "refundAmount": _money(item.refund_amount),
+        "orderId": item.order_id,
+        "customerId": item.customer_id,
+        "ownerId": item.owner_id,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+    }
+
+
+def _submit_refund_approval(db: Session, item: COrderRefundApplication, applicant: UnifiedUser) -> ApprovalInstance:
+    """Create an approval instance for one refund application."""
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "finance_refund",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("C-ORDER-REFUND-APPROVAL-001", "未找到启用中的退费审批定义", 400)
+    version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
+    if version is None:
+        raise AppError("C-ORDER-REFUND-APPROVAL-002", "退费审批版本不存在", 400)
+    from app.services.approval_engine import _create_action_log, _generate_instance_no, _get_start_node, _next_runtime_steps
+
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type="finance_refund",
+        biz_id=item.id,
+        biz_code=item.application_no,
+        title=f"退费审批 - {item.order_no} - {item.application_no}",
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source="MANUAL",
+        snapshot_json=_build_refund_snapshot(db, item, applicant),
+        variables_json=_build_refund_variables(item, applicant),
+        latest_action="SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=applicant.id,
+        updated_by=applicant.id,
+    )
+    db.add(instance)
+    db.flush()
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=_get_start_node(version.dsl_json)["key"],
+        applicant=applicant,
+        operator=applicant,
+    )
+    _create_action_log(db, instance.id, "SUBMIT", applicant.id, applicant.real_name, None, "RUNNING", item.refund_reason)
+    if runtime["finished"]:
+        instance.status = "APPROVED"
+    item.approval_instance_id = instance.id
+    item.approval_status = "APPROVING" if instance.status == "RUNNING" else "APPROVED"
+    item.refund_status = "APPROVING" if instance.status == "RUNNING" else "PENDING_REFUND"
+    db.add_all([item, instance])
+    return instance
+
+
+def create_c_order_refund_application(
+    db: Session,
+    order_id: int,
+    payload: COrderRefundApplicationCreateRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Create a refund application and submit refund approval."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
+    _assert_c_order_access(db, current_user, order)
+    if order.status in {"PENDING_PAY", "CANCELLED", "CANCELED"} or _to_decimal(order.paid_amount) <= 0:
+        raise AppError("C-ORDER-REFUND-STATUS-001", "当前订单不可申请退费", 400)
+    existing = (
+        db.query(COrderRefundApplication)
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            COrderRefundApplication.refund_status.in_(ACTIVE_REFUND_STATUSES),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if existing is not None:
+        raise AppError("C-ORDER-REFUND-DUP-001", "当前订单已有进行中的退费申请", 409)
+
+    method = payload.refund_method.upper()
+    if method not in REFUND_METHODS:
+        raise AppError("C-ORDER-REFUND-METHOD-001", "退费方式不合法", 400)
+    refundable = get_c_order_refundable(db, order.id, current_user)
+    refundable_amount = _to_decimal(refundable["refundableAmount"])
+    if refundable_amount <= 0:
+        raise AppError("C-ORDER-REFUND-AMOUNT-001", "当前订单无可退金额", 400)
+
+    selected_skus: list[dict[str, Any]] = []
+    if method == "FULL":
+        refund_amount = refundable_amount
+    elif method == "BY_SKU":
+        sku_ids = set(payload.refund_sku_item_ids)
+        if not sku_ids:
+            raise AppError("C-ORDER-REFUND-SKU-001", "请选择可退SKU", 400)
+        sku_map = {int(item["id"]): item for item in refundable["skuItems"]}
+        invalid_sku_ids = sku_ids - set(sku_map.keys())
+        if invalid_sku_ids:
+            raise AppError("C-ORDER-REFUND-SKU-002", "选择的SKU不在当前订单可退范围内", 400)
+        selected_skus = [sku_map[sku_id] for sku_id in sku_ids]
+        refund_amount = sum((_to_decimal(item["amount"]) for item in selected_skus), Decimal("0.00"))
+        _assert_refund_amount_available(refund_amount, refundable_amount, message="所选SKU退费金额不能超过订单可退金额")
+    else:
+        refund_amount = _to_decimal(payload.refund_amount)
+        _assert_refund_amount_available(refund_amount, refundable_amount)
+
+    latest_refundable_amount = _current_refundable_amount(db, order)
+    _assert_refund_amount_available(refund_amount, latest_refundable_amount)
+
+    payment_order = _latest_paid_payment_order(db, order.id)
+    item = COrderRefundApplication(
+        application_no=_generate_biz_no(db, COrderRefundApplication, "application_no", "RA"),
+        order_id=order.id,
+        order_no=order.order_no,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        refund_source_type=refundable["refundSourceType"],
+        refund_method=method,
+        refund_amount=refund_amount,
+        refundable_amount=refundable_amount,
+        paid_amount=_to_decimal(order.paid_amount),
+        refund_sku_items=selected_skus,
+        refund_reason=_normalize_text(payload.refund_reason) or "",
+        convert_to_refund_student=payload.convert_to_refund_student,
+        approval_status="PENDING_APPROVAL",
+        refund_status="PENDING_APPROVAL",
+        payment_order_id=payment_order.id if payment_order else None,
+        owner_id=order.owner_id,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    _submit_refund_approval(db, item, current_user)
+    order.refund_status = item.refund_status
+    order.updated_by = current_user.id
+    db.add(order)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("c_order_refund_application", item.id, item.application_no)
+    set_audit_content(f"为订单【{order.order_no}】提交退费申请，退费金额：¥{_money(item.refund_amount)}")
+    set_audit_diff(
+        {
+            "orderNo": order.order_no,
+            "applicationNo": item.application_no,
+            "refundMethod": item.refund_method,
+            "refundAmount": _money(item.refund_amount),
+            "convertToRefundStudent": item.convert_to_refund_student,
+        }
+    )
+    return _serialize_refund_application(item, order, current_user.real_name)
+
+
+def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
+    """Apply refund application business state after approval finishes."""
+    item = db.query(COrderRefundApplication).filter(COrderRefundApplication.id == instance.biz_id, COrderRefundApplication.is_deleted.is_(False)).first()
+    if item is None:
+        return
+    if target_status == "REJECTED":
+        item.approval_status = "APPROVAL_REJECTED"
+        item.refund_status = "APPROVAL_REJECTED"
+        item.updated_by = operator.id
+        order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            order.refund_status = "APPROVAL_REJECTED"
+            order.updated_by = operator.id
+            db.add(order)
+        db.add(item)
+        return
+    if target_status == "CANCELED":
+        item.approval_status = "CANCELLED"
+        item.refund_status = "CANCELLED"
+        item.updated_by = operator.id
+        order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            order.refund_status = "CANCELLED"
+            order.updated_by = operator.id
+            db.add(order)
+        db.add(item)
+        return
+    if target_status != "APPROVED":
+        return
+    item.approval_status = "APPROVED"
+    item.updated_by = operator.id
+    if item.refund_source_type == "LEGACY_SYNC":
+        item.refund_status = "FINANCE_PENDING"
+        order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            order.refund_status = "FINANCE_PENDING"
+            order.updated_by = operator.id
+            db.add(order)
+        db.add(item)
+        return
+    item.refund_status = "REFUNDING"
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is not None:
+        order.refund_status = "REFUNDING"
+        order.updated_by = operator.id
+        db.add(order)
+    db.add(item)
+    db.flush()
+    _execute_auto_refund(db, item, operator)
+
+
+def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: UnifiedUser) -> None:
+    """Execute a payment-provider refund for one approved application."""
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        item.refund_status = "REFUND_FAILED"
+        item.failure_reason = "订单不存在"
+        db.add(item)
+        return
+    payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.id == item.payment_order_id).first() if item.payment_order_id else _latest_paid_payment_order(db, order.id)
+    payment_record = _latest_payment_record(db, order, payment_order)
+    if payment_record is None:
+        item.refund_status = "FINANCE_PENDING"
+        item.failure_reason = "未找到可自动退款的收款记录，已转财务处理"
+        order.refund_status = "FINANCE_PENDING"
+        order.updated_by = operator.id
+        db.add(item)
+        db.add(order)
+        return
+    current_refundable_amount = _current_refundable_amount(db, order)
+    if _to_decimal(item.refund_amount) > current_refundable_amount:
+        item.refund_status = "REFUND_FAILED"
+        item.failure_reason = "退费金额超过订单当前可退金额"
+        item.updated_by = operator.id
+        order.refund_status = "REFUND_FAILED"
+        order.updated_by = operator.id
+        db.add(item)
+        db.add(order)
+        return
+    try:
+        result = refund_chinaums_payment(
+            db,
+            ChinaumsRefundRequest.model_validate(
+                {
+                    "paymentRecordId": payment_record.id,
+                    "refundAmountCent": _to_cent(item.refund_amount),
+                    "refundReason": item.refund_reason,
+                    "remark": item.remark,
+                }
+            ),
+            operator,
+            enforce_access=False,
+        )
+    except Exception as exc:
+        item.refund_status = "REFUND_FAILED"
+        item.failure_reason = str(exc)
+        order.refund_status = "REFUND_FAILED"
+        order.updated_by = operator.id
+        db.add(item)
+        db.add(order)
+        return
+    item.payment_refund_id = result.get("refundId")
+    item.refund_status = "REFUND_SUCCESS" if result.get("refundStatus") == "SUCCESS" else "REFUNDING"
+    item.updated_by = operator.id
+    if item.refund_status == "REFUND_SUCCESS":
+        _mark_order_after_refund(db, order, item, operator.id)
+    else:
+        order.refund_status = item.refund_status
+        order.updated_by = operator.id
+        db.add(order)
+    db.add(item)
+
+
+def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> None:
+    """Mark order and student-related order validity after refund success."""
+    if item.convert_to_refund_student:
+        order.order_effect_status = "INVALID"
+        order.order_effect_reason = "REFUND_STUDENT"
+        if order.student_id:
+            student = db.query(Student).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first()
+            if student is not None:
+                student.student_status = "REFUNDED"
+                student.updated_by = operator_id
+                db.add(student)
+    _sync_order_refund_state(db, order, operator_id=operator_id)
+
+
+def list_finance_refund_applications(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None,
+    approval_status: str | None,
+    refund_status: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict], int]:
+    """List refund applications using C-order related data scope."""
+    order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
+    visible_order_ids = order_query.subquery()
+    query = db.query(COrderRefundApplication, COrder).join(COrder, COrderRefundApplication.order_id == COrder.id).filter(
+        COrderRefundApplication.order_id.in_(visible_order_ids),
+        COrderRefundApplication.is_deleted.is_(False),
+    )
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(or_(COrderRefundApplication.application_no.ilike(like), COrderRefundApplication.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+    if approval_status:
+        query = query.filter(COrderRefundApplication.approval_status == approval_status)
+    if refund_status:
+        query = query.filter(COrderRefundApplication.refund_status == refund_status)
+    total = query.count()
+    rows = query.order_by(COrderRefundApplication.created_at.desc(), COrderRefundApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    instance_ids = [item.approval_instance_id for item, _ in rows if item.approval_instance_id]
+    instance_map = {
+        instance.id: instance
+        for instance in db.query(ApprovalInstance)
+        .filter(ApprovalInstance.id.in_(instance_ids or [-1]), ApprovalInstance.is_deleted.is_(False))
+        .all()
+    }
+    should_commit = False
+    for item, _ in rows:
+        changed = _sync_refund_application_approval_instance(
+            db,
+            item,
+            instance_map.get(item.approval_instance_id),
+            operator_id=current_user.id,
+        )
+        if changed:
+            should_commit = _sync_order_refund_status_from_application(db, item, operator_id=current_user.id) or should_commit
+        should_commit = changed or should_commit
+    if should_commit:
+        db.commit()
+    user_map = _get_user_profile_map(db, {item.created_by for item, _ in rows if item.created_by})
+    return [
+        _serialize_refund_application(item, order, user_map.get(item.created_by, {}).get("name"))
+        for item, order in rows
+    ], total
+
+
+def count_pending_finance_refund_applications(db: Session, current_user: UnifiedUser) -> int:
+    """Count approved refund applications that still need finance confirmation."""
+    order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
+    visible_order_ids = order_query.subquery()
+    sync_candidates = (
+        db.query(COrderRefundApplication)
+        .join(COrder, COrderRefundApplication.order_id == COrder.id)
+        .filter(
+            COrderRefundApplication.order_id.in_(visible_order_ids),
+            COrderRefundApplication.refund_source_type == "LEGACY_SYNC",
+            COrderRefundApplication.approval_instance_id.isnot(None),
+            COrderRefundApplication.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            COrderRefundApplication.refund_status.in_(["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND"]),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    should_commit = False
+    for item in sync_candidates:
+        changed = _sync_refund_application_by_instance_id(db, item, operator_id=current_user.id)
+        if changed:
+            should_commit = _sync_order_refund_status_from_application(db, item, operator_id=current_user.id) or should_commit
+        should_commit = changed or should_commit
+    if should_commit:
+        db.commit()
+
+    return (
+        db.query(COrderRefundApplication.id)
+        .filter(
+            COrderRefundApplication.order_id.in_(visible_order_ids),
+            COrderRefundApplication.approval_status == "APPROVED",
+            COrderRefundApplication.refund_status == "FINANCE_PENDING",
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .count()
+    )
+
+
+def get_finance_refund_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict:
+    """Return one finance refund application detail."""
+    row = (
+        db.query(COrderRefundApplication, COrder)
+        .join(COrder, COrderRefundApplication.order_id == COrder.id)
+        .filter(COrderRefundApplication.id == application_id, COrderRefundApplication.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("FINANCE-REFUND-404", "退费申请不存在", 404)
+    item, order = row
+    _assert_c_order_access(db, current_user, order)
+    if _sync_refund_application_by_instance_id(db, item, operator_id=current_user.id):
+        _sync_order_refund_status_from_application(db, item, operator_id=current_user.id)
+        db.commit()
+        db.refresh(item)
+    user_map = _get_user_profile_map(db, {item.created_by, item.finance_processor_id} - {None})
+    data = _serialize_refund_application(item, order, user_map.get(item.created_by, {}).get("name"))
+    data["financeProcessorName"] = user_map.get(item.finance_processor_id, {}).get("name")
+    return data
+
+
+def confirm_finance_refund_application(db: Session, application_id: int, remark: str | None, current_user: UnifiedUser) -> dict:
+    """Confirm one legacy refund application as manually refunded."""
+    item = db.query(COrderRefundApplication).filter(COrderRefundApplication.id == application_id, COrderRefundApplication.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("FINANCE-REFUND-404", "退费申请不存在", 404)
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("FINANCE-REFUND-ORDER-404", "订单不存在", 404)
+    _assert_c_order_access(db, current_user, order)
+    if _sync_refund_application_by_instance_id(db, item, operator_id=current_user.id):
+        db.flush()
+    if item.refund_status not in {"FINANCE_PENDING", "REFUND_FAILED"}:
+        raise AppError("FINANCE-REFUND-STATUS-001", "当前退费申请不可确认", 400)
+    current_refundable_amount = _current_refundable_amount(db, order)
+    if _to_decimal(item.refund_amount) > current_refundable_amount:
+        raise AppError("FINANCE-REFUND-AMOUNT-001", "退费金额超过订单当前可退金额，请重新核对后处理", 400)
+    item.refund_status = "REFUND_SUCCESS"
+    item.finance_processed_at = _now_iso()
+    item.finance_processor_id = current_user.id
+    item.finance_remark = _normalize_text(remark)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.flush()
+    _mark_order_after_refund(db, order, item, current_user.id)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("c_order_refund_application", item.id, item.application_no)
+    set_audit_content(f"财务确认订单【{order.order_no}】已完成手动退费，退费金额：¥{_money(item.refund_amount)}")
+    set_audit_diff({"orderNo": order.order_no, "applicationNo": item.application_no, "refundAmount": _money(item.refund_amount)})
+    return _serialize_refund_application(item, order, current_user.real_name)
+
+
+def fail_finance_refund_application(db: Session, application_id: int, remark: str | None, current_user: UnifiedUser) -> dict:
+    """Mark one finance refund application as failed."""
+    item = db.query(COrderRefundApplication).filter(COrderRefundApplication.id == application_id, COrderRefundApplication.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("FINANCE-REFUND-404", "退费申请不存在", 404)
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("FINANCE-REFUND-ORDER-404", "订单不存在", 404)
+    _assert_c_order_access(db, current_user, order)
+    if _sync_refund_application_by_instance_id(db, item, operator_id=current_user.id):
+        db.flush()
+    item.refund_status = "REFUND_FAILED"
+    item.finance_processed_at = _now_iso()
+    item.finance_processor_id = current_user.id
+    item.failure_reason = _normalize_text(remark)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("c_order_refund_application", item.id, item.application_no)
+    set_audit_content(f"财务标记订单【{order.order_no}】退费失败")
+    set_audit_diff({"orderNo": order.order_no, "applicationNo": item.application_no, "failureReason": item.failure_reason})
+    return _serialize_refund_application(item, order, current_user.real_name)

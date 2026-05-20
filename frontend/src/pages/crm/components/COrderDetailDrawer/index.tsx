@@ -10,6 +10,7 @@ import {
   SKU_ITEM_TYPE_LABELS,
 } from "@/constants/product";
 import { formatCurrency } from "@/components/crm/crmShared";
+import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
 
@@ -81,7 +82,14 @@ function COrderDetailDrawer({
           <div className="mb-3 text-sm font-semibold text-slate-900">订单信息</div>
           <Descriptions column={2} size="small">
             <Descriptions.Item label="订单编号">{textOrDash(order?.orderNo)}</Descriptions.Item>
-            <Descriptions.Item label="订单状态">{enumLabel({}, "C_ORDER_STATUS", order?.status)}</Descriptions.Item>
+            <Descriptions.Item label="订单状态">
+              <COrderStatusTag
+                status={order?.status}
+                refundStatus={order?.refundStatus}
+                orderEffectStatus={order?.orderEffectStatus}
+                orderEffectReason={order?.orderEffectReason}
+              />
+            </Descriptions.Item>
             <Descriptions.Item label="成交金额">{formatCurrency(order?.amount)}</Descriptions.Item>
             <Descriptions.Item label="已收金额">{formatCurrency(order?.paidAmount)}</Descriptions.Item>
             <Descriptions.Item label="支付状态">

@@ -6,6 +6,7 @@ import secrets
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -531,7 +532,7 @@ def handle_chinaums_payment_notify(db: Session, payload: ChinaumsPaymentNotifyPa
     return {"ok": True, "payment": result}
 
 
-def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current_user: UnifiedUser) -> dict:
+def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current_user: UnifiedUser, *, enforce_access: bool = True) -> dict:
     """Create one Chinaums refund request from a C-end payment record."""
     if payload.payment_record_id is None:
         raise AppError("CHINAUMS-REFUND-PARAM-001", "收款记录ID不能为空", 400)
@@ -552,14 +553,24 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     if payment_order is None:
         raise AppError("CHINAUMS-REFUND-ORDER-404", "支付单不存在", 404)
     order = _get_c_order_or_404(db, payment_order.order_id)
-    _assert_c_order_access(db, current_user, order)
-    if payment_order.status != "PAID":
+    if enforce_access:
+        _assert_c_order_access(db, current_user, order)
+    if payment_order.status not in {"PAID", "REFUNDING"}:
         raise AppError("CHINAUMS-REFUND-001", "只有已支付订单才能退款", 400)
-    if payload.refund_amount_cent > payment_order.amount_cent:
+    refunded_cent = (
+        db.query(CPaymentRefund)
+        .filter(
+            CPaymentRefund.payment_order_id == payment_order.id,
+            CPaymentRefund.refund_status.in_(["SUCCESS", "PROCESSING"]),
+        )
+        .with_entities(func.coalesce(func.sum(CPaymentRefund.refund_amount_cent), 0))
+        .scalar()
+    )
+    if int(refunded_cent or 0) + payload.refund_amount_cent > payment_order.amount_cent:
         raise AppError("CHINAUMS-REFUND-AMOUNT-001", "退款金额不能超过支付金额", 400)
     refund = CPaymentRefund(
         payment_order_id=payment_order.id,
-        refund_no=_generate_biz_no(db, CPaymentRefund, "refund_no", "RF"),
+        refund_no=_generate_biz_no(db, CPaymentRefund, "refund_no", "103A"),
         refund_amount_cent=payload.refund_amount_cent,
         refund_status="INIT",
         refund_reason=_normalize_text(payload.refund_reason),
@@ -572,8 +583,9 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     db.flush()
 
     client = ChinaumsPayClient()
+    china_now = _china_now()
     request_payload = {
-        "requestTimestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"),
+        "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
         "mid": client._settings.chinaums_mid,
         "tid": client._settings.chinaums_tid,
         "instMid": client._settings.chinaums_inst_mid,
@@ -587,13 +599,46 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     refund.request_payload = request_payload
     refund.response_payload = response
     refund.refund_bill_no = response.get("refundOrderId") or response.get("refundTargetOrderId") or refund.refund_bill_no
+    err_code = str(response.get("errCode") or response.get("respCode") or "").strip().upper()
+    if err_code and err_code not in {"SUCCESS", "0000", "0", "S0000"}:
+        refund.refund_status = "FAIL"
+        payment_order.status = "PAID"
+        order.refund_status = "REFUND_FAILED"
+        payment_order.updated_by = current_user.id
+        order.updated_by = current_user.id
+        db.add_all([refund, payment_order, order])
+        db.commit()
+        set_audit_target("c_payment_refund", refund.id, refund.refund_no)
+        set_audit_content(f"为订单【{order.order_no}】发起银联退款失败")
+        set_audit_diff(
+            {
+                "orderNo": order.order_no,
+                "paymentRecordNo": payment_record.payment_no,
+                "paymentNo": payment_order.payment_no,
+                "billNo": payment_order.bill_no,
+                "refundNo": refund.refund_no,
+                "refundAmountCent": refund.refund_amount_cent,
+                "refundStatus": refund.refund_status,
+                "errorCode": err_code,
+                "errorMessage": response.get("errMsg") or response.get("respDesc"),
+            }
+        )
+        return {
+            "refundId": refund.id,
+            "refundNo": refund.refund_no,
+            "refundAmountCent": refund.refund_amount_cent,
+            "refundStatus": refund.refund_status,
+            "response": response,
+        }
     refund_status = str(response.get("refundStatus") or response.get("billStatus") or "").upper()
     if refund_status in {"SUCCESS", "TRADE_REFUND", "REFUNDED"}:
         refund.refund_status = "SUCCESS"
-        payment_order.status = "REFUNDED"
+        payment_order.status = "REFUNDED" if int(refunded_cent or 0) + payload.refund_amount_cent >= payment_order.amount_cent else "PAID"
         order.refund_status = "REFUNDED"
     elif refund_status in {"FAIL", "FAILED"}:
         refund.refund_status = "FAIL"
+        payment_order.status = "PAID"
+        order.refund_status = "REFUND_FAILED"
     else:
         refund.refund_status = "PROCESSING"
         payment_order.status = "REFUNDING"

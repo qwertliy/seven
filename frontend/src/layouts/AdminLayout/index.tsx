@@ -8,6 +8,10 @@ import {
   APPROVAL_TODO_BADGE_REFRESH_EVENT,
   fetchApprovalTodoCount,
 } from "../../api/approval";
+import {
+  FINANCE_REFUND_BADGE_REFRESH_EVENT,
+  fetchFinanceRefundPendingCount,
+} from "../../api/crm";
 import "./index.css";
 
 function createInitialExpandedMenus(activePath: string) {
@@ -65,6 +69,7 @@ function AdminLayout() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [todoBadgeCount, setTodoBadgeCount] = useState(0);
+  const [financeRefundBadgeCount, setFinanceRefundBadgeCount] = useState(0);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     createInitialExpandedMenus(pathname),
   );
@@ -72,7 +77,7 @@ function AdminLayout() {
   useEffect(() => {
     let active = true;
 
-    const syncTodoBadgeCount = () => {
+    const syncBadgeCounts = () => {
       void fetchApprovalTodoCount()
         .then((response) => {
           if (active) {
@@ -84,24 +89,37 @@ function AdminLayout() {
             setTodoBadgeCount(0);
           }
         });
+      void fetchFinanceRefundPendingCount()
+        .then((response) => {
+          if (active) {
+            setFinanceRefundBadgeCount(response.count || 0);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setFinanceRefundBadgeCount(0);
+          }
+        });
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        syncTodoBadgeCount();
+        syncBadgeCounts();
       }
     };
 
-    syncTodoBadgeCount();
-    window.addEventListener("focus", syncTodoBadgeCount);
+    syncBadgeCounts();
+    window.addEventListener("focus", syncBadgeCounts);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncTodoBadgeCount);
+    window.addEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncBadgeCounts);
+    window.addEventListener(FINANCE_REFUND_BADGE_REFRESH_EVENT, syncBadgeCounts);
 
     return () => {
       active = false;
-      window.removeEventListener("focus", syncTodoBadgeCount);
+      window.removeEventListener("focus", syncBadgeCounts);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncTodoBadgeCount);
+      window.removeEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncBadgeCounts);
+      window.removeEventListener(FINANCE_REFUND_BADGE_REFRESH_EVENT, syncBadgeCounts);
     };
   }, [pathname]);
 
@@ -154,6 +172,9 @@ function AdminLayout() {
         isSidebarCollapsed={isSidebarCollapsed}
         isMobileSidebarOpen={isMobileSidebarOpen}
         todoBadgeCount={todoBadgeCount}
+        badgeCountsByPath={{
+          "/finance/special/refund-applications": financeRefundBadgeCount,
+        }}
         onToggleMenu={toggleMenu}
         onToggleSidebar={toggleSidebar}
         onNavigate={closeMobileSidebar}

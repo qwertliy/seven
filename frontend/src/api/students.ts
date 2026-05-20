@@ -37,6 +37,8 @@ export type StudentListItem = {
   latestCertificateName?: string;
   latestPaymentStatus?: string;
   latestOrderStatus?: string;
+  latestOrderEffectStatus?: string;
+  latestOrderEffectReason?: string;
   latestEnrollmentStatus?: string;
   latestExamStatus?: string;
   latestExamNextAction?: string;
@@ -96,6 +98,8 @@ export type StudentOrderPreview = {
   paidAmount: number;
   paymentStatus?: string;
   status?: string;
+  orderEffectStatus?: string;
+  orderEffectReason?: string;
   enrollmentStatus?: string;
   examStatus?: string;
   examNextAction?: string;

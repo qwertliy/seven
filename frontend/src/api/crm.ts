@@ -1,6 +1,8 @@
 import { apiClient } from "./client";
 import type { FileAsset, UploadCredential } from "./storage";
 
+export const FINANCE_REFUND_BADGE_REFRESH_EVENT = "finance-refund-badge-refresh";
+
 type ApiResponse<T> = {
   code: string;
   message: string;
@@ -172,8 +174,12 @@ export type COrderItem = {
   productDetail?: CDealProductDetail;
   amount: number;
   paidAmount: number;
+  refundedAmount?: number;
   paymentStatus: string;
   status: string;
+  refundStatus?: string;
+  orderEffectStatus?: string;
+  orderEffectReason?: string;
   sourceType?: string;
   sourceId?: number;
   contractId?: number;
@@ -181,6 +187,7 @@ export type COrderItem = {
   contractStatus?: string;
   signStatus?: string;
   remark?: string;
+  paidAt?: string;
   createdAt?: string;
   updatedAt?: string;
   studentId?: number;
@@ -310,6 +317,67 @@ export type ChinaumsRefundResult = {
   refundAmountCent: number;
   refundStatus: string;
   response?: Record<string, unknown>;
+};
+
+export type COrderRefundSkuItem = {
+  id: number;
+  skuId: number;
+  skuCode?: string;
+  skuName?: string;
+  basePrice: number;
+  quantity: number;
+  amount: number;
+};
+
+export type COrderRefundable = {
+  orderId: number;
+  orderNo: string;
+  paidAmount: number;
+  refundedAmount: number;
+  refundableAmount: number;
+  refundSourceType: string;
+  skuItems: COrderRefundSkuItem[];
+};
+
+export type COrderRefundApplicationPayload = {
+  refundMethod: string;
+  refundAmount?: number;
+  refundSkuItemIds?: number[];
+  refundReason: string;
+  convertToRefundStudent: boolean;
+  remark?: string;
+};
+
+export type FinanceRefundApplicationItem = {
+  id: number;
+  applicationNo: string;
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  customerId?: number;
+  customerName?: string;
+  phone?: string;
+  productName?: string;
+  refundSourceType: string;
+  refundMethod: string;
+  refundAmount: number;
+  refundableAmount: number;
+  paidAmount: number;
+  refundSkuItems: COrderRefundSkuItem[];
+  refundReason: string;
+  convertToRefundStudent: boolean;
+  approvalStatus: string;
+  refundStatus: string;
+  approvalInstanceId?: number;
+  financeProcessedAt?: string;
+  financeProcessorId?: number;
+  financeProcessorName?: string;
+  financeRemark?: string;
+  failureReason?: string;
+  applicantName?: string;
+  createdBy?: number;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type CConfirmDealPayload = {
@@ -1578,6 +1646,24 @@ export async function fetchCDealPaymentStatus(id: number) {
   return response.data.data;
 }
 
+export async function fetchCOrderRefundable(id: number) {
+  const response = await apiClient.get<ApiResponse<COrderRefundable>>(
+    `/api/admin/crm/c-deals/${id}/refundable`,
+  );
+  return response.data.data;
+}
+
+export async function createCOrderRefundApplication(
+  id: number,
+  payload: COrderRefundApplicationPayload,
+) {
+  const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
+    `/api/admin/crm/c-deals/${id}/refund-applications`,
+    payload,
+  );
+  return response.data.data;
+}
+
 export async function syncCDealPaymentStatus(id: number, payload?: { remark?: string }) {
   const response = await apiClient.post<ApiResponse<ChinaumsPaymentOrderStatus>>(
     `/api/admin/crm/c-deals/${id}/payment/sync`,
@@ -1769,6 +1855,52 @@ export async function refundCPayment(id: number, payload: ChinaumsRefundPayload)
   const response = await apiClient.post<ApiResponse<ChinaumsRefundResult>>(
     `/api/admin/crm/c-payments/${id}/refund`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceRefundApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  refundStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceRefundApplicationItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/special/refund-applications", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceRefundPendingCount() {
+  const response = await apiClient.get<ApiResponse<{ count: number }>>(
+    "/api/admin/finance/special/refund-applications/pending-count",
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceRefundApplicationDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceRefundApplicationItem>>(
+    `/api/admin/finance/special/refund-applications/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function confirmFinanceRefundApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
+    `/api/admin/finance/special/refund-applications/${id}/confirm`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function failFinanceRefundApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
+    `/api/admin/finance/special/refund-applications/${id}/fail`,
+    payload ?? {},
   );
   return response.data.data;
 }

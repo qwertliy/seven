@@ -72,6 +72,9 @@ const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
 );
 const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
+const RefundApplicationPage = lazy(
+  () => import("@/pages/finance/RefundApplicationPage")
+);
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
@@ -214,6 +217,10 @@ function AppRouter() {
             {
               path: "crm/contracts/:id",
               element: renderPage(<ContractDetailPage />),
+            },
+            {
+              path: "finance/special/refund-applications",
+              element: renderPage(<RefundApplicationPage />),
             },
             {
               path: "auth/departments",

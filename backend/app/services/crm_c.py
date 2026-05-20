@@ -7,8 +7,8 @@ import re
 import secrets
 from urllib.parse import urlencode
 
-from sqlalchemy import String, cast, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy import String, cast, func, inspect, or_
+from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
@@ -381,7 +381,7 @@ def _check_student_certificate_conflict(db: Session, phone: str, certificate_id:
     if student is None:
         return
     orders = (
-        db.query(COrder)
+        _c_order_query(db)
         .filter(COrder.student_id == student.id, COrder.is_deleted.is_(False), COrder.certificate_id == certificate_id)
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
@@ -734,10 +734,29 @@ def _get_customer_or_404(db: Session, customer_id: int) -> Customer:
 
 def _get_c_order_or_404(db: Session, order_id: int) -> COrder:
     """Return one active C-end order or raise an error."""
-    item = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    item = _c_order_query(db).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if item is None:
         raise AppError("CRM-C-ORDER-NOT_FOUND-001", "成交订单不存在", 404)
     return item
+
+
+def _c_order_query(db: Session):
+    """Return a C-end order query limited to columns that exist in the current database."""
+    inspector = inspect(db.get_bind()) if db.get_bind() is not None else None
+    existing_columns = set()
+    if inspector is not None:
+        try:
+            existing_columns = {column["name"] for column in inspector.get_columns("c_orders", schema="public")}
+        except Exception:
+            existing_columns = set()
+    columns = [
+        getattr(COrder, column_name)
+        for column_name in existing_columns
+        if hasattr(COrder, column_name)
+    ]
+    if columns:
+        return db.query(COrder).options(load_only(*columns))
+    return db.query(COrder)
 
 
 def _get_c_contract_or_404(db: Session, contract_id: int) -> CContract:
@@ -1040,8 +1059,12 @@ def serialize_c_order(
         "productDetail": product_detail,
         "amount": _money(item.amount),
         "paidAmount": _money(item.paid_amount),
+        "refundedAmount": _money(item.__dict__.get("refunded_amount", 0)),
         "paymentStatus": item.payment_status,
         "status": item.status,
+        "refundStatus": item.refund_status,
+        "orderEffectStatus": item.__dict__.get("order_effect_status", "VALID"),
+        "orderEffectReason": item.__dict__.get("order_effect_reason"),
         "sourceType": item.source_type,
         "sourceId": item.source_id,
         "contractId": contract.id if contract else None,
@@ -1049,6 +1072,7 @@ def serialize_c_order(
         "contractStatus": contract.status if contract else None,
         "signStatus": contract.sign_status if contract else None,
         "remark": item.remark,
+        "paidAt": item.paid_at,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
@@ -2367,7 +2391,7 @@ def _related_customer_leads(
 
 def _customer_deal_orders(db: Session, customer: Customer, current_user: UnifiedUser) -> list[dict]:
     """Return visible deal orders for one customer."""
-    query = db.query(COrder).filter(COrder.customer_id == customer.id, COrder.is_deleted.is_(False))
+    query = _c_order_query(db).filter(COrder.customer_id == customer.id, COrder.is_deleted.is_(False))
     query = _apply_c_order_scope(query, current_user, db)
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(20).all()
     contract_map = {
@@ -2459,7 +2483,7 @@ def _customer_contracts(db: Session, customer: Customer, current_user: UnifiedUs
     query = db.query(CContract).filter(CContract.customer_id == customer.id, CContract.is_deleted.is_(False))
     query = _apply_c_contract_scope(query, current_user, db)
     rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).limit(20).all()
-    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
     return [
@@ -2470,7 +2494,7 @@ def _customer_contracts(db: Session, customer: Customer, current_user: UnifiedUs
 
 def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> list[dict]:
     """Return visible deal orders for one lead."""
-    query = db.query(COrder).filter(COrder.lead_id == lead.id, COrder.is_deleted.is_(False))
+    query = _c_order_query(db).filter(COrder.lead_id == lead.id, COrder.is_deleted.is_(False))
     query = _apply_c_order_scope(query, current_user, db)
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(20).all()
     contract_map = {
@@ -2490,7 +2514,7 @@ def _lead_contracts(db: Session, lead: Lead, current_user: UnifiedUser) -> list[
     query = db.query(CContract).filter(CContract.lead_id == lead.id, CContract.is_deleted.is_(False))
     query = _apply_c_contract_scope(query, current_user, db)
     rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).limit(20).all()
-    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
     customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
@@ -3350,8 +3374,8 @@ def list_c_orders(
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
     """List C-end deal orders."""
-    query = db.query(COrder).filter(COrder.is_deleted.is_(False))
-    summary_query = db.query(COrder).filter(COrder.is_deleted.is_(False))
+    query = _c_order_query(db).filter(COrder.is_deleted.is_(False))
+    summary_query = _c_order_query(db).filter(COrder.is_deleted.is_(False))
     query = _apply_c_order_scope(query, current_user, db)
     summary_query = _apply_c_order_scope(summary_query, current_user, db)
     if keyword:
@@ -3418,7 +3442,7 @@ def list_c_contracts(
         summary_query = summary_query.filter(CContract.owner_id == owner_id)
     total = query.count()
     rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
     customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     approval_map = _get_c_contract_latest_approval_summary(db, [row.id for row in rows])
@@ -3438,7 +3462,7 @@ def get_c_contract_detail(db: Session, contract_id: int, current_user: UnifiedUs
     """Return one C-end electronic contract detail."""
     contract = _get_c_contract_or_404(db, contract_id)
     _assert_c_contract_access(db, current_user, contract)
-    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
     customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
     owner_map = _get_user_profile_map(db, {contract.owner_id} - {None})
     approval = _get_c_contract_latest_approval_summary(db, [contract.id]).get(contract.id)
@@ -3539,7 +3563,7 @@ def get_public_c_contract_signing(
 ) -> dict:
     """Return one public C-end contract for signing."""
     contract = _get_public_contract_by_token(db, token)
-    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
     customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
     record_c_contract_access(db, contract=contract, access_type="VIEW", ip=ip, user_agent=user_agent)
     return _build_public_contract_payload(contract, order, customer)
@@ -3606,7 +3630,7 @@ def submit_public_c_contract_signature(
     )
     db.commit()
     db.refresh(contract)
-    order = db.query(COrder).filter(COrder.id == contract.order_id).first()
+    order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
     customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
     return _build_public_contract_payload(contract, order, customer)
 
@@ -3633,7 +3657,7 @@ def list_c_payment_records(
         summary_query = summary_query.filter(CPaymentRecord.status == status)
     total = query.count()
     rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    order_map = {item.id: item for item in db.query(COrder).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
+    order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
     customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
     payment_order_map = {
         item.pay_seq_id: item

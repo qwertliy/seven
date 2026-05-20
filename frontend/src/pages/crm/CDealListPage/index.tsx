@@ -9,18 +9,19 @@ import {
 } from "@/api/crm";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
+import COrderStatusTag from "@/components/COrderStatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
-import StatusTag from "@/components/StatusTag";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 import {
   cOrderStatusOptions,
-  cPaymentStatusOptions,
   dateTimeOrDash,
   enumLabel,
   textOrDash,
@@ -45,7 +46,6 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
-  const [paymentStatus, setPaymentStatus] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -53,6 +53,10 @@ function CDealListPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
+
+  const canApplyRefund = (record: COrderItem) =>
+    record.status === "PAID" && !["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"].includes(record.refundStatus || "");
 
   const loadMeta = async () => {
     try {
@@ -72,7 +76,6 @@ function CDealListPage() {
       const response = await fetchCDeals({
         keyword: keyword || undefined,
         status,
-        paymentStatus,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         page,
         pageSize,
@@ -104,11 +107,12 @@ function CDealListPage() {
         title: "客户姓名",
         dataIndex: "customerName",
         width: 130,
-        ellipsis: { showTitle: false },
-        render: (value?: string) => (
-          <Tooltip placement="topLeft" title={value || "-"}>
-            <span>{value || "-"}</span>
-          </Tooltip>
+        render: (_, record) => (
+          <StudentProfilePopover
+            studentId={record.studentId}
+            name={record.customerName}
+            phone={record.phone}
+          />
         ),
       },
       { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
@@ -140,27 +144,23 @@ function CDealListPage() {
         render: formatCurrency,
       },
       {
-        title: "支付状态",
-        dataIndex: "paymentStatus",
-        width: 120,
-        render: (value?: string) => (
-          <StatusTag
-            variant={
-              value === "PAID"
-                ? "success"
-                : value === "PARTIAL"
-                  ? "warning"
-                  : "info"
-            }
-            label={enumLabel({}, "C_PAYMENT_STATUS", value)}
+        title: "订单状态",
+        dataIndex: "status",
+        width: 160,
+        render: (value?: string, record) => (
+          <COrderStatusTag
+            status={value}
+            refundStatus={record.refundStatus}
+            orderEffectStatus={record.orderEffectStatus}
+            orderEffectReason={record.orderEffectReason}
           />
         ),
       },
       {
-        title: "订单状态",
-        dataIndex: "status",
-        width: 120,
-        render: (value?: string) => enumLabel({}, "C_ORDER_STATUS", value),
+        title: "支付时间",
+        dataIndex: "paidAt",
+        width: 180,
+        render: dateTimeOrDash,
       },
       {
         title: "合同编号",
@@ -213,10 +213,21 @@ function CDealListPage() {
               <Button
                 size="small"
                 type="primary"
-                disabled={record.paymentStatus === "PAID"}
+                disabled={record.status !== "PENDING_PAY"}
                 onClick={() => setPaymentOrder(record)}
               >
                 去支付
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:c-deal:refund-apply">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                disabled={!canApplyRefund(record)}
+                onClick={() => setRefundOrder(record)}
+              >
+                申请退款
               </Button>
             </PermissionControl>
           </div>
@@ -234,7 +245,6 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
-    setPaymentStatus(undefined);
     setOwnerId(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
@@ -291,17 +301,6 @@ function CDealListPage() {
               options={cOrderStatusOptions()}
             />
           </div>
-          <div>
-            <label className="prototype-filter-label">支付状态</label>
-            <Select
-              allowClear
-              searchMode="off"
-              placeholder="全部支付状态"
-              value={paymentStatus}
-              onChange={setPaymentStatus}
-              options={cPaymentStatusOptions()}
-            />
-          </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">负责人</label>
@@ -353,6 +352,12 @@ function CDealListPage() {
           setDetailOrder(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <RefundApplicationModal
+        open={Boolean(refundOrder)}
+        order={refundOrder}
+        onClose={() => setRefundOrder(null)}
+        onSubmitted={loadData}
       />
     </div>
   );
