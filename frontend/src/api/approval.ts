@@ -71,6 +71,20 @@ export type ApprovalTaskItem = {
   instance?: ApprovalInstanceItem;
 };
 
+export type ApprovalTaskBizTypeStat = {
+  bizType: string;
+  bizTypeLabel: string;
+  count: number;
+};
+
+export type ApprovalTaskListResponse = {
+  items: ApprovalTaskItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  bizTypeStats: ApprovalTaskBizTypeStat[];
+};
+
 export type ApprovalCcItem = {
   id: number;
   status: string;
@@ -377,9 +391,14 @@ export async function cancelApprovalInstance(instanceId: number, comment?: strin
   return response.data.data;
 }
 
-export async function fetchApprovalTodoTasks() {
-  const response = await apiClient.get<ApiResponse<ApprovalTaskItem[]>>(
+export async function fetchApprovalTodoTasks(params?: {
+  bizType?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<ApprovalTaskListResponse>>(
     "/api/admin/approval/tasks/todo",
+    { params },
   );
   return response.data.data;
 }
@@ -398,9 +417,14 @@ export function notifyApprovalTodoBadgeRefresh() {
   window.dispatchEvent(new CustomEvent(APPROVAL_TODO_BADGE_REFRESH_EVENT));
 }
 
-export async function fetchApprovalDoneTasks() {
-  const response = await apiClient.get<ApiResponse<ApprovalTaskItem[]>>(
+export async function fetchApprovalDoneTasks(params?: {
+  bizType?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<ApprovalTaskListResponse>>(
     "/api/admin/approval/tasks/done",
+    { params },
   );
   return response.data.data;
 }
@@ -433,6 +457,56 @@ export async function approveApprovalTask(taskId: number, comment?: string) {
     `/api/admin/approval/tasks/${taskId}/approve`,
     { comment },
   );
+  return response.data.data;
+}
+
+export async function batchApproveApprovalTasks(payload: {
+  taskIds: number[];
+  comment?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    successCount: number;
+    failedCount: number;
+    items: Array<{
+      id: number;
+      instanceId: number;
+      nodeName: string;
+      status: string;
+    }>;
+    failures: Array<{
+      taskId: number;
+      code: string;
+      message: string;
+    }>;
+  }>>("/api/admin/approval/tasks/batch-approve", {
+    taskIds: payload.taskIds,
+    comment: payload.comment,
+  });
+  return response.data.data;
+}
+
+export async function batchRejectApprovalTasks(payload: {
+  taskIds: number[];
+  comment?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    successCount: number;
+    failedCount: number;
+    items: Array<{
+      id: number;
+      instanceId: number;
+      nodeName: string;
+      status: string;
+    }>;
+    failures: Array<{
+      taskId: number;
+      code: string;
+      message: string;
+    }>;
+  }>>("/api/admin/approval/tasks/batch-reject", {
+    taskIds: payload.taskIds,
+    comment: payload.comment,
+  });
   return response.data.data;
 }
 

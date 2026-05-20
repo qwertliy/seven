@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import db_dependency, require_permission
 from app.core.request_context import get_request_id
 from app.core.response import success_response
+from app.core.operation_audit import audit_log
 from app.models.auth import UnifiedUser
 from app.schemas.approval import (
     ApprovalBizSubmitRequest,
@@ -14,12 +15,16 @@ from app.schemas.approval import (
     ApprovalDefinitionVersionCreateRequest,
     ApprovalDefinitionVersionSaveRequest,
     ApprovalFeishuCallbackRequest,
+    ApprovalTaskBatchApproveRequest,
+    ApprovalTaskBatchRejectRequest,
     ApprovalTaskCommentRequest,
     ApprovalTaskTransferRequest,
     ApprovalTriggerCreateRequest,
     ApprovalTriggerUpdateRequest,
 )
 from app.services.approval_engine import (
+    batch_approve_tasks,
+    batch_reject_tasks,
     approve_task,
     cancel_approval_instance,
     count_my_pending_approval_tasks,
@@ -410,11 +415,25 @@ def cancel_approval_instance_route(
 
 @router.get("/approval/tasks/todo")
 def list_my_todo_tasks_route(
+    biz_type: str | None = Query(default=None, alias="bizType"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("approval:task")),
 ):
     """List current user's todo tasks."""
-    return success_response(list_my_approval_tasks(db, current_user=current_user, status="TODO"), get_request_id())
+    items, total, biz_type_stats = list_my_approval_tasks(
+        db,
+        current_user=current_user,
+        status="TODO",
+        biz_type=biz_type,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response(
+        {"items": items, "total": total, "page": page, "pageSize": page_size, "bizTypeStats": biz_type_stats},
+        get_request_id(),
+    )
 
 
 @router.get("/approval/tasks/todo-count")
@@ -428,11 +447,25 @@ def get_my_todo_task_count_route(
 
 @router.get("/approval/tasks/done")
 def list_my_done_tasks_route(
+    biz_type: str | None = Query(default=None, alias="bizType"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("approval:task")),
 ):
     """List current user's processed tasks."""
-    return success_response(list_my_approval_tasks(db, current_user=current_user, status="DONE"), get_request_id())
+    items, total, biz_type_stats = list_my_approval_tasks(
+        db,
+        current_user=current_user,
+        status="DONE",
+        biz_type=biz_type,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response(
+        {"items": items, "total": total, "page": page, "pageSize": page_size, "bizTypeStats": biz_type_stats},
+        get_request_id(),
+    )
 
 
 @router.get("/approval/tasks/cc")
@@ -480,6 +513,34 @@ def approve_task_route(
     """Approve one task."""
     item = approve_task(db, task_id=task_id, comment=payload.comment, operator=current_user)
     return success_response(serialize_approval_task(item, current_user.real_name), get_request_id())
+
+
+@router.post("/approval/tasks/batch-approve")
+@audit_log(module="approval", module_name="审批管理", operation_type="BATCH_APPROVE", action="approval:task:approve", default_content="批量审批通过")
+def batch_approve_tasks_route(
+    payload: ApprovalTaskBatchApproveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("approval:task:approve")),
+):
+    """Approve multiple pending tasks."""
+    return success_response(
+        batch_approve_tasks(db, task_ids=payload.task_ids, comment=payload.comment, operator=current_user),
+        get_request_id(),
+    )
+
+
+@router.post("/approval/tasks/batch-reject")
+@audit_log(module="approval", module_name="审批管理", operation_type="BATCH_REJECT", action="approval:task:reject", default_content="批量驳回")
+def batch_reject_tasks_route(
+    payload: ApprovalTaskBatchRejectRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("approval:task:reject")),
+):
+    """Reject multiple pending tasks."""
+    return success_response(
+        batch_reject_tasks(db, task_ids=payload.task_ids, comment=payload.comment, operator=current_user),
+        get_request_id(),
+    )
 
 
 @router.post("/approval/tasks/{task_id}/reject")

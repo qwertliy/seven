@@ -1,0 +1,33 @@
+.prototype-tab-strip {
+  margin-bottom: 16px;
+  border-radius: 8px;
+  padding: 0 16px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.prototype-tab-strip .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.prototype-tab-strip .ant-tabs-nav::before {
+  border-bottom-color: var(--border-color);
+}
+
+.prototype-tab-strip .ant-tabs-tab {
+  padding: 14px 4px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.prototype-tab-strip .ant-tabs-tab + .ant-tabs-tab {
+  margin-left: 20px;
+}
+
+.prototype-tab-strip .ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 600;
+}
+
+.prototype-tab-strip .ant-tabs-content-holder {
+  display: none;
+}

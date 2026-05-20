@@ -16,8 +16,12 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "enterprise_name": "客户企业",
     "projectName": "关联合同项目",
     "project_name": "关联合同项目",
+    "applicationNo": "退费申请单号",
+    "application_no": "退费申请单号",
     "orderNo": "订单编号",
     "order_no": "订单编号",
+    "studentName": "学员姓名",
+    "student_name": "学员姓名",
     "customerName": "客户姓名",
     "customer_name": "客户姓名",
     "phone": "手机号",
@@ -26,6 +30,22 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "amount": "合同金额",
     "standardAmount": "标准金额",
     "standard_amount": "标准金额",
+    "paidAmount": "已收金额",
+    "paid_amount": "已收金额",
+    "refundableAmount": "可退金额",
+    "refundable_amount": "可退金额",
+    "refundAmount": "退费金额",
+    "refund_amount": "退费金额",
+    "refundMethod": "退费方式",
+    "refund_method": "退费方式",
+    "refundSkuItems": "退费SKU",
+    "refund_sku_items": "退费SKU",
+    "refundReason": "退费原因",
+    "refund_reason": "退费原因",
+    "convertToRefundStudent": "转为退费学员",
+    "convert_to_refund_student": "转为退费学员",
+    "refundSourceType": "退费处理方式",
+    "refund_source_type": "退费处理方式",
     "currency": "币种",
     "hasSpecialTerms": "是否有特殊条款",
     "has_special_terms": "是否有特殊条款",
@@ -61,6 +81,36 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
         "OFFLINE": "线下签署",
         "ONLINE": "线上签署",
     },
+    "refundMethod": {
+        "FULL": "全额退费",
+        "BY_SKU": "按SKU退费",
+        "PARTIAL": "部分退费",
+    },
+    "refund_method": {
+        "FULL": "全额退费",
+        "BY_SKU": "按SKU退费",
+        "PARTIAL": "部分退费",
+    },
+    "refundSourceType": {
+        "NEW_SYSTEM_PAYMENT": "系统原路退费",
+        "LEGACY_SYNC": "财务手动退费",
+    },
+    "refund_source_type": {
+        "NEW_SYSTEM_PAYMENT": "系统原路退费",
+        "LEGACY_SYNC": "财务手动退费",
+    },
+}
+
+CURRENCY_FIELD_KEYS = {
+    "amount",
+    "standardAmount",
+    "standard_amount",
+    "paidAmount",
+    "paid_amount",
+    "refundableAmount",
+    "refundable_amount",
+    "refundAmount",
+    "refund_amount",
 }
 
 
@@ -75,21 +125,46 @@ def humanize_snapshot_key(key: Any) -> str:
     return normalized.title() if normalized else text
 
 
-def format_snapshot_value(value: Any) -> str:
+def _format_money(value: Any) -> str:
+    """Format one approval snapshot money value."""
+    try:
+        return f"¥{float(value):,.2f}"
+    except (TypeError, ValueError):
+        return str(value or "").strip()
+
+
+def _format_refund_sku_item(value: dict[str, Any]) -> str:
+    """Format one refund SKU snapshot item."""
+    name = value.get("displayName") or value.get("skuName") or value.get("skuCode") or "SKU"
+    amount = value.get("amount")
+    return f"{name}（{_format_money(amount)}）" if amount not in {None, ""} else str(name)
+
+
+def format_snapshot_value(key: Any, value: Any) -> str:
     """Normalize one snapshot field value for display in cards and forms."""
+    field_key = str(key or "")
     if value is None:
         return ""
     if isinstance(value, bool):
         return "是" if value else "否"
     if isinstance(value, (int, float)):
+        if field_key in CURRENCY_FIELD_KEYS:
+            return _format_money(value)
         return str(value)
     if isinstance(value, str):
-        return value.strip()
+        text = value.strip()
+        return SNAPSHOT_VALUE_LABELS.get(field_key, {}).get(text, text)
     if isinstance(value, list):
         if not value:
             return ""
         if all(isinstance(item, str) for item in value):
             return "、".join(item for item in value if item)
+        if field_key in {"refundSkuItems", "refund_sku_items"}:
+            return "、".join(
+                _format_refund_sku_item(item)
+                for item in value
+                if isinstance(item, dict)
+            )
         return f"{len(value)} 项"
     if isinstance(value, dict):
         if not value:
@@ -102,9 +177,7 @@ def build_snapshot_display_items(snapshot: dict[str, Any] | None) -> list[dict[s
     """Build ordered display items from one approval snapshot payload."""
     items: list[dict[str, str]] = []
     for key, raw_value in (snapshot or {}).items():
-        value = format_snapshot_value(raw_value)
-        if isinstance(raw_value, str):
-            value = SNAPSHOT_VALUE_LABELS.get(str(key), {}).get(raw_value.strip(), value)
+        value = format_snapshot_value(key, raw_value)
         if not value:
             continue
         items.append(

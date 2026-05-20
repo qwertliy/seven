@@ -357,7 +357,13 @@ def _submit_refund_approval(db: Session, item: COrderRefundApplication, applican
     version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
     if version is None:
         raise AppError("C-ORDER-REFUND-APPROVAL-002", "退费审批版本不存在", 400)
-    from app.services.approval_engine import _create_action_log, _generate_instance_no, _get_start_node, _next_runtime_steps
+    from app.services.approval_engine import (
+        _create_action_log,
+        _generate_instance_no,
+        _get_start_node,
+        _next_runtime_steps,
+        _notify_pending_approval_tasks,
+    )
 
     instance = ApprovalInstance(
         instance_no=_generate_instance_no(db),
@@ -397,6 +403,12 @@ def _submit_refund_approval(db: Session, item: COrderRefundApplication, applican
     item.approval_status = "APPROVING" if instance.status == "RUNNING" else "APPROVED"
     item.refund_status = "APPROVING" if instance.status == "RUNNING" else "PENDING_REFUND"
     db.add_all([item, instance])
+    _notify_pending_approval_tasks(
+        db,
+        instance=instance,
+        applicant=applicant,
+        operator_id=applicant.id,
+    )
     return instance
 
 

@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -1410,7 +1411,7 @@ def _create_cc_records(
 
 def _build_approval_detail_link(instance_id: int) -> str:
     """Build the internal approval detail route used by site notifications."""
-    return f"/approval/instances?instanceId={instance_id}"
+    return f"/approval/todo?instanceId={instance_id}"
 
 
 def _has_site_task_notification(db: Session, task_id: int) -> bool:
@@ -1461,6 +1462,7 @@ def _notify_pending_approval_tasks(
     operator_id: int | None,
 ) -> None:
     """Create site notifications for all unnotified pending approval tasks."""
+    db.flush()
     for task in _get_instance_pending_tasks(db, instance.id):
         _create_task_site_notification(
             db,
@@ -2028,29 +2030,63 @@ def list_my_approval_tasks(
     *,
     current_user: UnifiedUser,
     status: str,
-) -> list[dict[str, Any]]:
+    biz_type: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
     """List todo or done approval tasks for the current user."""
-    query = (
-        db.query(ApprovalTask, ApprovalInstance)
-        .join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
-        .filter(
-            ApprovalTask.is_deleted.is_(False),
-            ApprovalInstance.is_deleted.is_(False),
-            ApprovalTask.assignee_id == current_user.id,
+
+    def _base_query():
+        query = (
+            db.query(ApprovalTask, ApprovalInstance)
+            .join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
+            .filter(
+                ApprovalTask.is_deleted.is_(False),
+                ApprovalInstance.is_deleted.is_(False),
+                ApprovalTask.assignee_id == current_user.id,
+            )
         )
+        if status == "TODO":
+            query = query.filter(ApprovalTask.status == "PENDING")
+        else:
+            query = query.filter(ApprovalTask.status != "PENDING")
+        return query
+
+    query = _base_query()
+    if biz_type:
+        query = query.filter(ApprovalInstance.biz_type == biz_type)
+    total = query.count()
+    rows = (
+        query.order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
     )
-    if status == "TODO":
-        query = query.filter(ApprovalTask.status == "PENDING")
-    else:
-        query = query.filter(ApprovalTask.status != "PENDING")
-    rows = query.order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc()).all()
-    return [
-        {
-            **serialize_approval_task(task, current_user.real_name),
-            "instance": serialize_approval_instance(instance),
-        }
-        for task, instance in rows
-    ]
+
+    stats_rows = (
+        _base_query()
+        .with_entities(ApprovalInstance.biz_type, func.count(ApprovalTask.id))
+        .group_by(ApprovalInstance.biz_type)
+        .all()
+    )
+    return (
+        [
+            {
+                **serialize_approval_task(task, current_user.real_name),
+                "instance": serialize_approval_instance(instance),
+            }
+            for task, instance in rows
+        ],
+        total,
+        [
+            {
+                "bizType": biz_type_value,
+                "bizTypeLabel": _get_approval_biz_type_label(biz_type_value),
+                "count": count,
+            }
+            for biz_type_value, count in stats_rows
+        ],
+    )
 
 
 def count_my_pending_approval_tasks(db: Session, *, current_user: UnifiedUser) -> int:
@@ -2341,6 +2377,70 @@ def approve_task(
         except Exception:
             pass
     return task
+
+
+def batch_approve_tasks(
+    db: Session,
+    *,
+    task_ids: list[int],
+    comment: str | None,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Approve multiple pending tasks for the current user."""
+    unique_ids = list(dict.fromkeys(task_ids))
+    success_items: list[dict[str, Any]] = []
+    failed_items: list[dict[str, Any]] = []
+    for task_id in unique_ids:
+        try:
+            task = approve_task(db, task_id=task_id, comment=comment, operator=operator)
+            success_items.append(
+                {
+                    "id": task.id,
+                    "instanceId": task.instance_id,
+                    "nodeName": task.node_name,
+                    "status": task.status,
+                }
+            )
+        except AppError as exc:
+            failed_items.append({"taskId": task_id, "code": exc.code, "message": exc.message})
+    return {
+        "successCount": len(success_items),
+        "failedCount": len(failed_items),
+        "items": success_items,
+        "failures": failed_items,
+    }
+
+
+def batch_reject_tasks(
+    db: Session,
+    *,
+    task_ids: list[int],
+    comment: str | None,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Reject multiple pending tasks for the current user."""
+    unique_ids = list(dict.fromkeys(task_ids))
+    success_items: list[dict[str, Any]] = []
+    failed_items: list[dict[str, Any]] = []
+    for task_id in unique_ids:
+        try:
+            task = reject_task(db, task_id=task_id, comment=comment, operator=operator)
+            success_items.append(
+                {
+                    "id": task.id,
+                    "instanceId": task.instance_id,
+                    "nodeName": task.node_name,
+                    "status": task.status,
+                }
+            )
+        except AppError as exc:
+            failed_items.append({"taskId": task_id, "code": exc.code, "message": exc.message})
+    return {
+        "successCount": len(success_items),
+        "failedCount": len(failed_items),
+        "items": success_items,
+        "failures": failed_items,
+    }
 
 
 def reject_task(

@@ -88,7 +88,7 @@ function RefundHistoryDrawer({ open, order, onClose }: RefundHistoryDrawerProps)
         title: "审批状态",
         dataIndex: "approvalStatus",
         width: 120,
-        render: (value?: string, record) =>
+        render: (value: string | undefined, record) =>
           record.approvalInstanceId ? (
             <button
               type="button"
