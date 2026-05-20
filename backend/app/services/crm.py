@@ -6,6 +6,7 @@ from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
 from app.models.business import (
     BiddingLibrary,
@@ -90,16 +91,6 @@ CONTRACT_STATUS_OPTIONS = [
     {"code": "TERMINATED", "label": "已终止"},
     {"code": "VOID", "label": "已作废"},
 ]
-
-OPPORTUNITY_STAGE_TRANSITIONS = {
-    "initial_contact": {"requirement_analysis", "lost"},
-    "requirement_analysis": {"proposal_quote", "lost"},
-    "proposal_quote": {"bidding", "commercial_negotiation", "lost"},
-    "bidding": {"commercial_negotiation", "lost"},
-    "commercial_negotiation": {"won", "lost"},
-    "won": set(),
-    "lost": set(),
-}
 
 PROJECT_STAGE_TRANSITIONS = {
     "project_init": {"preparation", "terminated"},
@@ -491,9 +482,11 @@ def _sync_enterprise_primary_contact(db: Session, enterprise_id: int) -> None:
 
 
 def _validate_opportunity_stage_transition(opportunity: Opportunity, to_stage: str) -> None:
-    allowed = OPPORTUNITY_STAGE_TRANSITIONS.get(opportunity.stage, set())
-    if to_stage not in allowed:
-        raise AppError("CRM-OPPORTUNITY-STAGE-001", "当前商机阶段不允许直接推进到目标阶段", 400)
+    valid_stages = {item["code"] for item in OPPORTUNITY_STAGE_OPTIONS}
+    if to_stage not in valid_stages:
+        raise AppError("CRM-OPPORTUNITY-STAGE-001", "目标商机阶段不存在", 400)
+    if opportunity.stage in {"won", "lost"} and to_stage != opportunity.stage:
+        raise AppError("CRM-OPPORTUNITY-STAGE-004", "已完成商机不可继续推进阶段", 400)
     if to_stage == "bidding" and not opportunity.need_bidding:
         raise AppError("CRM-OPPORTUNITY-STAGE-002", "当前商机未开启招投标，不可推进到招投标阶段", 400)
     if opportunity.stage == "bidding" and to_stage == "commercial_negotiation":
@@ -652,6 +645,8 @@ def serialize_opportunity(item: Opportunity, enterprise_name: str | None = None,
         "lostReason": item.lost_reason,
         "competitorName": item.competitor_name,
         "reactivatable": item.reactivatable,
+        "contractId": None,
+        "contractNo": None,
         "lastFollowTime": item.last_follow_time,
         "nextFollowTime": item.next_follow_time,
         "remark": item.remark,
@@ -714,6 +709,7 @@ def serialize_contract(
     item: Contract,
     enterprise_name: str | None = None,
     project_name: str | None = None,
+    opportunity_name: str | None = None,
     owner_name: str | None = None,
     approval_summary: dict | None = None,
 ) -> dict:
@@ -725,6 +721,8 @@ def serialize_contract(
         "contractType": item.contract_type,
         "enterpriseId": item.enterprise_id,
         "enterpriseName": enterprise_name,
+        "opportunityId": item.opportunity_id,
+        "opportunityName": opportunity_name,
         "projectId": item.project_id,
         "projectName": project_name,
         "amount": _as_float(item.amount),
@@ -745,6 +743,34 @@ def serialize_contract(
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
+
+
+def _contract_audit_payload(item: Contract) -> dict[str, object]:
+    """Return compact contract audit summary fields."""
+    return {
+        "contractId": item.id,
+        "contractNo": item.contract_no,
+        "enterpriseId": item.enterprise_id,
+        "opportunityId": item.opportunity_id,
+        "projectId": item.project_id,
+        "amount": _as_float(item.amount),
+        "paidAmount": _as_float(item.paid_amount),
+        "status": item.status,
+        "attachmentsCount": len(item.attachments or []) if isinstance(item.attachments, list) else 0,
+    }
+
+
+def _get_latest_contract_by_opportunity(db: Session, opportunity_id: int) -> Contract | None:
+    """Return the latest non-deleted contract linked to one opportunity."""
+    return (
+        db.query(Contract)
+        .filter(
+            Contract.opportunity_id == opportunity_id,
+            Contract.is_deleted.is_(False),
+        )
+        .order_by(Contract.updated_at.desc(), Contract.id.desc())
+        .first()
+    )
 
 
 def _get_contract_latest_approval_summary(db: Session, contract_ids: list[int]) -> dict[int, dict]:
@@ -1096,6 +1122,12 @@ def list_contracts(
         .filter(EnterpriseCustomer.id.in_([item.enterprise_id for item in rows if item.enterprise_id] or [-1]))
         .all()
     }
+    opportunity_map = {
+        row.id: row.opportunity_name
+        for row in db.query(Opportunity)
+        .filter(Opportunity.id.in_([item.opportunity_id for item in rows if item.opportunity_id] or [-1]))
+        .all()
+    }
     project_map = {
         row.id: row.project_name
         for row in db.query(Project)
@@ -1109,6 +1141,7 @@ def list_contracts(
             row,
             enterprise_map.get(row.enterprise_id),
             project_map.get(row.project_id),
+            opportunity_map.get(row.opportunity_id),
             owner_map.get(row.owner_id, {}).get("name"),
             approval_summary_map.get(row.id),
         )
@@ -1138,6 +1171,7 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
         fallback_user_id=item.created_by,
     )
     enterprise = _get_enterprise_or_404(db, item.enterprise_id) if item.enterprise_id else None
+    opportunity = _get_opportunity_or_404(db, item.opportunity_id) if item.opportunity_id else None
     project = _get_project_or_404(db, item.project_id) if item.project_id else None
     contact = None
     if enterprise is not None:
@@ -1157,6 +1191,8 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
         owner_ids.add(enterprise.owner_id)
     if project and project.owner_id:
         owner_ids.add(project.owner_id)
+    if opportunity and opportunity.owner_id:
+        owner_ids.add(opportunity.owner_id)
     owner_map = _get_user_profile_map(db, owner_ids)
     approval_summary = _get_contract_latest_approval_summary(db, [item.id]).get(item.id)
     approval_records = (
@@ -1174,10 +1210,16 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
             item,
             enterprise.enterprise_name if enterprise else None,
             project.project_name if project else None,
+            opportunity.opportunity_name if opportunity else None,
             owner_map.get(item.owner_id, {}).get("name"),
             approval_summary,
         ),
         "enterprise": serialize_enterprise(enterprise, owner_map.get(enterprise.owner_id, {}).get("name")) if enterprise else None,
+        "opportunity": serialize_opportunity(
+            opportunity,
+            enterprise.enterprise_name if enterprise else None,
+            owner_map.get(opportunity.owner_id, {}).get("name") if opportunity else None,
+        ) if opportunity else None,
         "primaryContact": serialize_enterprise_contact(contact) if contact else None,
         "project": serialize_project(
             project,
@@ -1496,6 +1538,25 @@ def assert_bidding_file_access(db: Session, bidding_id: int, key: str, current_u
     document_keys = {
         str(document.get("key") or "")
         for document in _normalize_list(item.bidding_documents)
+        if isinstance(document, dict)
+    }
+    if key not in document_keys:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
+def assert_contract_file_access(db: Session, contract_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one contract attachment key."""
+    item = _get_contract_or_404(db, contract_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["contract"],
+        owner_id=item.owner_id,
+        fallback_user_id=item.created_by,
+    )
+    document_keys = {
+        str(document.get("key") or "")
+        for document in _normalize_list(item.attachments)
         if isinstance(document, dict)
     }
     if key not in document_keys:
@@ -2082,6 +2143,19 @@ def list_opportunities(
         .all()
     }
     owner_map = _get_user_profile_map(db, {item.owner_id for item in rows})
+    contract_rows = (
+        db.query(Contract)
+        .filter(
+            Contract.opportunity_id.in_([item.id for item in rows if item.stage == "won"] or [-1]),
+            Contract.is_deleted.is_(False),
+        )
+        .order_by(Contract.updated_at.desc(), Contract.id.desc())
+        .all()
+    )
+    contract_map: dict[int, Contract] = {}
+    for contract in contract_rows:
+        if contract.opportunity_id is not None and contract.opportunity_id not in contract_map:
+            contract_map[contract.opportunity_id] = contract
     items = [
         serialize_opportunity(
             row,
@@ -2090,6 +2164,11 @@ def list_opportunities(
         )
         for row in rows
     ]
+    for item in items:
+        contract = contract_map.get(item["id"])
+        if contract is not None:
+            item["contractId"] = contract.id
+            item["contractNo"] = contract.contract_no
 
     counts_map = {stage_code: count for stage_code, count in stage_rows}
     stage_summary = [
@@ -2242,6 +2321,11 @@ def get_opportunity_detail(db: Session, opportunity_id: int, current_user: Unifi
         .order_by(OpportunityBidding.updated_at.desc(), OpportunityBidding.id.desc())
         .all()
     )
+    opportunity_contract = _get_latest_contract_by_opportunity(db, opportunity_id)
+    opportunity_contract_owner_map = _get_user_profile_map(
+        db,
+        {opportunity_contract.owner_id} if opportunity_contract and opportunity_contract.owner_id else set(),
+    )
     follow_records = (
         db.query(FollowRecord)
         .filter(FollowRecord.biz_type == "opportunity", FollowRecord.biz_id == opportunity_id)
@@ -2260,6 +2344,20 @@ def get_opportunity_detail(db: Session, opportunity_id: int, current_user: Unifi
             owner_map.get(item.owner_id, {}).get("name"),
         ),
         "enterprise": serialize_enterprise(enterprise),
+        "opportunityContract": (
+            serialize_contract(
+                opportunity_contract,
+                enterprise.enterprise_name,
+                None,
+                item.opportunity_name,
+                opportunity_contract_owner_map.get(opportunity_contract.owner_id, {}).get("name")
+                if opportunity_contract and opportunity_contract.owner_id
+                else None,
+                None,
+            )
+            if opportunity_contract
+            else None
+        ),
         "contacts": [
             serialize_opportunity_contact(relation, contact)
             for relation, contact in opportunity_contacts
@@ -2292,7 +2390,7 @@ def change_opportunity_stage(
     payload: OpportunityStageChangeRequest,
     current_user: UnifiedUser,
 ) -> Opportunity:
-    """Advance an opportunity to the next allowed stage and persist a stage log."""
+    """Advance an opportunity to any valid target stage and persist a stage log."""
     item = _get_opportunity_or_404(db, opportunity_id)
     _assert_record_access(
         db=db,
@@ -2343,6 +2441,19 @@ def change_opportunity_stage(
         to_stage=to_stage,
         change_reason=_normalize_text(payload.change_reason),
         current_user=current_user,
+    )
+    set_audit_target("crm_opportunity", item.id, item.opportunity_name)
+    set_audit_content(
+        f"推进商机【{item.opportunity_name}】阶段至【{_get_stage_label_by_biz_type('opportunity', to_stage)}】"
+    )
+    set_audit_diff(
+        {
+            "opportunityId": item.id,
+            "fromStage": previous_stage,
+            "toStage": to_stage,
+            "status": item.status,
+            "changeReason": _normalize_text(payload.change_reason),
+        }
     )
     db.commit()
     db.refresh(item)
@@ -2566,6 +2677,7 @@ def create_contract(
     current_user: UnifiedUser,
 ) -> Contract:
     """Create one contract record."""
+    sign_method = "纸质合同"
     if payload.enterprise_id is not None:
         enterprise = _get_enterprise_or_404(db, payload.enterprise_id)
         _assert_record_access(
@@ -2584,6 +2696,17 @@ def create_contract(
             owner_id=project.owner_id,
             fallback_user_id=project.created_by,
         )
+    if payload.opportunity_id is not None:
+        opportunity = _get_opportunity_or_404(db, payload.opportunity_id)
+        _assert_record_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_SCOPE_MODULES["contract"],
+            owner_id=opportunity.owner_id,
+            fallback_user_id=opportunity.created_by,
+        )
+        if opportunity.stage != "won":
+            raise AppError("CRM-CONTRACT-OPPORTUNITY-001", "只有赢单商机才能签合同", 400)
     exists = (
         db.query(Contract)
         .filter(Contract.contract_no == payload.contract_no.strip(), Contract.is_deleted.is_(False))
@@ -2591,16 +2714,19 @@ def create_contract(
     )
     if exists is not None:
         raise AppError("CRM-CONTRACT-CONFLICT-001", "合同编号已存在", 409)
+    if not payload.attachments:
+        raise AppError("CRM-CONTRACT-FILE-001", "请上传纸质合同文件", 400)
     item = Contract(
         contract_no=payload.contract_no.strip(),
         contract_name=payload.contract_name.strip(),
         contract_type=payload.contract_type.strip(),
         enterprise_id=payload.enterprise_id,
+        opportunity_id=payload.opportunity_id,
         project_id=payload.project_id,
         amount=payload.amount,
         paid_amount=payload.paid_amount,
         currency=(payload.currency or "CNY").strip(),
-        sign_method=_normalize_text(payload.sign_method),
+        sign_method=sign_method,
         status=payload.status,
         sign_date=_normalize_text(payload.sign_date),
         start_date=_normalize_text(payload.start_date),
@@ -2614,6 +2740,12 @@ def create_contract(
     )
     db.add(item)
     db.flush()
+    set_audit_target("crm_contract", item.id, item.contract_no)
+    set_audit_content(
+        f"新增合同【{item.contract_no}】"
+        + (f"，关联商机【{opportunity.opportunity_name}】" if payload.opportunity_id is not None else "")
+    )
+    set_audit_diff(_contract_audit_payload(item))
     db.commit()
     trigger_contract_auto_submit(db, contract_id=item.id, operator=current_user)
     db.refresh(item)
@@ -2665,6 +2797,18 @@ def update_contract(
             owner_id=project.owner_id,
             fallback_user_id=project.created_by,
         )
+    if payload.opportunity_id is not None:
+        opportunity = _get_opportunity_or_404(db, payload.opportunity_id)
+        _assert_record_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_SCOPE_MODULES["contract"],
+            owner_id=opportunity.owner_id,
+            fallback_user_id=opportunity.created_by,
+        )
+        if opportunity.stage != "won":
+            raise AppError("CRM-CONTRACT-OPPORTUNITY-001", "只有赢单商机才能签合同", 400)
+    previous_snapshot = _contract_audit_payload(item)
     exists = (
         db.query(Contract)
         .filter(
@@ -2676,15 +2820,18 @@ def update_contract(
     )
     if exists is not None:
         raise AppError("CRM-CONTRACT-CONFLICT-002", "合同编号已存在", 409)
+    if not payload.attachments:
+        raise AppError("CRM-CONTRACT-FILE-001", "请上传纸质合同文件", 400)
     item.contract_no = payload.contract_no.strip()
     item.contract_name = payload.contract_name.strip()
     item.contract_type = payload.contract_type.strip()
     item.enterprise_id = payload.enterprise_id
+    item.opportunity_id = payload.opportunity_id
     item.project_id = payload.project_id
     item.amount = payload.amount
     item.paid_amount = payload.paid_amount
     item.currency = (payload.currency or "CNY").strip()
-    item.sign_method = _normalize_text(payload.sign_method)
+    item.sign_method = "纸质合同"
     item.status = payload.status
     item.sign_date = _normalize_text(payload.sign_date)
     item.start_date = _normalize_text(payload.start_date)
@@ -2696,6 +2843,9 @@ def update_contract(
     item.updated_by = current_user.id
     db.add(item)
     db.flush()
+    set_audit_target("crm_contract", item.id, item.contract_no)
+    set_audit_content(f"修改合同【{item.contract_no}】")
+    set_audit_diff({"before": previous_snapshot, "after": _contract_audit_payload(item)})
     db.commit()
     db.refresh(item)
     return item

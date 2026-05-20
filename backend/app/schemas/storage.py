@@ -13,3 +13,7 @@ class FileAccessUrlRequest(BaseModel):
     expires_seconds: int = Field(default=600, alias="expiresSeconds", ge=60, le=3600)
     biz_type: str | None = Field(default=None, alias="bizType", max_length=64)
     biz_id: int | None = Field(default=None, alias="bizId", ge=1)
+
+
+class FilePreviewHtmlRequest(FileAccessUrlRequest):
+    filename: str | None = Field(default=None, max_length=255)

@@ -54,6 +54,24 @@ export type FileAccessUrl = {
   visibility: "PUBLIC" | "PRIVATE";
 };
 
+export async function fetchFilePreviewHtml(payload: {
+  key: string;
+  filename?: string;
+  visibility?: "PUBLIC" | "PRIVATE";
+  expiresSeconds?: number;
+  bizType?: string;
+  bizId?: number;
+}) {
+  const response = await apiClient.post<string>(
+    "/api/admin/storage/preview-html",
+    payload,
+    {
+      responseType: "text",
+    },
+  );
+  return response.data;
+}
+
 export async function fetchFileAccessUrl(payload: {
   key: string;
   visibility?: "PUBLIC" | "PRIVATE";

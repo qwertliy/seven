@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
@@ -6,9 +7,9 @@ from app.core.exceptions import AppError
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.schemas.storage import FileAccessUrlRequest, UploadCredentialRequest
-from app.services.crm import assert_bidding_file_access
-from app.services.storage import create_private_access_url, create_upload_credential
+from app.schemas.storage import FileAccessUrlRequest, FilePreviewHtmlRequest, UploadCredentialRequest
+from app.services.crm import assert_bidding_file_access, assert_contract_file_access
+from app.services.storage import create_private_access_url, create_upload_credential, create_word_preview_html
 
 router = APIRouter()
 
@@ -44,6 +45,8 @@ def create_file_access_url_route(
         raise AppError("STORAGE-FILE-CONTEXT-001", "私有文件访问必须提供业务上下文", 400)
     if payload.biz_type == "crm/bidding" and payload.biz_id:
         assert_bidding_file_access(db, payload.biz_id, payload.key, current_user)
+    elif payload.biz_type == "crm_contract" and payload.biz_id:
+        assert_contract_file_access(db, payload.biz_id, payload.key, current_user)
     elif visibility != "PUBLIC":
         raise AppError("STORAGE-FILE-CONTEXT-002", "当前业务文件暂未接入访问校验", 400)
     return success_response(
@@ -54,3 +57,33 @@ def create_file_access_url_route(
         ),
         get_request_id(),
     )
+
+
+@router.post("/storage/preview-html")
+def create_file_preview_html_route(
+    payload: FilePreviewHtmlRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("storage:upload")),
+):
+    """Create one HTML preview page for private Word files."""
+    visibility = payload.visibility.strip().upper()
+    if visibility != "PRIVATE":
+        raise AppError("STORAGE-DOC-PREVIEW-003", "仅私有Word文件需要生成在线预览", 400)
+    suffix = (payload.filename or payload.key or "").lower()
+    if suffix.endswith(".doc") and not suffix.endswith(".docx"):
+        raise AppError("STORAGE-DOC-PREVIEW-004", "当前仅支持DOCX在线预览，请下载DOC文件查看", 400)
+    if not payload.biz_type or not payload.biz_id:
+        raise AppError("STORAGE-FILE-CONTEXT-001", "私有文件访问必须提供业务上下文", 400)
+    if payload.biz_type == "crm/bidding":
+        assert_bidding_file_access(db, payload.biz_id, payload.key, current_user)
+    elif payload.biz_type == "crm_contract":
+        assert_contract_file_access(db, payload.biz_id, payload.key, current_user)
+    else:
+        raise AppError("STORAGE-FILE-CONTEXT-002", "当前业务文件暂未接入访问校验", 400)
+    file_url = create_private_access_url(
+        key=payload.key,
+        visibility=payload.visibility,
+        expires_seconds=payload.expires_seconds,
+    )["url"]
+    html = create_word_preview_html(file_url=file_url, filename=payload.filename)
+    return HTMLResponse(content=html, status_code=200)

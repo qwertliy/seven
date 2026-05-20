@@ -67,6 +67,8 @@ const stageDotClassMap: Record<string, string> = {
   lost: "bg-rose-500",
 };
 
+const opportunityFinalStageCodes = ["won", "lost"];
+
 /**
  * Return compact business label for one follow record.
  */
@@ -100,6 +102,59 @@ function filterOpportunityStages(stages: StageOption[], needBidding: boolean) {
   return stages.filter((item) => needBidding || item.code !== "bidding");
 }
 
+/**
+ * Collapse won/lost into one completion step for detail-stage navigation.
+ */
+function buildOpportunityFlowStages(stages: StageOption[], needBidding: boolean) {
+  const visibleStages = filterOpportunityStages(stages, needBidding);
+  return visibleStages.reduce<StageOption[]>((acc, item) => {
+    if (opportunityFinalStageCodes.includes(item.code)) {
+      if (!acc.some((stage) => stage.code === "completion")) {
+        acc.push({ code: "completion", label: "完成" });
+      }
+      return acc;
+    }
+    acc.push(item);
+    return acc;
+  }, []);
+}
+
+/**
+ * Convert actual won/lost stages to the shared completion step code.
+ */
+function getOpportunityFlowStageCode(stageCode: string) {
+  return opportunityFinalStageCodes.includes(stageCode)
+    ? "completion"
+    : stageCode;
+}
+
+/**
+ * Return whether a clicked stage should open the advance modal.
+ */
+function canOpenOpportunityStageChange(
+  currentStage: string,
+  targetStage: string
+) {
+  if (opportunityFinalStageCodes.includes(currentStage)) {
+    return false;
+  }
+  return currentStage !== targetStage;
+}
+
+function buildOpportunityContractPath(opportunity: OpportunityDetailResponse["opportunity"]) {
+  const params = new URLSearchParams({
+    opportunityId: String(opportunity.id),
+    enterpriseId: String(opportunity.enterpriseId),
+    ownerId: String(opportunity.ownerId),
+    name: opportunity.opportunityName,
+  });
+  const amount = opportunity.quoteAmount || opportunity.estimatedAmount;
+  if (amount !== undefined && amount !== null) {
+    params.set("amount", String(amount));
+  }
+  return `/crm/contracts?${params.toString()}`;
+}
+
 function OpportunityDetailPage() {
   const { id } = useParams();
   const opportunityId = Number(id);
@@ -121,6 +176,7 @@ function OpportunityDetailPage() {
   const [selectedStage, setSelectedStage] = useState<string>();
   const [followModalOpen, setFollowModalOpen] = useState(false);
   const [stageModalOpen, setStageModalOpen] = useState(false);
+  const [stageModalTarget, setStageModalTarget] = useState<string>();
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [enterpriseContactModalOpen, setEnterpriseContactModalOpen] =
     useState(false);
@@ -184,6 +240,16 @@ function OpportunityDetailPage() {
       return [];
     }
     return filterOpportunityStages(
+      opportunityStages,
+      detail.opportunity.needBidding
+    );
+  }, [detail, opportunityStages]);
+
+  const opportunityFlowStages = useMemo(() => {
+    if (!detail) {
+      return [];
+    }
+    return buildOpportunityFlowStages(
       opportunityStages,
       detail.opportunity.needBidding
     );
@@ -255,6 +321,7 @@ function OpportunityDetailPage() {
       await changeOpportunityStage(opportunityId, payload);
       messageApi.success("商机阶段已更新");
       setStageModalOpen(false);
+      setStageModalTarget(undefined);
       void loadData();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "阶段推进失败");
@@ -347,6 +414,11 @@ function OpportunityDetailPage() {
     }
   };
 
+  const openStageModal = (targetStage?: string) => {
+    setStageModalTarget(targetStage);
+    setStageModalOpen(true);
+  };
+
   if (!detail) {
     return (
       <div className="prototype-page-shell">
@@ -356,8 +428,14 @@ function OpportunityDetailPage() {
     );
   }
 
-  const { opportunity, enterprise, contacts, biddings, relatedProjects } =
-    detail;
+  const {
+    opportunity,
+    enterprise,
+    opportunityContract,
+    contacts,
+    biddings,
+    relatedProjects,
+  } = detail;
 
   return (
     <div className="prototype-page-shell">
@@ -374,11 +452,23 @@ function OpportunityDetailPage() {
                 编辑商机
               </Button>
             </PermissionControl>
-            <PermissionControl permission="crm:opportunity:change-stage">
-              <Button type="primary" onClick={() => setStageModalOpen(true)}>
-                推进阶段
-              </Button>
-            </PermissionControl>
+            {opportunity.stage === "won" ? (
+              opportunityContract?.id || opportunity.contractId ? (
+                <Link
+                  to={`/crm/contracts/${
+                    opportunityContract?.id || opportunity.contractId
+                  }`}
+                >
+                  <Button type="primary">查看合同</Button>
+                </Link>
+              ) : (
+                <PermissionControl permission="crm:contract:create">
+                  <Link to={buildOpportunityContractPath(opportunity)}>
+                    <Button type="primary">签合同</Button>
+                  </Link>
+                </PermissionControl>
+              )
+            ) : null}
             <PermissionControl permission="crm:follow:create">
               <Button onClick={() => setFollowModalOpen(true)}>新增跟进</Button>
             </PermissionControl>
@@ -438,7 +528,7 @@ function OpportunityDetailPage() {
         />
       </div>
 
-      <div className="mb-4 e">
+      <div className="mb-4">
         <div className="rounded-[12px] border border-slate-200 bg-white p-4">
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-400">当前阶段</span>
@@ -451,48 +541,73 @@ function OpportunityDetailPage() {
             />
           </div>
           <div className="flex flex-wrap gap-3 md:flex-nowrap">
-            {visibleOpportunityStages.map((item, index) => {
-              const currentIndex = visibleOpportunityStages.findIndex(
-                (stageItem) => stageItem.code === opportunity.stage
+            {opportunityFlowStages.map((item, index) => {
+              const flowStageCode = getOpportunityFlowStageCode(
+                opportunity.stage
+              );
+              const currentIndex = opportunityFlowStages.findIndex(
+                (stageItem) => stageItem.code === flowStageCode
               );
               const isDone = currentIndex > index;
-              const isCurrent = item.code === opportunity.stage;
+              const isCurrent = item.code === flowStageCode;
+              const isCompletion = item.code === "completion";
+              const targetStage = isCompletion ? undefined : item.code;
+              const canOpenStageChange =
+                !isDone &&
+                canOpenOpportunityStageChange(opportunity.stage, item.code);
               const statusLabel = isCurrent
-                ? "当前阶段"
+                ? isCompletion
+                  ? opportunity.stageLabel || opportunity.stage
+                  : "当前阶段"
                 : isDone
                 ? "已完成"
                 : "待推进";
-              return (
-                <div
-                  key={item.code}
-                  className={`min-w-[calc(50%-6px)] flex-1 rounded-[12px] border px-4 py-3 md:min-w-0 ${
-                    isCurrent
-                      ? "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]"
-                      : isDone
-                      ? "border-emerald-100 bg-emerald-50/70"
-                      : "border-slate-200 bg-white"
-                  }`}
-                >
+              const currentToneClasses =
+                isCompletion && opportunity.stage === "lost"
+                  ? {
+                      card: "border-rose-200 bg-rose-50 shadow-[0_4px_12px_rgba(225,29,72,0.10)]",
+                      index: "bg-rose-600 text-white",
+                      status: "bg-rose-100 text-rose-700",
+                    }
+                  : {
+                      card: "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]",
+                      index: "bg-blue-600 text-white",
+                      status: "bg-blue-100 text-blue-700",
+                    };
+              const doneToneClasses = {
+                card: "border-emerald-100 bg-emerald-50/70",
+                index: "bg-emerald-500 text-white",
+                status: "bg-emerald-100 text-emerald-700",
+              };
+              const pendingToneClasses = {
+                card: "border-slate-200 bg-white",
+                index: "bg-slate-100 text-slate-500",
+                status: "bg-slate-100 text-slate-500",
+              };
+              const toneClasses = isCurrent
+                ? currentToneClasses
+                : isDone
+                ? doneToneClasses
+                : pendingToneClasses;
+              const stageDescription = isCurrent
+                ? isCompletion
+                  ? "该商机已完成"
+                  : "当前正在推进的阶段"
+                : isDone
+                ? "该阶段已完成"
+                : isCompletion
+                ? "推进完成后选择赢单或输单"
+                : "点击推进到该阶段";
+              const stageCardContent = (
+                <>
                   <div className="flex items-center justify-between gap-3">
                     <span
-                      className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
-                        isCurrent
-                          ? "bg-blue-600 text-white"
-                          : isDone
-                          ? "bg-emerald-500 text-white"
-                          : "bg-slate-100 text-slate-500"
-                      }`}
+                      className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${toneClasses.index}`}
                     >
                       {index + 1}
                     </span>
                     <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${
-                        isCurrent
-                          ? "bg-blue-100 text-blue-700"
-                          : isDone
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-100 text-slate-500"
-                      }`}
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${toneClasses.status}`}
                     >
                       {statusLabel}
                     </span>
@@ -501,13 +616,35 @@ function OpportunityDetailPage() {
                     {item.label}
                   </div>
                   <div className="mt-1 text-xs leading-5 text-slate-500">
-                    {isCurrent
-                      ? "当前正在推进的阶段"
-                      : isDone
-                      ? "该阶段已完成"
-                      : "后续可推进到该阶段"}
+                    {stageDescription}
                   </div>
-                </div>
+                </>
+              );
+              return (
+                <PermissionControl
+                  key={item.code}
+                  permission="crm:opportunity:change-stage"
+                  fallback={
+                    <div
+                      className={`min-w-[calc(50%-6px)] flex-1 rounded-[12px] border px-4 py-3 md:min-w-0 ${toneClasses.card}`}
+                    >
+                      {stageCardContent}
+                    </div>
+                  }
+                >
+                  <button
+                    type="button"
+                    disabled={!canOpenStageChange || stageSaving}
+                    onClick={() => openStageModal(targetStage)}
+                    className={`min-w-[calc(50%-6px)] flex-1 rounded-[12px] border px-4 py-3 text-left transition md:min-w-0 ${
+                      canOpenStageChange
+                        ? "cursor-pointer hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_8px_18px_rgba(37,99,235,0.12)]"
+                        : "cursor-default"
+                    } ${toneClasses.card}`}
+                  >
+                    {stageCardContent}
+                  </button>
+                </PermissionControl>
               );
             })}
           </div>
@@ -800,10 +937,22 @@ function OpportunityDetailPage() {
       <StageChangeModal
         open={stageModalOpen}
         currentStage={opportunity.stageLabel || opportunity.stage}
-        stages={visibleOpportunityStages}
+        stages={
+          stageModalTarget
+            ? visibleOpportunityStages.filter(
+                (item) => item.code === stageModalTarget
+              )
+            : visibleOpportunityStages.filter((item) =>
+                opportunityFinalStageCodes.includes(item.code)
+              )
+        }
         showLostFields
+        defaultTargetStage={stageModalTarget}
         loading={stageSaving}
-        onCancel={() => setStageModalOpen(false)}
+        onCancel={() => {
+          setStageModalOpen(false);
+          setStageModalTarget(undefined);
+        }}
         onSubmit={submitStageChange}
       />
 

@@ -11,7 +11,6 @@ import {
   Empty,
   Progress,
   Spin,
-  Tooltip,
   message,
   type TableColumnsType,
 } from "antd";
@@ -202,6 +201,8 @@ function ContractDetailPage() {
   const totalAmount = contract?.amount || 0;
   const pendingAmount = Math.max(0, totalAmount - paidAmount);
   const paymentProgress = getPaymentProgress(contract);
+  const canShowSubmitApproval =
+    Boolean(contract) && contract?.approvalSummary?.canSubmit !== false;
 
   const loadData = useCallback(async () => {
     if (!contractId) {
@@ -385,19 +386,10 @@ function ContractDetailPage() {
             >
               审批详情
             </Button>
-            <PermissionControl permission="crm:contract:submit-approval">
-              <Tooltip
-                title={
-                  contract?.approvalSummary?.canSubmit === false
-                    ? "当前合同不可重复发起审批"
-                    : undefined
-                }
-              >
+            {canShowSubmitApproval ? (
+              <PermissionControl permission="crm:contract:submit-approval">
                 <Button
                   type="primary"
-                  disabled={
-                    !contract || contract.approvalSummary?.canSubmit === false
-                  }
                   onClick={async () => {
                     if (!contract) {
                       return;
@@ -419,8 +411,8 @@ function ContractDetailPage() {
                     ? "重新提交"
                     : "提交审批"}
                 </Button>
-              </Tooltip>
-            </PermissionControl>
+              </PermissionControl>
+            ) : null}
           </div>
         </div>
 
@@ -450,8 +442,7 @@ function ContractDetailPage() {
                       <strong>第三条 有效期限</strong>
                     </p>
                     <p>
-                      合同有效期为 {buildContractPeriod(contract)}，签署方式为{" "}
-                      {contract?.signMethod || "未设置"}。
+                      合同有效期为 {buildContractPeriod(contract)}，签署方式为纸质合同。
                     </p>
                   </>
                 )}

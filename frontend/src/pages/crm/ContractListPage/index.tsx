@@ -128,9 +128,10 @@ function ContractListPage() {
 
   useEffect(() => {
     const enterpriseParam = searchParams.get("enterpriseId");
+    const opportunityParam = searchParams.get("opportunityId");
     const amountParam = searchParams.get("amount");
     const nameParam = searchParams.get("name");
-    if (!enterpriseParam && !nameParam) {
+    if (!enterpriseParam && !opportunityParam && !nameParam) {
       return;
     }
     const now = new Date();
@@ -144,6 +145,8 @@ function ContractListPage() {
       contractName: nameParam ? `${nameParam}合同` : "",
       contractType: "培训合同",
       enterpriseId: enterpriseParam ? Number(enterpriseParam) : undefined,
+      opportunityId: opportunityParam ? Number(opportunityParam) : undefined,
+      opportunityName: nameParam || undefined,
       amount: amountParam ? Number(amountParam) : undefined,
       paidAmount: 0,
       currency: "CNY",
@@ -211,12 +214,6 @@ function ContractListPage() {
           {formatCurrency(value)}
         </span>
       ),
-    },
-    {
-      title: "签署方式",
-      dataIndex: "signMethod",
-      width: 110,
-      render: (value?: string) => value || "-",
     },
     {
       title: "合同状态",
@@ -376,11 +373,12 @@ function ContractListPage() {
   const submitForm = async (payload: ContractFormPayload) => {
     setSubmitting(true);
     try {
+      const { opportunityName: _opportunityName, ...submitPayload } = payload;
       if (editingItem) {
-        await updateContract(editingItem.id, payload);
+        await updateContract(editingItem.id, submitPayload);
         messageApi.success("合同已更新");
       } else {
-        await createContract(payload);
+        await createContract(submitPayload);
         messageApi.success("合同已创建");
       }
       setModalOpen(false);

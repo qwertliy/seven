@@ -359,6 +359,7 @@ class ContractCreateRequest(BaseModel):
     contract_name: str = Field(alias="contractName", min_length=1, max_length=200)
     contract_type: str = Field(alias="contractType", min_length=1, max_length=50)
     enterprise_id: int | None = Field(default=None, alias="enterpriseId")
+    opportunity_id: int | None = Field(default=None, alias="opportunityId")
     project_id: int | None = Field(default=None, alias="projectId")
     amount: float | None = Field(default=None, ge=0)
     paid_amount: float | None = Field(default=0, alias="paidAmount", ge=0)

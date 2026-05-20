@@ -6,6 +6,7 @@ import type {
   OptionItem,
   ProjectItem,
 } from "@/api/crm";
+import FileUploader from "@/components/FileUploader";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
 
@@ -45,11 +46,12 @@ function ContractFormModal({
             contractName: initialValues.contractName || "",
             contractType: initialValues.contractType || "",
             enterpriseId: initialValues.enterpriseId,
+            opportunityId: initialValues.opportunityId,
+            opportunityName: initialValues.opportunityName,
             projectId: initialValues.projectId,
             amount: initialValues.amount,
             paidAmount: initialValues.paidAmount,
             currency: initialValues.currency || "CNY",
-            signMethod: initialValues.signMethod,
             status: initialValues.status,
             signDate: initialValues.signDate,
             startDate: initialValues.startDate,
@@ -126,6 +128,12 @@ function ContractFormModal({
               placeholder="请选择企业"
             />
           </Form.Item>
+          <Form.Item name="opportunityId" hidden>
+            <Input />
+          </Form.Item>
+          <Form.Item label="关联商机" name="opportunityName">
+            <Input disabled placeholder="由商机入口自动带入" />
+          </Form.Item>
           <Form.Item label="关联项目" name="projectId">
             <Select
               allowClear
@@ -151,17 +159,6 @@ function ContractFormModal({
           </Form.Item>
           <Form.Item label="已付金额" name="paidAmount">
             <InputNumber className="w-full" min={0} />
-          </Form.Item>
-          <Form.Item label="签署方式" name="signMethod">
-            <Select
-              searchMode="off"
-              allowClear
-              options={[
-                { label: "电子签", value: "电子签" },
-                { label: "纸质签", value: "纸质签" },
-              ]}
-              placeholder="请选择签署方式"
-            />
           </Form.Item>
           <Form.Item label="合同状态" name="status">
             <Select
@@ -192,6 +189,17 @@ function ContractFormModal({
             <Switch checkedChildren="是" unCheckedChildren="否" />
           </Form.Item>
         </div>
+        <Form.Item
+          label="合同文件"
+          name="attachments"
+          rules={[{ required: true, message: "请上传纸质合同文件" }]}
+        >
+          <FileUploader
+            bizType="crm/contract"
+            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+            maxCount={20}
+          />
+        </Form.Item>
         <Form.Item label="备注" name="remark">
           <Input.TextArea rows={3} placeholder="请输入备注" />
         </Form.Item>

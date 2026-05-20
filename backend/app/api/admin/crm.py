@@ -6,7 +6,7 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.models.business import EnterpriseContact
+from app.models.business import Contract, EnterpriseContact
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
     BiddingLibraryFromBiddingRequest,
@@ -1078,6 +1078,7 @@ def get_opportunity_detail_route(
 
 
 @router.post("/crm/opportunities/{opportunity_id}/change-stage")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:opportunity:change-stage", default_content="推进商机阶段")
 def change_opportunity_stage_route(
     opportunity_id: int,
     payload: OpportunityStageChangeRequest,
@@ -1300,6 +1301,7 @@ def list_contracts_route(
 
 
 @router.post("/crm/contracts")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:create", default_content="新增合同")
 def create_contract_route(
     payload: ContractCreateRequest,
     db: Session = Depends(db_dependency),
@@ -1320,7 +1322,29 @@ def get_contract_detail_route(
     return success_response(get_contract_detail(db, contract_id, current_user), get_request_id())
 
 
+@router.get("/crm/opportunities/{opportunity_id}/contract")
+def get_opportunity_contract_route(
+    opportunity_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+):
+    """Fetch the latest contract linked to one opportunity."""
+    item = (
+        db.query(Contract)
+        .filter(
+            Contract.opportunity_id == opportunity_id,
+            Contract.is_deleted.is_(False),
+        )
+        .order_by(Contract.updated_at.desc(), Contract.id.desc())
+        .first()
+    )
+    if item is None:
+        return success_response(None, get_request_id())
+    return success_response(get_contract_detail(db, item.id, current_user)["contract"], get_request_id())
+
+
 @router.put("/crm/contracts/{contract_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:contract:update", default_content="修改合同")
 def update_contract_route(
     contract_id: int,
     payload: ContractUpdateRequest,

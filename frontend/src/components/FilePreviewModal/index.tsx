@@ -1,6 +1,10 @@
 import { Button, Empty, Modal, Spin, message } from "antd";
 import { useEffect, useState } from "react";
-import { fetchFileAccessUrl, type FileAsset } from "@/api/storage";
+import {
+  fetchFileAccessUrl,
+  fetchFilePreviewHtml,
+  type FileAsset,
+} from "@/api/storage";
 
 type FilePreviewModalProps = {
   open: boolean;
@@ -12,9 +16,17 @@ type FilePreviewModalProps = {
 
 const imageExtensions = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp"]);
 const officeExtensions = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx"]);
+const officeMimeTypes = new Map([
+  ["application/msword", "doc"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.ms-excel", "xls"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+  ["application/vnd.ms-powerpoint", "ppt"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
+]);
 
 function getFileExtension(file?: FileAsset | null) {
-  const sources = [file?.type, file?.name, file?.key, file?.url].filter(Boolean) as string[];
+  const sources = [file?.name, file?.key, file?.url].filter(Boolean) as string[];
   for (const source of sources) {
     const normalized = source.split("?")[0];
     const match = normalized.match(/\.([a-zA-Z0-9]+)$/) || normalized.match(/\/([a-zA-Z0-9.+-]+)$/);
@@ -28,6 +40,21 @@ function getFileExtension(file?: FileAsset | null) {
       return extension;
     }
   }
+  const mimeType = file?.type?.toLowerCase() || "";
+  if (mimeType.startsWith("image/")) {
+    if (mimeType.includes("jpeg")) return "jpg";
+    if (mimeType.includes("png")) return "png";
+    if (mimeType.includes("gif")) return "gif";
+    if (mimeType.includes("webp")) return "webp";
+    if (mimeType.includes("bmp")) return "bmp";
+    return "image";
+  }
+  if (mimeType === "application/pdf") {
+    return "pdf";
+  }
+  if (officeMimeTypes.has(mimeType)) {
+    return officeMimeTypes.get(mimeType) || "";
+  }
   return "";
 }
 
@@ -40,10 +67,14 @@ function getPreviewType(file?: FileAsset | null) {
   if (mimeType === "application/pdf" || extension === "pdf") {
     return "pdf";
   }
-  if (officeExtensions.has(extension)) {
+  if (officeExtensions.has(extension) || officeMimeTypes.has(mimeType.toLowerCase())) {
     return "office";
   }
   return "unsupported";
+}
+
+function isOfficePreview(file?: FileAsset | null) {
+  return getPreviewType(file) === "office";
 }
 
 function FilePreviewModal({
@@ -55,34 +86,64 @@ function FilePreviewModal({
 }: FilePreviewModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [accessUrl, setAccessUrl] = useState("");
+  const [previewHtml, setPreviewHtml] = useState("");
   const [loading, setLoading] = useState(false);
   const previewType = getPreviewType(file);
 
   useEffect(() => {
     if (!open) {
       setAccessUrl("");
-      return;
-    }
-    if (file?.url) {
-      setAccessUrl(file.url);
+      setPreviewHtml("");
       return;
     }
     if (!open || !file?.key) {
       setAccessUrl("");
+      setPreviewHtml("");
       return;
     }
     const loadAccessUrl = async () => {
       setLoading(true);
       try {
-        const response = await fetchFileAccessUrl({
-          key: file.key,
-          visibility: file.visibility || "PRIVATE",
-          expiresSeconds: 600,
-          bizType,
-          bizId,
-        });
-        setAccessUrl(response.url);
+        if (isOfficePreview(file)) {
+          const html = await fetchFilePreviewHtml({
+            key: file.key,
+            filename: file.name,
+            visibility: file.visibility || "PRIVATE",
+            expiresSeconds: 600,
+            bizType,
+            bizId,
+          });
+          setPreviewHtml(html);
+          if (file.url) {
+            setAccessUrl(file.url);
+          } else {
+            const response = await fetchFileAccessUrl({
+              key: file.key,
+              visibility: file.visibility || "PRIVATE",
+              expiresSeconds: 600,
+              bizType,
+              bizId,
+            });
+            setAccessUrl(response.url);
+          }
+        } else {
+          if (file.url) {
+            setAccessUrl(file.url);
+          } else {
+            const response = await fetchFileAccessUrl({
+              key: file.key,
+              visibility: file.visibility || "PRIVATE",
+              expiresSeconds: 600,
+              bizType,
+              bizId,
+            });
+            setAccessUrl(response.url);
+          }
+          setPreviewHtml("");
+        }
       } catch (error) {
+        setAccessUrl("");
+        setPreviewHtml("");
         messageApi.error(
           error instanceof Error ? error.message : "获取文件访问地址失败"
         );
@@ -91,9 +152,16 @@ function FilePreviewModal({
       }
     };
     void loadAccessUrl();
-  }, [bizId, bizType, file?.key, file?.visibility, messageApi, open]);
+  }, [bizId, bizType, file?.key, file?.name, file?.type, file?.url, file?.visibility, messageApi, open, previewType]);
 
-  const canInlinePreview = previewType === "image" || previewType === "pdf";
+  const hasPreviewHtml = Boolean(previewHtml);
+  const shouldShowFallback =
+    !loading &&
+    !(
+      (previewType === "image" && accessUrl) ||
+      (previewType === "pdf" && accessUrl) ||
+      (previewType === "office" && hasPreviewHtml)
+    );
 
   return (
     <Modal
@@ -141,6 +209,13 @@ function FilePreviewModal({
             />
           </div>
         ) : null}
+        {!loading && hasPreviewHtml && previewType === "office" ? (
+          <iframe
+            title={file?.name}
+            srcDoc={previewHtml}
+            className="h-full w-full border-0 bg-white"
+          />
+        ) : null}
         {!loading && accessUrl && previewType === "pdf" ? (
           <iframe
             title={file?.name}
@@ -148,13 +223,13 @@ function FilePreviewModal({
             className="h-full w-full border-0 bg-white"
           />
         ) : null}
-        {!loading && (!accessUrl || !canInlinePreview) ? (
+        {shouldShowFallback ? (
           <div className="flex h-full items-center justify-center px-6 text-center">
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 previewType === "office"
-                  ? "Word / Excel / PPT 为内部私有文件，不使用第三方在线预览。请使用短时效授权下载后查看。"
+                  ? "Word / Excel / PPT 已转换为在线预览。若渲染失败，可使用授权下载查看。"
                   : "当前文件类型暂不支持安全在线预览，请使用短时效授权下载后查看。"
               }
             />

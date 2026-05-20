@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Form, Input, Modal, Switch } from "antd";
 import type { StageChangePayload, StageOption } from "../../../api/crm";
 import Select from "@/components/Select";
@@ -10,6 +10,7 @@ type StageChangeModalProps = {
   stages: StageOption[];
   loading?: boolean;
   showLostFields?: boolean;
+  defaultTargetStage?: string;
   onCancel: () => void;
   onSubmit: (payload: StageChangePayload) => Promise<void>;
 };
@@ -20,19 +21,25 @@ function StageChangeModal({
   stages,
   loading = false,
   showLostFields = false,
+  defaultTargetStage,
   onCancel,
   onSubmit,
 }: StageChangeModalProps) {
   const [form] = Form.useForm<StageChangePayload>();
-  const [targetStage, setTargetStage] = useState<string>();
+  const targetStage = Form.useWatch("toStage", form);
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    form.setFieldsValue({ toStage: undefined, reactivatable: false });
-    setTargetStage(undefined);
-  }, [form, open]);
+    form.setFieldsValue({
+      toStage: defaultTargetStage,
+      changeReason: undefined,
+      lostReason: undefined,
+      competitorName: undefined,
+      reactivatable: false,
+    });
+  }, [defaultTargetStage, form, open]);
 
   const submit = async () => {
     const values = await form.validateFields();
@@ -63,7 +70,6 @@ function StageChangeModal({
               value: item.code,
             }))}
             placeholder="请选择目标阶段"
-            onChange={setTargetStage}
           />
         </Form.Item>
         <Form.Item label="变更说明" name="changeReason">

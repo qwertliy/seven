@@ -68,6 +68,20 @@ function matchAmountRange(
   return true;
 }
 
+function buildOpportunityContractPath(record: OpportunityItem) {
+  const params = new URLSearchParams({
+    opportunityId: String(record.id),
+    enterpriseId: String(record.enterpriseId),
+    ownerId: String(record.ownerId),
+    name: record.opportunityName,
+  });
+  const amount = record.quoteAmount || record.estimatedAmount;
+  if (amount !== undefined && amount !== null) {
+    params.set("amount", String(amount));
+  }
+  return `/crm/contracts?${params.toString()}`;
+}
+
 function OpportunityListPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
@@ -228,7 +242,7 @@ function OpportunityListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 180,
+      width: 250,
       fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
@@ -237,6 +251,23 @@ function OpportunityListPage() {
               详情
             </Button>
           </Link>
+          {record.stage === "won" ? (
+            record.contractId ? (
+              <Link to={`/crm/contracts/${record.contractId}`}>
+                <Button size="small" color="default" variant="filled">
+                  查看合同
+                </Button>
+              </Link>
+            ) : (
+              <PermissionControl permission="crm:contract:create">
+                <Link to={buildOpportunityContractPath(record)}>
+                  <Button size="small" color="default" variant="filled">
+                    签合同
+                  </Button>
+                </Link>
+              </PermissionControl>
+            )
+          ) : null}
           <PermissionControl permission="crm:opportunity:update">
             <Button
               size="small"

@@ -1,11 +1,15 @@
+import json
 from types import SimpleNamespace
+from pathlib import Path
+import tempfile
+import zipfile
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from app.api.admin import storage as storage_api
 from app.core.exceptions import AppError
-from app.schemas.storage import FileAccessUrlRequest
+from app.schemas.storage import FileAccessUrlRequest, FilePreviewHtmlRequest
 from app.services import storage
 
 
@@ -94,3 +98,90 @@ def test_private_access_route_requires_business_context() -> None:
         )
 
     assert error.value.code == "STORAGE-FILE-CONTEXT-001"
+
+
+def test_private_access_route_accepts_contract_context(monkeypatch) -> None:
+    """Verify private access signing accepts contract business context."""
+    monkeypatch.setattr(storage, "get_settings", _settings)
+    called = {}
+
+    def _assert_contract_file_access(db, contract_id, key, current_user):
+        called["db"] = db
+        called["contract_id"] = contract_id
+        called["key"] = key
+        called["current_user"] = current_user
+
+    monkeypatch.setattr(storage_api, "assert_contract_file_access", _assert_contract_file_access)
+
+    response = storage_api.create_file_access_url_route(
+        FileAccessUrlRequest.model_validate(
+            {
+                "key": "jh-edu/crm_contract/2026/05/20/contract.pdf",
+                "visibility": "PRIVATE",
+                "bizType": "crm_contract",
+                "bizId": 1,
+            }
+        ),
+        db=SimpleNamespace(marker="db"),
+        current_user=SimpleNamespace(marker="user"),
+    )
+
+    payload = json.loads(response.body)
+
+    assert payload["data"]["visibility"] == "PRIVATE"
+    assert called["contract_id"] == 1
+    assert called["key"] == "jh-edu/crm_contract/2026/05/20/contract.pdf"
+
+
+def test_docx_preview_html_contains_text(monkeypatch) -> None:
+    """Verify DOCX preview renders readable HTML for text content."""
+    monkeypatch.setattr(storage, "get_settings", _settings)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        docx_path = Path(tmp_dir) / "sample.docx"
+        document_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:t>Hello DOCX Preview</w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr />
+  </w:body>
+</w:document>"""
+        with zipfile.ZipFile(docx_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", "<?xml version='1.0' encoding='UTF-8'?><Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'/>")
+            archive.writestr("word/document.xml", document_xml)
+            archive.writestr(
+                "word/_rels/document.xml.rels",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>""",
+            )
+
+        html = storage.create_word_preview_html(file_url=docx_path.as_uri(), filename="sample.docx")
+
+    assert "Hello DOCX Preview" in html
+    assert "<iframe" not in html
+
+
+def test_preview_route_rejects_doc_files(monkeypatch) -> None:
+    """Verify online preview only accepts DOCX files."""
+    monkeypatch.setattr(storage, "get_settings", _settings)
+
+    with pytest.raises(AppError) as error:
+        storage_api.create_file_preview_html_route(
+            FilePreviewHtmlRequest.model_validate(
+                {
+                    "key": "jh-edu/crm_contract/2026/05/20/contract.doc",
+                    "filename": "contract.doc",
+                    "visibility": "PRIVATE",
+                    "bizType": "crm_contract",
+                    "bizId": 1,
+                }
+            ),
+            db=SimpleNamespace(marker="db"),
+            current_user=SimpleNamespace(marker="user"),
+        )
+
+    assert error.value.code == "STORAGE-DOC-PREVIEW-004"

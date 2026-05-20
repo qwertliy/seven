@@ -428,6 +428,8 @@ export type OpportunityItem = {
   lostReason?: string;
   competitorName?: string;
   reactivatable: boolean;
+  contractId?: number;
+  contractNo?: string;
   lastFollowTime?: string;
   nextFollowTime?: string;
   remark?: string;
@@ -583,6 +585,8 @@ export type ContractItem = {
   contractType?: string;
   enterpriseId?: number;
   enterpriseName?: string;
+  opportunityId?: number;
+  opportunityName?: string;
   projectId?: number;
   projectName?: string;
   amount?: number;
@@ -975,6 +979,7 @@ export type EnterpriseDetailResponse = {
 export type OpportunityDetailResponse = {
   opportunity: OpportunityItem;
   enterprise: EnterpriseItem;
+  opportunityContract?: ContractItem | null;
   contacts: OpportunityContactItem[];
   biddings: OpportunityBiddingItem[];
   relatedProjects: ProjectItem[];
@@ -1006,6 +1011,7 @@ export type ContractApprovalRecordItem = {
 export type ContractDetailResponse = {
   contract: ContractItem;
   enterprise?: EnterpriseItem | null;
+  opportunity?: OpportunityItem | null;
   primaryContact?: EnterpriseContactItem | null;
   project?: ProjectItem | null;
   approvalRecords: ContractApprovalRecordItem[];
@@ -1108,11 +1114,12 @@ export type ContractFormPayload = {
   contractName: string;
   contractType: string;
   enterpriseId?: number;
+  opportunityId?: number;
+  opportunityName?: string;
   projectId?: number;
   amount?: number;
   paidAmount?: number;
   currency: string;
-  signMethod?: string;
   status: string;
   signDate?: string;
   startDate?: string;

@@ -99,13 +99,41 @@ def _create_enterprise_and_opportunity(db_session, user: UnifiedUser, *, need_bi
 
 def _win_opportunity_without_bidding(db_session, opportunity_id: int, user: UnifiedUser):
     """Advance a non-bidding opportunity to won."""
-    for stage in ["requirement_analysis", "proposal_quote", "commercial_negotiation", "won"]:
-        change_opportunity_stage(
-            db_session,
-            opportunity_id,
-            OpportunityStageChangeRequest(toStage=stage, changeReason=f"推进到{stage}"),
-            user,
-        )
+    change_opportunity_stage(
+        db_session,
+        opportunity_id,
+        OpportunityStageChangeRequest(toStage="won", changeReason="直接赢单"),
+        user,
+    )
+
+
+def test_opportunity_stage_can_jump_directly_to_won(db_session) -> None:
+    """Verify opportunity stage can jump directly to a later valid stage."""
+    user = _seed_user(db_session)
+    _, opportunity = _create_enterprise_and_opportunity(db_session, user, need_bidding=False)
+
+    changed = change_opportunity_stage(
+        db_session,
+        opportunity.id,
+        OpportunityStageChangeRequest(
+            toStage="commercial_negotiation",
+            changeReason="直接推进到商务谈判",
+        ),
+        user,
+    )
+
+    assert changed.stage == "commercial_negotiation"
+    assert changed.status == "ACTIVE"
+
+    won = change_opportunity_stage(
+        db_session,
+        opportunity.id,
+        OpportunityStageChangeRequest(toStage="won", changeReason="直接赢单"),
+        user,
+    )
+
+    assert won.stage == "won"
+    assert won.status == "WON"
 
 
 def _seed_certificate_product(db_session):
@@ -240,11 +268,13 @@ def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
             contractName="2026年度消防培训服务合同",
             contractType="培训合同",
             enterpriseId=enterprise.id,
+            opportunityId=opportunity.id,
             amount=498000,
             paidAmount=0,
             currency="CNY",
             status="ACTIVE",
             ownerId=user.id,
+            attachments=[{"name": "纸质合同.pdf", "key": "crm/contract/test.pdf"}],
         ),
         user,
     )
