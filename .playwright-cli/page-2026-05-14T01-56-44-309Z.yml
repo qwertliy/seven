@@ -1,0 +1,431 @@
+- generic [ref=e1]:
+  - generic [ref=e5]:
+    - complementary [ref=e6]:
+      - generic [ref=e7]:
+        - generic [ref=e8]:
+          - heading " 瀚联教育" [level=4] [ref=e9]:
+            - generic [ref=e10]: 
+            - text: 瀚联教育
+          - paragraph [ref=e11]: 培训学校管理系统 v2.0
+        - button "收起侧边栏" [ref=e12]:
+          - generic [ref=e13]: 
+      - generic [ref=e14]:
+        - navigation [ref=e15]:
+          - generic [ref=e16]: 概览
+          - link " 数据看板" [ref=e18] [cursor=pointer]:
+            - /url: /dashboard
+            - generic [ref=e19]:
+              - generic [ref=e20]: 
+              - generic [ref=e21]: 数据看板
+          - link " 通知中心" [ref=e23] [cursor=pointer]:
+            - /url: /notifications
+            - generic [ref=e24]:
+              - generic [ref=e25]: 
+              - generic [ref=e26]: 通知中心
+        - navigation [ref=e27]:
+          - generic [ref=e28]: CRM管理
+          - button "  C端线索 12" [ref=e30] [cursor=pointer]:
+            - text: 
+            - generic [ref=e31]:
+              - generic [ref=e32]: 
+              - generic [ref=e33]: C端线索
+            - generic [ref=e34]: "12"
+          - button "  客户跟进" [ref=e36] [cursor=pointer]:
+            - text: 
+            - generic [ref=e37]:
+              - generic [ref=e38]: 
+              - generic [ref=e39]: 客户跟进
+          - button "  成交管理" [ref=e41] [cursor=pointer]:
+            - text: 
+            - generic [ref=e42]:
+              - generic [ref=e43]: 
+              - generic [ref=e44]: 成交管理
+          - button "  B端企业" [ref=e46] [cursor=pointer]:
+            - text: 
+            - generic [ref=e47]:
+              - generic [ref=e48]: 
+              - generic [ref=e49]: B端企业
+          - generic [ref=e50]:
+            - button " 合伙人" [ref=e51] [cursor=pointer]:
+              - text: 
+              - generic [ref=e53]: 合伙人
+            - text: 待实现 待实现
+        - navigation [ref=e54]:
+          - generic [ref=e55]: 审批中心
+          - link " 审批定义" [ref=e57] [cursor=pointer]:
+            - /url: /approval/definitions
+            - generic [ref=e58]:
+              - generic [ref=e59]: 
+              - generic [ref=e60]: 审批定义
+          - link " 审批实例" [ref=e62] [cursor=pointer]:
+            - /url: /approval/instances
+            - generic [ref=e63]:
+              - generic [ref=e64]: 
+              - generic [ref=e65]: 审批实例
+          - link " 我的待办" [ref=e67] [cursor=pointer]:
+            - /url: /approval/todo
+            - generic [ref=e68]:
+              - generic [ref=e69]: 
+              - generic [ref=e70]: 我的待办
+          - link " 我的已办" [ref=e72] [cursor=pointer]:
+            - /url: /approval/done
+            - generic [ref=e73]:
+              - generic [ref=e74]: 
+              - generic [ref=e75]: 我的已办
+          - link " 抄送我的" [ref=e77] [cursor=pointer]:
+            - /url: /approval/cc
+            - generic [ref=e78]:
+              - generic [ref=e79]: 
+              - generic [ref=e80]: 抄送我的
+        - navigation [ref=e81]:
+          - generic [ref=e82]: 课程管理
+          - generic [ref=e83]:
+            - button "  课程中心" [ref=e84] [cursor=pointer]:
+              - text: 
+              - generic [ref=e85]:
+                - generic [ref=e86]: 
+                - generic [ref=e87]: 课程中心
+            - text: 待实现 待实现 待实现
+          - generic [ref=e88]:
+            - button "  题库管理" [ref=e89] [cursor=pointer]:
+              - text: 
+              - generic [ref=e90]:
+                - generic [ref=e91]: 
+                - generic [ref=e92]: 题库管理
+            - text: 待实现 待实现 待实现
+          - generic [ref=e93]:
+            - button "  模拟考试" [ref=e94] [cursor=pointer]:
+              - text: 
+              - generic [ref=e95]:
+                - generic [ref=e96]: 
+                - generic [ref=e97]: 模拟考试
+            - text: 待实现 待实现 待实现
+          - generic [ref=e98]:
+            - button "  讲师管理" [ref=e99] [cursor=pointer]:
+              - text: 
+              - generic [ref=e100]:
+                - generic [ref=e101]: 
+                - generic [ref=e102]: 讲师管理
+            - text: 待实现
+        - navigation [ref=e103]:
+          - generic [ref=e104]: 教务管理
+          - generic [ref=e105]:
+            - button "  学员管理" [ref=e106] [cursor=pointer]:
+              - text: 
+              - generic [ref=e107]:
+                - generic [ref=e108]: 
+                - generic [ref=e109]: 学员管理
+            - text: 待实现
+          - generic [ref=e110]:
+            - button "  约课管理" [ref=e111] [cursor=pointer]:
+              - text: 
+              - generic [ref=e112]:
+                - generic [ref=e113]: 
+                - generic [ref=e114]: 约课管理
+            - text: 待实现 待实现 待实现
+          - generic [ref=e115]:
+            - button "  考试管理" [ref=e116] [cursor=pointer]:
+              - text: 
+              - generic [ref=e117]:
+                - generic [ref=e118]: 
+                - generic [ref=e119]: 考试管理
+            - text: 待实现 待实现
+          - button "  产品管理" [ref=e121] [cursor=pointer]:
+            - text: 
+            - generic [ref=e122]:
+              - generic [ref=e123]: 
+              - generic [ref=e124]: 产品管理
+          - link " 工种生命周期" [ref=e126] [cursor=pointer]:
+            - /url: /education/lifecycle
+            - generic [ref=e127]:
+              - generic [ref=e128]: 
+              - generic [ref=e129]: 工种生命周期
+        - navigation [ref=e130]:
+          - generic [ref=e131]: 运营管理
+          - button " 活动管理 待实现" [ref=e133]:
+            - generic [ref=e134]:
+              - generic [ref=e135]: 
+              - generic [ref=e136]: 活动管理
+            - text: 待实现
+          - button " 优惠券 待实现" [ref=e138]:
+            - generic [ref=e139]:
+              - generic [ref=e140]: 
+              - generic [ref=e141]: 优惠券
+            - text: 待实现
+          - button " 消息通知 待实现" [ref=e143]:
+            - generic [ref=e144]:
+              - generic [ref=e145]: 
+              - generic [ref=e146]: 消息通知
+            - text: 待实现
+        - navigation [ref=e147]:
+          - generic [ref=e148]: AI手机管理
+          - button "  AI手机管理" [ref=e150] [cursor=pointer]:
+            - text: 
+            - generic [ref=e151]:
+              - generic [ref=e152]: 
+              - generic [ref=e153]: AI手机管理
+          - generic [ref=e154]:
+            - button "  AI消息管理" [expanded] [ref=e155] [cursor=pointer]:
+              - text: 
+              - generic [ref=e156]:
+                - generic [ref=e157]: 
+                - generic [ref=e158]: AI消息管理
+            - generic [ref=e159]:
+              - link "手机通话记录" [ref=e160] [cursor=pointer]:
+                - /url: /ai-phone/messages/calls
+                - generic [ref=e163]: 手机通话记录
+              - link "手机短信记录" [ref=e164] [cursor=pointer]:
+                - /url: /ai-phone/messages/sms
+                - generic [ref=e167]: 手机短信记录
+              - link "微信语音记录" [ref=e168] [cursor=pointer]:
+                - /url: /ai-phone/messages/wechat-calls
+                - generic [ref=e171]: 微信语音记录
+              - link "面谈拜访记录" [ref=e172] [cursor=pointer]:
+                - /url: /ai-phone/messages/visits
+                - generic [ref=e175]: 面谈拜访记录
+              - link "定时任务管理" [ref=e176] [cursor=pointer]:
+                - /url: /ai-phone/messages/sync-jobs
+                - generic [ref=e179]: 定时任务管理
+        - navigation [ref=e180]:
+          - generic [ref=e181]: 系统管理
+          - button " 数据报表 待实现" [ref=e183]:
+            - generic [ref=e184]:
+              - generic [ref=e185]: 
+              - generic [ref=e186]: 数据报表
+            - text: 待实现
+          - link " 组织管理" [ref=e188] [cursor=pointer]:
+            - /url: /auth/departments
+            - generic [ref=e189]:
+              - generic [ref=e190]: 
+              - generic [ref=e191]: 组织管理
+          - link " 岗位管理" [ref=e193] [cursor=pointer]:
+            - /url: /auth/posts
+            - generic [ref=e194]:
+              - generic [ref=e195]: 
+              - generic [ref=e196]: 岗位管理
+          - link " 用户管理" [ref=e198] [cursor=pointer]:
+            - /url: /auth/users
+            - generic [ref=e199]:
+              - generic [ref=e200]: 
+              - generic [ref=e201]: 用户管理
+          - link " 权限管理" [ref=e203] [cursor=pointer]:
+            - /url: /auth/permissions
+            - generic [ref=e204]:
+              - generic [ref=e205]: 
+              - generic [ref=e206]: 权限管理
+          - link " 系统设置" [ref=e208] [cursor=pointer]:
+            - /url: /settings
+            - generic [ref=e209]:
+              - generic [ref=e210]: 
+              - generic [ref=e211]: 系统设置
+          - link " 操作日志" [ref=e213] [cursor=pointer]:
+            - /url: /system/operation-logs
+            - generic [ref=e214]:
+              - generic [ref=e215]: 
+              - generic [ref=e216]: 操作日志
+    - main [ref=e217]:
+      - generic [ref=e218]:
+        - generic [ref=e219]:
+          - button "切换侧边栏" [ref=e220]:
+            - generic [ref=e221]: 
+          - generic [ref=e222]:
+            - generic [ref=e223]: 
+            - generic [ref=e224]: /
+            - generic [ref=e225]: 后台管理
+        - generic [ref=e226]:
+          - button "通知中心" [ref=e227] [cursor=pointer]:
+            - generic [ref=e229]: 
+          - generic [ref=e230]:
+            - img "冉彪" [ref=e232]
+            - generic [ref=e233]:
+              - generic [ref=e234]: 冉彪
+              - generic [ref=e235]: 超级管理员
+          - button " 退出登录" [ref=e236]:
+            - generic [ref=e237]: 
+            - text: 退出登录
+      - generic [ref=e239]:
+        - generic [ref=e241]: 定时任务管理
+        - generic [ref=e242]:
+          - button "查询" [ref=e244] [cursor=pointer]:
+            - img [ref=e246]
+            - generic [ref=e249]: 查询
+          - button "新增任务" [ref=e251] [cursor=pointer]:
+            - img [ref=e253]
+            - generic [ref=e254]: 新增任务
+        - table [ref=e261]:
+          - rowgroup [ref=e275]:
+            - row "任务编码 任务名称 同步类型 处理器 间隔(分) 回看(分) 启用 最近执行 下次执行 最近成功 最近错误 操作" [ref=e276]:
+              - columnheader "任务编码" [ref=e277]
+              - columnheader "任务名称" [ref=e278]
+              - columnheader "同步类型" [ref=e279]
+              - columnheader "处理器" [ref=e280]
+              - columnheader "间隔(分)" [ref=e281]
+              - columnheader "回看(分)" [ref=e282]
+              - columnheader "启用" [ref=e283]
+              - columnheader "最近执行" [ref=e284]
+              - columnheader "下次执行" [ref=e285]
+              - columnheader "最近成功" [ref=e286]
+              - columnheader "最近错误" [ref=e287]
+              - columnheader "操作" [ref=e288]
+          - rowgroup [ref=e289]:
+            - row "AI_PHONE_MESSAGE_SYNC_DEFAULT AI消息增量同步 AI消息全量同步 AI消息同步 30 35 启用 2026/05/14 09:48 2026/05/14 10:18 - AI 手机接口请求失败：HTTP 400 详 情 编 辑 停 用 执行" [ref=e290]:
+              - cell "AI_PHONE_MESSAGE_SYNC_DEFAULT" [ref=e291]
+              - cell "AI消息增量同步" [ref=e292]
+              - cell "AI消息全量同步" [ref=e293]
+              - cell "AI消息同步" [ref=e294]
+              - cell "30" [ref=e295]
+              - cell "35" [ref=e296]
+              - cell "启用" [ref=e297]:
+                - generic [ref=e298]: 启用
+              - cell "2026/05/14 09:48" [ref=e299]
+              - cell "2026/05/14 10:18" [ref=e300]
+              - cell "-" [ref=e301]
+              - cell "AI 手机接口请求失败：HTTP 400" [ref=e302]
+              - cell "详 情 编 辑 停 用 执行" [ref=e303]:
+                - generic [ref=e304]:
+                  - button "详 情" [ref=e306] [cursor=pointer]:
+                    - generic [ref=e307]: 详 情
+                  - button "编 辑" [ref=e309] [cursor=pointer]:
+                    - generic [ref=e310]: 编 辑
+                  - button "停 用" [ref=e312] [cursor=pointer]:
+                    - generic [ref=e313]: 停 用
+                  - button "执行" [ref=e315] [cursor=pointer]:
+                    - img [ref=e317]
+                    - generic [ref=e322]: 执行
+            - row "phone_call_records_sync AI手机童话同步 手机通话记录同步 AI消息同步 31 35 启用 2026/05/14 09:49 2026/05/14 10:20 - AI 手机接口请求失败：HTTP 400 详 情 编 辑 停 用 执行" [ref=e323]:
+              - cell "phone_call_records_sync" [ref=e324]
+              - cell "AI手机童话同步" [ref=e325]
+              - cell "手机通话记录同步" [ref=e326]
+              - cell "AI消息同步" [ref=e327]
+              - cell "31" [ref=e328]
+              - cell "35" [ref=e329]
+              - cell "启用" [ref=e330]:
+                - generic [ref=e331]: 启用
+              - cell "2026/05/14 09:49" [ref=e332]
+              - cell "2026/05/14 10:20" [ref=e333]
+              - cell "-" [ref=e334]
+              - cell "AI 手机接口请求失败：HTTP 400" [ref=e335]
+              - cell "详 情 编 辑 停 用 执行" [ref=e336]:
+                - generic [ref=e337]:
+                  - button "详 情" [ref=e339] [cursor=pointer]:
+                    - generic [ref=e340]: 详 情
+                  - button "编 辑" [ref=e342] [cursor=pointer]:
+                    - generic [ref=e343]: 编 辑
+                  - button "停 用" [ref=e345] [cursor=pointer]:
+                    - generic [ref=e346]: 停 用
+                  - button "执行" [ref=e348] [cursor=pointer]:
+                    - img [ref=e350]
+                    - generic [ref=e355]: 执行
+  - dialog "定时任务详情" [ref=e357]:
+    - generic [ref=e359]:
+      - button "关闭" [ref=e360] [cursor=pointer]:
+        - img "close" [ref=e361]:
+          - img [ref=e362]
+      - generic [ref=e364]: 定时任务详情
+    - generic [ref=e365]:
+      - table [ref=e368]:
+        - rowgroup [ref=e369]:
+          - row "任务编码 AI_PHONE_MESSAGE_SYNC_DEFAULT 任务名称 AI消息增量同步" [ref=e370]:
+            - rowheader "任务编码" [ref=e371]
+            - cell "AI_PHONE_MESSAGE_SYNC_DEFAULT" [ref=e372]
+            - rowheader "任务名称" [ref=e373]
+            - cell "AI消息增量同步" [ref=e374]
+          - row "同步类型 AI消息全量同步 处理器 AI消息同步" [ref=e375]:
+            - rowheader "同步类型" [ref=e376]
+            - cell "AI消息全量同步" [ref=e377]
+            - rowheader "处理器" [ref=e378]
+            - cell "AI消息同步" [ref=e379]
+          - row "执行间隔 30 分钟 回看窗口 35 分钟" [ref=e380]:
+            - rowheader "执行间隔" [ref=e381]
+            - cell "30 分钟" [ref=e382]
+            - rowheader "回看窗口" [ref=e383]
+            - cell "35 分钟" [ref=e384]
+          - row "启用状态 启用 任务状态 ACTIVE" [ref=e385]:
+            - rowheader "启用状态" [ref=e386]
+            - cell "启用" [ref=e387]:
+              - generic [ref=e389]: 启用
+            - rowheader "任务状态" [ref=e390]
+            - cell "ACTIVE" [ref=e391]
+          - row "最近执行 2026/05/14 09:48 下次执行 2026/05/14 10:18" [ref=e392]:
+            - rowheader "最近执行" [ref=e393]
+            - cell "2026/05/14 09:48" [ref=e394]
+            - rowheader "下次执行" [ref=e395]
+            - cell "2026/05/14 10:18" [ref=e396]
+          - row "最近成功 - 最近错误 AI 手机接口请求失败：HTTP 400" [ref=e397]:
+            - rowheader "最近成功" [ref=e398]
+            - cell "-" [ref=e399]
+            - rowheader "最近错误" [ref=e400]
+            - cell "AI 手机接口请求失败：HTTP 400" [ref=e401]
+          - 'row "扩展配置 {}" [ref=e402]':
+            - rowheader "扩展配置" [ref=e403]
+            - 'cell "{}" [ref=e404]':
+              - generic [ref=e406]: "{}"
+      - generic [ref=e407]: 执行记录
+      - generic [ref=e410]:
+        - table [ref=e414]:
+          - rowgroup [ref=e425]:
+            - row "开始时间 结束时间 状态 拉取 新增 更新 失败 错误 日志" [ref=e426]:
+              - columnheader "开始时间" [ref=e427]
+              - columnheader "结束时间" [ref=e428]
+              - columnheader "状态" [ref=e429]
+              - columnheader "拉取" [ref=e430]
+              - columnheader "新增" [ref=e431]
+              - columnheader "更新" [ref=e432]
+              - columnheader "失败" [ref=e433]
+              - columnheader "错误" [ref=e434]
+              - columnheader "日志" [ref=e435]
+          - rowgroup [ref=e436]:
+            - row "2026/05/14 09:48 2026/05/14 09:48 FAILED 0 0 0 0 AI 手机接口请求失败：HTTP 400 查 看" [ref=e437]:
+              - cell "2026/05/14 09:48" [ref=e438]
+              - cell "2026/05/14 09:48" [ref=e439]
+              - cell "FAILED" [ref=e440]
+              - cell "0" [ref=e441]
+              - cell "0" [ref=e442]
+              - cell "0" [ref=e443]
+              - cell "0" [ref=e444]
+              - cell "AI 手机接口请求失败：HTTP 400" [ref=e445]
+              - cell "查 看" [ref=e446]:
+                - button "查 看" [ref=e447] [cursor=pointer]:
+                  - generic [ref=e448]: 查 看
+            - row "2026/05/14 09:33 2026/05/14 09:34 FAILED 0 0 0 0 AI 手机接口请求失败：HTTP 400 查 看" [ref=e449]:
+              - cell "2026/05/14 09:33" [ref=e450]
+              - cell "2026/05/14 09:34" [ref=e451]
+              - cell "FAILED" [ref=e452]
+              - cell "0" [ref=e453]
+              - cell "0" [ref=e454]
+              - cell "0" [ref=e455]
+              - cell "0" [ref=e456]
+              - cell "AI 手机接口请求失败：HTTP 400" [ref=e457]
+              - cell "查 看" [ref=e458]:
+                - button "查 看" [ref=e459] [cursor=pointer]:
+                  - generic [ref=e460]: 查 看
+            - row "2026/05/14 09:33 2026/05/14 09:33 FAILED 0 0 0 0 AI 手机接口请求失败：HTTP 400 查 看" [ref=e461]:
+              - cell "2026/05/14 09:33" [ref=e462]
+              - cell "2026/05/14 09:33" [ref=e463]
+              - cell "FAILED" [ref=e464]
+              - cell "0" [ref=e465]
+              - cell "0" [ref=e466]
+              - cell "0" [ref=e467]
+              - cell "0" [ref=e468]
+              - cell "AI 手机接口请求失败：HTTP 400" [ref=e469]
+              - cell "查 看" [ref=e470]:
+                - button "查 看" [ref=e471] [cursor=pointer]:
+                  - generic [ref=e472]: 查 看
+        - list [ref=e473]:
+          - listitem "上一页" [ref=e474]:
+            - button "left" [disabled] [ref=e475]:
+              - img "left" [ref=e476]:
+                - img [ref=e477]
+          - listitem "1" [ref=e479] [cursor=pointer]:
+            - generic [ref=e480]: "1"
+          - listitem "下一页" [ref=e481]:
+            - button "right" [disabled] [ref=e482]:
+              - img "right" [ref=e483]:
+                - img [ref=e484]
+          - listitem [ref=e486]:
+            - generic [ref=e487]:
+              - generic "10 条/页" [ref=e488]:
+                - text: 10 条/页
+                - combobox "页码" [ref=e489]
+              - img "down" [ref=e491]:
+                - img [ref=e492]

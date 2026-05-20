@@ -110,6 +110,14 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "auth:permission");
   }
 
+  if (normalizedPath.startsWith("/ai-phone/employees")) {
+    return hasPermission(user, "ai-phone:employee:list");
+  }
+
+  if (normalizedPath.startsWith("/ai-phone/devices")) {
+    return hasPermission(user, "ai-phone:device:list");
+  }
+
   if (normalizedPath.startsWith("/system/operation-logs")) {
     return hasPermission(user, "system:operation-log");
   }

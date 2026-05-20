@@ -1,0 +1,563 @@
+import { apiClient } from "./client";
+
+type ApiResponse<T> = {
+  code: string;
+  message: string;
+  data: T;
+  requestId: string;
+  timestamp: string;
+};
+
+export type AiPhoneEmployeeItem = {
+  employeeName?: string;
+  employeeId?: string | number;
+  appAccount?: string;
+  appNickName?: string;
+  mobile?: string;
+  department?: string;
+  position?: string;
+  status?: number | string;
+  statusText?: string;
+  localUser?: {
+    id: number;
+    username: string;
+    realName: string;
+    avatar?: string;
+    phone?: string;
+    email?: string;
+    companyId?: number;
+    companyName?: string;
+    departmentId?: number;
+    departmentName?: string;
+    postId?: number;
+    postName?: string;
+    status: string;
+    tokenVersion: number;
+    lastLoginAt?: string;
+  } | null;
+};
+
+export type AiPhoneEmployeeListResponse = {
+  items: AiPhoneEmployeeItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type AiPhoneEmployeeQuery = {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type AiPhoneDeviceItem = {
+  deviceId?: string;
+  deviceSn?: string;
+  deviceName?: string;
+  employeeName?: string;
+  employeeId?: string;
+  departmentName?: string;
+  areaName?: string;
+  status?: number | string | boolean;
+  statusText?: string;
+  isLocked?: boolean;
+  brand?: string;
+  model?: string;
+  battery?: number | null;
+  usedSpace?: number | null;
+  actualSpace?: number | null;
+  totalSpace?: number | null;
+  storagePercent?: number | null;
+  currentSimMobile?: string;
+  currentSimMobiles?: string[];
+  dpcVersion?: string;
+  romVersion?: string;
+  androidVersion?: string;
+  systemVersion?: string;
+  harmonyVersion?: string;
+  screenStatus?: number | string;
+  activeAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AiPhoneDeviceListResponse = {
+  items: AiPhoneDeviceItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type AiPhoneDeviceQuery = {
+  keyword?: string;
+  departmentIds?: string[];
+  page?: number;
+  pageSize?: number;
+};
+
+export type AiPhoneDeviceAppItem = {
+  deviceAppId?: string | number;
+  appIcon?: string;
+  appName?: string;
+  packageName?: string;
+  versionText?: string;
+  statusText?: string;
+  typeText?: string;
+  controlStatusText?: string;
+  isRunning?: boolean;
+  firstInstallTime?: string;
+  lastUpdateTime?: string;
+  createdAt?: string;
+};
+
+export type AiPhoneAppUsageSummaryItem = {
+  deviceAppId?: string | number;
+  appIcon?: string;
+  appName?: string;
+  packageName?: string;
+  useTime?: string;
+  launchCount?: number;
+  millisecond?: number;
+  tm?: string;
+  days?: string;
+};
+
+export type AiPhoneAppUsageTimelineItem = {
+  time?: string;
+  code?: string | number;
+  codeText?: string;
+  millisecond?: number;
+  useTime?: string;
+  apps: Array<{
+    appIcon?: string;
+    appName?: string;
+    millisecond?: number;
+    useTime?: string;
+  }>;
+};
+
+export type AiPhoneOperationLogItem = {
+  logId?: string | number;
+  operation?: string;
+  content?: string;
+  createUser?: string;
+  createdAt?: string;
+  ip?: string;
+  logDate?: string;
+  messageType?: string | number;
+  remark?: string;
+};
+
+export type AiPhoneFootprintItem = {
+  date?: string;
+  country?: string;
+  province?: string;
+  city?: string;
+  county?: string;
+  location?: string;
+  address?: string;
+  detailAddress?: string;
+};
+
+export type AiPhoneSimpleListResponse<T> = {
+  items: T[];
+  total: number;
+  totalUseTime?: string;
+  totalMillisecond?: number;
+};
+
+export type AiPhonePagedListResponse<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats?: {
+    totalCount?: number;
+    totalDurationSeconds?: number;
+    averageDurationSeconds?: number;
+    receiveCount?: number;
+    sendCount?: number;
+    unknownCount?: number;
+    boundCount?: number;
+    unboundCount?: number;
+    deletedCount?: number;
+  };
+};
+
+function cleanParams(params: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== undefined && value !== "")
+  );
+}
+
+export async function fetchAiPhoneEmployees(params: AiPhoneEmployeeQuery) {
+  const response = await apiClient.get<ApiResponse<AiPhoneEmployeeListResponse>>(
+    "/api/admin/ai-phone/employees",
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDevices(params: AiPhoneDeviceQuery) {
+  const response = await apiClient.get<ApiResponse<AiPhoneDeviceListResponse>>(
+    "/api/admin/ai-phone/devices",
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDeviceDetail(deviceSn: string) {
+  const response = await apiClient.get<ApiResponse<AiPhoneDeviceItem>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}`
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDeviceApps(
+  deviceSn: string,
+  params: { deviceId?: string; keyword?: string }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhoneSimpleListResponse<AiPhoneDeviceAppItem>>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}/apps`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDeviceUsageSummary(
+  deviceSn: string,
+  params: { deviceId?: string; beginDate?: string; endDate?: string; packageName?: string }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhoneSimpleListResponse<AiPhoneAppUsageSummaryItem>>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}/usage-summary`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDeviceUsageTimeline(
+  deviceSn: string,
+  params: { deviceId?: string; today?: string }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhoneSimpleListResponse<AiPhoneAppUsageTimelineItem>>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}/usage-timeline`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDeviceOperationLogs(
+  deviceSn: string,
+  params: {
+    deviceId?: string;
+    page?: number;
+    pageSize?: number;
+    beginDate?: string;
+    endDate?: string;
+    keyword?: string;
+  }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneOperationLogItem>>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}/operation-logs`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneDeviceFootprints(
+  deviceSn: string,
+  params: { beginDate?: string; endDate?: string }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhoneSimpleListResponse<AiPhoneFootprintItem>>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}/footprints`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function executeAiPhoneDeviceAction(
+  deviceSn: string,
+  payload: { action: string; deviceId?: string; employeeNo?: string }
+) {
+  const response = await apiClient.post<ApiResponse<{ submitted: boolean }>>(
+    `/api/admin/ai-phone/devices/${encodeURIComponent(deviceSn)}/actions`,
+    payload
+  );
+  return response.data.data;
+}
+
+export type AiPhoneDepartmentItem = {
+  id?: number;
+  externalId?: string;
+  parentExternalId?: string | null;
+  departmentName?: string;
+  departmentPath?: string | null;
+  sort?: number;
+  status?: string;
+  lastSyncedAt?: string | null;
+};
+
+export type AiPhoneCallRecordItem = {
+  id?: number;
+  externalId?: string;
+  employeeName?: string | null;
+  departmentName?: string | null;
+  customerName?: string | null;
+  selfNumber?: string | null;
+  peerNumber?: string | null;
+  callType?: string | null;
+  durationSeconds?: number;
+  startedAt?: string | null;
+  recordingUrl?: string | null;
+  detailSynced?: boolean;
+  transcriptStatus?: string | null;
+  insightStatus?: string | null;
+  detail?: {
+    transcriptSegments?: Array<Record<string, unknown>>;
+    transcriptText?: string | null;
+    aiInsight?: string | null;
+    aiInsightJson?: unknown;
+    generatedAt?: string | null;
+  } | null;
+};
+
+export type AiPhoneSmsRecordItem = {
+  id?: number;
+  externalId?: string;
+  employeeName?: string | null;
+  departmentName?: string | null;
+  senderNumber?: string | null;
+  receiverNumber?: string | null;
+  content?: string | null;
+  direction?: string | null;
+  sentAt?: string | null;
+};
+
+export type AiPhoneWechatCallRecordItem = {
+  id?: number;
+  externalId?: string;
+  employeeName?: string | null;
+  departmentName?: string | null;
+  wechatNickname?: string | null;
+  wechatAccount?: string | null;
+  durationSeconds?: number;
+  startedAt?: string | null;
+  recordingUrl?: string | null;
+};
+
+export type AiPhoneVisitRecordItem = {
+  id?: number;
+  externalId?: string;
+  employeeName?: string | null;
+  departmentName?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  checkinStatus?: string | null;
+  bindStatus?: string | null;
+  startedAt?: string | null;
+  startLocation?: string | null;
+  endedAt?: string | null;
+  endLocation?: string | null;
+  faceImageUrl?: string | null;
+  audioItems?: Array<Record<string, unknown>>;
+};
+
+export type AiPhoneSyncJobItem = {
+  id?: number;
+  jobCode?: string;
+  jobName?: string;
+  syncType?: string;
+  handlerKey?: string;
+  intervalMinutes?: number;
+  lookbackMinutes?: number;
+  enabled?: boolean;
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+  lastSuccessAt?: string | null;
+  lastError?: string | null;
+  settings?: Record<string, unknown>;
+  status?: string;
+  syncTypeLabel?: string;
+  handlerLabel?: string;
+};
+
+export type AiPhoneSyncRunSummary = {
+  scanned?: number;
+  sent?: number;
+  failed?: number;
+  fetched?: number;
+  created?: number;
+  updated?: number;
+};
+
+export type AiPhoneSyncRunItem = {
+  id?: number;
+  jobId?: number;
+  syncType?: string;
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  status?: string;
+  fetchedCount?: number;
+  createdCount?: number;
+  updatedCount?: number;
+  failedCount?: number;
+  errorMessage?: string | null;
+  requestPayload?: Record<string, unknown>;
+  responseSummary?: Record<string, unknown>;
+};
+
+export type AiPhoneSyncRunLogItem = {
+  id?: number;
+  runId?: number;
+  stage?: string;
+  level?: string;
+  message?: string;
+  detail?: unknown;
+  createdAt?: string | null;
+};
+
+export async function fetchAiPhoneMessageDepartments() {
+  const response = await apiClient.get<ApiResponse<{ items: AiPhoneDepartmentItem[] }>>(
+    "/api/admin/ai-phone/messages/departments"
+  );
+  return response.data.data.items;
+}
+
+export async function fetchAiPhoneCallRecords(params: {
+  keyword?: string;
+  departmentExternalId?: string;
+  employeeName?: string;
+  startTime?: string;
+  endTime?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneCallRecordItem>>>(
+    "/api/admin/ai-phone/messages/calls",
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneCallRecordDetail(callRecordId: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneCallRecordItem>>(
+    `/api/admin/ai-phone/messages/calls/${callRecordId}`
+  );
+  return response.data.data;
+}
+
+export async function syncAiPhoneCallRecordDetail(callRecordId: number) {
+  const response = await apiClient.post<ApiResponse<{ detail: number }>>(
+    `/api/admin/ai-phone/messages/calls/${callRecordId}/sync-detail`
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneSmsRecords(params: {
+  keyword?: string;
+  departmentExternalId?: string;
+  startTime?: string;
+  endTime?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneSmsRecordItem>>>(
+    "/api/admin/ai-phone/messages/sms",
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneWechatCallRecords(params: {
+  keyword?: string;
+  departmentExternalId?: string;
+  startTime?: string;
+  endTime?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneWechatCallRecordItem>>>(
+    "/api/admin/ai-phone/messages/wechat-calls",
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneVisitRecords(params: {
+  keyword?: string;
+  departmentExternalId?: string;
+  startTime?: string;
+  endTime?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneVisitRecordItem>>>(
+    "/api/admin/ai-phone/messages/visits",
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneVisitRecordDetail(visitRecordId: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneVisitRecordItem>>(
+    `/api/admin/ai-phone/messages/visits/${visitRecordId}`
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneSyncJobs() {
+  const response = await apiClient.get<ApiResponse<{ items: AiPhoneSyncJobItem[] }>>(
+    "/api/admin/ai-phone/messages/sync-jobs"
+  );
+  return response.data.data.items;
+}
+
+export async function fetchAiPhoneSyncJobDetail(jobId: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneSyncJobItem>>(
+    `/api/admin/ai-phone/messages/sync-jobs/${jobId}`
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneSyncJobRuns(
+  jobId: number,
+  params: { page?: number; pageSize?: number }
+) {
+  const response = await apiClient.get<ApiResponse<AiPhonePagedListResponse<AiPhoneSyncRunItem>>>(
+    `/api/admin/ai-phone/messages/sync-jobs/${jobId}/runs`,
+    { params: cleanParams(params) }
+  );
+  return response.data.data;
+}
+
+export async function fetchAiPhoneSyncJobRunLogs(runId: number) {
+  const response = await apiClient.get<ApiResponse<{ items: AiPhoneSyncRunLogItem[] }>>(
+    `/api/admin/ai-phone/messages/sync-runs/${runId}/logs`
+  );
+  return response.data.data;
+}
+
+export async function createAiPhoneSyncJob(payload: Record<string, unknown>) {
+  const response = await apiClient.post<ApiResponse<AiPhoneSyncJobItem>>(
+    "/api/admin/ai-phone/messages/sync-jobs",
+    payload
+  );
+  return response.data.data;
+}
+
+export async function updateAiPhoneSyncJob(jobId: number, payload: Record<string, unknown>) {
+  const response = await apiClient.put<ApiResponse<AiPhoneSyncJobItem>>(
+    `/api/admin/ai-phone/messages/sync-jobs/${jobId}`,
+    payload
+  );
+  return response.data.data;
+}
+
+export async function runAiPhoneSyncJob(jobId: number) {
+  const response = await apiClient.post<ApiResponse<AiPhoneSyncRunSummary>>(
+    `/api/admin/ai-phone/messages/sync-jobs/${jobId}/run`
+  );
+  return response.data.data;
+}

@@ -1,8 +1,12 @@
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import hash_password
+from app.db.base import Base
 from app.services.approval_definition import seed_builtin_approval_definitions
+from app.models.ai_phone import AiPhoneSyncJob
 from app.models.auth import (
     SystemConfig,
     UnifiedCompany,
@@ -30,7 +34,41 @@ OBSOLETE_PERMISSION_CODES = {
 }
 
 
+def align_postgres_sequences(db: Session) -> None:
+    """Align PostgreSQL autoincrement sequences to the current max primary key values."""
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    if dialect_name != "postgresql":
+        return
+
+    db.execute(text("SET LOCAL statement_timeout = '3000ms'"))
+    db.execute(text("SET LOCAL lock_timeout = '1000ms'"))
+    for table in Base.metadata.sorted_tables:
+        id_column = table.columns.get("id")
+        if id_column is None:
+            continue
+
+        schema_name = table.schema or "public"
+        qualified_table_name = f"{schema_name}.{table.name}"
+        sequence_name = db.execute(
+            text("SELECT pg_get_serial_sequence(:table_name, 'id')"),
+            {"table_name": qualified_table_name},
+        ).scalar_one_or_none()
+        if not sequence_name:
+            continue
+
+        max_id = db.execute(select(func.max(id_column))).scalar_one_or_none() or 0
+        db.execute(
+            text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, false)"),
+            {"sequence_name": sequence_name, "next_value": max_id + 1},
+        )
+
+
 def seed_initial_data(db: Session) -> None:
+    """Seed system bootstrap data using the connected database as the source of truth."""
+    try:
+        align_postgres_sequences(db)
+    except SQLAlchemyError:
+        db.rollback()
     settings = get_settings()
 
     company = db.query(UnifiedCompany).filter(UnifiedCompany.code == "COMPANY_1").first()
@@ -294,6 +332,151 @@ def seed_initial_data(db: Session) -> None:
             "settings:crm-lead-rule",
             53,
         ),
+        ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
+        (
+            "ai-phone:employee:list",
+            "AI手机员工",
+            "MENU",
+            "/ai-phone/employees",
+            "AiPhoneEmployees",
+            "ai-phone:menu",
+            1,
+        ),
+        (
+            "ai-phone:device:list",
+            "手机管控",
+            "MENU",
+            "/ai-phone/devices",
+            "AiPhoneDevices",
+            "ai-phone:menu",
+            2,
+        ),
+        (
+            "ai-phone:device:control",
+            "手机管控操作",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:device:list",
+            1,
+        ),
+        (
+            "ai-phone:message:menu",
+            "AI消息管理",
+            "MENU",
+            None,
+            "AiPhoneMessages",
+            "ai-phone:menu",
+            3,
+        ),
+        (
+            "ai-phone:message:call:list",
+            "手机通话记录",
+            "MENU",
+            "/ai-phone/messages/calls",
+            "AiPhoneCallRecords",
+            "ai-phone:message:menu",
+            1,
+        ),
+        (
+            "ai-phone:message:sms:list",
+            "手机短信记录",
+            "MENU",
+            "/ai-phone/messages/sms",
+            "AiPhoneSmsRecords",
+            "ai-phone:message:menu",
+            2,
+        ),
+        (
+            "ai-phone:message:wechat-call:list",
+            "微信语音记录",
+            "MENU",
+            "/ai-phone/messages/wechat-calls",
+            "AiPhoneWechatCalls",
+            "ai-phone:message:menu",
+            3,
+        ),
+        (
+            "ai-phone:message:visit:list",
+            "面谈拜访记录",
+            "MENU",
+            "/ai-phone/messages/visits",
+            "AiPhoneVisitRecords",
+            "ai-phone:message:menu",
+            4,
+        ),
+        (
+            "ai-phone:message:sync-job:list",
+            "定时任务管理",
+            "MENU",
+            "/ai-phone/messages/sync-jobs",
+            "AiPhoneSyncJobs",
+            "ai-phone:message:menu",
+            5,
+        ),
+        (
+            "ai-phone:message:sync-job:detail",
+            "查看任务详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            4,
+        ),
+        (
+            "ai-phone:message:call:detail",
+            "查看通话详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:call:list",
+            1,
+        ),
+        (
+            "ai-phone:message:visit:detail",
+            "查看拜访详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:visit:list",
+            1,
+        ),
+        (
+            "ai-phone:message:sync-job:create",
+            "新增定时任务",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            1,
+        ),
+        (
+            "ai-phone:message:sync-job:update",
+            "编辑定时任务",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            2,
+        ),
+        (
+            "ai-phone:message:sync-job:run",
+            "执行定时任务",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            5,
+        ),
+        (
+            "ai-phone:message:sync-job:run-log:list",
+            "查看执行日志",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            6,
+        ),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (
             "certificate:menu",
@@ -379,6 +562,7 @@ def seed_initial_data(db: Session) -> None:
         ("auth:user:export",          "导出用户", "BUTTON", None, None, "auth:user", 4),
         ("auth:user:reset-password",  "重置密码", "BUTTON", None, None, "auth:user", 5),
         ("auth:user:sync-feishu",     "同步飞书用户", "BUTTON", None, None, "auth:user", 6),
+        ("auth:user:ai-phone",        "AI手机系统管理", "BUTTON", None, None, "auth:user", 7),
         # ── auth:department button children ───────────────────────────
         ("auth:department:create", "新增部门", "BUTTON", None, None, "auth:department", 1),
         ("auth:department:update", "编辑部门", "BUTTON", None, None, "auth:department", 2),
@@ -637,14 +821,19 @@ def seed_initial_data(db: Session) -> None:
         db.delete(obsolete_permission)
         db.flush()
 
+    permission_by_code = {
+        permission.code: permission
+        for permission in db.query(UnifiedPermission).all()
+    }
+
     for code, name, permission_type, path, route_name, parent_code, sort in permissions:
         parent_id = None
         if parent_code:
-            parent_perm = db.query(UnifiedPermission).filter(UnifiedPermission.code == parent_code).first()
+            parent_perm = permission_by_code.get(parent_code)
             if parent_perm:
                 parent_id = parent_perm.id
 
-        permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == code).first()
+        permission = permission_by_code.get(code)
         if permission is None:
             if parent_code and parent_id is None:
                 continue
@@ -661,6 +850,8 @@ def seed_initial_data(db: Session) -> None:
                 updated_by=1,
             )
             db.add(permission)
+            db.flush()
+            permission_by_code[code] = permission
         else:
             permission.name = name
             permission.type = permission_type
@@ -724,4 +915,41 @@ def seed_initial_data(db: Session) -> None:
         )
 
     seed_builtin_approval_definitions(db)
+
+    default_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_SYNC_DEFAULT").first()
+    if default_sync_job is None:
+        db.add(
+            AiPhoneSyncJob(
+                job_code="AI_PHONE_MESSAGE_SYNC_DEFAULT",
+                job_name="AI消息增量同步",
+                sync_type="ALL",
+                handler_key="ai_phone_message_sync",
+                interval_minutes=30,
+                lookback_minutes=35,
+                enabled=True,
+                next_run_at=None,
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+        )
+    verify_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_VERIFY_DAILY").first()
+    if verify_sync_job is None:
+        db.add(
+            AiPhoneSyncJob(
+                job_code="AI_PHONE_MESSAGE_VERIFY_DAILY",
+                job_name="AI消息同步完整性校验",
+                sync_type="VERIFY",
+                handler_key="ai_phone_message_sync",
+                interval_minutes=1440,
+                lookback_minutes=2880,
+                enabled=True,
+                next_run_at=None,
+                settings={"pageSize": 100, "maxPages": 200, "detailLimit": 5000},
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+        )
+
     db.commit()

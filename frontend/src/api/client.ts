@@ -7,7 +7,9 @@ import {
   readStoredUser,
 } from "../components/auth/authStorage";
 
-const baseURL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+const rawBaseURL = import.meta.env.VITE_API_BASE_URL;
+const baseURL =
+  (typeof rawBaseURL === "string" ? rawBaseURL.trim() : "") || "http://127.0.0.1:8000";
 
 export const apiClient = axios.create({
   baseURL,

@@ -95,6 +95,28 @@ export type UserListItem = {
   feishuLastSyncedAt?: string;
 };
 
+export type AiPhoneUserDetail = {
+  bound: boolean;
+  matchedMobile?: string;
+  message: string;
+  localUser: {
+    id: number;
+    realName: string;
+    phone?: string;
+  };
+  aiUser?: {
+    employeeName?: string;
+    employeeId?: string | number;
+    appAccount?: string;
+    appNickName?: string;
+    mobile?: string;
+    position?: string;
+    status?: number;
+    statusText?: string;
+    department?: string;
+  } | null;
+};
+
 export type UserListResponse = {
   items: UserListItem[];
   page: number;
@@ -273,6 +295,13 @@ export type FeishuUserSyncResult = {
 export async function syncFeishuUsers() {
   const response = await apiClient.post<ApiResponse<FeishuUserSyncResult>>(
     "/api/admin/users/feishu/sync",
+  );
+  return response.data.data;
+}
+
+export async function fetchUserAiPhoneDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneUserDetail>>(
+    `/api/admin/users/${id}/ai-phone`,
   );
   return response.data.data;
 }

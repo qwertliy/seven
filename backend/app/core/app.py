@@ -19,6 +19,7 @@ from app.db.base import Base
 from app.db.session import engine, SessionLocal
 from app.models import *  # noqa: F401,F403
 from app.services.bootstrap import seed_initial_data
+from app.services.ai_phone_messages import dispatch_due_ai_phone_sync_jobs
 from app.services.reminder_scheduler import dispatch_due_reminder_schedules
 
 
@@ -36,6 +37,24 @@ async def _run_reminder_scheduler(app: FastAPI) -> None:
             )
         except Exception as exc:  # pragma: no cover - runtime safety guard.
             app.state.reminder_scheduler_last_error = str(exc)
+        finally:
+            db.close()
+
+
+async def _run_ai_phone_message_scheduler(app: FastAPI) -> None:
+    """Run the AI message sync dispatcher loop."""
+    settings = get_settings()
+    interval = max(30, settings.ai_phone_message_sync_interval_seconds)
+    while True:
+        await asyncio.sleep(interval)
+        db = SessionLocal()
+        try:
+            dispatch_due_ai_phone_sync_jobs(
+                db,
+                batch_size=settings.ai_phone_message_sync_batch_size,
+            )
+        except Exception as exc:  # pragma: no cover - runtime safety guard.
+            app.state.ai_phone_message_scheduler_last_error = str(exc)
         finally:
             db.close()
 
@@ -95,10 +114,19 @@ def create_app() -> FastAPI:
             app.state.reminder_scheduler_task = asyncio.create_task(
                 _run_reminder_scheduler(app)
             )
+        if settings.ai_phone_message_sync_enabled:
+            app.state.ai_phone_message_scheduler_task = asyncio.create_task(
+                _run_ai_phone_message_scheduler(app)
+            )
 
     @app.on_event("shutdown")
     async def on_shutdown() -> None:
         task = getattr(app.state, "reminder_scheduler_task", None)
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        task = getattr(app.state, "ai_phone_message_scheduler_task", None)
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):

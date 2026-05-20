@@ -190,6 +190,30 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
+    title: "AI手机管理",
+    items: [
+      {
+        label: "AI手机管理",
+        icon: "bi-phone",
+        children: [
+          { label: "AI手机员工", path: "/ai-phone/employees" },
+          { label: "手机管控", path: "/ai-phone/devices" },
+        ],
+      },
+      {
+        label: "AI消息管理",
+        icon: "bi-chat-dots",
+        children: [
+          { label: "手机通话记录", path: "/ai-phone/messages/calls" },
+          { label: "手机短信记录", path: "/ai-phone/messages/sms" },
+          { label: "微信语音记录", path: "/ai-phone/messages/wechat-calls" },
+          { label: "面谈拜访记录", path: "/ai-phone/messages/visits" },
+          { label: "定时任务管理", path: "/ai-phone/messages/sync-jobs" },
+        ],
+      },
+    ],
+  },
+  {
     title: "系统管理",
     items: [
       { label: "数据报表", icon: "bi-bar-chart", disabled: true },
