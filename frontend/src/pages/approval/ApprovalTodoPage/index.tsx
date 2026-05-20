@@ -11,6 +11,7 @@ import {
   rejectApprovalTask,
   type ApprovalTaskItem,
 } from "@/api/approval";
+import { notifyBadgeCountsRefresh } from "@/api/badgeCounts";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalBizTabs, {
   type ApprovalBizTabItem,
@@ -106,6 +107,7 @@ function ApprovalTodoPage() {
         await approveApprovalTask(record.id, comment);
         messageApi.success("审批已通过");
         notifyApprovalTodoBadgeRefresh();
+        notifyBadgeCountsRefresh();
         await loadData();
       },
     });
@@ -131,6 +133,7 @@ function ApprovalTodoPage() {
         await rejectApprovalTask(record.id, comment);
         messageApi.success("审批已驳回");
         notifyApprovalTodoBadgeRefresh();
+        notifyBadgeCountsRefresh();
         await loadData();
       },
     });
@@ -168,6 +171,7 @@ function ApprovalTodoPage() {
           }
           setSelectedTaskIds([]);
           notifyApprovalTodoBadgeRefresh();
+          notifyBadgeCountsRefresh();
           await loadData();
         } finally {
           setSubmitting(false);
@@ -209,6 +213,7 @@ function ApprovalTodoPage() {
           }
           setSelectedTaskIds([]);
           notifyApprovalTodoBadgeRefresh();
+          notifyBadgeCountsRefresh();
           await loadData();
         } finally {
           setSubmitting(false);

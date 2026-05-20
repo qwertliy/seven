@@ -5,11 +5,11 @@ from app.api.deps import db_dependency, get_current_user
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
+from app.services.badge_counts import get_admin_badge_counts
 from app.services.notifications import (
     list_notifications,
     mark_all_notifications_read,
     mark_notification_read,
-    unread_notification_count,
 )
 
 router = APIRouter()
@@ -45,7 +45,8 @@ def unread_notification_count_route(
     current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Return current user's unread site notification count."""
-    return success_response({"count": unread_notification_count(db, current_user)}, get_request_id())
+    badge_counts = get_admin_badge_counts(db, current_user)
+    return success_response({"count": badge_counts["unreadNotificationCount"]}, get_request_id())
 
 
 @router.post("/notifications/{notification_id}/read")

@@ -22,6 +22,7 @@ from app.schemas.approval import (
     ApprovalTriggerCreateRequest,
     ApprovalTriggerUpdateRequest,
 )
+from app.services.badge_counts import get_admin_badge_counts
 from app.services.approval_engine import (
     batch_approve_tasks,
     batch_reject_tasks,
@@ -442,7 +443,8 @@ def get_my_todo_task_count_route(
     current_user: UnifiedUser = Depends(require_permission("approval:task")),
 ):
     """Get current user's todo task count."""
-    return success_response({"count": count_my_pending_approval_tasks(db, current_user=current_user)}, get_request_id())
+    badge_counts = get_admin_badge_counts(db, current_user)
+    return success_response({"count": badge_counts["approvalTodoCount"]}, get_request_id())
 
 
 @router.get("/approval/tasks/done")

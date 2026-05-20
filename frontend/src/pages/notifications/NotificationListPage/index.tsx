@@ -10,7 +10,7 @@ import {
   markNotificationRead,
   type NotificationItem,
 } from "@/api/notifications";
-import { notificationRefreshEventName } from "@/components/NotificationBell";
+import { notifyBadgeCountsRefresh } from "@/api/badgeCounts";
 import { formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
@@ -65,7 +65,7 @@ function NotificationListPage() {
   const [queryKey, setQueryKey] = useState(0);
 
   const emitRefresh = () => {
-    window.dispatchEvent(new Event(notificationRefreshEventName));
+    notifyBadgeCountsRefresh();
   };
 
   const loadData = async () => {

@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const APPROVAL_TODO_BADGE_REFRESH_EVENT = "approval-todo-badge-refresh";
 
@@ -404,10 +405,12 @@ export async function fetchApprovalTodoTasks(params?: {
 }
 
 export async function fetchApprovalTodoCount() {
-  const response = await apiClient.get<ApiResponse<{ count: number }>>(
-    "/api/admin/approval/tasks/todo-count",
-  );
-  return response.data.data;
+  const response = await apiClient.get<ApiResponse<{
+    approvalTodoCount: number;
+    financeRefundPendingCount: number;
+    unreadNotificationCount: number;
+  }>>("/api/admin/badge-counts");
+  return { count: response.data.data.approvalTodoCount };
 }
 
 export function notifyApprovalTodoBadgeRefresh() {
@@ -415,6 +418,7 @@ export function notifyApprovalTodoBadgeRefresh() {
     return;
   }
   window.dispatchEvent(new CustomEvent(APPROVAL_TODO_BADGE_REFRESH_EVENT));
+  notifyBadgeCountsRefresh();
 }
 
 export async function fetchApprovalDoneTasks(params?: {

@@ -10,7 +10,7 @@ import Select from "@/components/Select";
 import {
   confirmFinanceRefundApplication,
   failFinanceRefundApplication,
-  FINANCE_REFUND_BADGE_REFRESH_EVENT,
+  notifyFinanceRefundBadgeRefresh,
   fetchFinanceRefundApplications,
   type FinanceRefundApplicationItem,
 } from "@/api/crm";
@@ -74,7 +74,7 @@ function RefundApplicationPage() {
             messageApi.success("已标记退费失败");
           }
           await loadData();
-          window.dispatchEvent(new Event(FINANCE_REFUND_BADGE_REFRESH_EVENT));
+          notifyFinanceRefundBadgeRefresh();
         } catch (error) {
           messageApi.error(error instanceof Error ? error.message : "处理退费申请失败");
         }
