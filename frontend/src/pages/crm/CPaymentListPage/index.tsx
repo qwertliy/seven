@@ -165,24 +165,25 @@ function CPaymentListPage() {
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <PermissionControl permission="crm:c-payment:refund">
-              <Button
-                size="small"
-                color="danger"
-                variant="filled"
-                disabled={record.payMethod !== "CHINAUMS_BILLS_QR" || !record.paymentOrderId}
-                onClick={() => {
-                  setRefundRecord(record);
-                  refundForm.setFieldsValue({
-                    refundAmount: record.amount,
-                    refundReason: undefined,
-                    remark: undefined,
-                  });
-                }}
-              >
-                退款
-              </Button>
-            </PermissionControl>
+            {record.payMethod === "CHINAUMS_BILLS_QR" && record.paymentOrderId ? (
+              <PermissionControl permission="crm:c-payment:refund">
+                <Button
+                  size="small"
+                  color="danger"
+                  variant="filled"
+                  onClick={() => {
+                    setRefundRecord(record);
+                    refundForm.setFieldsValue({
+                      refundAmount: record.amount,
+                      refundReason: undefined,
+                      remark: undefined,
+                    });
+                  }}
+                >
+                  退款
+                </Button>
+              </PermissionControl>
+            ) : null}
           </div>
         ),
       },

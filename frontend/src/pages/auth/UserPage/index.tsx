@@ -608,47 +608,42 @@ function UserPage() {
 
         return (
           <div className="prototype-table-actions">
-            <PermissionControl permission="auth:user:update">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                disabled={!canEditRow}
-                onClick={() =>
-                  canEditRow && setModal({ type: "edit", user: row })
-                }
-              >
-                编辑
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="auth:user:reset-password">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                disabled={!canResetRow}
-                onClick={() =>
-                  canResetRow && setModal({ type: "resetPassword", user: row })
-                }
-              >
-                重置密码
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="auth:user:delete">
-              <Button
-                size="small"
-                color="danger"
-                variant="filled"
-                disabled={row.id === currentUser?.id}
-                title={row.id === currentUser?.id ? "不能删除当前登录用户" : ""}
-                onClick={() =>
-                  row.id !== currentUser?.id &&
-                  setModal({ type: "delete", user: row })
-                }
-              >
-                删除
-              </Button>
-            </PermissionControl>
+            {canEditRow ? (
+              <PermissionControl permission="auth:user:update">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setModal({ type: "edit", user: row })}
+                >
+                  编辑
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {canResetRow ? (
+              <PermissionControl permission="auth:user:reset-password">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setModal({ type: "resetPassword", user: row })}
+                >
+                  重置密码
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {row.id !== currentUser?.id ? (
+              <PermissionControl permission="auth:user:delete">
+                <Button
+                  size="small"
+                  color="danger"
+                  variant="filled"
+                  onClick={() => setModal({ type: "delete", user: row })}
+                >
+                  删除
+                </Button>
+              </PermissionControl>
+            ) : null}
           </div>
         );
       },

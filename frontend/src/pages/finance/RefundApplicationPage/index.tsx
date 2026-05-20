@@ -115,7 +115,7 @@ function RefundApplicationPage() {
         title: "审批状态",
         dataIndex: "approvalStatus",
         width: 120,
-        render: (value?: string, record) => {
+        render: (value: string | undefined, record) => {
           const tag = (
             <StatusTag variant={value === "APPROVAL_REJECTED" ? "danger" : value === "APPROVED" ? "success" : "warning"} label={enumLabel({}, "REFUND_APPROVAL_STATUS", value)} />
           );
@@ -167,26 +167,30 @@ function RefundApplicationPage() {
             <Button size="small" color="default" variant="filled" onClick={() => setDetail(record)}>
               详情
             </Button>
-            <PermissionControl permission="finance:refund-application:process">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                disabled={!["FINANCE_PENDING", "REFUND_FAILED"].includes(record.refundStatus)}
-                onClick={() => processApplication(record, "confirm")}
-              >
-                确认退费
-              </Button>
-              <Button
-                size="small"
-                color="danger"
-                variant="filled"
-                disabled={!["FINANCE_PENDING", "REFUNDING"].includes(record.refundStatus)}
-                onClick={() => processApplication(record, "fail")}
-              >
-                标记失败
-              </Button>
-            </PermissionControl>
+            {["FINANCE_PENDING", "REFUND_FAILED"].includes(record.refundStatus) ? (
+              <PermissionControl permission="finance:refund-application:process">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => processApplication(record, "confirm")}
+                >
+                  确认退费
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {["FINANCE_PENDING", "REFUNDING"].includes(record.refundStatus) ? (
+              <PermissionControl permission="finance:refund-application:process">
+                <Button
+                  size="small"
+                  color="danger"
+                  variant="filled"
+                  onClick={() => processApplication(record, "fail")}
+                >
+                  标记失败
+                </Button>
+              </PermissionControl>
+            ) : null}
           </div>
         ),
       },

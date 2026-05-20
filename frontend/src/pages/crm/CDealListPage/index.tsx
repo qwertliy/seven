@@ -147,7 +147,7 @@ function CDealListPage() {
         title: "订单状态",
         dataIndex: "status",
         width: 160,
-        render: (value?: string, record) => (
+        render: (value: string | undefined, record) => (
           <COrderStatusTag
             status={value}
             refundStatus={record.refundStatus}
@@ -209,27 +209,29 @@ function CDealListPage() {
             >
               查看
             </Button>
-            <PermissionControl permission="crm:c-deal:pay">
-              <Button
-                size="small"
-                type="primary"
-                disabled={record.status !== "PENDING_PAY"}
-                onClick={() => setPaymentOrder(record)}
-              >
-                去支付
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:refund-apply">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                disabled={!canApplyRefund(record)}
-                onClick={() => setRefundOrder(record)}
-              >
-                申请退款
-              </Button>
-            </PermissionControl>
+            {record.status === "PENDING_PAY" ? (
+              <PermissionControl permission="crm:c-deal:pay">
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => setPaymentOrder(record)}
+                >
+                  去支付
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {canApplyRefund(record) ? (
+              <PermissionControl permission="crm:c-deal:refund-apply">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setRefundOrder(record)}
+                >
+                  申请退款
+                </Button>
+              </PermissionControl>
+            ) : null}
           </div>
         ),
       },

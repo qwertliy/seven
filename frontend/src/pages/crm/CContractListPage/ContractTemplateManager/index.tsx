@@ -164,19 +164,20 @@ function ContractTemplateManager({ open, canUpdate, onClose }: ContractTemplateM
                 <Button size="small" color="default" variant="filled" onClick={() => void openEditor(record)}>
                   编辑
                 </Button>
-                <Button
-                  size="small"
-                  color="default"
-                  variant="filled"
-                  disabled={record.isDefault || record.status !== "ACTIVE" || !canUpdate}
-                  onClick={async () => {
-                    await setDefaultCContractTemplate(record.id);
-                    messageApi.success("默认模板已更新");
-                    await loadTemplates();
-                  }}
-                >
-                  设默认
-                </Button>
+                {canUpdate && !record.isDefault && record.status === "ACTIVE" ? (
+                  <Button
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    onClick={async () => {
+                      await setDefaultCContractTemplate(record.id);
+                      messageApi.success("默认模板已更新");
+                      await loadTemplates();
+                    }}
+                  >
+                    设默认
+                  </Button>
+                ) : null}
               </div>
             ),
           },

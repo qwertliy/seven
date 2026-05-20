@@ -11,7 +11,6 @@ import {
   Empty,
   Progress,
   Spin,
-  Tooltip,
   message,
   type TableColumnsType,
 } from "antd";
@@ -372,36 +371,22 @@ function ContractDetailPage() {
           </div>
           <div className="crm-contract-hero-actions">
             <ContractStatusTag contract={contract} />
-            <Button
-              ghost
-              disabled={!contract?.approvalSummary?.instance?.id}
-              onClick={() => {
-                if (!contract?.approvalSummary?.instance?.id) {
-                  return;
-                }
-                setApprovalInstanceId(contract.approvalSummary.instance.id);
-                setApprovalOpen(true);
-              }}
-            >
-              审批详情
-            </Button>
-            <PermissionControl permission="crm:contract:submit-approval">
-              <Tooltip
-                title={
-                  contract?.approvalSummary?.canSubmit === false
-                    ? "当前合同不可重复发起审批"
-                    : undefined
-                }
+            {contract?.approvalSummary?.instance?.id ? (
+              <Button
+                ghost
+                onClick={() => {
+                  setApprovalInstanceId(contract.approvalSummary!.instance!.id);
+                  setApprovalOpen(true);
+                }}
               >
+                审批详情
+              </Button>
+            ) : null}
+            <PermissionControl permission="crm:contract:submit-approval">
+              {contract && contract.approvalSummary?.canSubmit !== false ? (
                 <Button
                   type="primary"
-                  disabled={
-                    !contract || contract.approvalSummary?.canSubmit === false
-                  }
                   onClick={async () => {
-                    if (!contract) {
-                      return;
-                    }
                     try {
                       await submitBizApproval("crm_contract", contract.id, {
                         comment: "合同详情页提交审批",
@@ -419,7 +404,7 @@ function ContractDetailPage() {
                     ? "重新提交"
                     : "提交审批"}
                 </Button>
-              </Tooltip>
+              ) : null}
             </PermissionControl>
           </div>
         </div>
@@ -460,16 +445,6 @@ function ContractDetailPage() {
 
             <DetailCard
               title="收款记录"
-              action={
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<i className="bi bi-plus" />}
-                  disabled
-                >
-                  新增收款
-                </Button>
-              }
             >
               {paymentRows.length ? (
                 <DataTable

@@ -59,7 +59,7 @@
 - 以后所有涉及后台系统用户展示的地方（如负责人、创建人、跟进人、审批人、发起人、抄送人、分配对象等），默认统一使用 `frontend/src/components/UserProfilePopover` 组件展示头像+姓名；悬浮卡片展示手机号、邮箱、公司、部门、岗位、飞书绑定状态等信息；已有 `userId` 时必须传入，只有姓名时也应使用该组件做降级展示；不得在列表或详情里重复手写用户头像/姓名/信息卡片逻辑。
 - 有开源库可以使用开发的功能，都优先安装开源库，避免重复开发
 - 涉及选择器时需要添加搜索能力，开发或改造时必须参考 `migration-docs/前端选择器搜索开发约定.md`；其中明确：前端本地过滤型选择器默认支持中文模糊、拼音全拼、首字母搜索，后端远程搜索型选择器默认仅支持关键字搜索，少量固定枚举值选择器可不启用搜索
-- 表格无特殊说明默认使用 `frontend/src/components/DataTable`，保证单元格不换行、内容超出时横向滚动、左侧前两栏固定、操作栏右侧固定；如果已有明确固定列、滚动或特殊交互配置，不要为了套默认规则重复改动。操作栏按钮默认使用 `prototype-table-actions` 容器，按钮样式参考用户管理页面表格操作按钮（`size="small"`，默认操作使用 `color="default"` + `variant="filled"`，危险操作使用 `color="danger"` + `variant="filled"`）。
+- 表格无特殊说明默认使用 `frontend/src/components/DataTable`，保证单元格不换行、内容超出时横向滚动、左侧前两栏固定、操作栏右侧固定；如果已有明确固定列、滚动或特殊交互配置，不要为了套默认规则重复改动。操作栏按钮默认使用 `prototype-table-actions` 容器，按钮样式参考用户管理页面表格操作按钮（`size="small"`，默认操作使用 `color="default"` + `variant="filled"`，危险操作使用 `color="danger"` + `variant="filled"`）。列表页按钮遇到无权限或当前状态不可操作时，应直接不展示该按钮，不要渲染 disabled 禁用按钮。
 - 表单字段必须按数据类型选用合适组件：时间字段使用 DatePicker/TimePicker，枚举字段使用 Select/Radio/Checkbox，数字字段使用 InputNumber，布尔字段使用 Switch/Checkbox，文件字段复用统一上传组件；不得为了省事把所有字段都做成普通 Input。
 - 表单必须配置必要的 `rules`，至少覆盖必填、长度、格式、范围等基础约束；手机号、邮箱、金额、日期等常见字段必须做格式或范围校验。
 

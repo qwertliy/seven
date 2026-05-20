@@ -35,14 +35,16 @@ function statusLabel(value?: string | null) {
  */
 function OrderExamStatusButton({ orderId, examStatus, onSaved }: OrderExamStatusButtonProps) {
   const [open, setOpen] = useState(false);
-  const disabled = !orderId;
+
+  if (!orderId) {
+    return <StatusTag variant={STATUS_VARIANT[examStatus || "UNKNOWN"] || "info"} label={statusLabel(examStatus)} />;
+  }
 
   return (
     <>
       <button
         type="button"
         className="border-0 bg-transparent p-0 text-left"
-        disabled={disabled}
         onClick={() => setOpen(true)}
       >
         <span className="inline-flex flex-col items-start gap-1">

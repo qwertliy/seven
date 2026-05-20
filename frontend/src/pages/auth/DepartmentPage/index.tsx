@@ -744,36 +744,32 @@ function DepartmentPage() {
               </div>
             </div>
             <Space size={8} wrap>
-              <Button
-                onClick={() =>
-                  setExpandedRowKeys(companyDepartments.map((item) => item.id))
-                }
-                disabled={!selectedCompanyId}
-              >
-                展开全部
-              </Button>
-              <Button
-                onClick={() => setExpandedRowKeys([])}
-                disabled={!selectedCompanyId}
-              >
-                收起全部
-              </Button>
-              <PermissionControl permission="auth:department:create">
-                <Button
-                  type="primary"
-                  icon={<i className="bi bi-plus-lg" />}
-                  disabled={!selectedCompanyId}
-                  onClick={() =>
-                    selectedCompanyId != null &&
-                    setDepartmentModal({
-                      type: "create",
-                      companyId: selectedCompanyId,
-                    })
-                  }
-                >
-                  新增一级部门
-                </Button>
-              </PermissionControl>
+              {selectedCompanyId ? (
+                <>
+                  <Button
+                    onClick={() =>
+                      setExpandedRowKeys(companyDepartments.map((item) => item.id))
+                    }
+                  >
+                    展开全部
+                  </Button>
+                  <Button onClick={() => setExpandedRowKeys([])}>收起全部</Button>
+                  <PermissionControl permission="auth:department:create">
+                    <Button
+                      type="primary"
+                      icon={<i className="bi bi-plus-lg" />}
+                      onClick={() =>
+                        setDepartmentModal({
+                          type: "create",
+                          companyId: selectedCompanyId,
+                        })
+                      }
+                    >
+                      新增一级部门
+                    </Button>
+                  </PermissionControl>
+                </>
+              ) : null}
             </Space>
           </div>
 

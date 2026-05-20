@@ -290,35 +290,24 @@ function ContractListPage() {
               查看
             </Button>
           </Link>
-          <Button
-            size="small"
-            color="default"
-            variant="filled"
-            disabled={!record.approvalSummary?.instance?.id}
-            onClick={() => {
-              if (!record.approvalSummary?.instance?.id) {
-                return;
-              }
-              setDetailInstanceId(record.approvalSummary.instance.id);
-              setDetailOpen(true);
-            }}
-          >
-            审批详情
-          </Button>
-          <PermissionControl permission="crm:contract:submit-approval">
-            <Tooltip
-              title={
-                record.approvalSummary?.canSubmit === false
-                  ? record.approvalSummary?.instance?.status === "APPROVED"
-                    ? "审批已通过，不允许再次发起"
-                    : "当前合同不可重复发起审批"
-                  : undefined
-              }
+          {record.approvalSummary?.instance?.id ? (
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              onClick={() => {
+                setDetailInstanceId(record.approvalSummary!.instance!.id);
+                setDetailOpen(true);
+              }}
             >
+              审批详情
+            </Button>
+          ) : null}
+          <PermissionControl permission="crm:contract:submit-approval">
+            {record.approvalSummary?.canSubmit !== false ? (
               <Button
                 size="small"
                 type="primary"
-                disabled={record.approvalSummary?.canSubmit === false}
                 onClick={async () => {
                   try {
                     await submitBizApproval("crm_contract", record.id, {
@@ -335,21 +324,14 @@ function ContractListPage() {
               >
                 {record.approvalSummary?.hasApproval ? "重新提交" : "提交审批"}
               </Button>
-            </Tooltip>
+            ) : null}
           </PermissionControl>
           <PermissionControl permission="crm:contract:update">
-            <Tooltip
-              title={
-                record.approvalSummary?.canEdit === false
-                  ? "审批中不可编辑合同"
-                  : undefined
-              }
-            >
+            {record.approvalSummary?.canEdit !== false ? (
               <Button
                 size="small"
                 color="default"
                 variant="filled"
-                disabled={record.approvalSummary?.canEdit === false}
                 onClick={() => {
                   setEditingItem(record);
                   setModalOpen(true);
@@ -357,7 +339,7 @@ function ContractListPage() {
               >
                 编辑
               </Button>
-            </Tooltip>
+            ) : null}
           </PermissionControl>
         </div>
       ),

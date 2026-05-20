@@ -1185,20 +1185,18 @@ function PermissionPage() {
                       {role.status === "ACTIVE" ? "禁用" : "启用"}
                     </Button>
                   </PermissionControl>
-                  <PermissionControl permission="auth:role:delete">
-                    <Button
-                      size="small"
-                      danger
-                      disabled={role.isSystem}
-                      title={role.isSystem ? "系统角色不可删除" : ""}
-                      icon={<i className="bi bi-trash" />}
-                      onClick={() =>
-                        !role.isSystem && setModal({ type: "delete", role })
-                      }
-                    >
-                      删除
-                    </Button>
-                  </PermissionControl>
+                  {!role.isSystem ? (
+                    <PermissionControl permission="auth:role:delete">
+                      <Button
+                        size="small"
+                        danger
+                        icon={<i className="bi bi-trash" />}
+                        onClick={() => setModal({ type: "delete", role })}
+                      >
+                        删除
+                      </Button>
+                    </PermissionControl>
+                  ) : null}
                 </div>
               </div>
             </div>

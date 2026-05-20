@@ -229,7 +229,7 @@ function StudentListPage() {
       title: "支付摘要",
       dataIndex: "latestPaymentStatus",
       width: 150,
-      render: (value, record) => (
+      render: (_, record) => (
         <div>
           <COrderStatusTag
             status={record.latestOrderStatus}
@@ -323,9 +323,6 @@ function StudentListPage() {
               查看资料
             </Button>
           </PermissionControl>
-          <Button size="small" color="default" variant="filled" disabled>
-            学习记录
-          </Button>
         </div>
       ),
     },
