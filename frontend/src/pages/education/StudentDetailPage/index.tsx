@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
 import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
@@ -37,24 +38,6 @@ const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   REFUNDED: "已退费",
 };
 
-const PAYMENT_STATUS_LABELS: Record<string, string> = {
-  UNPAID: "未支付",
-  PAID: "已支付",
-  PARTIAL_PAID: "部分支付",
-  AUXILIARY: "辅助数据",
-};
-
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  DRAFT: "草稿",
-  PENDING_PAY: "待支付",
-  PARTIAL_PAID: "部分支付",
-  PAID: "已支付",
-  REJECTED: "已驳回",
-  CANCELED: "已取消",
-  REFUNDING: "退款中",
-  REFUNDED: "已退费",
-};
-
 const EXAM_STATUS_LABELS: Record<string, string> = {
   UNKNOWN: "待定",
   WAIT_EXAM: "待考试/待出成绩",
@@ -79,7 +62,6 @@ function money(value?: number) {
 function statusTag(status?: StudentStatus) {
   if (status === "ACTIVE") return <StatusTag variant="success" label="在学" />;
   if (status === "COMPLETED") return <StatusTag variant="info" label="已完成" />;
-  if (status === "REFUNDED") return <StatusTag variant="danger" label="已退费" />;
   return <StatusTag variant="warning" label={status ? STUDENT_STATUS_LABELS[status] : "待确认"} />;
 }
 
@@ -145,7 +127,14 @@ function OrderRecordList({ orders }: { orders: StudentOrderPreview[] }) {
             <span className="font-semibold text-emerald-600">{money(order.paidAmount)}</span>
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            {formatDateTime(order.createdAt)} | {PAYMENT_STATUS_LABELS[order.paymentStatus || ""] ?? order.paymentStatus ?? "-"}
+            {formatDateTime(order.createdAt)}
+          </div>
+          <div className="mt-2">
+            <COrderStatusTag
+              status={order.status}
+              orderEffectStatus={order.orderEffectStatus}
+              orderEffectReason={order.orderEffectReason}
+            />
           </div>
         </div>
       ))}
@@ -294,7 +283,13 @@ function StudentDetailPage() {
                   title: "订单状态",
                   dataIndex: "status",
                   width: 110,
-                  render: (value) => ORDER_STATUS_LABELS[value] ?? value ?? "-",
+                  render: (_, record) => (
+                    <COrderStatusTag
+                      status={record.status}
+                      orderEffectStatus={record.orderEffectStatus}
+                      orderEffectReason={record.orderEffectReason}
+                    />
+                  ),
                 },
                 {
                   title: "考试状态",

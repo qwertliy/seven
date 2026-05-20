@@ -34,8 +34,10 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   C_ORDER_STATUS: {
     PENDING_PAY: "待支付",
-    PARTIAL_PAID: "部分支付",
     PAID: "已支付",
+    REFUNDED: "已退款",
+    PARTIAL_REFUNDED: "部分退款",
+    CANCELLED: "已取消",
     CANCELED: "已取消",
   },
   C_PAYMENT_STATUS: {
@@ -53,6 +55,36 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     EXPIRED: "已过期",
     REFUNDING: "退款中",
     REFUNDED: "已退款",
+  },
+  ORDER_EFFECT_REASON: {
+    REFUND_STUDENT: "订单失效",
+  },
+  REFUND_METHOD: {
+    FULL: "全额退费",
+    BY_SKU: "按SKU退费",
+    PARTIAL: "部分退费",
+  },
+  REFUND_SOURCE_TYPE: {
+    NEW_SYSTEM_PAYMENT: "系统原路退费",
+    LEGACY_SYNC: "财务手动退费",
+  },
+  REFUND_APPROVAL_STATUS: {
+    PENDING_APPROVAL: "待审批",
+    APPROVING: "审批中",
+    APPROVED: "审批通过",
+    APPROVAL_REJECTED: "审批驳回",
+    CANCELLED: "已取消",
+  },
+  REFUND_STATUS: {
+    PENDING_APPROVAL: "待审批",
+    APPROVING: "审批中",
+    APPROVAL_REJECTED: "审批驳回",
+    PENDING_REFUND: "待退费",
+    REFUNDING: "退费中",
+    FINANCE_PENDING: "财务待处理",
+    REFUND_SUCCESS: "退费成功",
+    REFUND_FAILED: "退费失败",
+    CANCELLED: "已取消",
   },
   PAY_METHOD: {
     CHINAUMS_BILLS_QR: "银联商务二维码",
@@ -155,9 +187,10 @@ export function followWayOptions() {
 }
 
 export function cOrderStatusOptions() {
-  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(
-    ([value, label]) => ({ label, value })
-  );
+  return ["PENDING_PAY", "PAID", "REFUNDED", "PARTIAL_REFUNDED", "CANCELLED"].map((value) => ({
+    label: fixedEnumLabels.C_ORDER_STATUS[value],
+    value,
+  }));
 }
 
 export function cPaymentStatusOptions() {

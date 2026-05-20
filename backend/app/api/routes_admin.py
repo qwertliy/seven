@@ -9,6 +9,7 @@ from app.api.admin.course_products import router as course_products_router
 from app.api.admin.crm import router as crm_router
 from app.api.admin.departments import router as departments_router
 from app.api.admin.education_lifecycle import router as education_lifecycle_router
+from app.api.admin.finance import router as finance_router
 from app.api.admin.notifications import router as notifications_router
 from app.api.admin.operation_logs import router as operation_logs_router
 from app.api.admin.permissions import router as permissions_router
@@ -43,3 +44,4 @@ router.include_router(product_skus_router)
 router.include_router(course_products_router)
 router.include_router(students_router)
 router.include_router(education_lifecycle_router)
+router.include_router(finance_router)

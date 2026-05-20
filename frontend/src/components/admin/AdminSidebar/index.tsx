@@ -9,6 +9,7 @@ type AdminSidebarProps = {
   isSidebarCollapsed: boolean;
   isMobileSidebarOpen: boolean;
   todoBadgeCount?: number;
+  badgeCountsByPath?: Record<string, number>;
   onToggleMenu: (sectionTitle: string, itemLabel: string) => void;
   onToggleSidebar: () => void;
   onNavigate: () => void;
@@ -32,7 +33,23 @@ function findChildrenTooltip(item: NavigationItem) {
     .join(" / ");
 }
 
-function resolveItemBadge(item: NavigationItem, todoBadgeCount?: number) {
+function resolveItemBadge(
+  item: NavigationItem,
+  todoBadgeCount?: number,
+  badgeCountsByPath?: Record<string, number>,
+) {
+  if (item.path && badgeCountsByPath?.[item.path] && badgeCountsByPath[item.path] > 0) {
+    return String(badgeCountsByPath[item.path]);
+  }
+  const childBadgeTotal = item.children?.reduce((total, child) => {
+    if (!child.path) {
+      return total;
+    }
+    return total + (badgeCountsByPath?.[child.path] || 0);
+  }, 0);
+  if (childBadgeTotal && childBadgeTotal > 0) {
+    return String(childBadgeTotal);
+  }
   if (item.path === "/approval/todo" && todoBadgeCount && todoBadgeCount > 0) {
     return String(todoBadgeCount);
   }
@@ -74,6 +91,7 @@ function AdminSidebar({
   isSidebarCollapsed,
   isMobileSidebarOpen,
   todoBadgeCount,
+  badgeCountsByPath,
   onToggleMenu,
   onToggleSidebar,
   onNavigate,
@@ -121,7 +139,7 @@ function AdminSidebar({
               const isExpanded = expandedMenus[menuKey];
               const isActive =
                 item.path === pathname || hasActiveChild(item, pathname);
-              const itemBadge = resolveItemBadge(item, todoBadgeCount);
+              const itemBadge = resolveItemBadge(item, todoBadgeCount, badgeCountsByPath);
               const tooltip = isSidebarCollapsed ? item.label : undefined;
               const childrenTooltip = isSidebarCollapsed
                 ? findChildrenTooltip(item)
@@ -158,7 +176,7 @@ function AdminSidebar({
                       {item.children.map((child) => {
                         const childActive = child.path === pathname;
                         const childClassName = `prototype-nav-item prototype-submenu-item ${childActive ? "active" : ""} ${child.disabled ? "disabled" : ""}`;
-                        const childBadge = resolveItemBadge(child, todoBadgeCount);
+                        const childBadge = resolveItemBadge(child, todoBadgeCount, badgeCountsByPath);
 
                         if (child.disabled || !child.path) {
                           return (

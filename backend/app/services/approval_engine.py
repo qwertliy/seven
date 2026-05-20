@@ -50,6 +50,7 @@ APPROVAL_ACTIONS = {
 APPROVAL_BIZ_TYPE_LABELS = {
     "crm_contract": "合同审批",
     "crm_c_contract": "C端合同审批",
+    "finance_refund": "退费审批",
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
@@ -1851,6 +1852,11 @@ def submit_c_contract_for_approval(
 
 def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
     """Apply final business state after contract approval finishes."""
+    if instance.biz_type == "finance_refund":
+        from app.services.c_order_refunds import handle_refund_approval_finished
+
+        handle_refund_approval_finished(db, instance, target_status, operator)
+        return
     if instance.biz_type == "crm_c_contract":
         contract = (
             db.query(CContract)

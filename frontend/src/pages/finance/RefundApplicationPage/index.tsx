@@ -1,0 +1,339 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import PageHeader from "@/components/PageHeader";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import PermissionControl from "@/components/auth/PermissionControl";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
+import StatusTag from "@/components/StatusTag";
+import Select from "@/components/Select";
+import {
+  confirmFinanceRefundApplication,
+  failFinanceRefundApplication,
+  FINANCE_REFUND_BADGE_REFRESH_EVENT,
+  fetchFinanceRefundApplications,
+  type FinanceRefundApplicationItem,
+} from "@/api/crm";
+import { formatCurrency } from "@/components/crm/crmShared";
+import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
+import { submitOnEnter } from "@/utils/form";
+
+/**
+ * Finance special handling page for refund applications.
+ */
+function RefundApplicationPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [items, setItems] = useState<FinanceRefundApplicationItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [approvalStatus, setApprovalStatus] = useState<string>();
+  const [refundStatus, setRefundStatus] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [queryKey, setQueryKey] = useState(0);
+  const [detail, setDetail] = useState<FinanceRefundApplicationItem | null>(null);
+  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const response = await fetchFinanceRefundApplications({
+        keyword: keyword || undefined,
+        approvalStatus,
+        refundStatus,
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setTotal(response.total);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载退费申请失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [page, pageSize, queryKey]);
+
+  const processApplication = (record: FinanceRefundApplicationItem, action: "confirm" | "fail") => {
+    Modal.confirm({
+      title: action === "confirm" ? "确认已手动退费" : "标记退费失败",
+      content: `退费申请 ${record.applicationNo}，金额 ${formatCurrency(record.refundAmount)}`,
+      okText: action === "confirm" ? "确认已退费" : "标记失败",
+      okButtonProps: { danger: action === "fail" },
+      async onOk() {
+        try {
+          if (action === "confirm") {
+            await confirmFinanceRefundApplication(record.id);
+            messageApi.success("已确认手动退费");
+          } else {
+            await failFinanceRefundApplication(record.id);
+            messageApi.success("已标记退费失败");
+          }
+          await loadData();
+          window.dispatchEvent(new Event(FINANCE_REFUND_BADGE_REFRESH_EVENT));
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "处理退费申请失败");
+        }
+      },
+    });
+  };
+
+  const columns: TableColumnsType<FinanceRefundApplicationItem> = useMemo(
+    () => [
+      { title: "申请单号", dataIndex: "applicationNo", fixed: "left", width: 190 },
+      { title: "订单号", dataIndex: "orderNo", width: 180 },
+      {
+        title: "学员",
+        dataIndex: "customerName",
+        width: 160,
+        render: (_, record) => (
+          <StudentProfilePopover
+            studentId={record.studentId}
+            name={record.customerName}
+            phone={record.phone}
+          />
+        ),
+      },
+      { title: "产品", dataIndex: "productName", width: 220 },
+      {
+        title: "退费方式",
+        dataIndex: "refundMethod",
+        width: 120,
+        render: (value?: string) => enumLabel({}, "REFUND_METHOD", value),
+      },
+      {
+        title: "退费金额",
+        dataIndex: "refundAmount",
+        width: 130,
+        render: (value?: number) => <span className="font-semibold text-rose-600">{formatCurrency(value)}</span>,
+      },
+      {
+        title: "审批状态",
+        dataIndex: "approvalStatus",
+        width: 120,
+        render: (value: string | undefined, record) => {
+          const tag = (
+            <StatusTag variant={value === "APPROVAL_REJECTED" ? "danger" : value === "APPROVED" ? "success" : "warning"} label={enumLabel({}, "REFUND_APPROVAL_STATUS", value)} />
+          );
+          if (!record.approvalInstanceId) return tag;
+          return (
+            <button
+              type="button"
+              className="cursor-pointer border-0 bg-transparent p-0"
+              onClick={() => setApprovalInstanceId(record.approvalInstanceId)}
+              title="查看审批进程"
+            >
+              {tag}
+            </button>
+          );
+        },
+      },
+      {
+        title: "退费状态",
+        dataIndex: "refundStatus",
+        width: 130,
+        render: (value?: string) => (
+          <StatusTag
+            variant={
+              value === "REFUND_SUCCESS"
+                ? "success"
+                : value === "REFUND_FAILED" || value === "APPROVAL_REJECTED"
+                  ? "danger"
+                  : "warning"
+            }
+            label={enumLabel({}, "REFUND_STATUS", value)}
+          />
+        ),
+      },
+      {
+        title: "来源",
+        dataIndex: "refundSourceType",
+        width: 140,
+        render: (value?: string) => enumLabel({}, "REFUND_SOURCE_TYPE", value),
+      },
+      { title: "申请人", dataIndex: "applicantName", width: 120 },
+      { title: "申请时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
+      {
+        title: "操作",
+        key: "actions",
+        width: 220,
+        fixed: "right",
+        render: (_, record) => (
+          <div className="prototype-table-actions">
+            <Button size="small" color="default" variant="filled" onClick={() => setDetail(record)}>
+              详情
+            </Button>
+            {["FINANCE_PENDING", "REFUND_FAILED"].includes(record.refundStatus) ? (
+              <PermissionControl permission="finance:refund-application:process">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => processApplication(record, "confirm")}
+                >
+                  确认退费
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {["FINANCE_PENDING", "REFUNDING"].includes(record.refundStatus) ? (
+              <PermissionControl permission="finance:refund-application:process">
+                <Button
+                  size="small"
+                  color="danger"
+                  variant="filled"
+                  onClick={() => processApplication(record, "fail")}
+                >
+                  标记失败
+                </Button>
+              </PermissionControl>
+            ) : null}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const search = () => {
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader title="退费申请" />
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div>
+            <label className="prototype-filter-label">关键词</label>
+            <Input
+              allowClear
+              placeholder="申请单号 / 订单号 / 学员 / 手机号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">审批状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部审批状态"
+              value={approvalStatus}
+              onChange={setApprovalStatus}
+              options={Object.entries({
+                APPROVING: "审批中",
+                APPROVED: "审批通过",
+                APPROVAL_REJECTED: "审批驳回",
+              }).map(([value, label]) => ({ value, label }))}
+            />
+          </div>
+          <div>
+            <label className="prototype-filter-label">退费状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部退费状态"
+              value={refundStatus}
+              onChange={setRefundStatus}
+              options={Object.entries({
+                FINANCE_PENDING: "财务待处理",
+                REFUNDING: "退费中",
+                REFUND_SUCCESS: "退费成功",
+                REFUND_FAILED: "退费失败",
+              }).map(([value, label]) => ({ value, label }))}
+            />
+          </div>
+        </div>
+        <div className="mt-4 flex gap-3">
+          <Button type="primary" onClick={search}>
+            查询
+          </Button>
+          <Button
+            onClick={() => {
+              setKeyword("");
+              setApprovalStatus(undefined);
+              setRefundStatus(undefined);
+              setPage(1);
+              setQueryKey((value) => value + 1);
+            }}
+          >
+            重置
+          </Button>
+        </div>
+      </div>
+      <div className="prototype-table-card">
+        <DataTable<FinanceRefundApplicationItem>
+          rowKey="id"
+          className="prototype-ant-table crm-table-spacious-pagination"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          scroll={{ x: 1900 }}
+          onChange={(pagination) => {
+            setPage(pagination.current || 1);
+            setPageSize(pagination.pageSize || 10);
+          }}
+        />
+      </div>
+      <Drawer
+        title="退费申请详情"
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        width={560}
+      >
+        {detail ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid grid-cols-2 gap-4">
+              <Info label="申请单号" value={detail.applicationNo} />
+              <Info label="订单号" value={detail.orderNo} />
+              <Info label="退费方式" value={enumLabel({}, "REFUND_METHOD", detail.refundMethod)} />
+              <Info label="退费金额" value={formatCurrency(detail.refundAmount)} />
+              <Info label="审批状态" value={enumLabel({}, "REFUND_APPROVAL_STATUS", detail.approvalStatus)} />
+              <Info label="退费状态" value={enumLabel({}, "REFUND_STATUS", detail.refundStatus)} />
+            </div>
+            <div>
+              <div className="mb-2 font-medium text-slate-700">退费原因</div>
+              <div className="rounded border border-slate-200 bg-slate-50 p-3 text-slate-700">{detail.refundReason}</div>
+            </div>
+            {detail.refundSkuItems.length ? (
+              <div>
+                <div className="mb-2 font-medium text-slate-700">SKU 明细</div>
+                <Space direction="vertical" className="w-full">
+                  {detail.refundSkuItems.map((item) => (
+                    <div key={item.id} className="flex justify-between rounded border border-slate-200 px-3 py-2">
+                      <span>{item.skuName}</span>
+                      <span>{formatCurrency(item.amount)}</span>
+                    </div>
+                  ))}
+                </Space>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Drawer>
+      <ApprovalDetailDrawer
+        open={Boolean(approvalInstanceId)}
+        instanceId={approvalInstanceId}
+        onClose={() => setApprovalInstanceId(undefined)}
+      />
+    </div>
+  );
+}
+
+function Info({ label, value }: { label: string; value?: string | number | null }) {
+  return (
+    <div>
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="mt-1 font-medium text-slate-800">{value || "-"}</div>
+    </div>
+  );
+}
+
+export default RefundApplicationPage;

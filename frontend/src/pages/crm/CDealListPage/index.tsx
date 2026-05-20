@@ -9,18 +9,20 @@ import {
 } from "@/api/crm";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
+import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
+import COrderStatusTag from "@/components/COrderStatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
-import StatusTag from "@/components/StatusTag";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 import {
   cOrderStatusOptions,
-  cPaymentStatusOptions,
   dateTimeOrDash,
   enumLabel,
   textOrDash,
@@ -45,7 +47,6 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
-  const [paymentStatus, setPaymentStatus] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -53,6 +54,21 @@ function CDealListPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
+  const [refundHistoryOrder, setRefundHistoryOrder] = useState<COrderItem | null>(null);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
+  const [batchRefundOpen, setBatchRefundOpen] = useState(false);
+
+  const activeRefundStatuses = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
+  const remainingRefundAmount = (record: COrderItem) =>
+    Math.max(0, Number(record.paidAmount || 0) - Number(record.refundedAmount || 0));
+  const canApplyRefund = (record: COrderItem) =>
+    record.status !== "PENDING_PAY" &&
+    record.status !== "CANCELLED" &&
+    record.status !== "CANCELED" &&
+    Number(record.paidAmount || 0) > 0 &&
+    remainingRefundAmount(record) > 0 &&
+    !activeRefundStatuses.includes(record.refundStatus || "");
 
   const loadMeta = async () => {
     try {
@@ -72,7 +88,6 @@ function CDealListPage() {
       const response = await fetchCDeals({
         keyword: keyword || undefined,
         status,
-        paymentStatus,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         page,
         pageSize,
@@ -80,6 +95,9 @@ function CDealListPage() {
       setItems(response.items);
       setStats(response.stats);
       setTotal(response.total);
+      setSelectedOrderIds((previous) =>
+        previous.filter((id) => response.items.some((item) => item.id === id)),
+      );
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载成交列表失败",
@@ -104,11 +122,12 @@ function CDealListPage() {
         title: "客户姓名",
         dataIndex: "customerName",
         width: 130,
-        ellipsis: { showTitle: false },
-        render: (value?: string) => (
-          <Tooltip placement="topLeft" title={value || "-"}>
-            <span>{value || "-"}</span>
-          </Tooltip>
+        render: (_, record) => (
+          <StudentProfilePopover
+            studentId={record.studentId}
+            name={record.customerName}
+            phone={record.phone}
+          />
         ),
       },
       { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
@@ -140,27 +159,25 @@ function CDealListPage() {
         render: formatCurrency,
       },
       {
-        title: "支付状态",
-        dataIndex: "paymentStatus",
-        width: 120,
-        render: (value?: string) => (
-          <StatusTag
-            variant={
-              value === "PAID"
-                ? "success"
-                : value === "PARTIAL"
-                  ? "warning"
-                  : "info"
-            }
-            label={enumLabel({}, "C_PAYMENT_STATUS", value)}
+        title: "订单状态",
+        dataIndex: "status",
+        width: 160,
+        render: (value: string | undefined, record) => (
+          <COrderStatusTag
+            status={value}
+            refundStatus={record.refundStatus}
+            orderEffectStatus={record.orderEffectStatus}
+            orderEffectReason={record.orderEffectReason}
+            paidAmount={record.paidAmount}
+            refundedAmount={record.refundedAmount}
           />
         ),
       },
       {
-        title: "订单状态",
-        dataIndex: "status",
-        width: 120,
-        render: (value?: string) => enumLabel({}, "C_ORDER_STATUS", value),
+        title: "支付时间",
+        dataIndex: "paidAt",
+        width: 180,
+        render: dateTimeOrDash,
       },
       {
         title: "合同编号",
@@ -209,16 +226,41 @@ function CDealListPage() {
             >
               查看
             </Button>
-            <PermissionControl permission="crm:c-deal:pay">
-              <Button
-                size="small"
-                type="primary"
-                disabled={record.paymentStatus === "PAID"}
-                onClick={() => setPaymentOrder(record)}
-              >
-                去支付
-              </Button>
-            </PermissionControl>
+            {record.status === "PENDING_PAY" ? (
+              <PermissionControl permission="crm:c-deal:pay">
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => setPaymentOrder(record)}
+                >
+                  去支付
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {canApplyRefund(record) ? (
+              <PermissionControl permission="crm:c-deal:refund-apply">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setRefundOrder(record)}
+                  >
+                  申请退款
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {Number(record.refundedAmount || 0) > 0 || ["REFUNDED", "PARTIAL_REFUNDED", "REFUNDING", "FINANCE_PENDING", "PENDING_REFUND"].includes(record.refundStatus || "") ? (
+              <PermissionControl permission="crm:c-deal:refund-history">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setRefundHistoryOrder(record)}
+                >
+                  退款记录
+                </Button>
+              </PermissionControl>
+            ) : null}
           </div>
         ),
       },
@@ -234,11 +276,12 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
-    setPaymentStatus(undefined);
     setOwnerId(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+
+  const selectedOrders = items.filter((item) => selectedOrderIds.includes(item.id));
 
   return (
     <div className="prototype-page-shell">
@@ -246,9 +289,20 @@ function CDealListPage() {
       <PageHeader
         title="成交列表"
         actions={
-          <PermissionControl permission="crm:c-deal:export">
-            <Button icon={<i className="bi bi-download" />}>导出</Button>
-          </PermissionControl>
+          <div className="flex flex-wrap gap-2">
+            <PermissionControl permission="crm:c-deal:refund-apply-batch">
+              <Button
+                type="primary"
+                disabled={selectedOrderIds.length === 0}
+                onClick={() => setBatchRefundOpen(true)}
+              >
+                批量退款
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:c-deal:export">
+              <Button icon={<i className="bi bi-download" />}>导出</Button>
+            </PermissionControl>
+          </div>
         }
       />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -291,17 +345,6 @@ function CDealListPage() {
               options={cOrderStatusOptions()}
             />
           </div>
-          <div>
-            <label className="prototype-filter-label">支付状态</label>
-            <Select
-              allowClear
-              searchMode="off"
-              placeholder="全部支付状态"
-              value={paymentStatus}
-              onChange={setPaymentStatus}
-              options={cPaymentStatusOptions()}
-            />
-          </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">负责人</label>
@@ -330,6 +373,13 @@ function CDealListPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          rowSelection={{
+            selectedRowKeys: selectedOrderIds,
+            onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
+            getCheckboxProps: (record) => ({
+              disabled: !canApplyRefund(record),
+            }),
+          }}
           scroll={{ x: 2020 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
@@ -353,6 +403,28 @@ function CDealListPage() {
           setDetailOrder(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <RefundApplicationModal
+        open={Boolean(refundOrder)}
+        order={refundOrder}
+        onClose={() => setRefundOrder(null)}
+        onSubmitted={loadData}
+      />
+      <RefundApplicationModal
+        open={batchRefundOpen}
+        order={null}
+        orders={selectedOrders}
+        onClose={() => setBatchRefundOpen(false)}
+        onSubmitted={async () => {
+          await loadData();
+          setSelectedOrderIds([]);
+          setBatchRefundOpen(false);
+        }}
+      />
+      <RefundHistoryDrawer
+        open={Boolean(refundHistoryOrder)}
+        order={refundHistoryOrder}
+        onClose={() => setRefundHistoryOrder(null)}
       />
     </div>
   );

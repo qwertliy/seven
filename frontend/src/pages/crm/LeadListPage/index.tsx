@@ -549,15 +549,16 @@ function LeadListPage() {
                 新增线索
               </Button>
             </PermissionControl>
-            <PermissionControl permission="crm:c-lead:assign">
-              <Button
-                icon={<i className="bi bi-person-check" />}
-                disabled={!selectedLeadIds.length}
-                onClick={openBatchAssign}
-              >
-                批量分配
-              </Button>
-            </PermissionControl>
+            {selectedLeadIds.length ? (
+              <PermissionControl permission="crm:c-lead:assign">
+                <Button
+                  icon={<i className="bi bi-person-check" />}
+                  onClick={openBatchAssign}
+                >
+                  批量分配
+                </Button>
+              </PermissionControl>
+            ) : null}
           </Space>
         }
       />

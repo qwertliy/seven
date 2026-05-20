@@ -214,6 +214,26 @@ class CPaymentRecordCreateRequest(BaseModel):
     remark: str | None = None
 
 
+class COrderRefundApplicationCreateRequest(BaseModel):
+    refund_method: str = Field(alias="refundMethod", min_length=1, max_length=32)
+    refund_amount: float | None = Field(default=None, alias="refundAmount", gt=0)
+    refund_sku_item_ids: list[int] = Field(default_factory=list, alias="refundSkuItemIds")
+    refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
+    convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
+    remark: str | None = None
+
+
+class COrderRefundApplicationBatchCreateRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=100)
+    refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
+    convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
+    remark: str | None = None
+
+
+class FinanceRefundProcessRequest(BaseModel):
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class CrmLeadRuleUpdateRequest(BaseModel):
     auto_assign_enabled: bool = Field(alias="autoAssignEnabled")
     auto_assign_strategy: str = Field(alias="autoAssignStrategy", max_length=32)

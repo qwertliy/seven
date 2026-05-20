@@ -537,12 +537,6 @@ function CourseProductDetailPage() {
                 children: (
                   <Card
                     title="交付预览"
-                    extra={
-                      <Button size="small" disabled title="服务交付页面待接入">
-                        <i className="bi bi-box-arrow-up-right mr-1" />
-                        服务交付
-                      </Button>
-                    }
                   >
                     <div className="delivery-preview-list">
                       {previewRows.map((item) => (

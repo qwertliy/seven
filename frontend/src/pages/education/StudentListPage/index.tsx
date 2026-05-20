@@ -23,6 +23,7 @@ import ProductCascadeSelector, {
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
 import StudentMaterialDrawer from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialDrawer";
@@ -50,25 +51,6 @@ const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   ACTIVE: "在学",
   PENDING: "待确认",
   COMPLETED: "已完成",
-  REFUNDED: "已退费",
-};
-
-const PAYMENT_STATUS_LABELS: Record<string, string> = {
-  UNPAID: "未支付",
-  PAID: "已支付",
-  PARTIAL_PAID: "部分支付",
-  PARTIAL: "部分支付",
-  AUXILIARY: "辅助数据",
-};
-
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  DRAFT: "草稿",
-  PENDING_PAY: "待支付",
-  PARTIAL_PAID: "部分支付",
-  PAID: "已支付",
-  REJECTED: "已驳回",
-  CANCELED: "已取消",
-  REFUNDING: "退款中",
   REFUNDED: "已退费",
 };
 
@@ -107,9 +89,12 @@ function renderOrderPreview(order: StudentOrderPreview) {
       <div className="max-w-[320px] truncate font-medium text-slate-800">
         {order.productName || "-"}
       </div>
-      <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-        <span>{PAYMENT_STATUS_LABELS[order.paymentStatus || ""] ?? order.paymentStatus ?? "-"}</span>
-        <span>{ORDER_STATUS_LABELS[order.status || ""] ?? order.status ?? "-"}</span>
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <COrderStatusTag
+          status={order.status}
+          orderEffectStatus={order.orderEffectStatus}
+          orderEffectReason={order.orderEffectReason}
+        />
         <OrderExamStatusButton orderId={order.id} examStatus={order.examStatus} examNextAction={order.examNextAction} />
         <span>教务：{order.teacherName || "未分配"}</span>
         <span>{formatDateTime(order.createdAt)}</span>
@@ -244,9 +229,13 @@ function StudentListPage() {
       title: "支付摘要",
       dataIndex: "latestPaymentStatus",
       width: 150,
-      render: (value, record) => (
+      render: (_, record) => (
         <div>
-          <div>{PAYMENT_STATUS_LABELS[value] ?? value ?? "-"}</div>
+          <COrderStatusTag
+            status={record.latestOrderStatus}
+            orderEffectStatus={record.latestOrderEffectStatus}
+            orderEffectReason={record.latestOrderEffectReason}
+          />
           <div className="text-xs text-slate-400">
             {money(record.latestPaidAmount)} / {money(record.latestAmount)}
           </div>
@@ -334,9 +323,6 @@ function StudentListPage() {
               查看资料
             </Button>
           </PermissionControl>
-          <Button size="small" color="default" variant="filled" disabled>
-            学习记录
-          </Button>
         </div>
       ),
     },
@@ -466,12 +452,18 @@ function StudentListPage() {
                 </span>
               ),
             },
-            {
-              title: "状态",
-              dataIndex: "status",
-              width: 120,
-              render: (value) => ORDER_STATUS_LABELS[value] ?? value ?? "-",
-            },
+              {
+                title: "状态",
+                dataIndex: "status",
+                width: 120,
+                render: (_, record) => (
+                  <COrderStatusTag
+                    status={record.status}
+                    orderEffectStatus={record.orderEffectStatus}
+                    orderEffectReason={record.orderEffectReason}
+                  />
+                ),
+              },
             {
               title: "考试状态",
               dataIndex: "examStatus",

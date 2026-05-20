@@ -4,7 +4,6 @@ import {
   Button,
   Drawer,
   Input,
-  Tooltip,
   message,
   type TableColumnsType,
 } from "antd";
@@ -226,35 +225,26 @@ function CContractListPage() {
             >
               预览
             </Button>
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              disabled={!record.approvalSummary?.instance?.id}
-              onClick={() => {
-                if (!record.approvalSummary?.instance?.id) return;
-                setApprovalInstanceId(record.approvalSummary.instance.id);
-                setApprovalOpen(true);
-              }}
-            >
-              审批详情
-            </Button>
-            <PermissionControl permission="crm:c-contract:submit-approval">
-              <Tooltip
-                title={
-                  record.approvalSummary?.canSubmit === false
-                    ? "当前合同不可重复提交审批"
-                    : undefined
-                }
+            {record.approvalSummary?.instance?.id ? (
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                onClick={() => {
+                  setApprovalInstanceId(record.approvalSummary!.instance!.id);
+                  setApprovalOpen(true);
+                }}
               >
+                审批详情
+              </Button>
+            ) : null}
+            <PermissionControl permission="crm:c-contract:submit-approval">
+              {record.approvalSummary?.canSubmit !== false &&
+              record.status !== "APPROVED" &&
+              record.status !== "ACTIVE" ? (
                 <Button
                   size="small"
                   type="primary"
-                  disabled={
-                    record.approvalSummary?.canSubmit === false ||
-                    record.status === "APPROVED" ||
-                    record.status === "ACTIVE"
-                  }
                   onClick={async () => {
                     try {
                       await submitBizApproval("crm_c_contract", record.id, {
@@ -271,29 +261,28 @@ function CContractListPage() {
                 >
                   提交审批
                 </Button>
-              </Tooltip>
+              ) : null}
             </PermissionControl>
             <PermissionControl permission="crm:c-contract:sign">
-              <Button
-                size="small"
-                disabled={
-                  record.status !== "APPROVED" || record.signStatus === "SIGNED"
-                }
-                onClick={async () => {
-                  try {
-                    const response = await signCContract(record.id);
-                    setSignInitiation(response);
-                    messageApi.success("签署链接已生成");
-                    void loadData();
-                  } catch (error) {
-                    messageApi.error(
-                      error instanceof Error ? error.message : "签署失败",
-                    );
-                  }
-                }}
-              >
-                发起签署
-              </Button>
+              {record.status === "APPROVED" && record.signStatus !== "SIGNED" ? (
+                <Button
+                  size="small"
+                  onClick={async () => {
+                    try {
+                      const response = await signCContract(record.id);
+                      setSignInitiation(response);
+                      messageApi.success("签署链接已生成");
+                      void loadData();
+                    } catch (error) {
+                      messageApi.error(
+                        error instanceof Error ? error.message : "签署失败",
+                      );
+                    }
+                  }}
+                >
+                  发起签署
+                </Button>
+              ) : null}
             </PermissionControl>
           </div>
         ),

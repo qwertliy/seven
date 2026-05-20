@@ -134,6 +134,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     ]);
   }
 
+  if (normalizedPath.startsWith("/finance/special/refund-applications")) {
+    return hasPermission(user, "finance:refund-application:menu");
+  }
+
   if (normalizedPath.startsWith("/notifications")) {
     return hasPermission(user, "notification:view");
   }

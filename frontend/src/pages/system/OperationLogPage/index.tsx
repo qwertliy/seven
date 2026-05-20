@@ -218,11 +218,7 @@ function OperationLogPage() {
       {contextHolder}
       <PageHeader
         title="操作日志"
-        actions={
-          <Button icon={<i className="bi bi-download" />} disabled>
-            导出
-          </Button>
-        }
+        actions={null}
       />
 
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

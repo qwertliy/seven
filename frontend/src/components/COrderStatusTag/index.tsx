@@ -1,0 +1,65 @@
+import StatusTag from "@/components/StatusTag";
+import { enumLabel } from "@/pages/crm/cCrmShared";
+
+type COrderStatusTagProps = {
+  status?: string | null;
+  refundStatus?: string | null;
+  orderEffectStatus?: string | null;
+  orderEffectReason?: string | null;
+  paidAmount?: number | null;
+  refundedAmount?: number | null;
+};
+
+function orderStatusVariant(status?: string | null, refundedAmount?: number | null, paidAmount?: number | null) {
+  if (paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)) {
+    return "info" as const;
+  }
+  if (status === "PAID") return "success" as const;
+  if (status === "PARTIAL_REFUNDED") return "warning" as const;
+  if (status === "REFUNDED") return "info" as const;
+  if (status === "CANCELLED" || status === "CANCELED") return "danger" as const;
+  return "info" as const;
+}
+
+function refundProgressTag(refundStatus?: string | null) {
+  if (["PENDING_APPROVAL", "APPROVING"].includes(refundStatus || "")) {
+    return <StatusTag variant="warning" label="退费审批中" />;
+  }
+  if (["PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"].includes(refundStatus || "")) {
+    return <StatusTag variant="warning" label="退费中" />;
+  }
+  return null;
+}
+
+/**
+ * Render the unified C-end order status and show invalid marker only for refunded students.
+ */
+function COrderStatusTag({
+  status,
+  refundStatus,
+  orderEffectStatus,
+  orderEffectReason,
+  paidAmount,
+  refundedAmount,
+}: COrderStatusTagProps) {
+  const showInvalidTag = orderEffectStatus === "INVALID";
+  const effectLabel = enumLabel({}, "ORDER_EFFECT_REASON", orderEffectReason) || "订单失效";
+  const displayStatus =
+    refundStatus === "REFUNDED" || refundStatus === "PARTIAL_REFUNDED"
+      ? refundStatus
+      : paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)
+      ? "REFUNDED"
+      : status;
+  return (
+    <div className="flex flex-wrap gap-1">
+      <StatusTag
+        variant={orderStatusVariant(displayStatus, refundedAmount, paidAmount)}
+        label={enumLabel({}, "C_ORDER_STATUS", displayStatus)}
+      />
+      {refundProgressTag(refundStatus)}
+      {showInvalidTag ? <StatusTag variant="warning" label={effectLabel} /> : null}
+    </div>
+  );
+}
+
+export default COrderStatusTag;
