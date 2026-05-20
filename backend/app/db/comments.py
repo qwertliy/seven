@@ -421,6 +421,8 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "payment_status": "支付状态",
     "payment_order_id": "支付单ID",
     "payment_refund_id": "支付退款记录ID",
+    "refund_bill_no": "退款单号",
+    "refund_no": "退款编号",
     "permission_id": "权限ID",
     "phone": "手机号",
     "phone_location": "手机号归属地",

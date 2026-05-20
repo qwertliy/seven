@@ -380,6 +380,32 @@ export type FinanceRefundApplicationItem = {
   updatedAt?: string;
 };
 
+export type COrderRefundHistoryItem = {
+  id: number;
+  applicationNo?: string;
+  refundNo?: string;
+  sourceType: string;
+  applicantName?: string;
+  refundMethod?: string;
+  refundAmount: number;
+  approvalStatus?: string;
+  refundStatus?: string;
+  paymentRefundStatus?: string;
+  paymentOrderStatus?: string;
+  refundReason?: string;
+  financeProcessedAt?: string;
+  convertToRefundStudent?: boolean;
+  approvalInstanceId?: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type COrderRefundHistory = {
+  orderId: number;
+  orderNo: string;
+  items: COrderRefundHistoryItem[];
+};
+
 export type CConfirmDealPayload = {
   sourceType: "lead" | "customer";
   sourceId: number;
@@ -1653,6 +1679,13 @@ export async function fetchCOrderRefundable(id: number) {
   return response.data.data;
 }
 
+export async function fetchCOrderRefundHistory(id: number) {
+  const response = await apiClient.get<ApiResponse<COrderRefundHistory>>(
+    `/api/admin/crm/c-deals/${id}/refund-history`,
+  );
+  return response.data.data;
+}
+
 export async function createCOrderRefundApplication(
   id: number,
   payload: COrderRefundApplicationPayload,
@@ -1661,6 +1694,21 @@ export async function createCOrderRefundApplication(
     `/api/admin/crm/c-deals/${id}/refund-applications`,
     payload,
   );
+  return response.data.data;
+}
+
+export async function batchCreateCOrderRefundApplications(payload: {
+  orderIds: number[];
+  refundReason: string;
+  convertToRefundStudent: boolean;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    successCount: number;
+    failedCount: number;
+    items: FinanceRefundApplicationItem[];
+    failures: Array<{ orderId: number; code: string; message: string }>;
+  }>>("/api/admin/crm/c-deals/refund-applications/batch", payload);
   return response.data.data;
 }
 

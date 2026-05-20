@@ -12,6 +12,7 @@ import {
 import { formatCurrency } from "@/components/crm/crmShared";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
+import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
 
 type LabelMap = Record<string, string>;
@@ -39,8 +40,10 @@ function COrderDetailDrawer({
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [paying, setPaying] = useState(false);
+  const [refundHistoryOpen, setRefundHistoryOpen] = useState(false);
   const product = order?.productDetail;
-  const unpaid = order?.paymentStatus !== "PAID";
+  const unpaid = order?.status === "PENDING_PAY";
+  const hasRefundHistory = Number(order?.refundedAmount || 0) > 0 || order?.refundStatus === "REFUNDED" || order?.refundStatus === "PARTIAL_REFUNDED";
 
   async function handlePay() {
     if (!order) return;
@@ -60,13 +63,22 @@ function COrderDetailDrawer({
       title="成交订单详情"
       width={760}
       extra={
-        unpaid ? (
-          <PermissionControl permission="crm:c-deal:pay">
-            <Button type="primary" loading={payLoading || paying} onClick={handlePay}>
-              去支付
-            </Button>
-          </PermissionControl>
-        ) : null
+        <div className="flex items-center gap-2">
+          {hasRefundHistory ? (
+            <PermissionControl permission="crm:c-deal:refund-history">
+              <Button color="default" variant="filled" onClick={() => setRefundHistoryOpen(true)}>
+                退款记录
+              </Button>
+            </PermissionControl>
+          ) : null}
+          {unpaid ? (
+            <PermissionControl permission="crm:c-deal:pay">
+              <Button type="primary" loading={payLoading || paying} onClick={handlePay}>
+                去支付
+              </Button>
+            </PermissionControl>
+          ) : null}
+        </div>
       }
       onClose={onClose}
     >
@@ -88,6 +100,8 @@ function COrderDetailDrawer({
                 refundStatus={order?.refundStatus}
                 orderEffectStatus={order?.orderEffectStatus}
                 orderEffectReason={order?.orderEffectReason}
+                paidAmount={order?.paidAmount}
+                refundedAmount={order?.refundedAmount}
               />
             </Descriptions.Item>
             <Descriptions.Item label="成交金额">{formatCurrency(order?.amount)}</Descriptions.Item>
@@ -179,6 +193,11 @@ function COrderDetailDrawer({
           )}
         </section>
       </div>
+      <RefundHistoryDrawer
+        open={refundHistoryOpen}
+        order={order}
+        onClose={() => setRefundHistoryOpen(false)}
+      />
     </Drawer>
   );
 }

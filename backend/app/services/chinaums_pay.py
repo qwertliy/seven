@@ -230,6 +230,7 @@ def finalize_paid_order(
 
     order.paid_amount = _money(order.amount)
     order.unpaid_amount = 0
+    order.paid_at = paid_at.isoformat()
     order.payment_status = "PAID"
     order.status = "PAID"
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
@@ -633,8 +634,14 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     refund_status = str(response.get("refundStatus") or response.get("billStatus") or "").upper()
     if refund_status in {"SUCCESS", "TRADE_REFUND", "REFUNDED"}:
         refund.refund_status = "SUCCESS"
-        payment_order.status = "REFUNDED" if int(refunded_cent or 0) + payload.refund_amount_cent >= payment_order.amount_cent else "PAID"
-        order.refund_status = "REFUNDED"
+        total_refunded_cent = int(refunded_cent or 0) + payload.refund_amount_cent
+        is_full_refund = total_refunded_cent >= payment_order.amount_cent
+        refunded_amount = _from_cent(total_refunded_cent)
+        payment_order.status = "REFUNDED" if is_full_refund else "PAID"
+        order.refunded_amount = refunded_amount
+        order.status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
+        order.payment_status = "REFUNDED" if is_full_refund else "PAID"
+        order.refund_status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
     elif refund_status in {"FAIL", "FAILED"}:
         refund.refund_status = "FAIL"
         payment_order.status = "PAID"

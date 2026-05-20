@@ -395,6 +395,8 @@ def test_refund_calls_gateway_and_updates_status(monkeypatch) -> None:
         assert refund.refund_status == "SUCCESS"
         assert refund.request_payload["refundOrderId"] == refund.refund_no
         assert payment_order.status == "REFUNDED"
+        assert order.status == "REFUNDED"
+        assert order.payment_status == "REFUNDED"
         assert order.refund_status == "REFUNDED"
         assert _FakeChinaumsClient.post_called == 1
     finally:

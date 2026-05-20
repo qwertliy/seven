@@ -6,9 +6,14 @@ type COrderStatusTagProps = {
   refundStatus?: string | null;
   orderEffectStatus?: string | null;
   orderEffectReason?: string | null;
+  paidAmount?: number | null;
+  refundedAmount?: number | null;
 };
 
-function orderStatusVariant(status?: string | null) {
+function orderStatusVariant(status?: string | null, refundedAmount?: number | null, paidAmount?: number | null) {
+  if (paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)) {
+    return "info" as const;
+  }
   if (status === "PAID") return "success" as const;
   if (status === "PARTIAL_REFUNDED") return "warning" as const;
   if (status === "REFUNDED") return "info" as const;
@@ -34,14 +39,22 @@ function COrderStatusTag({
   refundStatus,
   orderEffectStatus,
   orderEffectReason,
+  paidAmount,
+  refundedAmount,
 }: COrderStatusTagProps) {
   const showInvalidTag = orderEffectStatus === "INVALID";
   const effectLabel = enumLabel({}, "ORDER_EFFECT_REASON", orderEffectReason) || "订单失效";
+  const displayStatus =
+    refundStatus === "REFUNDED" || refundStatus === "PARTIAL_REFUNDED"
+      ? refundStatus
+      : paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)
+      ? "REFUNDED"
+      : status;
   return (
     <div className="flex flex-wrap gap-1">
       <StatusTag
-        variant={orderStatusVariant(status)}
-        label={enumLabel({}, "C_ORDER_STATUS", status)}
+        variant={orderStatusVariant(displayStatus, refundedAmount, paidAmount)}
+        label={enumLabel({}, "C_ORDER_STATUS", displayStatus)}
       />
       {refundProgressTag(refundStatus)}
       {showInvalidTag ? <StatusTag variant="warning" label={effectLabel} /> : null}

@@ -434,6 +434,8 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-deal:pay", "订单支付", "BUTTON", None, None, "crm:c-deal:list", 3),
         ("crm:c-deal:pay-sync", "同步支付状态", "BUTTON", None, None, "crm:c-deal:list", 4),
         ("crm:c-deal:refund-apply", "申请退款", "BUTTON", None, None, "crm:c-deal:list", 5),
+        ("crm:c-deal:refund-apply-batch", "批量申请退款", "BUTTON", None, None, "crm:c-deal:list", 6),
+        ("crm:c-deal:refund-history", "查看退款记录", "BUTTON", None, None, "crm:c-deal:list", 7),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),

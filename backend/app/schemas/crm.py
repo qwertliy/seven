@@ -223,6 +223,13 @@ class COrderRefundApplicationCreateRequest(BaseModel):
     remark: str | None = None
 
 
+class COrderRefundApplicationBatchCreateRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=100)
+    refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
+    convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
+    remark: str | None = None
+
+
 class FinanceRefundProcessRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 

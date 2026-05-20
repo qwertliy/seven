@@ -499,6 +499,43 @@ def create_c_order_refund_application(
     return _serialize_refund_application(item, order, current_user.real_name)
 
 
+def batch_create_c_order_refund_applications(
+    db: Session,
+    order_ids: list[int],
+    refund_reason: str,
+    convert_to_refund_student: bool,
+    remark: str | None,
+    current_user: UnifiedUser,
+) -> dict:
+    """Batch create full-refund applications for multiple orders."""
+    unique_ids = list(dict.fromkeys(order_ids))
+    success_items: list[dict] = []
+    failed_items: list[dict[str, Any]] = []
+    for order_id in unique_ids:
+        try:
+            order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+            if order is None:
+                raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
+            _assert_c_order_access(db, current_user, order)
+            payload = COrderRefundApplicationCreateRequest.model_validate(
+                {
+                    "refundMethod": "FULL",
+                    "refundReason": refund_reason,
+                    "convertToRefundStudent": convert_to_refund_student,
+                    "remark": remark,
+                }
+            )
+            success_items.append(create_c_order_refund_application(db, order_id, payload, current_user))
+        except AppError as exc:
+            failed_items.append({"orderId": order_id, "code": exc.code, "message": exc.message})
+    return {
+        "successCount": len(success_items),
+        "failedCount": len(failed_items),
+        "items": success_items,
+        "failures": failed_items,
+    }
+
+
 def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
     """Apply refund application business state after approval finishes."""
     item = db.query(COrderRefundApplication).filter(COrderRefundApplication.id == instance.biz_id, COrderRefundApplication.is_deleted.is_(False)).first()

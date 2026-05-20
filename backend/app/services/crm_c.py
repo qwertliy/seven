@@ -22,8 +22,10 @@ from app.models.business import (
     CContractTemplate,
     CContractTemplateVersion,
     COrder,
+    COrderRefundApplication,
     CPaymentOrder,
     CPaymentRecord,
+    CPaymentRefund,
     CrmLeadRule,
     Customer,
     FieldDefinition,
@@ -1147,6 +1149,55 @@ def serialize_c_payment_record(
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def list_c_order_refund_history(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """List refund history entries for one C-end order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    applications = (
+        db.query(COrderRefundApplication)
+        .filter(COrderRefundApplication.order_id == order.id, COrderRefundApplication.is_deleted.is_(False))
+        .order_by(COrderRefundApplication.created_at.asc(), COrderRefundApplication.id.asc())
+        .all()
+    )
+    payment_refund_ids = [item.payment_refund_id for item in applications if item.payment_refund_id]
+    payment_refunds = {
+        item.id: item
+        for item in db.query(CPaymentRefund).filter(CPaymentRefund.id.in_(payment_refund_ids or [-1])).all()
+    }
+    payment_order_ids = [item.payment_order_id for item in applications if item.payment_order_id]
+    payment_orders = {
+        item.id: item
+        for item in db.query(CPaymentOrder).filter(CPaymentOrder.id.in_(payment_order_ids or [-1])).all()
+    }
+    applicant_map = _get_user_profile_map(db, {item.created_by for item in applications if item.created_by})
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "items": [
+            {
+                "id": item.id,
+                "applicationNo": item.application_no,
+                "refundNo": payment_refunds[item.payment_refund_id].refund_no if item.payment_refund_id and item.payment_refund_id in payment_refunds else None,
+                "sourceType": item.refund_source_type,
+                "refundMethod": item.refund_method,
+                "refundAmount": _money(item.refund_amount),
+                "approvalStatus": item.approval_status,
+                "refundStatus": item.refund_status,
+                "paymentRefundStatus": payment_refunds[item.payment_refund_id].refund_status if item.payment_refund_id and item.payment_refund_id in payment_refunds else None,
+                "refundReason": item.refund_reason,
+                "financeProcessedAt": item.finance_processed_at,
+                "convertToRefundStudent": item.convert_to_refund_student,
+                "paymentOrderStatus": payment_orders[item.payment_order_id].status if item.payment_order_id and item.payment_order_id in payment_orders else None,
+                "approvalInstanceId": item.approval_instance_id,
+                "applicantName": applicant_map.get(item.created_by, {}).get("name"),
+                "createdAt": _serialize_timestamp(item.created_at),
+                "updatedAt": _serialize_timestamp(item.updated_at),
+            }
+            for item in applications
+        ],
     }
 
 
@@ -3397,6 +3448,13 @@ def list_c_orders(
         item.order_id: item
         for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
     }
+    latest_payment_map = {
+        item.order_id: item
+        for item in db.query(CPaymentRecord)
+        .filter(CPaymentRecord.order_id.in_([row.id for row in rows] or [-1]), CPaymentRecord.is_deleted.is_(False))
+        .order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc())
+        .all()
+    }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
     stats = {
@@ -3407,7 +3465,12 @@ def list_c_orders(
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
     }
     return [
-        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        serialize_c_order(
+            row,
+            contract_map.get(row.id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            product_map.get(row.product_id),
+        ) | {"paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at}
         for row in rows
     ], total, stats
 
@@ -3691,6 +3754,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_c_order_access(db, current_user, order)
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    paid_at = payload.paid_at or _now_iso()
     item = CPaymentRecord(
         payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "CP"),
         order_id=order.id,
@@ -3700,13 +3764,14 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
         amount=payload.amount,
         pay_method=_normalize_text(payload.pay_method),
         transaction_no=_normalize_text(payload.transaction_no),
-        paid_at=payload.paid_at or _now_iso(),
+        paid_at=paid_at,
         status="PAID",
         created_by=current_user.id,
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
     )
     order.paid_amount = _money(order.paid_amount) + payload.amount
+    order.paid_at = paid_at
     if _money(order.paid_amount) >= _money(order.amount):
         order.payment_status = "PAID"
         order.status = "PAID"

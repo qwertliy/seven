@@ -25,6 +25,7 @@ from app.schemas.crm import (
     CLeadReminderUpdateRequest,
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
+    COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
     CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
@@ -82,6 +83,7 @@ from app.services.crm_c import (
     list_c_leads,
     list_c_crm_meta_options,
     list_c_orders,
+    list_c_order_refund_history,
     list_c_payment_records,
     list_field_definitions,
     list_field_option_groups,
@@ -105,7 +107,7 @@ from app.services.crm_c import (
     serialize_c_lead,
 )
 from app.services.chinaums_pay import create_chinaums_payment_qrcode, get_chinaums_payment_status, refund_chinaums_payment, sync_chinaums_payment_status
-from app.services.c_order_refunds import create_c_order_refund_application, get_c_order_refundable
+from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
 from app.services.crm import (
     create_bidding_library,
     create_bidding_library_from_bidding,
@@ -582,6 +584,16 @@ def get_c_order_refundable_route(
     return success_response(get_c_order_refundable(db, order_id, current_user), get_request_id())
 
 
+@router.get("/crm/c-deals/{order_id}/refund-history")
+def get_c_order_refund_history_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-history")),
+):
+    """Get refund history for one C-end order."""
+    return success_response(list_c_order_refund_history(db, current_user, order_id), get_request_id())
+
+
 @router.post("/crm/c-deals/{order_id}/refund-applications")
 @audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:refund-apply", default_content="提交退费申请")
 def create_c_order_refund_application_route(
@@ -592,6 +604,28 @@ def create_c_order_refund_application_route(
 ):
     """Create one refund application and submit approval."""
     return success_response(create_c_order_refund_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/crm/c-deals/refund-applications/batch")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_CREATE", action="crm:c-deal:refund-apply", default_content="批量提交退费申请")
+def batch_create_c_order_refund_application_route(
+    payload: COrderRefundApplicationBatchCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply-batch")),
+):
+    """Batch create full-refund applications for multiple orders."""
+    return success_response(
+        batch_create_c_order_refund_applications(
+            db,
+            payload.order_ids,
+            payload.refund_reason,
+            payload.convert_to_refund_student,
+            payload.remark,
+            current_user,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
 
 
 @router.post("/crm/c-deals/{order_id}/payment/sync")
