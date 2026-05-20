@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import {
   clearAuthSession,
   persistAuthSession,
@@ -15,6 +15,62 @@ export const apiClient = axios.create({
   baseURL,
   timeout: Number(import.meta.env.VITE_REQUEST_TIMEOUT ?? 30000),
 });
+
+const rawApiClientRequest: typeof apiClient.request =
+  apiClient.request.bind(apiClient);
+const pendingGetRequests = new Map<string, Promise<unknown>>();
+
+function normalizeParams(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(normalizeParams);
+  }
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .reduce<Record<string, unknown>>((result, [key, item]) => {
+        result[key] = normalizeParams(item);
+        return result;
+      }, {});
+  }
+  return value;
+}
+
+function buildPendingGetKey(config: InternalAxiosRequestConfig) {
+  const method = String(config.method ?? "get").toLowerCase();
+
+  if (method !== "get") {
+    return null;
+  }
+
+  return JSON.stringify({
+    baseURL: config.baseURL ?? "",
+    url: config.url ?? "",
+    params: normalizeParams(config.params),
+  });
+}
+
+apiClient.request = function dedupeGetRequest<T = unknown, R = AxiosResponse<T>, D = unknown>(
+  config: InternalAxiosRequestConfig<D>,
+) {
+  const key = buildPendingGetKey(config);
+
+  if (!key) {
+    return rawApiClientRequest<T, R, D>(config);
+  }
+
+  const pendingRequest = pendingGetRequests.get(key) as Promise<R> | undefined;
+
+  if (pendingRequest) {
+    return pendingRequest;
+  }
+
+  const request = rawApiClientRequest<T, R, D>(config).finally(() => {
+    pendingGetRequests.delete(key);
+  });
+  pendingGetRequests.set(key, request);
+  return request;
+};
 
 function buildApiError(error: unknown) {
   if (!axios.isAxiosError(error)) {

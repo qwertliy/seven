@@ -99,6 +99,7 @@ function LeadListPage() {
     Array<{ channel: string; count: number }>
   >([]);
   const [channelStats, setChannelStats] = useState(EMPTY_CHANNEL_STATS);
+  const [metaLoaded, setMetaLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tableLoading, setTableLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -135,6 +136,8 @@ function LeadListPage() {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败"
       );
+    } finally {
+      setMetaLoaded(true);
     }
   };
 
@@ -173,8 +176,9 @@ function LeadListPage() {
   }, []);
 
   useEffect(() => {
+    if (!metaLoaded) return;
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType]);
+  }, [metaLoaded, page, pageSize, queryKey, ownerScopeType]);
 
   const columns: TableColumnsType<CLeadItem> = useMemo(
     () => [
