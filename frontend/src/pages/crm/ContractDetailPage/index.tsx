@@ -201,9 +201,6 @@ function ContractDetailPage() {
   const totalAmount = contract?.amount || 0;
   const pendingAmount = Math.max(0, totalAmount - paidAmount);
   const paymentProgress = getPaymentProgress(contract);
-  const canShowSubmitApproval =
-    Boolean(contract) && contract?.approvalSummary?.canSubmit !== false;
-
   const loadData = useCallback(async () => {
     if (!contractId) {
       return;

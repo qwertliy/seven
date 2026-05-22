@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.admin.ai_phone import router as ai_phone_router
 from app.api.admin.ai_phone_messages import router as ai_phone_messages_router
+from app.api.admin.badge_counts import router as badge_counts_router
 from app.api.admin.approvals import router as approvals_router
 from app.api.admin.certificates import router as certificates_router
 from app.api.admin.companies import router as companies_router
@@ -15,6 +16,7 @@ from app.api.admin.operation_logs import router as operation_logs_router
 from app.api.admin.permissions import router as permissions_router
 from app.api.admin.posts import router as posts_router
 from app.api.admin.product_skus import router as product_skus_router
+from app.api.admin.question_banks import router as question_banks_router
 from app.api.admin.reminders import router as reminders_router
 from app.api.admin.roles import router as roles_router
 from app.api.admin.storage import router as storage_router
@@ -26,6 +28,7 @@ router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
 router.include_router(ai_phone_router)
 router.include_router(ai_phone_messages_router)
+router.include_router(badge_counts_router)
 router.include_router(users_router)
 router.include_router(roles_router)
 router.include_router(storage_router)
@@ -42,6 +45,7 @@ router.include_router(work_dimensions_router)
 router.include_router(certificates_router)
 router.include_router(product_skus_router)
 router.include_router(course_products_router)
+router.include_router(question_banks_router)
 router.include_router(students_router)
 router.include_router(education_lifecycle_router)
 router.include_router(finance_router)

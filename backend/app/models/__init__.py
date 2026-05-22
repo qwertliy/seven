@@ -79,6 +79,22 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplateField,
 )
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.question_bank import (
+    ExamPaper,
+    ExamPaperQuestion,
+    ExamPaperRule,
+    LegacyPracticeMigrationError,
+    LegacyPracticeStudentMap,
+    PracticeAnswer,
+    PracticeProgressStat,
+    PracticeSession,
+    StudentWrongQuestion,
+    Question,
+    QuestionBank,
+    QuestionBankChapter,
+    QuestionBankSubject,
+    QuestionOption,
+)
 from app.db.base import Base
 from app.db.comments import apply_model_comments
 
@@ -112,6 +128,9 @@ __all__ = [
     "CPaymentOrder",
     "CPaymentRecord",
     "CPaymentRefund",
+    "ExamPaper",
+    "ExamPaperQuestion",
+    "ExamPaperRule",
     "Contract",
     "Customer",
     "CrmLeadRule",
@@ -153,6 +172,17 @@ __all__ = [
     "UnifiedUser",
     "UnifiedUserRole",
     "UserFeishuBinding",
+    "Question",
+    "QuestionBank",
+    "QuestionBankChapter",
+    "QuestionBankSubject",
+    "QuestionOption",
+    "PracticeSession",
+    "PracticeAnswer",
+    "PracticeProgressStat",
+    "StudentWrongQuestion",
+    "LegacyPracticeStudentMap",
+    "LegacyPracticeMigrationError",
     "WorkDirection",
     "WorkLevel",
     "WorkMaterialTemplate",

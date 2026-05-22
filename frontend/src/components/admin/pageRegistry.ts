@@ -114,6 +114,18 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/course-products": {
     title: "产品套餐",
   },
+  "/education/question-banks": {
+    title: "题目列表",
+  },
+  "/education/question-bank-subjects": {
+    title: "科目管理",
+  },
+  "/education/question-bank-chapters": {
+    title: "章节管理",
+  },
+  "/education/exam-papers": {
+    title: "试卷管理",
+  },
   "/education/students": {
     title: "学员列表",
   },

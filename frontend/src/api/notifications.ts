@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 type ApiResponse<T> = {
   code: string;
@@ -50,10 +51,12 @@ export async function fetchNotifications(params?: {
  * Fetch unread site notification count.
  */
 export async function fetchUnreadNotificationCount() {
-  const response = await apiClient.get<ApiResponse<{ count: number }>>(
-    "/api/admin/notifications/unread-count",
-  );
-  return response.data.data;
+  const response = await apiClient.get<ApiResponse<{
+    approvalTodoCount: number;
+    financeRefundPendingCount: number;
+    unreadNotificationCount: number;
+  }>>("/api/admin/badge-counts");
+  return { count: response.data.data.unreadNotificationCount };
 }
 
 /**
@@ -73,5 +76,6 @@ export async function markAllNotificationsRead() {
   const response = await apiClient.post<ApiResponse<{ updated: number }>>(
     "/api/admin/notifications/read-all",
   );
+  notifyBadgeCountsRefresh();
   return response.data.data;
 }

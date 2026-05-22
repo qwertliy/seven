@@ -12,11 +12,11 @@ import {
 import { useNavigate } from "react-router-dom";
 import {
   fetchNotifications,
-  fetchUnreadNotificationCount,
   markAllNotificationsRead,
   markNotificationRead,
   type NotificationItem,
 } from "@/api/notifications";
+import { BADGE_COUNTS_REFRESH_EVENT, fetchBadgeCounts } from "@/api/badgeCounts";
 import { formatDateTime } from "@/utils/date";
 import "./index.css";
 
@@ -28,6 +28,20 @@ const messageTypeLabelMap: Record<string, string> = {
 };
 
 export const notificationRefreshEventName = "jh-edu-notification-refresh";
+
+function normalizeNotificationLink(linkUrl?: string) {
+  if (!linkUrl) {
+    return undefined;
+  }
+  if (linkUrl.startsWith("/approval/instances?")) {
+    const params = new URLSearchParams(linkUrl.split("?")[1] || "");
+    const instanceId = params.get("instanceId");
+    if (instanceId) {
+      return `/approval/todo?instanceId=${encodeURIComponent(instanceId)}`;
+    }
+  }
+  return linkUrl;
+}
 
 /**
  * Render the global notification bell with unread count and recent messages.
@@ -42,8 +56,8 @@ function NotificationBell() {
 
   const loadCount = async () => {
     try {
-      const response = await fetchUnreadNotificationCount();
-      setUnreadCount(response.count);
+      const response = await fetchBadgeCounts();
+      setUnreadCount(response.unreadNotificationCount);
     } catch {
       setUnreadCount(0);
     }
@@ -67,11 +81,11 @@ function NotificationBell() {
     const timer = window.setInterval(() => void loadCount(), 30000);
     const refresh = () => void loadCount();
     window.addEventListener("focus", refresh);
-    window.addEventListener(notificationRefreshEventName, refresh);
+    window.addEventListener(BADGE_COUNTS_REFRESH_EVENT, refresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
-      window.removeEventListener(notificationRefreshEventName, refresh);
+      window.removeEventListener(BADGE_COUNTS_REFRESH_EVENT, refresh);
     };
   }, []);
 
@@ -81,8 +95,9 @@ function NotificationBell() {
     }
     setOpen(false);
     await loadItems();
-    if (item.linkUrl) {
-      navigate(item.linkUrl);
+    const linkUrl = normalizeNotificationLink(item.linkUrl);
+    if (linkUrl) {
+      navigate(linkUrl);
     }
   };
 

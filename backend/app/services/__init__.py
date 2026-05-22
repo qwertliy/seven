@@ -1,0 +1,1 @@
+from app.services.question_bank_migration import migrate_question_bank_data

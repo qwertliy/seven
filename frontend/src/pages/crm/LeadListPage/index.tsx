@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
-  Badge,
   Button,
   Form,
   Input,
   Modal,
   Space,
-  Tabs,
   Tooltip,
   message,
   type TableColumnsType,
@@ -37,6 +35,7 @@ import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
+import PrototypeTabs from "@/components/PrototypeTabs";
 import StatusTag from "@/components/StatusTag";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import Select from "@/components/Select";
@@ -100,6 +99,7 @@ function LeadListPage() {
     Array<{ channel: string; count: number }>
   >([]);
   const [channelStats, setChannelStats] = useState(EMPTY_CHANNEL_STATS);
+  const [metaLoaded, setMetaLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tableLoading, setTableLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -136,6 +136,8 @@ function LeadListPage() {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败"
       );
+    } finally {
+      setMetaLoaded(true);
     }
   };
 
@@ -174,8 +176,9 @@ function LeadListPage() {
   }, []);
 
   useEffect(() => {
+    if (!metaLoaded) return;
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType]);
+  }, [metaLoaded, page, pageSize, queryKey, ownerScopeType]);
 
   const columns: TableColumnsType<CLeadItem> = useMemo(
     () => [
@@ -444,18 +447,8 @@ function LeadListPage() {
         );
         return {
           key: String(option.value),
-          label: (
-            <span className="inline-flex items-center gap-2">
-              {option.label}
-              {summary?.count ? (
-                <Badge
-                  count={summary.count}
-                  size="small"
-                  overflowCount={9999}
-                />
-              ) : null}
-            </span>
-          ),
+          label: option.label,
+          count: summary?.count || undefined,
         };
       }),
     ],
@@ -582,18 +575,16 @@ function LeadListPage() {
         />
       </div>
 
-      <div className="prototype-tab-strip">
-        <Tabs
-          activeKey={activeChannel || "all"}
-          items={channelTabs}
-          onChange={(key) => {
-            if ((activeChannel || "all") === key) return;
-            setActiveChannel(key === "all" ? undefined : key);
-            setPage(1);
-            setQueryKey((previous) => previous + 1);
-          }}
-        />
-      </div>
+      <PrototypeTabs
+        activeKey={activeChannel || "all"}
+        items={channelTabs}
+        onChange={(key) => {
+          if ((activeChannel || "all") === key) return;
+          setActiveChannel(key === "all" ? undefined : key);
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        }}
+      />
 
       {activeChannel ? (
         <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">

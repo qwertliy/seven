@@ -5,13 +5,9 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import { navigationSections } from "../../components/admin/adminNavigation";
 import { adminPageMeta } from "../../components/admin/pageRegistry";
 import {
-  APPROVAL_TODO_BADGE_REFRESH_EVENT,
-  fetchApprovalTodoCount,
-} from "../../api/approval";
-import {
-  FINANCE_REFUND_BADGE_REFRESH_EVENT,
-  fetchFinanceRefundPendingCount,
-} from "../../api/crm";
+  BADGE_COUNTS_REFRESH_EVENT,
+  fetchBadgeCounts,
+} from "../../api/badgeCounts";
 import "./index.css";
 
 function createInitialExpandedMenus(activePath: string) {
@@ -77,49 +73,44 @@ function AdminLayout() {
   useEffect(() => {
     let active = true;
 
-    const syncBadgeCounts = () => {
-      void fetchApprovalTodoCount()
+    const syncBadgeCounts = (forceRefresh = false) => {
+      void fetchBadgeCounts({ forceRefresh })
         .then((response) => {
           if (active) {
-            setTodoBadgeCount(response.count || 0);
-          }
-        })
-        .catch(() => {
-          if (active) {
-            setTodoBadgeCount(0);
-          }
-        });
-      void fetchFinanceRefundPendingCount()
-        .then((response) => {
-          if (active) {
-            setFinanceRefundBadgeCount(response.count || 0);
+            setTodoBadgeCount(response.approvalTodoCount || 0);
+            setFinanceRefundBadgeCount(response.financeRefundPendingCount || 0);
           }
         })
         .catch(() => {
           if (active) {
             setFinanceRefundBadgeCount(0);
+            setTodoBadgeCount(0);
           }
         });
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        syncBadgeCounts();
+        syncBadgeCounts(true);
       }
+    };
+    const handleWindowFocus = () => {
+      syncBadgeCounts(true);
+    };
+    const handleBadgeCountsRefresh = () => {
+      syncBadgeCounts(true);
     };
 
     syncBadgeCounts();
-    window.addEventListener("focus", syncBadgeCounts);
+    window.addEventListener("focus", handleWindowFocus);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncBadgeCounts);
-    window.addEventListener(FINANCE_REFUND_BADGE_REFRESH_EVENT, syncBadgeCounts);
+    window.addEventListener(BADGE_COUNTS_REFRESH_EVENT, handleBadgeCountsRefresh);
 
     return () => {
       active = false;
-      window.removeEventListener("focus", syncBadgeCounts);
+      window.removeEventListener("focus", handleWindowFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener(APPROVAL_TODO_BADGE_REFRESH_EVENT, syncBadgeCounts);
-      window.removeEventListener(FINANCE_REFUND_BADGE_REFRESH_EVENT, syncBadgeCounts);
+      window.removeEventListener(BADGE_COUNTS_REFRESH_EVENT, handleBadgeCountsRefresh);
     };
   }, [pathname]);
 
