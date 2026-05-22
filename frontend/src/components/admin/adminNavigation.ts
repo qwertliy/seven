@@ -123,9 +123,11 @@ export const navigationSections: NavigationSection[] = [
         label: "题库管理",
         icon: "bi-collection",
         children: [
-          { label: "题目列表", disabled: true },
+          { label: "题目列表", path: "/education/question-banks" },
+          { label: "科目管理", path: "/education/question-bank-subjects" },
+          { label: "章节管理", path: "/education/question-bank-chapters" },
           { label: "批量导入", disabled: true },
-          { label: "试卷管理", disabled: true },
+          { label: "试卷管理", path: "/education/exam-papers" },
         ],
       },
       {

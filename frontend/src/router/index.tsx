@@ -72,6 +72,14 @@ const CourseProductDetailPage = lazy(
 const CourseProductPage = lazy(
   () => import("@/pages/education/CourseProductPage")
 );
+const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
+const QuestionBankSubjectPage = lazy(
+  () => import("@/pages/education/QuestionBankSubjectPage")
+);
+const QuestionBankChapterPage = lazy(
+  () => import("@/pages/education/QuestionBankChapterPage")
+);
+const QuestionBankPage = lazy(() => import("@/pages/education/QuestionBankPage"));
 const WorkLifecyclePage = lazy(() => import("@/pages/education/WorkLifecyclePage"));
 const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
@@ -338,6 +346,22 @@ function AppRouter() {
             {
               path: "education/course-products/:id",
               element: renderPage(<CourseProductDetailPage />),
+            },
+            {
+              path: "education/question-banks",
+              element: renderPage(<QuestionBankPage />),
+            },
+            {
+              path: "education/question-bank-subjects",
+              element: renderPage(<QuestionBankSubjectPage />),
+            },
+            {
+              path: "education/question-bank-chapters",
+              element: renderPage(<QuestionBankChapterPage />),
+            },
+            {
+              path: "education/exam-papers",
+              element: renderPage(<ExamPaperPage />),
             },
             {
               path: "education/students",
