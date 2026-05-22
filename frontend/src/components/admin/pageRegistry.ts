@@ -81,6 +81,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/settings": {
     title: "系统设置",
   },
+  "/education/schedules": {
+    title: "排课管理",
+  },
   "/notifications": {
     title: "通知中心",
   },

@@ -161,7 +161,7 @@ export const navigationSections: NavigationSection[] = [
         label: "约课管理",
         icon: "bi-calendar-check",
         children: [
-          { label: "排课管理", disabled: true },
+          { label: "排课管理", path: "/education/schedules" },
           { label: "预约记录", disabled: true },
           { label: "签到记录", disabled: true },
         ],

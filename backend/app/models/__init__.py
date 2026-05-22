@@ -34,6 +34,7 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
+from app.models.booking import EducationSchedule, EducationSite
 from app.models.business import (
     BiddingLibrary,
     CContract,
@@ -139,6 +140,8 @@ __all__ = [
     "EducationExamRuleSubject",
     "EducationExamRuleTimeNode",
     "EducationExamScore",
+    "EducationSchedule",
+    "EducationSite",
     "EducationSyncTask",
     "EnterpriseContact",
     "DataPermissionRule",
