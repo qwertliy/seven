@@ -34,10 +34,12 @@ import {
   fetchEducationScheduleStats,
   fetchEducationSchedules,
   fetchEducationSiteOptions,
+  fetchEducationTeachers,
   updateEducationSchedule,
   type EducationScheduleItem,
   type EducationSchedulePayload,
   type EducationSiteOption,
+  type EducationTeacherItem,
   type ScheduleCourseType,
   type ScheduleStats,
   type ScheduleStatus,
@@ -57,6 +59,7 @@ type FilterValues = {
 };
 
 type ScheduleFormValues = Omit<EducationSchedulePayload, "startTime" | "endTime"> & {
+  teacherKey?: string;
   timeRange?: [Dayjs, Dayjs];
 };
 
@@ -135,6 +138,7 @@ function ScheduleManagementPage() {
   const [scheduleForm] = Form.useForm<ScheduleFormValues>();
   const [items, setItems] = useState<EducationScheduleItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
+  const [teacherItems, setTeacherItems] = useState<EducationTeacherItem[]>([]);
   const [stats, setStats] = useState<ScheduleStats>(DEFAULT_STATS);
   const [loading, setLoading] = useState(false);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -151,6 +155,11 @@ function ScheduleManagementPage() {
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
     [siteOptions],
+  );
+
+  const teacherSelectOptions = useMemo(
+    () => teacherItems.map((item) => ({ label: item.teacherName, value: String(item.id) })),
+    [teacherItems],
   );
 
   const calendarItemsByDate = useMemo(() => {
@@ -196,6 +205,15 @@ function ScheduleManagementPage() {
       setSiteOptions(data);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "站点选项加载失败");
+    }
+  }
+
+  async function loadTeacherOptions() {
+    try {
+      const data = await fetchEducationTeachers({ status: "ACTIVE", page: 1, pageSize: 100 });
+      setTeacherItems(data.items);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "讲师选项加载失败");
     }
   }
 
@@ -251,15 +269,33 @@ function ScheduleManagementPage() {
 
   useEffect(() => {
     void loadSiteOptions();
+    void loadTeacherOptions();
     void loadStats();
     void loadSchedules(1, pageSize);
     void loadCalendarSchedules(calendarDate);
   }, []);
 
+  function getTeacherByKey(teacherKey?: string) {
+    return teacherItems.find((item) => String(item.id) === teacherKey);
+  }
+
+  function getTeacherKey(record: EducationScheduleItem) {
+    const matched = teacherItems.find((item) => {
+      if (record.teacherId && item.userId === record.teacherId) {
+        return true;
+      }
+      return !record.teacherId && record.teacherName && item.teacherName === record.teacherName;
+    });
+    return matched ? String(matched.id) : undefined;
+  }
+
   function openCreateModal() {
     setEditingItem(null);
     scheduleForm.setFieldsValue({
       courseType: "OFFLINE",
+      teacherKey: undefined,
+      teacherId: undefined,
+      teacherName: undefined,
       status: "PENDING",
       bookedCount: 0,
     });
@@ -271,6 +307,8 @@ function ScheduleManagementPage() {
     scheduleForm.setFieldsValue({
       courseName: record.courseName,
       courseType: record.courseType,
+      teacherKey: getTeacherKey(record),
+      teacherId: record.teacherId,
       teacherName: record.teacherName,
       siteId: record.siteId,
       timeRange: [dayjs(record.startTime), dayjs(record.endTime)],
@@ -286,10 +324,12 @@ function ScheduleManagementPage() {
     setSaving(true);
     try {
       const values = await scheduleForm.validateFields();
+      const selectedTeacher = getTeacherByKey(values.teacherKey);
       const payload: EducationSchedulePayload = {
         courseName: values.courseName,
         courseType: values.courseType,
-        teacherName: values.teacherName,
+        teacherId: selectedTeacher?.userId,
+        teacherName: selectedTeacher?.teacherName ?? values.teacherName,
         siteId: values.siteId,
         startTime: values.timeRange![0].toISOString(),
         endTime: values.timeRange![1].toISOString(),
@@ -620,8 +660,25 @@ function ScheduleManagementPage() {
             <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
               <Select options={COURSE_TYPE_OPTIONS} />
             </Form.Item>
-            <Form.Item name="teacherName" label="讲师" rules={[{ max: 64, message: "讲师不能超过64个字符" }]}>
-              <Input placeholder="请输入讲师姓名" />
+            <Form.Item name="teacherKey" label="讲师">
+              <Select
+                allowClear
+                options={teacherSelectOptions}
+                placeholder="请选择讲师"
+                onChange={(value) => {
+                  const teacher = getTeacherByKey(value as string | undefined);
+                  scheduleForm.setFieldsValue({
+                    teacherId: teacher?.userId,
+                    teacherName: teacher?.teacherName,
+                  });
+                }}
+              />
+            </Form.Item>
+            <Form.Item name="teacherId" hidden>
+              <Input />
+            </Form.Item>
+            <Form.Item name="teacherName" hidden rules={[{ max: 64, message: "讲师不能超过64个字符" }]}>
+              <Input />
             </Form.Item>
           </div>
           <Form.Item name="siteId" label="站点">

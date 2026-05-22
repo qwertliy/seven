@@ -49,6 +49,7 @@ export type EducationScheduleItem = {
   id: number;
   courseName: string;
   courseType: ScheduleCourseType;
+  teacherId?: number;
   teacherName?: string;
   siteId?: number;
   siteName?: string;
@@ -65,6 +66,7 @@ export type EducationScheduleItem = {
 export type EducationSchedulePayload = {
   courseName: string;
   courseType: ScheduleCourseType;
+  teacherId?: number;
   teacherName?: string;
   siteId?: number;
   startTime: string;
@@ -72,6 +74,46 @@ export type EducationSchedulePayload = {
   capacity?: number;
   bookedCount: number;
   status: ScheduleStatus;
+  remark?: string;
+};
+
+export type TeacherType = "FULL_TIME" | "PART_TIME";
+
+export type EducationTeacherSite = {
+  siteId: number;
+  siteName: string;
+};
+
+export type EducationTeacherItem = {
+  id: number;
+  teacherName: string;
+  teacherType: TeacherType;
+  userId?: number;
+  phone?: string;
+  avatarUrl?: string;
+  subjects: string[];
+  sites: EducationTeacherSite[];
+  siteIds: number[];
+  courseCount: number;
+  studentCount: number;
+  rating?: number;
+  status: CommonStatus;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type EducationTeacherPayload = {
+  teacherName: string;
+  teacherType: TeacherType;
+  userId?: number;
+  phone?: string;
+  avatarUrl?: string;
+  subjects: string[];
+  siteIds: number[];
+  studentCount: number;
+  rating?: number;
+  status: CommonStatus;
   remark?: string;
 };
 
@@ -89,6 +131,27 @@ export type ScheduleStats = {
   activeSiteCount: number;
 };
 
+export type TeacherStats = {
+  totalCount: number;
+  fullTimeCount: number;
+  partTimeCount: number;
+  averageRating: number;
+};
+
+export type TeacherSystemUserOption = {
+  id: number;
+  realName: string;
+  username: string;
+  avatar?: string;
+  phone?: string;
+  email?: string;
+  departmentId?: number;
+  departmentName?: string;
+  postId?: number;
+  postName?: string;
+  status: string;
+};
+
 export type SiteQuery = {
   keyword?: string;
   status?: CommonStatus;
@@ -104,6 +167,16 @@ export type ScheduleQuery = {
   status?: ScheduleStatus;
   startDate?: string;
   endDate?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type TeacherQuery = {
+  keyword?: string;
+  teacherType?: TeacherType;
+  subject?: string;
+  siteId?: number;
+  status?: CommonStatus;
   page?: number;
   pageSize?: number;
 };
@@ -181,6 +254,52 @@ export async function updateEducationSchedule(id: number, payload: EducationSche
 export async function deleteEducationSchedule(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
     `/api/admin/education/schedules/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationTeachers(params: TeacherQuery) {
+  const response = await apiClient.get<ApiResponse<ListResponse<EducationTeacherItem>>>(
+    "/api/admin/education/teachers",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationTeacherStats() {
+  const response = await apiClient.get<ApiResponse<TeacherStats>>(
+    "/api/admin/education/teachers/stats",
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationTeacherSystemUsers(params: { keyword?: string; page?: number; pageSize?: number }) {
+  const response = await apiClient.get<ApiResponse<ListResponse<TeacherSystemUserOption>>>(
+    "/api/admin/education/teachers/system-users",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createEducationTeacher(payload: EducationTeacherPayload) {
+  const response = await apiClient.post<ApiResponse<EducationTeacherItem>>(
+    "/api/admin/education/teachers",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateEducationTeacher(id: number, payload: EducationTeacherPayload) {
+  const response = await apiClient.put<ApiResponse<EducationTeacherItem>>(
+    `/api/admin/education/teachers/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteEducationTeacher(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/education/teachers/${id}`,
   );
   return response.data.data;
 }

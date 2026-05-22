@@ -142,7 +142,7 @@ export const navigationSections: NavigationSection[] = [
       {
         label: "讲师管理",
         icon: "bi-person-video3",
-        children: [{ label: "讲师列表", disabled: true }],
+        children: [{ label: "讲师列表", path: "/education/teachers" }],
       },
     ],
   },

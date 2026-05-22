@@ -31,11 +31,18 @@ PERMISSIONS = [
     ("education:schedule:create", "新增排课", "BUTTON", None, None, "education:schedule:menu", 1),
     ("education:schedule:update", "编辑排课", "BUTTON", None, None, "education:schedule:menu", 2),
     ("education:schedule:delete", "删除排课", "BUTTON", None, None, "education:schedule:menu", 3),
+    ("education:teacher:group", "讲师管理", "MENU", None, None, "product:menu", 45),
+    ("education:teacher:menu", "讲师列表", "MENU", "/education/teachers", "EducationTeacherList", "education:teacher:group", 1),
+    ("education:teacher:create", "新增讲师", "BUTTON", None, None, "education:teacher:menu", 1),
+    ("education:teacher:update", "编辑讲师", "BUTTON", None, None, "education:teacher:menu", 2),
+    ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
 ]
 
 TABLE_COMMENTS = {
     "education_sites": "教务站点表",
     "education_schedules": "教务排课表",
+    "education_teachers": "教务讲师表",
+    "education_teacher_sites": "教务讲师教学站点关联表",
 }
 
 COLUMN_COMMENTS = {
@@ -55,6 +62,15 @@ COLUMN_COMMENTS = {
     "start_time": "开始时间",
     "end_time": "结束时间",
     "booked_count": "已预约人数",
+    "user_id": "系统用户ID",
+    "teacher_type": "讲师类型",
+    "phone": "手机号",
+    "avatar_url": "头像地址",
+    "subjects": "授课科目",
+    "course_count": "课程数",
+    "student_count": "学员数",
+    "rating": "评分",
+    "teacher_id": "讲师ID",
     "created_by": "创建人ID",
     "updated_by": "更新人ID",
     "created_at": "创建时间",
@@ -200,6 +216,7 @@ def upgrade() -> None:
             "education_schedules",
             sa.Column("course_name", sa.String(length=128), nullable=False),
             sa.Column("course_type", sa.String(length=32), nullable=False),
+            sa.Column("teacher_id", sa.Integer(), nullable=True),
             sa.Column("teacher_name", sa.String(length=64), nullable=True),
             sa.Column("site_id", sa.Integer(), nullable=True),
             sa.Column("site_name", sa.String(length=128), nullable=True),
@@ -216,13 +233,73 @@ def upgrade() -> None:
             sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.ForeignKeyConstraint(["site_id"], ["education_sites.id"]),
+            sa.ForeignKeyConstraint(["teacher_id"], ["unified_users.id"]),
             sa.PrimaryKeyConstraint("id"),
         )
     if _table_exists(connection, "education_schedules"):
+        columns = {column["name"] for column in sa.inspect(connection).get_columns("education_schedules", schema="public")}
+        if "teacher_id" not in columns:
+            op.add_column("education_schedules", sa.Column("teacher_id", sa.Integer(), nullable=True))
+            op.create_foreign_key("fk_education_schedules_teacher_id_unified_users", "education_schedules", "unified_users", ["teacher_id"], ["id"])
+        if not _index_exists(connection, "education_schedules", "ix_education_schedules_teacher_id"):
+            op.create_index("ix_education_schedules_teacher_id", "education_schedules", ["teacher_id"])
         if not _index_exists(connection, "education_schedules", "ix_education_schedules_site_id"):
             op.create_index("ix_education_schedules_site_id", "education_schedules", ["site_id"])
         if not _index_exists(connection, "education_schedules", "ix_education_schedules_start_time"):
             op.create_index("ix_education_schedules_start_time", "education_schedules", ["start_time"])
+
+    if not _table_exists(connection, "education_teachers"):
+        op.create_table(
+            "education_teachers",
+            sa.Column("teacher_name", sa.String(length=64), nullable=False),
+            sa.Column("teacher_type", sa.String(length=32), nullable=False),
+            sa.Column("user_id", sa.Integer(), nullable=True),
+            sa.Column("phone", sa.String(length=32), nullable=True),
+            sa.Column("avatar_url", sa.String(length=512), nullable=True),
+            sa.Column("subjects", sa.JSON(), nullable=True),
+            sa.Column("course_count", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("student_count", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("rating", sa.Numeric(precision=3, scale=1), nullable=True),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="ACTIVE"),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.ForeignKeyConstraint(["user_id"], ["unified_users.id"]),
+            sa.PrimaryKeyConstraint("id"),
+        )
+    if _table_exists(connection, "education_teachers"):
+        columns = {column["name"] for column in sa.inspect(connection).get_columns("education_teachers", schema="public")}
+        if "user_id" not in columns:
+            op.add_column("education_teachers", sa.Column("user_id", sa.Integer(), nullable=True))
+            op.create_foreign_key("fk_education_teachers_user_id_unified_users", "education_teachers", "unified_users", ["user_id"], ["id"])
+        if not _index_exists(connection, "education_teachers", "ix_education_teachers_teacher_name"):
+            op.create_index("ix_education_teachers_teacher_name", "education_teachers", ["teacher_name"])
+        if not _index_exists(connection, "education_teachers", "ix_education_teachers_user_id"):
+            op.create_index("ix_education_teachers_user_id", "education_teachers", ["user_id"])
+
+    if not _table_exists(connection, "education_teacher_sites"):
+        op.create_table(
+            "education_teacher_sites",
+            sa.Column("teacher_id", sa.Integer(), nullable=False),
+            sa.Column("site_id", sa.Integer(), nullable=False),
+            sa.Column("site_name", sa.String(length=128), nullable=False),
+            sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.ForeignKeyConstraint(["teacher_id"], ["education_teachers.id"]),
+            sa.ForeignKeyConstraint(["site_id"], ["education_sites.id"]),
+            sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("teacher_id", "site_id", name="uq_education_teacher_sites_teacher_site"),
+        )
+    if _table_exists(connection, "education_teacher_sites"):
+        if not _index_exists(connection, "education_teacher_sites", "ix_education_teacher_sites_teacher_id"):
+            op.create_index("ix_education_teacher_sites_teacher_id", "education_teacher_sites", ["teacher_id"])
+        if not _index_exists(connection, "education_teacher_sites", "ix_education_teacher_sites_site_id"):
+            op.create_index("ix_education_teacher_sites_site_id", "education_teacher_sites", ["site_id"])
 
     _set_comments(connection, Base.metadata)
     _seed_permissions(connection)
@@ -242,6 +319,10 @@ def downgrade() -> None:
         {"codes": codes},
     )
     connection.execute(sa.text("DELETE FROM unified_permissions WHERE code = ANY(:codes)"), {"codes": codes})
+    if _table_exists(connection, "education_teacher_sites"):
+        op.drop_table("education_teacher_sites")
+    if _table_exists(connection, "education_teachers"):
+        op.drop_table("education_teachers")
     if _table_exists(connection, "education_schedules"):
         op.drop_table("education_schedules")
     if _table_exists(connection, "education_sites"):
