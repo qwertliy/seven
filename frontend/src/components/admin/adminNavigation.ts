@@ -220,7 +220,6 @@ export const navigationSections: NavigationSection[] = [
           { label: "手机短信记录", path: "/ai-phone/messages/sms" },
           { label: "微信语音记录", path: "/ai-phone/messages/wechat-calls" },
           { label: "面谈拜访记录", path: "/ai-phone/messages/visits" },
-          { label: "定时任务管理", path: "/ai-phone/messages/sync-jobs" },
         ],
       },
     ],
@@ -233,6 +232,7 @@ export const navigationSections: NavigationSection[] = [
       { label: "岗位管理", icon: "bi-briefcase", path: "/auth/posts" },
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
+      { label: "定时任务管理", icon: "bi-clock", path: "/system/scheduled-jobs" },
       {
         label: "系统设置",
         icon: "bi-gear",

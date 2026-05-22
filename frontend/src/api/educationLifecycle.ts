@@ -319,6 +319,7 @@ export type LifecycleStudent = {
   warningStatusName: string;
   materialStatus: string;
   materialStatusName: string;
+  materialIssueReason?: string | null;
   examStatus?: ExamScoreStatus;
   examStatusName?: string;
   examNextAction?: string;
@@ -358,6 +359,23 @@ export type LifecycleStudent = {
   lastSyncedAt?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type FireOperatorSyncTask = {
+  id: number;
+  orderId?: number;
+  studentId?: number;
+  taskType: string;
+  taskTypeName?: string;
+  taskStatus: string;
+  errorType?: string | null;
+  errorMessage?: string | null;
+  requestPayload?: Record<string, unknown>;
+  remark?: string | null;
+  responseSummary?: Record<string, unknown>;
+  createdAt?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
 };
 
 export type PagedResponse<T> = {
@@ -563,29 +581,30 @@ export async function advanceFireOperatorLifecycle(
   return response.data.data;
 }
 
-export async function registerFireOperatorPreRegistration(
-  id: number,
-  payload: { preRegistrationNo: string; roundNo?: number; paymentNo?: number; attemptNo?: number; remark?: string },
-) {
+export async function createFireOperatorSyncTask(id: number, taskType: string) {
   const response = await apiClient.post<ApiResponse<{
     id: number;
-    orderId: number;
-    studentId: number;
-    roundNo: number;
-    paymentNo: number;
-    attemptNo: number;
-    preRegistrationNo: string;
-    isShortlisted: boolean;
-    shortlistedAt?: string | null;
-  }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/pre-registration`, payload);
+    taskType: string;
+    taskTypeName?: string;
+    taskStatus: string;
+    remark?: string;
+    errorMessage?: string;
+    responseSummary?: Record<string, unknown>;
+  }>>(
+    `/api/admin/education/lifecycle/fire-operator/students/${id}/sync-tasks`,
+    null,
+    {
+      params: { taskType },
+      timeout: 120000,
+    },
+  );
   return response.data.data;
 }
 
-export async function createFireOperatorSyncTask(id: number, taskType: string) {
-  const response = await apiClient.post<ApiResponse<{ id: number; remark?: string }>>(
+export async function fetchFireOperatorSyncTasks(id: number, params?: { page?: number; pageSize?: number }) {
+  const response = await apiClient.get<ApiResponse<PagedResponse<FireOperatorSyncTask>>>(
     `/api/admin/education/lifecycle/fire-operator/students/${id}/sync-tasks`,
-    null,
-    { params: { taskType } },
+    { params },
   );
   return response.data.data;
 }

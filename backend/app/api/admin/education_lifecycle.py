@@ -30,6 +30,7 @@ from app.services.education_lifecycle import (
     list_exam_scores,
     list_exam_rules,
     list_lifecycles,
+    list_sync_tasks,
     list_material_fields,
     list_work_material_templates,
     import_exam_time_shortlist,
@@ -333,6 +334,18 @@ def create_fire_operator_sync_task_route(
 ):
     """Create one fire operator sync task placeholder."""
     return success_response(create_sync_task(db, current_user, order_id, task_type), get_request_id(), status_code=201)
+
+
+@router.get("/education/lifecycle/fire-operator/students/{order_id}/sync-tasks")
+def list_fire_operator_sync_tasks_route(
+    order_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=100),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:sync-history")),
+):
+    """List station sync task history for one fire operator order."""
+    return success_response(list_sync_tasks(db, current_user, order_id, page=page, page_size=page_size), get_request_id())
 
 
 @router.put("/education/lifecycle/fire-operator/students/{order_id}/exam-arrangements")

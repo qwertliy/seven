@@ -14,11 +14,8 @@ from app.models.ai_phone import (
     AiPhoneCallRecordDetail,
     AiPhoneDepartment,
     AiPhoneSmsRecord,
-    AiPhoneSyncJob,
-    AiPhoneSyncRun,
-    AiPhoneSyncRunLog,
-    AiPhoneVisitRecord,
     AiPhoneWechatCallRecord,
+    AiPhoneVisitRecord,
 )
 from app.models.auth import (
     DataPermissionRule,
@@ -78,6 +75,7 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplate,
     WorkMaterialTemplateField,
 )
+from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.db.base import Base
 from app.db.comments import apply_model_comments
@@ -97,9 +95,6 @@ __all__ = [
     "AiPhoneCallRecordDetail",
     "AiPhoneDepartment",
     "AiPhoneSmsRecord",
-    "AiPhoneSyncJob",
-    "AiPhoneSyncRun",
-    "AiPhoneSyncRunLog",
     "AiPhoneVisitRecord",
     "AiPhoneWechatCallRecord",
     "Certificate",
@@ -138,6 +133,9 @@ __all__ = [
     "Project",
     "ReminderTask",
     "ReminderTaskSchedule",
+    "ScheduledJob",
+    "ScheduledJobRun",
+    "ScheduledJobRunLog",
     "Student",
     "StudentMaterialField",
     "StudentMaterialSubmission",

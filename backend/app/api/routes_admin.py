@@ -16,6 +16,7 @@ from app.api.admin.permissions import router as permissions_router
 from app.api.admin.posts import router as posts_router
 from app.api.admin.product_skus import router as product_skus_router
 from app.api.admin.reminders import router as reminders_router
+from app.api.admin.scheduled_jobs import router as scheduled_jobs_router
 from app.api.admin.roles import router as roles_router
 from app.api.admin.storage import router as storage_router
 from app.api.admin.students import router as students_router
@@ -30,6 +31,7 @@ router.include_router(users_router)
 router.include_router(roles_router)
 router.include_router(storage_router)
 router.include_router(reminders_router)
+router.include_router(scheduled_jobs_router)
 router.include_router(notifications_router)
 router.include_router(operation_logs_router)
 router.include_router(permissions_router)

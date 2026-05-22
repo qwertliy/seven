@@ -16,7 +16,6 @@ import {
   importFireOperatorExamTimeShortlist,
   fetchFireOperatorLifecycles,
   fetchFireOperatorLifecycleOverview,
-  registerFireOperatorPreRegistration,
   saveFireOperatorCertificateReceive,
   type LifecycleOverview,
   type LifecycleListResponse,
@@ -26,6 +25,7 @@ import {
 import { formatDate, formatDateTime } from "@/utils/date";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import StudentMaterialDrawer from "./StudentMaterialDrawer";
+import SyncTaskHistoryDrawer from "./SyncTaskHistoryDrawer";
 
 type FilterValues = {
   keyword?: string;
@@ -37,6 +37,13 @@ type CertificateReceiveFormValues = {
   receivedAt?: dayjs.Dayjs;
   certificateNumber?: string;
   receiveFile?: FileAsset[];
+};
+
+type LifecycleScopedFilters = {
+  materialStatus?: string;
+  examTimeStage?: string;
+  examNextAction?: string;
+  certificateStatus?: string;
 };
 
 const LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn";
@@ -161,28 +168,31 @@ function FireOperatorLifecyclePanel() {
   const [examDrawerOpen, setExamDrawerOpen] = useState(false);
   const [examDrawerOrderId, setExamDrawerOrderId] = useState<number>();
   const [examImportOpen, setExamImportOpen] = useState(false);
-  const [preRegistrationForm] = Form.useForm<{ preRegistrationNo: string }>();
-  const [preRegistrationOpen, setPreRegistrationOpen] = useState(false);
-  const [preRegistrationRecord, setPreRegistrationRecord] = useState<LifecycleStudent | null>(null);
   const [certificateReceiveForm] = Form.useForm<CertificateReceiveFormValues>();
   const [certificateReceiveOpen, setCertificateReceiveOpen] = useState(false);
   const [certificateReceiveMode, setCertificateReceiveMode] = useState<"view" | "edit">("edit");
   const [certificateReceiveRecord, setCertificateReceiveRecord] = useState<LifecycleStudent | null>(null);
+  const [syncLoadingKey, setSyncLoadingKey] = useState<string | null>(null);
+  const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
+  const [syncHistoryRecord, setSyncHistoryRecord] = useState<LifecycleStudent | null>(null);
 
   async function loadData(
     nextPage = page,
     nextPageSize = pageSize,
     node = activeNode,
-    materialStatus = activeMaterialStatus,
-    examTimeStage = activeExamTimeStage,
-    examNextAction = activeExamNextAction,
-    certificateStatus = activeCertificateStatus,
+    scopedFilters?: LifecycleScopedFilters,
   ) {
     const values = form.getFieldsValue();
-    const currentMaterialStatus = node === "MATERIAL_REGISTRATION" ? (materialStatus ?? values.materialStatus) : undefined;
-    const currentExamTimeStage = node === "EXAM_TIME_CONFIRMING" ? examTimeStage : undefined;
-    const currentExamNextAction = node === "MAKEUP_STUDENT" ? examNextAction : undefined;
-    const currentCertificateStatus = node === "PASSED_STUDENT" ? certificateStatus : undefined;
+    const filters = scopedFilters ?? {
+      materialStatus: activeMaterialStatus ?? values.materialStatus,
+      examTimeStage: activeExamTimeStage,
+      examNextAction: activeExamNextAction,
+      certificateStatus: activeCertificateStatus,
+    };
+    const currentMaterialStatus = node === "MATERIAL_REGISTRATION" ? filters.materialStatus : undefined;
+    const currentExamTimeStage = node === "EXAM_TIME_CONFIRMING" ? filters.examTimeStage : undefined;
+    const currentExamNextAction = node === "MAKEUP_STUDENT" ? filters.examNextAction : undefined;
+    const currentCertificateStatus = node === "PASSED_STUDENT" ? filters.certificateStatus : undefined;
     setLoading(true);
     try {
       const result = await fetchFireOperatorLifecycles({
@@ -221,6 +231,16 @@ function FireOperatorLifecyclePanel() {
     loadData(1, pageSize);
     loadOverview();
   }, []);
+
+  function currentScopedFilters(): LifecycleScopedFilters {
+    const values = form.getFieldsValue();
+    return {
+      materialStatus: activeNode === "MATERIAL_REGISTRATION" ? activeMaterialStatus ?? values.materialStatus : undefined,
+      examTimeStage: activeNode === "EXAM_TIME_CONFIRMING" ? activeExamTimeStage : undefined,
+      examNextAction: activeNode === "MAKEUP_STUDENT" ? activeExamNextAction : undefined,
+      certificateStatus: activeNode === "PASSED_STUDENT" ? activeCertificateStatus : undefined,
+    };
+  }
 
   const activeNodeLabel = NODE_OPTIONS.find((item) => item.value === activeNode)?.label || "消防设施操作员";
   const activeNodeCount = overview.nodeCounts.find((item) => item.node === activeNode)?.count ?? 0;
@@ -312,7 +332,7 @@ function FireOperatorLifecyclePanel() {
     if (node !== "PASSED_STUDENT") {
       setActiveCertificateStatus(undefined);
     }
-    loadData(1, pageSize, node, undefined, undefined, undefined, undefined);
+    loadData(1, pageSize, node, {});
   }
 
   function handleMaterialCardClick(status?: string) {
@@ -324,7 +344,7 @@ function FireOperatorLifecyclePanel() {
     }[status] || "material-unfilled" : "all");
     setActiveMaterialStatus(status);
     form.setFieldValue("materialStatus", status);
-    loadData(1, pageSize, "MATERIAL_REGISTRATION", status);
+    loadData(1, pageSize, "MATERIAL_REGISTRATION", { materialStatus: status });
   }
 
   function handleSummaryTabClick(key: string, materialStatus?: string, examTimeStage?: string, examNextAction?: string, certificateStatus?: string) {
@@ -334,25 +354,25 @@ function FireOperatorLifecyclePanel() {
       return;
     }
     if (activeNode === "PRE_REGISTRATION") {
-      loadData(1, pageSize, activeNode);
+      loadData(1, pageSize, activeNode, {});
       return;
     }
     if (activeNode === "EXAM_TIME_CONFIRMING") {
       setActiveExamTimeStage(examTimeStage);
-      loadData(1, pageSize, activeNode, undefined, examTimeStage);
+      loadData(1, pageSize, activeNode, { examTimeStage });
       return;
     }
     if (activeNode === "MAKEUP_STUDENT") {
       setActiveExamNextAction(examNextAction);
-      loadData(1, pageSize, activeNode, undefined, undefined, examNextAction);
+      loadData(1, pageSize, activeNode, { examNextAction });
       return;
     }
     if (activeNode === "PASSED_STUDENT") {
       setActiveCertificateStatus(certificateStatus);
-      loadData(1, pageSize, activeNode, undefined, undefined, undefined, certificateStatus);
+      loadData(1, pageSize, activeNode, { certificateStatus });
       return;
     }
-    loadData(1, pageSize, activeNode);
+    loadData(1, pageSize, activeNode, {});
   }
 
   function handleSubmitReview(record: LifecycleStudent) {
@@ -381,22 +401,9 @@ function FireOperatorLifecyclePanel() {
     setExamDrawerOpen(true);
   }
 
-  function openPreRegistrationModal(record: LifecycleStudent) {
-    setPreRegistrationRecord(record);
-    preRegistrationForm.setFieldsValue({
-      preRegistrationNo: record.preRegistrationNo,
-    });
-    setPreRegistrationOpen(true);
-  }
-
-  async function submitPreRegistration() {
-    if (!preRegistrationRecord) return;
-    const values = await preRegistrationForm.validateFields();
-    await registerFireOperatorPreRegistration(preRegistrationRecord.orderId || preRegistrationRecord.id, values);
-    message.success("预报名编号已登记");
-    setPreRegistrationOpen(false);
-    loadData(1, pageSize, activeNode);
-    loadOverview();
+  function openSyncHistory(record: LifecycleStudent) {
+    setSyncHistoryRecord(record);
+    setSyncHistoryOpen(true);
   }
 
   function openCertificateReceiveModal(record: LifecycleStudent) {
@@ -449,11 +456,29 @@ function FireOperatorLifecyclePanel() {
     });
   }
 
+  function getSyncLoadingKey(record: LifecycleStudent, taskType: string) {
+    return `${record.id}:${taskType}`;
+  }
+
   async function handleSync(record: LifecycleStudent, taskType: string) {
-    await createFireOperatorSyncTask(record.id, taskType);
-    message.success("同步任务已创建");
-    loadData();
-    loadOverview();
+    const loadingKey = getSyncLoadingKey(record, taskType);
+    setSyncLoadingKey(loadingKey);
+    try {
+      const result = await createFireOperatorSyncTask(record.id, taskType);
+      message.success(result.remark || "鉴定站同步完成");
+      loadData();
+      loadOverview();
+    } finally {
+      setSyncLoadingKey((current) => (current === loadingKey ? null : current));
+    }
+  }
+
+  function syncHistoryButton(record: LifecycleStudent) {
+    return (
+      <Button size="small" color="default" variant="filled" onClick={() => openSyncHistory(record)}>
+        同步记录
+      </Button>
+    );
   }
 
   async function handleImportExamTimeShortlist(items: Array<Record<string, unknown>>) {
@@ -491,6 +516,7 @@ function FireOperatorLifecyclePanel() {
       return [
         ...studentColumns(),
         { title: "资料状态", dataIndex: "materialStatusName", width: 140, render: (value) => <StatusTag variant="warning" label={value} /> },
+        { title: "驳回原因", dataIndex: "materialIssueReason", width: 260, render: (value) => value || "-" },
         { title: "停留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
         { title: "下一步操作", dataIndex: "nextAction", width: 220, render: (value) => value || "-" },
         {
@@ -509,11 +535,12 @@ function FireOperatorLifecyclePanel() {
             <div className="prototype-table-actions">
               <Button size="small" color="primary" variant="filled" onClick={() => openMaterialDrawer(record, "fill")}>填写</Button>
               <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
-              {record.materialStatus === "READY_TO_SUBMIT" ? (
+              {syncHistoryButton(record)}
+              {record.materialStatus !== "SUBMITTED" ? (
                 <Button size="small" color="default" variant="filled" onClick={() => handleSubmitReview(record)}>提交审核</Button>
               ) : null}
               {record.materialStatus === "SUBMITTED" ? (
-                <Button size="small" color="default" variant="filled" onClick={() => openPreRegistrationModal(record)}>预报名</Button>
+                <Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "AUDIT_STATUS_SYNC")} onClick={() => handleSync(record, "AUDIT_STATUS_SYNC")}>同步审核信息</Button>
               ) : null}
             </div>
           ),
@@ -526,7 +553,7 @@ function FireOperatorLifecyclePanel() {
         ...studentColumns(),
         { title: "预报名编号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => openPreRegistrationModal(record)}>修改预报名</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步考试时间</Button></div> },
+        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "EXAM_TIME_SYNC")} onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步考试时间</Button></div> },
       ];
     }
 
@@ -550,7 +577,7 @@ function FireOperatorLifecyclePanel() {
             ),
         },
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>维护时间</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button></div> },
+        { title: "操作", key: "actions", width: 360, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>维护时间</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC")} onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button></div> },
       ];
     }
 
@@ -561,7 +588,7 @@ function FireOperatorLifecyclePanel() {
         { title: "下一步", dataIndex: "examNextActionName", width: 160, render: (value) => value ? <StatusTag variant="info" label={value} /> : "-" },
         { title: "最新成绩", key: "scoreSummary", width: 260, render: (_, record) => formatScoreSummary(record) },
         { title: "滞留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
-        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>安排补考</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="default" variant="filled" onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步补考时间</Button></div> },
+        { title: "操作", key: "actions", width: 360, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>安排补考</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "EXAM_TIME_SYNC")} onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步补考时间</Button></div> },
       ];
     }
 
@@ -574,9 +601,9 @@ function FireOperatorLifecyclePanel() {
       { title: "领证时间", dataIndex: "certificateReceivedAt", width: 120, render: (value) => (value ? formatDate(value) : "-") },
       { title: "证书编号", dataIndex: "certificateNumber", width: 160, render: (value) => value || "-" },
       { title: "教务老师", dataIndex: "teacherName", width: 140, render: (value, record) => <UserProfilePopover userId={record.teacherId} name={value || "未分配"} /> },
-      { title: "操作", key: "actions", width: 180, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button><Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button></div> },
+      { title: "操作", key: "actions", width: 240, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button></div> },
     ];
-    }, [activeNode, activeSummaryKey]);
+    }, [activeNode, activeSummaryKey, syncLoadingKey, page, pageSize, activeMaterialStatus, activeExamTimeStage, activeExamNextAction, activeCertificateStatus]);
 
   return (
     <div>
@@ -665,7 +692,7 @@ function FireOperatorLifecyclePanel() {
               </Form.Item>
             ) : null}
             <Space className="md:pb-0">
-              <Button type="primary" icon={<SearchOutlined />} onClick={() => loadData(1, pageSize, activeNode)}>查询</Button>
+              <Button type="primary" icon={<SearchOutlined />} onClick={() => loadData(1, pageSize, activeNode, currentScopedFilters())}>查询</Button>
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => {
@@ -674,12 +701,12 @@ function FireOperatorLifecyclePanel() {
                   setActiveExamTimeStage(undefined);
                   setActiveExamNextAction(undefined);
                   setActiveCertificateStatus(undefined);
-                  loadData(1, pageSize, activeNode, undefined, undefined, undefined, undefined);
+                  loadData(1, pageSize, activeNode, {});
                 }}
               >
                 重置
               </Button>
-              <Button icon={<SyncOutlined />} onClick={() => { loadData(page, pageSize, activeNode); loadOverview(); }}>刷新</Button>
+              <Button icon={<SyncOutlined />} onClick={() => { loadData(page, pageSize, activeNode, currentScopedFilters()); loadOverview(); }}>刷新</Button>
             </Space>
           </div>
         </Form>
@@ -702,7 +729,7 @@ function FireOperatorLifecyclePanel() {
             total: data.total,
             showSizeChanger: true,
             showTotal: (total) => `共 ${total} 条`,
-            onChange: (nextPage, nextPageSize) => loadData(nextPage, nextPageSize, activeNode),
+            onChange: (nextPage, nextPageSize) => loadData(nextPage, nextPageSize, activeNode, currentScopedFilters()),
           }}
         />
       </Card>
@@ -718,9 +745,14 @@ function FireOperatorLifecyclePanel() {
         orderId={examDrawerOrderId}
         onClose={() => setExamDrawerOpen(false)}
         onSaved={() => {
-          loadData(page, pageSize, activeNode);
+          loadData(page, pageSize, activeNode, currentScopedFilters());
           loadOverview();
         }}
+      />
+      <SyncTaskHistoryDrawer
+        open={syncHistoryOpen}
+        record={syncHistoryRecord}
+        onClose={() => setSyncHistoryOpen(false)}
       />
       <ExcelImportModal
         open={examImportOpen}
@@ -730,25 +762,6 @@ function FireOperatorLifecyclePanel() {
         onClose={() => setExamImportOpen(false)}
         onImport={handleImportExamTimeShortlist}
       />
-      <Modal
-        title="登记预报名编号"
-        open={preRegistrationOpen}
-        okText="提交"
-        cancelText="取消"
-        onOk={submitPreRegistration}
-        onCancel={() => setPreRegistrationOpen(false)}
-        destroyOnClose
-      >
-        <Form form={preRegistrationForm} layout="vertical" preserve={false}>
-          <Form.Item
-            name="preRegistrationNo"
-            label="预报名编号"
-            rules={[{ required: true, message: "请输入预报名编号" }, { max: 100, message: "预报名编号不能超过100个字符" }]}
-          >
-            <Input placeholder="请输入鉴定站返回的预报名编号" />
-          </Form.Item>
-        </Form>
-      </Modal>
       <Modal
         title={certificateReceiveMode === "view" ? "领证信息" : "登记领证信息"}
         open={certificateReceiveOpen}

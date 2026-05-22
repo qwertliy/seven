@@ -132,6 +132,7 @@ function StudentProfilePopover({
   const displayPhone = detail?.phone || phone || "-";
   const displayIdCardNo = detail?.idCardNo || idCardNo || "-";
   const displayCertificateName = detail?.latestCertificateName || certificateName || "-";
+  const displayStudentId = detail?.id || studentId || "-";
 
   return (
     <>
@@ -163,6 +164,7 @@ function StudentProfilePopover({
                 <div>
                   <div className="text-lg font-semibold text-slate-900">{displayName}</div>
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
+                    <span>学员ID：{displayStudentId}</span>
                     <span>电话：{displayPhone}</span>
                     <span>身份证：{displayIdCardNo}</span>
                     <span>证书：{displayCertificateName}</span>
@@ -173,6 +175,7 @@ function StudentProfilePopover({
             </div>
 
             <Descriptions bordered size="small" column={{ xs: 1, sm: 2, md: 3 }}>
+              <Descriptions.Item label="学员ID">{textOrDash(displayStudentId)}</Descriptions.Item>
               <Descriptions.Item label="学员编号">{textOrDash(detail?.studentNo)}</Descriptions.Item>
               <Descriptions.Item label="性别">{detail?.gender ? STUDENT_GENDER_LABELS[String(detail.gender)] ?? detail.gender : "-"}</Descriptions.Item>
               <Descriptions.Item label="年龄">{detail?.age ? `${detail.age}岁` : "-"}</Descriptions.Item>

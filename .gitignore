@@ -1,5 +1,9 @@
 logs/
 *.zip
+station-sync-worker/node_modules/
+station-sync-worker/dist/
+station-sync-worker/private_key.pem
+station-sync-worker/screenshot.png
 
 # Local pydeps
 local_pydeps/

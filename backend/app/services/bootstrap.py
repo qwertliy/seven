@@ -6,7 +6,6 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.base import Base
 from app.services.approval_definition import seed_builtin_approval_definitions
-from app.models.ai_phone import AiPhoneSyncJob
 from app.models.auth import (
     SystemConfig,
     UnifiedCompany,
@@ -17,6 +16,7 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
+from app.models.scheduled_job import ScheduledJob
 
 
 LEGACY_PERMISSION_CODE_MAPPING = {
@@ -417,24 +417,6 @@ def seed_initial_data(db: Session) -> None:
             4,
         ),
         (
-            "ai-phone:message:sync-job:list",
-            "定时任务管理",
-            "MENU",
-            "/ai-phone/messages/sync-jobs",
-            "AiPhoneSyncJobs",
-            "ai-phone:message:menu",
-            5,
-        ),
-        (
-            "ai-phone:message:sync-job:detail",
-            "查看任务详情",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            4,
-        ),
-        (
             "ai-phone:message:call:detail",
             "查看通话详情",
             "BUTTON",
@@ -453,41 +435,19 @@ def seed_initial_data(db: Session) -> None:
             1,
         ),
         (
-            "ai-phone:message:sync-job:create",
-            "新增定时任务",
-            "BUTTON",
+            "system:scheduled-job",
+            "定时任务管理",
+            "MENU",
+            "/system/scheduled-jobs",
+            "SystemScheduledJobs",
             None,
-            None,
-            "ai-phone:message:sync-job:list",
-            1,
+            7,
         ),
-        (
-            "ai-phone:message:sync-job:update",
-            "编辑定时任务",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            2,
-        ),
-        (
-            "ai-phone:message:sync-job:run",
-            "执行定时任务",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            5,
-        ),
-        (
-            "ai-phone:message:sync-job:run-log:list",
-            "查看执行日志",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:message:sync-job:list",
-            6,
-        ),
+        ("system:scheduled-job:detail", "查看任务详情", "BUTTON", None, None, "system:scheduled-job", 1),
+        ("system:scheduled-job:create", "新增定时任务", "BUTTON", None, None, "system:scheduled-job", 2),
+        ("system:scheduled-job:update", "编辑定时任务", "BUTTON", None, None, "system:scheduled-job", 3),
+        ("system:scheduled-job:run", "执行定时任务", "BUTTON", None, None, "system:scheduled-job", 4),
+        ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (
             "certificate:menu",
@@ -785,6 +745,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:lifecycle:fire-operator:archive", "归档", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 12),
         ("education:lifecycle:fire-operator:notify", "发送通知", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 13),
         ("education:lifecycle:fire-operator:certificate:receive", "登记领证信息", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 14),
+        ("education:lifecycle:fire-operator:sync-history", "查看同步记录", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 15),
     ]
 
     for legacy_code, target_code in LEGACY_PERMISSION_CODE_MAPPING.items():
@@ -933,36 +894,117 @@ def seed_initial_data(db: Session) -> None:
 
     seed_builtin_approval_definitions(db)
 
-    default_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_SYNC_DEFAULT").first()
-    if default_sync_job is None:
+    default_jobs = [
+        {
+            "job_code": "AI_PHONE_MESSAGE_SYNC_DEFAULT",
+            "job_name": "AI消息增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "ALL"},
+        },
+        {
+            "job_code": "AI_PHONE_MESSAGE_VERIFY_DAILY",
+            "job_name": "AI消息同步完整性校验",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "VERIFY", "pageSize": 100, "maxPages": 200, "detailLimit": 5000},
+        },
+        {
+            "job_code": "fire_operator_audit_status_sync",
+            "job_name": "鉴定站报名审核同步",
+            "category": "EDUCATION",
+            "handler_key": "fire_operator_station_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 43200,
+            "enabled": False,
+            "settings": {
+                "workType": "FIRE_OPERATOR",
+                "syncTaskTypes": ["SUBMITTED_ONLY"],
+                "defaultStationPassword": "Gg123456*",
+                "workerIntervalSeconds": 5,
+                "saveFullSnapshot": True,
+            },
+        },
+        {
+            "job_code": "fire_operator_exam_time_sync",
+            "job_name": "鉴定站考试时间同步",
+            "category": "EDUCATION",
+            "handler_key": "fire_operator_station_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 43200,
+            "enabled": False,
+            "settings": {
+                "workType": "FIRE_OPERATOR",
+                "syncTaskTypes": ["EXAM_TIME_SELECTED"],
+                "defaultStationPassword": "Gg123456*",
+                "workerIntervalSeconds": 5,
+                "saveFullSnapshot": True,
+            },
+        },
+        {
+            "job_code": "fire_operator_admission_ticket_sync",
+            "job_name": "鉴定站准考证同步",
+            "category": "EDUCATION",
+            "handler_key": "fire_operator_station_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 43200,
+            "enabled": False,
+            "settings": {
+                "workType": "FIRE_OPERATOR",
+                "syncTaskTypes": ["ADMISSION_TICKET"],
+                "defaultStationPassword": "Gg123456*",
+                "workerIntervalSeconds": 5,
+                "saveFullSnapshot": True,
+            },
+        },
+        {
+            "job_code": "fire_operator_score_sync",
+            "job_name": "鉴定站成绩同步",
+            "category": "EDUCATION",
+            "handler_key": "fire_operator_station_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 43200,
+            "enabled": False,
+            "settings": {
+                "workType": "FIRE_OPERATOR",
+                "syncTaskTypes": ["SCORE_DUE"],
+                "examResultDelayDays": 1,
+                "onlyMissingResult": True,
+                "defaultStationPassword": "Gg123456*",
+                "workerIntervalSeconds": 5,
+                "saveFullSnapshot": True,
+            },
+        },
+    ]
+    for payload in default_jobs:
+        existing = db.query(ScheduledJob).filter(ScheduledJob.job_code == payload["job_code"]).first()
+        if existing is not None:
+            continue
         db.add(
-            AiPhoneSyncJob(
-                job_code="AI_PHONE_MESSAGE_SYNC_DEFAULT",
-                job_name="AI消息增量同步",
-                sync_type="ALL",
-                handler_key="ai_phone_message_sync",
-                interval_minutes=30,
-                lookback_minutes=35,
-                enabled=True,
+            ScheduledJob(
+                job_code=payload["job_code"],
+                job_name=payload["job_name"],
+                category=payload["category"],
+                handler_key=payload["handler_key"],
+                schedule_type="INTERVAL",
+                interval_minutes=payload["interval_minutes"],
+                lookback_minutes=payload["lookback_minutes"],
+                enabled=payload["enabled"],
+                running_status="IDLE",
                 next_run_at=None,
-                status="ACTIVE",
-                created_by=1,
-                updated_by=1,
-            )
-        )
-    verify_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_VERIFY_DAILY").first()
-    if verify_sync_job is None:
-        db.add(
-            AiPhoneSyncJob(
-                job_code="AI_PHONE_MESSAGE_VERIFY_DAILY",
-                job_name="AI消息同步完整性校验",
-                sync_type="VERIFY",
-                handler_key="ai_phone_message_sync",
-                interval_minutes=1440,
-                lookback_minutes=2880,
-                enabled=True,
-                next_run_at=None,
-                settings={"pageSize": 100, "maxPages": 200, "detailLimit": 5000},
+                last_run_summary={},
+                last_run_snapshot={},
+                max_concurrency=1,
+                batch_size=20,
+                retry_count=3,
+                timeout_seconds=120,
+                settings=payload["settings"],
                 status="ACTIVE",
                 created_by=1,
                 updated_by=1,

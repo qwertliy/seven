@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, func, or_, text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
@@ -35,6 +36,7 @@ from app.schemas.education_lifecycle import (
     WorkMaterialTemplateRequest,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
+from app.services.station_sync import get_station_sync_service
 
 
 LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:menu"
@@ -117,6 +119,17 @@ MAKEUP_TYPE_LABELS = {"NORMAL": "正考", "MAKEUP": "补考", "FREE_RETAKE": "�
 EXAM_MAKEUP_TYPES = {"NORMAL", "MAKEUP", "FREE_RETAKE", "RETAKE"}
 EXAM_PASS_STATUSES = {"UNKNOWN", "PASSED", "FAILED", "ABSENT"}
 ARRANGEMENT_REGISTRATION_STATUSES = {"PENDING", "SUBMITTED", "REJECTED", "APPROVED"}
+DIRECT_STATION_SYNC_TYPES = {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC", "SCORE_SYNC"}
+
+
+def _normalized_makeup_type(round_no: int | None, attempt_no: int | None, makeup_type: str | None) -> str:
+    """Return the business-safe exam type for one attempt."""
+    normalized = (makeup_type or "NORMAL").strip().upper()
+    if normalized not in EXAM_MAKEUP_TYPES:
+        normalized = "NORMAL"
+    if (round_no or 1) == 1 and (attempt_no or 1) == 1:
+        return "NORMAL"
+    return normalized
 
 
 def _serialize_timestamp(value: object | None) -> str | None:
@@ -903,17 +916,19 @@ def _derive_lifecycle_node(
         return "PASSED_STUDENT"
     latest_arrangement = _latest_arrangement_row(arrangements)
     if latest_arrangement is not None:
-        if latest_arrangement.registration_status in {"SUBMITTED", "REJECTED"} and not latest_arrangement.pre_registration_no:
-            return "MATERIAL_REGISTRATION"
-        latest_has_score = _has_scores_for_arrangement_attempt(arrangements, scores)
         latest_has_registration = bool(latest_arrangement.pre_registration_no)
-        latest_shortlisted = bool(latest_arrangement.is_shortlisted)
-        if latest_shortlisted:
-            return "MAKEUP_STUDENT" if latest_has_score and exam_status != "PASSED" else "EXAM_TIME_CONFIRMING"
-        if latest_has_score:
-            return "MAKEUP_STUDENT" if exam_status != "PASSED" else "PASSED_STUDENT"
-        if latest_has_registration:
+        latest_has_exam_time = _has_exam_time_for_arrangement_attempt(arrangements, scores)
+        latest_has_score = _has_scores_for_arrangement_attempt(arrangements, scores)
+        latest_shortlisted = bool(latest_arrangement.is_shortlisted) or latest_has_exam_time or bool(latest_arrangement.admission_ticket_no)
+        latest_has_any_time_fact = latest_has_exam_time or bool(latest_arrangement.admission_ticket_no) or bool(latest_arrangement.admission_exam_time)
+        if latest_has_score and exam_status != "PASSED":
+            return "MAKEUP_STUDENT"
+        if latest_shortlisted and latest_has_any_time_fact:
+            return "EXAM_TIME_CONFIRMING"
+        if latest_shortlisted or latest_has_registration or latest_has_any_time_fact:
             return "PRE_REGISTRATION"
+        if latest_arrangement.registration_status in {"SUBMITTED", "REJECTED"}:
+            return "MATERIAL_REGISTRATION"
     if scores:
         return "MAKEUP_STUDENT"
     if order.enrollment_status == "APPROVED":
@@ -1050,6 +1065,32 @@ def _arrangements_for_orders(db: Session, order_ids: list[int]) -> dict[int, lis
         if row.order_id is not None:
             grouped.setdefault(row.order_id, []).append(row)
     return grouped
+
+
+def _sync_tasks_for_orders(db: Session, order_ids: list[int]) -> dict[int, list[EducationSyncTask]]:
+    """Return sync task rows grouped by order id."""
+    if not order_ids:
+        return {}
+    rows = (
+        db.query(EducationSyncTask)
+        .filter(EducationSyncTask.order_id.in_(order_ids))
+        .order_by(
+            EducationSyncTask.order_id.asc(),
+            EducationSyncTask.created_at.desc().nullslast(),
+            EducationSyncTask.id.desc(),
+        )
+        .all()
+    )
+    grouped: dict[int, list[EducationSyncTask]] = {}
+    for row in rows:
+        if row.order_id is not None:
+            grouped.setdefault(row.order_id, []).append(row)
+    return grouped
+
+
+def _sync_task_time(item: EducationSyncTask) -> datetime | None:
+    """Return the effective sync task timestamp."""
+    return item.finished_at or item.started_at or item.created_at
 
 
 def _latest_arrangement_attempt(arrangements: list[EducationExamArrangement]) -> list[EducationExamArrangement]:
@@ -1258,6 +1299,64 @@ def _free_makeup_map(db: Session) -> dict[int, int]:
     }
 
 
+def _extract_material_issue_reason_from_sync_task(task: EducationSyncTask) -> str | None:
+    """Extract material rejection reason from one station sync task."""
+    if task.task_type != "AUDIT_STATUS_SYNC":
+        return None
+    summary = task.response_summary or {}
+    candidates: list[Any] = [
+        task.error_message,
+        summary.get("message"),
+        summary.get("errorMessage"),
+    ]
+    station_payload = summary.get("stationPayload")
+    if isinstance(station_payload, dict):
+        candidates.extend([station_payload.get("auditRemark"), station_payload.get("message")])
+    details = summary.get("details")
+    if isinstance(details, dict):
+        payload = details.get("payload")
+        if isinstance(payload, dict):
+            candidates.extend([payload.get("auditRemark"), payload.get("message")])
+    for candidate in candidates:
+        value = _normalize_text(candidate)
+        if value:
+            return value
+    return None
+
+
+def _material_issue_reason(
+    submissions: list[StudentMaterialSubmission],
+    arrangements: list[EducationExamArrangement],
+    sync_tasks: list[EducationSyncTask],
+) -> str | None:
+    """Return the best available material rejection reason."""
+    for item in submissions:
+        if item.review_status == "REJECTED":
+            value = _normalize_text(item.issue_reason)
+            if value:
+                return value
+    for item in sorted(
+        arrangements,
+        key=lambda row: (
+            row.round_no or 1,
+            row.payment_no or 1,
+            row.attempt_no or 1,
+            row.updated_at.timestamp() if row.updated_at else 0,
+            row.id or 0,
+        ),
+        reverse=True,
+    ):
+        if item.registration_status == "REJECTED":
+            value = _normalize_text(item.remark)
+            if value:
+                return value
+    for task in sync_tasks:
+        value = _extract_material_issue_reason_from_sync_task(task)
+        if value:
+            return value
+    return None
+
+
 def _derived_lifecycle_rows(
     db: Session,
     rows: list[tuple],
@@ -1271,12 +1370,24 @@ def _derived_lifecycle_rows(
     material_status_map = material_status_map if material_status_map is not None else _material_status_map_for_rows(db, rows)
     score_map = score_map if score_map is not None else _score_subjects_for_orders(db, order_ids)
     arrangement_map = arrangement_map if arrangement_map is not None else _arrangements_for_orders(db, order_ids)
+    sync_task_map = _sync_tasks_for_orders(db, order_ids)
     makeup_map = makeup_map if makeup_map is not None else _free_makeup_map(db)
+    submissions_map: dict[int, list[StudentMaterialSubmission]] = {}
+    if order_ids:
+        submissions = (
+            db.query(StudentMaterialSubmission)
+            .filter(StudentMaterialSubmission.order_id.in_(order_ids))
+            .order_by(StudentMaterialSubmission.order_id.asc(), StudentMaterialSubmission.created_at.desc(), StudentMaterialSubmission.id.desc())
+            .all()
+        )
+        for submission in submissions:
+            submissions_map.setdefault(submission.order_id, []).append(submission)
     result: list[dict[str, Any]] = []
     for order, student, certificate, work_type in rows:
         material_status = material_status_map.get(order.id, "NOT_STARTED")
         scores = score_map.get(order.id, [])
         arrangements = arrangement_map.get(order.id, [])
+        sync_tasks = sync_task_map.get(order.id, [])
         node = _derive_lifecycle_node(order, material_status, scores, arrangements, makeup_map.get(certificate.work_type_id if certificate else -1))
         stay_base_date: date | None = None
         if node == "MATERIAL_REGISTRATION":
@@ -1286,7 +1397,10 @@ def _derived_lifecycle_rows(
             stay_base_date = (_to_local_date(latest_exam_time) + timedelta(days=1)) if latest_exam_time else None
         latest_arrangement_row = _latest_arrangement_row(arrangements)
         pre_registration_no = latest_arrangement_row.pre_registration_no if latest_arrangement_row else None
-        latest_sync_at = max((item.synced_at for item in scores if item.synced_at), default=None)
+        latest_sync_at = max(
+            [item.synced_at for item in scores if item.synced_at] + [_sync_task_time(item) for item in sync_tasks if _sync_task_time(item)] or [None],
+            default=None,
+        )
         latest_exam_round = max([item.round_no for item in scores] + [item.round_no for item in arrangements] or [1])
         exam_status = order.exam_status or _score_exam_status(scores, makeup_map.get(certificate.work_type_id if certificate else -1))
         exam_next_action = order.exam_next_action or _exam_next_action(scores, exam_status)
@@ -1316,6 +1430,7 @@ def _derived_lifecycle_rows(
                 "warningStatusName": WARNING_STATUS_LABELS["NORMAL"],
                 "materialStatus": material_status,
                 "materialStatusName": MATERIAL_STATUSES.get(material_status, material_status),
+                "materialIssueReason": _material_issue_reason(submissions_map.get(order.id, []), arrangements, sync_tasks),
                 "examStatus": exam_status,
                 "examStatusName": EXAM_SCORE_STATUS_LABELS.get(exam_status, exam_status),
                 "examNextAction": exam_next_action,
@@ -1430,7 +1545,7 @@ def _lifecycle_exam_time_stage_sql_condition(exam_time_stage: str | None) -> str
             a.payment_no,
             a.attempt_no,
             a.is_shortlisted,
-            (a.preselected_exam_time IS NOT NULL OR a.admission_exam_time IS NOT NULL) AS has_exam_time
+            (a.preselected_exam_time IS NOT NULL OR a.admission_exam_time IS NOT NULL OR a.admission_ticket_no IS NOT NULL) AS has_exam_time
         FROM education_exam_arrangements a
         WHERE a.order_id = o.id
         ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC
@@ -1480,7 +1595,7 @@ def _lifecycle_exam_time_stage_sql_condition(exam_time_stage: str | None) -> str
         return (
             "EXISTS ("
             f"SELECT 1 FROM ({latest_arrangement_sql}) latest "
-            "WHERE latest.is_shortlisted = true "
+            "WHERE (latest.is_shortlisted = true OR latest.has_exam_time = true) "
             f"AND (latest.has_exam_time = true OR EXISTS ({latest_score_time_exists_sql})) "
             f"AND NOT EXISTS ({latest_score_exists_sql})"
             ")"
@@ -1515,10 +1630,11 @@ def _lifecycle_stage_sql_condition(current_node: str | None, exam_time_stage: st
             "EXISTS ("
             "SELECT 1 FROM ("
             "SELECT DISTINCT ON (a.order_id) a.order_id, a.id, a.round_no, a.payment_no, a.attempt_no, "
-            "(a.pre_registration_no IS NOT NULL) AS has_registration, a.is_shortlisted AS is_shortlisted "
+            "(a.pre_registration_no IS NOT NULL) AS has_registration, a.is_shortlisted AS is_shortlisted, "
+            "(a.preselected_exam_time IS NOT NULL OR a.admission_exam_time IS NOT NULL OR a.admission_ticket_no IS NOT NULL) AS has_any_time_fact "
             "FROM education_exam_arrangements a WHERE a.order_id = o.id "
             "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
-            ") latest WHERE latest.has_registration = true AND latest.is_shortlisted = false "
+            ") latest WHERE (latest.has_registration = true OR latest.has_any_time_fact = true) AND latest.is_shortlisted = false "
             "AND NOT EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id AND (es.pass_status <> 'UNKNOWN' OR es.score IS NOT NULL) AND (es.arrangement_id = latest.id OR (es.arrangement_id IS NULL AND es.round_no = latest.round_no AND es.payment_no = latest.payment_no AND es.attempt_no = latest.attempt_no)))"
             ")"
         )
@@ -2229,7 +2345,7 @@ def advance_lifecycle(db: Session, current_user: UnifiedUser, order_id: int, pay
         arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
         scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
         round_no, payment_no, attempt_no = _next_arrangement_numbers(arrangements, scores)
-        makeup_type = order.exam_next_action if order.exam_next_action in EXAM_MAKEUP_TYPES else "MAKEUP"
+        makeup_type = _normalized_makeup_type(round_no, attempt_no, order.exam_next_action)
         arrangement = EducationExamArrangement(
             order_id=order.id,
             student_id=student.id,
@@ -2249,7 +2365,7 @@ def advance_lifecycle(db: Session, current_user: UnifiedUser, order_id: int, pay
         db.commit()
         db.refresh(arrangement)
         set_audit_target("education_exam_arrangement", arrangement.id, student.student_name)
-        set_audit_content(f"安排学员【{student.student_name}】第{round_no}批次第{attempt_no}次补考，并标记报名已提交审核")
+        set_audit_content(f"安排学员【{student.student_name}】第{round_no}批次第{attempt_no}次考试，并标记报名已提交审核")
         set_audit_diff({"orderId": order.id, "roundNo": round_no, "paymentNo": payment_no, "attemptNo": attempt_no, "makeupType": makeup_type, "registrationStatus": "SUBMITTED"})
         return {"id": order.id, "currentNode": "MATERIAL_REGISTRATION", "currentNodeName": LIFECYCLE_NODES["MATERIAL_REGISTRATION"], "arrangementId": arrangement.id}
     set_audit_target("education_lifecycle_order", order.id, order.order_no)
@@ -2304,7 +2420,7 @@ def register_pre_registration(db: Session, current_user: UnifiedUser, order_id: 
             round_no=round_no,
             payment_no=payment_no,
             attempt_no=attempt_no,
-            makeup_type=order.exam_next_action if order.exam_next_action in EXAM_MAKEUP_TYPES else "NORMAL",
+            makeup_type=_normalized_makeup_type(round_no, attempt_no, order.exam_next_action),
             created_by=current_user.id,
         )
         db.add(existing)
@@ -2387,18 +2503,539 @@ def save_certificate_receive_info(db: Session, current_user: UnifiedUser, order_
 
 
 def create_sync_task(db: Session, current_user: UnifiedUser, order_id: int, task_type: str) -> dict:
-    """Create an order-based sync task placeholder."""
+    """Create and immediately run an order-based station sync task."""
     normalized_type = task_type.strip().upper()
     if normalized_type not in SYNC_TASK_LABELS:
         raise AppError("SYNC-TASK-TYPE-INVALID", "同步任务类型不正确", 400)
+    if normalized_type not in DIRECT_STATION_SYNC_TYPES:
+        raise AppError("SYNC-TASK-TYPE-INVALID", "当前同步类型不支持直接执行", 400)
     order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
-    task = EducationSyncTask(order_id=order.id, student_id=student.id, task_type=normalized_type, task_status="PENDING", request_payload={"orderId": order.id}, created_by=current_user.id, updated_by=current_user.id, remark="已创建同步任务，等待鉴定站同步服务接入执行")
+    task = EducationSyncTask(
+        order_id=order.id,
+        student_id=student.id,
+        task_type=normalized_type,
+        task_status="PENDING",
+        request_payload={"orderId": order.id, "studentId": student.id, "taskType": normalized_type},
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark="已创建同步任务，准备调用鉴定站同步 worker",
+    )
     db.add(task)
+    db.flush()
+    try:
+        result = _run_station_sync_task(db, current_user, task, order, student, normalized_type)
+    except AppError as exc:
+        _mark_sync_task_failed(task, current_user.id, exc.code, exc.message, exc.details)
+        db.commit()
+        set_audit_target("education_sync_task", task.id, SYNC_TASK_LABELS[normalized_type])
+        set_audit_content(f"同步学员【{student.student_name}】鉴定站信息失败：{exc.message}")
+        set_audit_diff({"taskId": task.id, "orderId": order.id, "taskType": normalized_type, "errorCode": exc.code})
+        raise
+    except Exception as exc:
+        _mark_sync_task_failed(task, current_user.id, "STATION-SYNC-UNKNOWN", str(exc), None)
+        db.commit()
+        set_audit_target("education_sync_task", task.id, SYNC_TASK_LABELS[normalized_type])
+        set_audit_content(f"同步学员【{student.student_name}】鉴定站信息失败：{exc}")
+        set_audit_diff({"taskId": task.id, "orderId": order.id, "taskType": normalized_type})
+        raise AppError("STATION-SYNC-UNKNOWN", f"鉴定站同步失败：{exc}", 502) from exc
+    task.task_status = "SUCCESS"
+    task.finished_at = datetime.now(UTC)
+    task.response_summary = result
+    task.remark = result.get("message") or "鉴定站同步完成"
+    task.updated_by = current_user.id
     db.commit()
     db.refresh(task)
     set_audit_target("education_sync_task", task.id, SYNC_TASK_LABELS[normalized_type])
-    set_audit_content(f"创建【{SYNC_TASK_LABELS[normalized_type]}】任务，订单ID {order.id}")
-    return {"id": task.id, "taskType": task.task_type, "taskTypeName": SYNC_TASK_LABELS[task.task_type], "taskStatus": task.task_status, "remark": task.remark, "createdAt": _serialize_timestamp(task.created_at)}
+    set_audit_content(f"同步学员【{student.student_name}】鉴定站信息：{SYNC_TASK_LABELS[normalized_type]}")
+    set_audit_diff({"taskId": task.id, "orderId": order.id, "taskType": normalized_type, "result": result})
+    return _serialize_sync_task_result(task)
+
+
+def _serialize_sync_task_result(task: EducationSyncTask) -> dict[str, Any]:
+    """Serialize one education sync task result."""
+    return {
+        "id": task.id,
+        "orderId": task.order_id,
+        "studentId": task.student_id,
+        "taskType": task.task_type,
+        "taskTypeName": SYNC_TASK_LABELS.get(task.task_type, task.task_type),
+        "taskStatus": task.task_status,
+        "errorType": task.error_type,
+        "errorMessage": task.error_message,
+        "requestPayload": task.request_payload or {},
+        "remark": task.remark,
+        "responseSummary": task.response_summary or {},
+        "createdAt": _serialize_timestamp(task.created_at),
+        "startedAt": _serialize_timestamp(task.started_at),
+        "finishedAt": _serialize_timestamp(task.finished_at),
+    }
+
+
+def list_sync_tasks(db: Session, current_user: UnifiedUser, order_id: int, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+    """List station sync task history for one lifecycle order."""
+    order, _student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    scoped = _apply_order_scope(
+        db.query(COrder, Student)
+        .join(Student, COrder.student_id == Student.id)
+        .filter(COrder.id == order.id, COrder.is_deleted.is_(False), Student.is_deleted.is_(False)),
+        visible_user_ids,
+    ).first()
+    if scoped is None:
+        raise AppError("ORDER-NOT-FOUND", "报名订单不存在或无权查看", 404)
+    query = db.query(EducationSyncTask).filter(EducationSyncTask.order_id == order.id)
+    total = query.count()
+    items = (
+        query.order_by(EducationSyncTask.created_at.desc().nullslast(), EducationSyncTask.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return {
+        "items": [_serialize_sync_task_result(item) for item in items],
+        "page": page,
+        "pageSize": page_size,
+        "total": total,
+    }
+
+
+def _mark_sync_task_failed(
+    task: EducationSyncTask,
+    operator_id: int,
+    error_type: str,
+    error_message: str,
+    details: dict[str, Any] | None,
+) -> None:
+    """Mark one station sync task as failed."""
+    now = datetime.now(UTC)
+    task.task_status = "FAILED"
+    task.error_type = error_type
+    task.error_message = error_message[:1000]
+    task.response_summary = {"success": False, "errorType": error_type, "message": error_message, "details": details or {}}
+    task.finished_at = now
+    task.updated_by = operator_id
+    task.remark = error_message[:500]
+
+
+def _run_station_sync_task(
+    db: Session,
+    current_user: UnifiedUser,
+    task: EducationSyncTask,
+    order: COrder,
+    student: Student,
+    task_type: str,
+) -> dict[str, Any]:
+    """Call in-process station sync service and apply its response to local lifecycle records."""
+    if not student.id_card_no:
+        raise AppError("STATION-SYNC-ID-CARD-MISSING", "学员身份证号为空，无法同步鉴定站信息", 400)
+    password = _station_password_for_student()
+    task.started_at = datetime.now(UTC)
+    task.task_status = "RUNNING"
+    task.request_payload = {
+        **(task.request_payload or {}),
+        "idCardNoMasked": _mask_id_card(student.id_card_no),
+        "worker": "python-in-process",
+    }
+    db.flush()
+
+    service = get_station_sync_service()
+    if task_type == "SCORE_SYNC":
+        payload = _run_station_sync_async(service.get_exam_score(id_card=student.id_card_no, password=password))
+        return _apply_station_score_payload(db, current_user, order, student, task, payload)
+    payload = _run_station_sync_async(
+        service.get_exam_time(
+            id_card=student.id_card_no,
+            password=password,
+            is_single_pass=False,
+        )
+    )
+    return _apply_station_time_payload(db, current_user, order, student, task, task_type, payload)
+
+
+def _run_station_sync_async(coro) -> dict[str, Any]:
+    """Run one async station sync coroutine from sync service code."""
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    raise AppError("STATION-SYNC-ASYNC-BLOCKED", "当前环境已有运行中的事件循环，请改为异步调用", 500)
+
+
+def _station_password_for_student() -> str:
+    """Return station password used for current direct sync."""
+    return get_settings().station_sync_default_password
+
+
+def _mask_id_card(value: str | None) -> str | None:
+    """Mask one ID card number for logs."""
+    if not value:
+        return None
+    text_value = value.strip()
+    if len(text_value) <= 8:
+        return "***"
+    return f"{text_value[:4]}**********{text_value[-4:]}"
+
+
+def _ensure_latest_arrangement(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    student: Student,
+) -> EducationExamArrangement:
+    """Return latest arrangement or create one for station sync."""
+    arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
+    item = _latest_arrangement_row(arrangements)
+    if item is not None:
+        return item
+    scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
+    round_no, payment_no, attempt_no = _next_arrangement_numbers(arrangements, scores)
+    item = EducationExamArrangement(
+        order_id=order.id,
+        student_id=student.id,
+        round_no=round_no,
+        payment_no=payment_no,
+        attempt_no=attempt_no,
+        makeup_type=_normalized_makeup_type(round_no, attempt_no, order.exam_next_action),
+        registration_status="SUBMITTED",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _apply_station_time_payload(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    student: Student,
+    task: EducationSyncTask,
+    task_type: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Apply station exam time/admission payload to local arrangement."""
+    if not payload.get("success"):
+        message = str(payload.get("message") or payload.get("errorMessage") or "鉴定站查询失败")
+        raise AppError("STATION-SYNC-QUERY-FAILED", message, 502, {"payload": _safe_station_payload(payload)})
+    arrangement = _ensure_latest_arrangement(db, current_user, order, student)
+    before = _arrangement_snapshot(arrangement)
+    rejected_message = str(payload.get("auditRemark") or "").strip() if payload.get("registrationStatus") == "REJECTED" else ""
+    if payload.get("registrationStatus") == "REJECTED":
+        arrangement.registration_status = "REJECTED"
+        arrangement.remark = rejected_message or payload.get("message") or "资料审核未通过"
+        order.updated_by = current_user.id
+        order.updated_at = datetime.now(UTC)
+        _update_material_review_status(db, order.id, "REJECTED", rejected_message or arrangement.remark, current_user.id)
+        task.response_summary = {
+            "success": True,
+            "message": payload.get("message") or "资料审核未通过",
+            "before": before,
+            "after": _arrangement_snapshot(arrangement),
+            "stationPayload": _safe_station_payload(payload),
+        }
+        return {
+            "success": True,
+            "message": task.response_summary["message"],
+            "orderId": order.id,
+            "studentId": student.id,
+            "arrangementId": arrangement.id,
+            "before": before,
+            "after": _arrangement_snapshot(arrangement),
+        }
+    has_admission_fact = bool(payload.get("admissionTicketNo") or payload.get("admissionExamTime") or payload.get("preselectedExamTime") or payload.get("theoryTime") or payload.get("learnTime"))
+    if payload.get("examUserIndex"):
+        arrangement.pre_registration_no = str(payload.get("examUserIndex")).strip()
+        arrangement.registration_status = "APPROVED"
+        order.enrollment_status = "APPROVED"
+    elif has_admission_fact:
+        arrangement.registration_status = "APPROVED"
+        if order.enrollment_status not in {"APPROVED"}:
+            order.enrollment_status = "APPROVED"
+    arrangement.makeup_type = _normalized_makeup_type(arrangement.round_no, arrangement.attempt_no, arrangement.makeup_type)
+    if task_type == "AUDIT_STATUS_SYNC" and not payload.get("examUserIndex"):
+        if not has_admission_fact:
+            arrangement.registration_status = "SUBMITTED"
+    if payload.get("admissionTicketNo"):
+        arrangement.admission_ticket_no = arrangement.admission_ticket_no or str(payload.get("admissionTicketNo")).strip() or None
+    theory_time = _station_time_to_datetime(payload.get("theoryTime") or payload.get("examTime"))
+    learn_time = _station_time_to_datetime(payload.get("learnTime") or payload.get("examTime"))
+    best_time = theory_time or learn_time
+    if task_type == "EXAM_TIME_SYNC" and best_time is not None:
+        arrangement.preselected_exam_time = best_time
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
+    if (task_type == "ADMISSION_TICKET_SYNC" or has_admission_fact) and best_time is not None:
+        arrangement.admission_exam_time = best_time
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
+        if arrangement.preselected_exam_time and arrangement.preselected_exam_time != arrangement.admission_exam_time:
+            arrangement.time_mismatch = True
+    if (task_type in {"EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC"} or has_admission_fact) and best_time is not None:
+        arrangement.preselected_exam_time = arrangement.preselected_exam_time or best_time
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
+    if (task_type == "ADMISSION_TICKET_SYNC" or has_admission_fact) and best_time is None and payload.get("admissionTicketNo"):
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
+    if task_type in {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC"} and (payload.get("examUserIndex") or best_time is not None or payload.get("admissionTicketNo") or has_admission_fact):
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
+    if (task_type in {"EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC"} or has_admission_fact) and best_time is None and not payload.get("examUserIndex") and not payload.get("admissionTicketNo"):
+        raise AppError("STATION-SYNC-NO-EXAM-TIME", str(payload.get("message") or "鉴定站暂未返回考试时间"), 409, {"payload": _safe_station_payload(payload)})
+    synced_subjects = _sync_exam_time_subjects_from_station_payload(db, current_user, order, student, arrangement, payload) if has_admission_fact or best_time is not None else []
+    arrangement.updated_by = current_user.id
+    arrangement.remark = _sync_remark(task_type, payload)
+    order.updated_by = current_user.id
+    order.updated_at = datetime.now(UTC)
+    after = _arrangement_snapshot(arrangement)
+    task.response_summary = {
+        "success": True,
+        "message": payload.get("message") or "鉴定站考试信息同步成功",
+        "before": before,
+        "after": after,
+        "subjects": synced_subjects,
+        "stationPayload": _safe_station_payload(payload),
+    }
+    return {
+        "success": True,
+        "message": task.response_summary["message"],
+        "orderId": order.id,
+        "studentId": student.id,
+        "arrangementId": arrangement.id,
+        "before": before,
+        "after": after,
+        "subjects": synced_subjects,
+    }
+
+
+def _sync_exam_time_subjects_from_station_payload(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    student: Student,
+    arrangement: EducationExamArrangement,
+    payload: dict[str, Any],
+) -> list[str]:
+    """Create or update subject exam-time placeholders from station sync payload."""
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first() if order.certificate_id else None
+    subject_specs = [
+        ("THEORY", "理论", payload.get("theoryTime")),
+        ("LEARN", "实操", payload.get("learnTime")),
+    ]
+    changed_subjects: list[str] = []
+    for subject_code, fallback_name, time_value in subject_specs:
+        exam_time = _station_time_to_datetime(time_value)
+        if exam_time is None:
+            continue
+        subject = _exam_subject_by_payload(db, certificate, None, subject_code)
+        subject_name = subject.subject_name if subject else fallback_name
+        item = (
+            db.query(EducationExamScore)
+            .filter(
+                EducationExamScore.order_id == order.id,
+                EducationExamScore.round_no == arrangement.round_no,
+                EducationExamScore.payment_no == arrangement.payment_no,
+                EducationExamScore.attempt_no == arrangement.attempt_no,
+                EducationExamScore.subject_type == subject_code,
+                EducationExamScore.legacy_exam_id.is_(None),
+            )
+            .first()
+        )
+        if item is None:
+            item = EducationExamScore(
+                order_id=order.id,
+                student_id=student.id,
+                arrangement_id=arrangement.id,
+                subject_type=subject_code,
+                subject_name=subject_name,
+                pass_status="UNKNOWN",
+                created_by=current_user.id,
+            )
+            db.add(item)
+        item.order_id = order.id
+        item.student_id = student.id
+        item.arrangement_id = arrangement.id
+        item.round_no = arrangement.round_no
+        item.payment_no = arrangement.payment_no
+        item.attempt_no = arrangement.attempt_no
+        item.makeup_type = arrangement.makeup_type
+        item.rule_subject_id = subject.id if subject else None
+        item.subject_type = subject_code
+        item.subject_name = subject_name
+        item.exam_time = exam_time
+        item.exam_time_period = _station_time_period(time_value)
+        item.pass_status = item.pass_status or "UNKNOWN"
+        item.synced_at = datetime.now(UTC)
+        item.raw_snapshot = _safe_station_payload(payload)
+        item.updated_by = current_user.id
+        changed_subjects.append(subject_name)
+    return changed_subjects
+
+
+def _update_material_review_status(db: Session, order_id: int, review_status: str, issue_reason: str | None, operator_id: int) -> None:
+    """Update the latest material submission review status for one order."""
+    latest_submission = (
+        db.query(StudentMaterialSubmission)
+        .filter(StudentMaterialSubmission.order_id == order_id)
+        .order_by(StudentMaterialSubmission.created_at.desc(), StudentMaterialSubmission.id.desc())
+        .first()
+    )
+    if latest_submission is None:
+        return
+    latest_submission.review_status = review_status
+    latest_submission.issue_reason = issue_reason[:500] if issue_reason else None
+    latest_submission.reviewed_by = operator_id
+    latest_submission.reviewed_at = datetime.now(UTC)
+    latest_submission.updated_by = operator_id
+
+
+def _apply_station_score_payload(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    student: Student,
+    task: EducationSyncTask,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Apply station score payload to local score rows."""
+    if not payload.get("success"):
+        message = str(payload.get("message") or payload.get("errorMessage") or "鉴定站成绩查询失败")
+        raise AppError("STATION-SYNC-SCORE-FAILED", message, 502, {"payload": _safe_station_payload(payload)})
+    arrangement = _ensure_latest_arrangement(db, current_user, order, student)
+    subjects = [
+        ("THEORY", "理论", payload.get("theoryGrade"), payload.get("theoryPass"), payload.get("theoryTime")),
+        ("LEARN", "实操", payload.get("learnGrade"), payload.get("learnPass"), payload.get("learnTime")),
+    ]
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first() if order.certificate_id else None
+    changed_subjects: list[str] = []
+    for subject_code, subject_name, score_value, pass_value, time_value in subjects:
+        if score_value in (None, "", 0) and not time_value:
+            continue
+        subject = _exam_subject_by_payload(db, certificate, None, subject_code)
+        item = (
+            db.query(EducationExamScore)
+            .filter(
+                EducationExamScore.order_id == order.id,
+                EducationExamScore.round_no == arrangement.round_no,
+                EducationExamScore.payment_no == arrangement.payment_no,
+                EducationExamScore.attempt_no == arrangement.attempt_no,
+                EducationExamScore.subject_type == subject_code,
+                EducationExamScore.legacy_exam_id.is_(None),
+            )
+            .first()
+        )
+        if item is None:
+            item = EducationExamScore(
+                order_id=order.id,
+                student_id=student.id,
+                arrangement_id=arrangement.id,
+                created_by=current_user.id,
+            )
+            db.add(item)
+        item.order_id = order.id
+        item.student_id = student.id
+        item.arrangement_id = arrangement.id
+        item.round_no = arrangement.round_no
+        item.payment_no = arrangement.payment_no
+        item.attempt_no = arrangement.attempt_no
+        item.makeup_type = arrangement.makeup_type
+        item.rule_subject_id = subject.id if subject else None
+        item.subject_type = subject_code
+        item.subject_name = subject.subject_name if subject else subject_name
+        item.score = _numeric_score(score_value)
+        item.pass_status = "PASSED" if str(pass_value) == "1" else "FAILED"
+        item.exam_time = _station_time_to_datetime(time_value)
+        item.exam_time_period = _station_time_period(time_value)
+        item.synced_at = datetime.now(UTC)
+        item.raw_snapshot = _safe_station_payload(payload)
+        item.updated_by = current_user.id
+        changed_subjects.append(item.subject_name)
+    if not changed_subjects:
+        raise AppError("STATION-SYNC-SCORE-EMPTY", "鉴定站暂未返回可落库的成绩", 409, {"payload": _safe_station_payload(payload)})
+    _refresh_order_exam_status(db, order)
+    task.response_summary = {
+        "success": True,
+        "message": payload.get("message") or "鉴定站成绩同步成功",
+        "subjects": changed_subjects,
+        "stationPayload": _safe_station_payload(payload),
+    }
+    return {
+        "success": True,
+        "message": task.response_summary["message"],
+        "orderId": order.id,
+        "studentId": student.id,
+        "arrangementId": arrangement.id,
+        "subjects": changed_subjects,
+        "examStatus": order.exam_status,
+        "examNextAction": order.exam_next_action,
+    }
+
+
+def _arrangement_snapshot(item: EducationExamArrangement) -> dict[str, Any]:
+    """Build an arrangement snapshot for audit diff."""
+    return {
+        "registrationStatus": item.registration_status,
+        "preRegistrationNo": item.pre_registration_no,
+        "preselectedExamTime": _serialize_timestamp(item.preselected_exam_time),
+        "admissionExamTime": _serialize_timestamp(item.admission_exam_time),
+        "admissionTicketNo": item.admission_ticket_no,
+        "isShortlisted": item.is_shortlisted,
+        "timeMismatch": item.time_mismatch,
+        "remark": item.remark,
+    }
+
+
+def _sync_remark(task_type: str, payload: dict[str, Any]) -> str:
+    """Return a compact remark for station sync."""
+    message = str(payload.get("message") or SYNC_TASK_LABELS.get(task_type, "鉴定站同步"))
+    return f"鉴定站同步：{message}"[:500]
+
+
+def _safe_station_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return station payload without local secrets."""
+    safe = dict(payload)
+    safe.pop("password", None)
+    return safe
+
+
+def _station_time_to_datetime(value: Any) -> datetime | None:
+    """Convert station time payload into a datetime."""
+    if not value:
+        return None
+    if isinstance(value, dict):
+        day_value = str(value.get("time") or "").strip()
+        if not day_value:
+            return None
+        period = str(value.get("timeQuan") or "").strip()
+        hour = 9 if period != "下午" else 14
+        try:
+            parsed_date = date.fromisoformat(day_value)
+        except ValueError:
+            return None
+        return datetime(parsed_date.year, parsed_date.month, parsed_date.day, hour, 0, tzinfo=SHANGHAI_TZ)
+    if isinstance(value, str):
+        return _parse_datetime(value)
+    return None
+
+
+def _station_time_period(value: Any) -> str | None:
+    """Return station time period text."""
+    if isinstance(value, dict):
+        return _normalize_text(str(value.get("timeQuan") or ""))
+    return None
+
+
+def _numeric_score(value: Any) -> float | None:
+    """Convert station score into numeric value."""
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def create_legacy_exam_sync_task(db: Session, current_user: UnifiedUser) -> dict:
@@ -2442,7 +3079,7 @@ def update_exam_arrangement(db: Session, current_user: UnifiedUser, order_id: in
             round_no=round_no,
             payment_no=payment_no,
             attempt_no=attempt_no,
-            makeup_type=order.exam_next_action if order.exam_next_action in EXAM_MAKEUP_TYPES else "NORMAL",
+            makeup_type=_normalized_makeup_type(round_no, attempt_no, order.exam_next_action),
             created_by=current_user.id,
         )
         db.add(item)
@@ -2768,6 +3405,9 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
         key = (arrangement.round_no or 1, arrangement.payment_no or 1, arrangement.attempt_no or 1)
         arrangement_by_key[key] = arrangement
     for key, arrangement in arrangement_by_key.items():
+        makeup_type = _normalized_makeup_type(arrangement.round_no, arrangement.attempt_no, arrangement.makeup_type)
+        if makeup_type != arrangement.makeup_type:
+            arrangement.makeup_type = makeup_type
         attempts.setdefault(
             key,
             {
@@ -2775,10 +3415,10 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
                 "roundNo": arrangement.round_no,
                 "attemptNo": arrangement.attempt_no,
                 "paymentNo": arrangement.payment_no,
-                "makeupType": arrangement.makeup_type,
-                "makeupTypeName": MAKEUP_TYPE_LABELS.get(arrangement.makeup_type, arrangement.makeup_type),
-                "isMakeup": arrangement.makeup_type in {"MAKEUP", "FREE_RETAKE", "RETAKE"},
-                "isFreeRetake": arrangement.makeup_type == "FREE_RETAKE",
+                "makeupType": makeup_type,
+                "makeupTypeName": MAKEUP_TYPE_LABELS.get(makeup_type, makeup_type),
+                "isMakeup": makeup_type in {"MAKEUP", "FREE_RETAKE", "RETAKE"},
+                "isFreeRetake": makeup_type == "FREE_RETAKE",
                 "preRegistrationNo": arrangement.pre_registration_no,
                 "isShortlisted": arrangement.is_shortlisted,
                 "shortlistedAt": _serialize_timestamp(arrangement.shortlisted_at),
@@ -2795,6 +3435,9 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
     for score in scores:
         key = (score.round_no, score.payment_no, score.attempt_no)
         arrangement = arrangement_by_key.get(key)
+        makeup_type = _normalized_makeup_type(score.round_no, score.attempt_no, arrangement.makeup_type if arrangement else score.makeup_type)
+        if score.makeup_type != makeup_type:
+            score.makeup_type = makeup_type
         attempts.setdefault(
             key,
             {
@@ -2802,10 +3445,10 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
                 "roundNo": score.round_no,
                 "attemptNo": score.attempt_no,
                 "paymentNo": score.payment_no,
-                "makeupType": score.makeup_type,
-                "makeupTypeName": MAKEUP_TYPE_LABELS.get(score.makeup_type, score.makeup_type),
-                "isMakeup": score.makeup_type in {"MAKEUP", "FREE_RETAKE", "RETAKE"},
-                "isFreeRetake": score.makeup_type == "FREE_RETAKE",
+                "makeupType": makeup_type,
+                "makeupTypeName": MAKEUP_TYPE_LABELS.get(makeup_type, makeup_type),
+                "isMakeup": makeup_type in {"MAKEUP", "FREE_RETAKE", "RETAKE"},
+                "isFreeRetake": makeup_type == "FREE_RETAKE",
                 "preRegistrationNo": arrangement.pre_registration_no if arrangement else None,
                 "isShortlisted": arrangement.is_shortlisted if arrangement else False,
                 "shortlistedAt": _serialize_timestamp(arrangement.shortlisted_at if arrangement else None),
@@ -2830,7 +3473,7 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
                 "passStatusName": PASS_STATUS_LABELS.get(score.pass_status, score.pass_status),
                 "examTime": _serialize_timestamp(score.exam_time),
                 "examTimePeriod": score.exam_time_period,
-                "makeupType": score.makeup_type,
+                "makeupType": makeup_type,
                 "legacyExamId": score.legacy_exam_id,
                 "legacyStudentId": score.legacy_student_id,
                 "syncedAt": _serialize_timestamp(score.synced_at),
@@ -2942,7 +3585,7 @@ def save_exam_scores(db: Session, current_user: UnifiedUser, order_id: int, payl
     incoming_ids: set[int] = set()
     changed_subjects: list[str] = []
     for batch in payload.batches:
-        makeup_type = batch.makeup_type.strip().upper()
+        makeup_type = _normalized_makeup_type(batch.round_no, batch.attempt_no, batch.makeup_type)
         if makeup_type not in EXAM_MAKEUP_TYPES:
             raise AppError("EXAM-SCORE-MAKEUP-TYPE-INVALID", "考试类型不正确", 400)
         for subject_payload in batch.subjects:

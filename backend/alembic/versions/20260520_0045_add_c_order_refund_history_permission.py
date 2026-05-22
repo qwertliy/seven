@@ -1,15 +1,15 @@
 """add c order refund history permission
 
-Revision ID: 20260520_0045
-Revises: 20260519_0044
+Revision ID: 20260520_0045a
+Revises: 20260520_0045
 Create Date: 2026-05-20
 """
 
 from alembic import op
 import sqlalchemy as sa
 
-revision = "20260520_0045"
-down_revision = "20260519_0044"
+revision = "20260520_0045a"
+down_revision = "20260520_0045"
 branch_labels = None
 depends_on = None
 

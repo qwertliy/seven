@@ -90,6 +90,9 @@ const NotificationListPage = lazy(
 const OperationLogPage = lazy(
   () => import("@/pages/system/OperationLogPage")
 );
+const ScheduledJobPage = lazy(
+  () => import("@/pages/system/ScheduledJobPage")
+);
 const SystemSettingsPage = lazy(
   () => import("@/pages/settings/SystemSettingsPage")
 );
@@ -272,10 +275,6 @@ function AppRouter() {
               element: renderPage(<AiPhoneMessagePage mode="visits" />),
             },
             {
-              path: "ai-phone/messages/sync-jobs",
-              element: renderPage(<AiPhoneMessagePage mode="sync-jobs" />),
-            },
-            {
               path: "settings",
               element: renderPage(<SystemSettingsPage />),
             },
@@ -286,6 +285,10 @@ function AppRouter() {
             {
               path: "system/operation-logs",
               element: renderPage(<OperationLogPage />),
+            },
+            {
+              path: "system/scheduled-jobs",
+              element: renderPage(<ScheduledJobPage />),
             },
             {
               path: "settings/crm-lead-rules",
