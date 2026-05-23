@@ -301,8 +301,7 @@ function ScheduledJobPage() {
       {contextHolder}
       <PageHeader
         title="定时任务管理"
-        subtitle="统一管理系统自动任务、鉴定站同步与 AI 消息同步"
-        extra={
+        actions={
           <Space>
             <Button icon={<RefreshCcw size={16} />} onClick={() => void loadData()}>
               刷新
@@ -313,6 +312,9 @@ function ScheduledJobPage() {
           </Space>
         }
       />
+      <div className="text-slate-400 text-xs -mt-2.5 mb-4">
+        统一管理系统自动任务、鉴定站同步与 AI 消息同步
+      </div>
 
       <div className="prototype-filter-bar">
         <Input

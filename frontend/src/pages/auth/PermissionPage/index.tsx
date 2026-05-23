@@ -419,12 +419,6 @@ function AssignPermissionsModal({
     }
   }
 
-  const menuIdSet = useMemo(
-    () =>
-      new Set(allPermissions.filter((p) => p.type === "MENU").map((p) => p.id)),
-    [allPermissions]
-  );
-
   async function handleSave() {
     setIsSaving(true);
     setError("");
@@ -448,7 +442,7 @@ function AssignPermissionsModal({
       open
       title={`分配功能权限 — ${role.name}`}
       onCancel={onClose}
-      width={680}
+      width={1000}
       footer={
         <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
@@ -481,6 +475,52 @@ function AssignPermissionsModal({
         const groupIndeterminate =
           checkedCount > 0 && checkedCount < groupIds.length;
 
+        // --- ROW GROUPING LOGIC ---
+        // We organize flat items into rows (Secondary Menu + its Buttons)
+        const childrenMap = new Map<number | null, PermissionListItem[]>();
+        allPermissions.forEach((item) => {
+          const parentId = item.parentId ?? null;
+          const siblings = childrenMap.get(parentId) ?? [];
+          siblings.push(item);
+          childrenMap.set(parentId, siblings);
+        });
+
+        const rows: { menu: PermissionListItem; buttons: PermissionListItem[] }[] = [];
+        const directButtons: PermissionListItem[] = [];
+
+        const directChildren = childrenMap.get(group.groupId) ?? [];
+        directChildren.forEach((child) => {
+          if (child.type === "MENU") {
+            const descendants: PermissionListItem[] = [];
+            function collectDesc(pid: number) {
+              const children = childrenMap.get(pid) ?? [];
+              children.forEach((c) => {
+                descendants.push(c);
+                collectDesc(c.id);
+              });
+            }
+            collectDesc(child.id);
+            const buttons = descendants.filter((d) => d.type === "BUTTON");
+            rows.push({ menu: child, buttons });
+          } else {
+            directButtons.push(child);
+          }
+        });
+
+        if (directButtons.length > 0) {
+          rows.push({
+            menu: {
+              id: -group.groupId,
+              parentId: group.groupId,
+              type: "MENU",
+              name: "通用操作",
+              code: `virtual:${group.groupId}`,
+            } as PermissionListItem,
+            buttons: directButtons,
+          });
+        }
+        // ------------------------
+
         return (
           <div key={group.groupId} className="perm-assign-group">
             <div className="perm-assign-group-header">
@@ -501,38 +541,80 @@ function AssignPermissionsModal({
                   {checkedCount}/{groupIds.length}
                 </span>
               </label>
+              <Button
+                type="link"
+                size="small"
+                className="perm-assign-group-select-link"
+                onClick={() => toggleGroup(group.items)}
+              >
+                {groupAllChecked ? "取消全选" : "全选"}
+              </Button>
             </div>
-            <div className="perm-assign-items">
-              {group.items.map((item) => {
-                const isMenu = menuIdSet.has(item.id);
-                const parentIds = ancestorIdsById.get(item.id) ?? [];
+
+            <div className="perm-assign-rows" style={{ display: 'flex', flexDirection: 'column' }}>
+              {rows.map((row) => {
+                const isMenuChecked = selected.has(row.menu.id);
+                const menuParentIds = ancestorIdsById.get(row.menu.id) ?? [];
+                
                 return (
-                  <div
-                    key={item.id}
-                    className="perm-assign-item"
-                    onClick={() => toggleItem(item.id, parentIds)}
-                  >
-                    <span
-                      className={`prototype-permission-item${
-                        selected.has(item.id) ? " checked" : ""
-                      }${isMenu ? " perm-item-menu" : " perm-item-btn"}`}
-                      style={{ cursor: "pointer", paddingLeft: `${12}px` }}
-                    >
-                      <i
-                        className={`bi ${
-                          isMenu ? "bi-layout-sidebar" : "bi-cursor"
-                        }`}
-                        style={{ fontSize: 11, opacity: 0.7 }}
-                      />
-                      <i
-                        className={`bi ${
-                          selected.has(item.id)
-                            ? "bi-check-circle-fill"
-                            : "bi-circle"
-                        }`}
-                      />
-                      {item.name}
-                    </span>
+                  <div key={row.menu.id} style={{ display: 'flex', borderBottom: '1px solid #f0f0f0' }}>
+                    
+                    {/* Left Column: Menu */}
+                    <div style={{ width: '180px', flexShrink: 0, padding: '12px', background: '#fafafa', borderRight: '1px solid #f0f0f0' }}>
+                       <div 
+                         className="perm-assign-item"
+                         onClick={() => toggleItem(row.menu.id, menuParentIds)}
+                         style={{ margin: 0 }}
+                       >
+                         <span
+                            className={`prototype-permission-item${
+                              isMenuChecked ? " checked" : ""
+                            } perm-item-menu`}
+                            style={{ cursor: "pointer", paddingLeft: "12px", width: "100%", justifyContent: "flex-start" }}
+                          >
+                            <i className="bi bi-layout-sidebar" style={{ fontSize: 11, opacity: 0.7 }} />
+                            <i
+                              className={`bi ${
+                                isMenuChecked ? "bi-check-circle-fill" : "bi-circle"
+                              }`}
+                            />
+                            {row.menu.name}
+                          </span>
+                       </div>
+                    </div>
+
+                    {/* Right Column: Buttons */}
+                    <div className="perm-assign-items" style={{ flex: 1, borderBottom: 'none' }}>
+                       {row.buttons.map((btn) => {
+                          const isBtnChecked = selected.has(btn.id);
+                          const btnParentIds = ancestorIdsById.get(btn.id) ?? [];
+                          return (
+                            <div
+                              key={btn.id}
+                              className="perm-assign-item"
+                              onClick={() => toggleItem(btn.id, btnParentIds)}
+                            >
+                              <span
+                                className={`prototype-permission-item${
+                                  isBtnChecked ? " checked" : ""
+                                } perm-item-btn`}
+                                style={{ cursor: "pointer", paddingLeft: "12px" }}
+                              >
+                                <i className="bi bi-cursor" style={{ fontSize: 11, opacity: 0.7 }} />
+                                <i
+                                  className={`bi ${
+                                    isBtnChecked ? "bi-check-circle-fill" : "bi-circle"
+                                  }`}
+                                />
+                                {btn.name}
+                              </span>
+                            </div>
+                          );
+                       })}
+                       {row.buttons.length === 0 && (
+                          <span style={{ fontSize: 12, color: '#999', alignSelf: 'center', marginLeft: 8 }}>无子操作</span>
+                       )}
+                    </div>
                   </div>
                 );
               })}
