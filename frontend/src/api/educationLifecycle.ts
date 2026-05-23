@@ -336,6 +336,10 @@ export type LifecycleStudent = {
   preselectedExamTime?: string | null;
   admissionExamTime?: string | null;
   admissionTicketNo?: string | null;
+  examSite?: string | null;
+  examAddress?: string | null;
+  paymentMethod?: string | null;
+  examArrangementRemark?: string | null;
   timeMismatch?: boolean;
   preRegistrationNo?: string;
   roundNo: number;
@@ -559,6 +563,41 @@ export async function saveFireOperatorCertificateReceive(
     certificateNumber?: string | null;
     certificateReceiveFile?: FileAsset[];
   }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/certificate-receive`, payload);
+  return response.data.data;
+}
+
+export type FireOperatorExamArrangementPayload = {
+  preselectedExamTime?: string | null;
+  admissionExamTime?: string | null;
+  examSite?: string | null;
+  examAddress?: string | null;
+  paymentMethod?: string | null;
+  admissionTicketNo?: string | null;
+  remark?: string | null;
+};
+
+/** Update the latest fire-operator exam arrangement time information. */
+export async function updateFireOperatorExamArrangement(
+  id: number,
+  payload: FireOperatorExamArrangementPayload,
+) {
+  const response = await apiClient.put<ApiResponse<{
+    id: number;
+    lifecycleId: number;
+    orderId: number;
+    roundNo: number;
+    paymentNo: number;
+    attemptNo: number;
+    preRegistrationNo?: string | null;
+    preselectedExamTime?: string | null;
+    admissionExamTime?: string | null;
+    examSite?: string | null;
+    examAddress?: string | null;
+    paymentMethod?: string | null;
+    timeMismatch: boolean;
+    admissionTicketNo?: string | null;
+    remark?: string | null;
+  }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/exam-arrangements`, payload);
   return response.data.data;
 }
 
