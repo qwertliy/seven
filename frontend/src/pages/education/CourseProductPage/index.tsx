@@ -13,7 +13,6 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import { pinyin } from "pinyin-pro";
 import {
   createCourseProduct,
   fetchCourseProductStats,
@@ -59,7 +58,6 @@ type FilterValues = {
 
 type ProductFormValues = {
   productName: string;
-  productCode: string;
   productType: string;
   certificateId: number;
   salesChannel: string;
@@ -74,46 +72,6 @@ const defaultStats: CourseProductStats = {
   availableSku: 0,
   incompleteDeliveryRule: 0,
 };
-
-const PRODUCT_TYPE_PREFIX: Record<string, string> = {
-  STANDARD_CLASS: "STD",
-  SINGLE_SERVICE: "SINGLE",
-  ENTERPRISE_CLASS: "ENT",
-  BUNDLE: "BUNDLE",
-};
-
-const SALES_CHANNEL_PREFIX: Record<string, string> = {
-  TO_C: "TOC",
-  TO_B: "TOB",
-  P_ENTERPRISE: "PENT",
-};
-
-function buildProductCode(
-  values: Pick<
-    ProductFormValues,
-    "productName" | "productType" | "salesChannel"
-  >
-) {
-  const rawName = values.productName?.trim();
-  if (!rawName) {
-    return "";
-  }
-  const nameCode = pinyin(rawName, {
-    toneType: "none",
-    pattern: "first",
-    type: "array",
-    nonZh: "consecutive",
-    v: true,
-  })
-    .join("")
-    .normalize("NFKC")
-    .replace(/[^a-zA-Z0-9]+/g, "")
-    .toUpperCase()
-    .slice(0, 16);
-  const typePrefix = PRODUCT_TYPE_PREFIX[values.productType] ?? "PROD";
-  const channelPrefix = SALES_CHANNEL_PREFIX[values.salesChannel] ?? "ALL";
-  return ["P", typePrefix, nameCode || "ITEM", channelPrefix].join("-");
-}
 
 function formatDeliveryTriggerRule(triggerRule?: string) {
   if (!triggerRule) return "-";
@@ -142,35 +100,6 @@ function ProductCreateModal({
   const [skuOptions, setSkuOptions] = useState<ProductSkuOption[]>([]);
   const certificateId = Form.useWatch("certificateId", form);
 
-  function handleGenerateProductCode() {
-    const values = form.getFieldsValue([
-      "productName",
-      "productType",
-      "salesChannel",
-    ]);
-    const nextCode = buildProductCode({
-      productName: values.productName,
-      productType: values.productType,
-      salesChannel: values.salesChannel,
-    });
-    if (!nextCode) {
-      message.warning("请先填写产品名称");
-      return;
-    }
-    const currentCode = form.getFieldValue("productCode");
-    if (currentCode && currentCode !== nextCode) {
-      Modal.confirm({
-        title: "覆盖当前产品编码？",
-        content: `将使用 ${nextCode} 替换当前编码。`,
-        okText: "覆盖",
-        cancelText: "取消",
-        onOk: () => form.setFieldValue("productCode", nextCode),
-      });
-      return;
-    }
-    form.setFieldValue("productCode", nextCode);
-  }
-
   useEffect(() => {
     if (!certificateId) {
       setSkuOptions([]);
@@ -188,7 +117,6 @@ function ProductCreateModal({
     try {
       const saved = await createCourseProduct({
         productName: values.productName.trim(),
-        productCode: values.productCode.trim(),
         certificateId: values.certificateId,
         productType: values.productType,
         salesChannel: values.salesChannel,
@@ -238,7 +166,7 @@ function ProductCreateModal({
           isAgreementPrice: false,
         }}
       >
-        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <Form.Item
             name="productName"
             label="产品名称"
@@ -248,25 +176,6 @@ function ProductCreateModal({
             ]}
           >
             <Input placeholder="消防设施操作员冲刺班" />
-          </Form.Item>
-          <Form.Item
-            name="productCode"
-            label={
-              <Space size={8}>
-                <span>产品编码</span>
-                <Button
-                  size="small"
-                  type="link"
-                  className="h-auto p-0"
-                  onClick={handleGenerateProductCode}
-                >
-                  一键生成
-                </Button>
-              </Space>
-            }
-            rules={[{ required: true, message: "请输入产品编码" }, { max: 64 }]}
-          >
-            <Input placeholder="P-XF-CJ-202605" />
           </Form.Item>
           <Form.Item
             name="productType"

@@ -45,7 +45,6 @@ class ProductSkuItemRequest(BaseModel):
 
 class CourseProductBaseRequest(BaseModel):
     product_name: str = Field(alias="productName", min_length=1, max_length=100)
-    product_code: str = Field(alias="productCode", min_length=1, max_length=64)
     certificate_id: int = Field(alias="certificateId")
     product_type: str = Field(alias="productType", min_length=1, max_length=32)
     class_tag: str | None = Field(default=None, alias="classTag", max_length=32)

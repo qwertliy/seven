@@ -86,6 +86,7 @@ MATERIAL_FIELDS = [
 ]
 
 LEGACY_STUDENT_DB = "jh-oa"
+LEGACY_STUDENT_ORDER_PREFIX = "DD"
 
 LEGACY_PAYLOAD_FIELDS = [
     "id",
@@ -916,7 +917,7 @@ def _upsert_student_order(
     unpaid_amount = _amount(row.get("uncollected_money"))
     paid_amount = max(amount - unpaid_amount, Decimal("0")) if payment_status != "UNPAID" else Decimal("0")
     payload = {
-        "order_no": f"LEGACY_STUDENT_{row['id']}",
+        "order_no": _legacy_student_order_no(row["id"]),
         "student_id": student_id,
         "customer_id": customer_id,
         "owner_id": owner_id,
@@ -1210,7 +1211,8 @@ RETURNING id
 
 _UPDATE_STUDENT_ORDER_SQL = """
 UPDATE c_orders
-SET customer_id = :customer_id,
+SET order_no = :order_no,
+    customer_id = :customer_id,
     student_id = :student_id,
     owner_id = :owner_id,
     source_owner_id = :source_owner_id,
@@ -1261,3 +1263,8 @@ SET customer_id = :customer_id,
     updated_at = :updated_at
 WHERE id = :id
 """
+
+
+def _legacy_student_order_no(legacy_student_id: int) -> str:
+    """Build a short fixed-length order number for legacy student orders."""
+    return f"{LEGACY_STUDENT_ORDER_PREFIX}{int(legacy_student_id) % 1000000:06d}"

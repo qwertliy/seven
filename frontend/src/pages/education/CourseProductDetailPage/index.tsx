@@ -14,7 +14,6 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import { pinyin } from "pinyin-pro";
 import {
   copyCourseProduct,
   fetchCourseProduct,
@@ -48,7 +47,6 @@ import "./index.css";
 
 type ProductFormValues = {
   productName: string;
-  productCode: string;
   certificateId: number;
   productType: string;
   classTag?: string;
@@ -63,46 +61,10 @@ type ProductFormValues = {
   deliverySummary?: string;
 };
 
-const PRODUCT_TYPE_PREFIX: Record<string, string> = {
-  STANDARD_CLASS: "STD",
-  SINGLE_SERVICE: "SINGLE",
-  ENTERPRISE_CLASS: "ENT",
-  BUNDLE: "BUNDLE",
-};
-
-const SALES_CHANNEL_PREFIX: Record<string, string> = {
-  TO_C: "TOC",
-  TO_B: "TOB",
-  P_ENTERPRISE: "PENT",
-};
-
 function productStatusTag(status: string) {
   if (status === "ON_SHELF") return <StatusTag variant="success" label="已上架" />;
   if (status === "OFF_SHELF") return <StatusTag variant="danger" label="已下架" />;
   return <StatusTag variant="warning" label="草稿" />;
-}
-
-function buildProductCode(values: Pick<ProductFormValues, "productName" | "productType" | "salesChannel">) {
-  const rawName = values.productName?.trim();
-  if (!rawName) return "";
-  const nameCode = pinyin(rawName, {
-    toneType: "none",
-    pattern: "first",
-    type: "array",
-    nonZh: "consecutive",
-    v: true,
-  })
-    .join("")
-    .normalize("NFKC")
-    .replace(/[^a-zA-Z0-9]+/g, "")
-    .toUpperCase()
-    .slice(0, 16);
-  return [
-    "P",
-    PRODUCT_TYPE_PREFIX[values.productType] ?? "PROD",
-    nameCode || "ITEM",
-    SALES_CHANNEL_PREFIX[values.salesChannel] ?? "ALL",
-  ].join("-");
 }
 
 function formatDeliveryTriggerRule(triggerRule?: string) {
@@ -200,7 +162,6 @@ function CourseProductDetailPage() {
       setDeliveryPreview(previewResult);
       form.setFieldsValue({
         productName: detail.productName,
-        productCode: detail.productCode,
         certificateId: detail.certificateId,
         productType: detail.productType,
         classTag: detail.classTag,
@@ -231,31 +192,6 @@ function CourseProductDetailPage() {
     [certificates, product],
   );
 
-  function handleGenerateProductCode() {
-    const values = form.getFieldsValue(["productName", "productType", "salesChannel"]);
-    const nextCode = buildProductCode({
-      productName: values.productName,
-      productType: values.productType,
-      salesChannel: values.salesChannel,
-    });
-    if (!nextCode) {
-      message.warning("请先填写产品名称");
-      return;
-    }
-    const currentCode = form.getFieldValue("productCode");
-    if (currentCode && currentCode !== nextCode) {
-      Modal.confirm({
-        title: "覆盖当前产品编码？",
-        content: `将使用 ${nextCode} 替换当前编码。`,
-        okText: "覆盖",
-        cancelText: "取消",
-        onOk: () => form.setFieldValue("productCode", nextCode),
-      });
-      return;
-    }
-    form.setFieldValue("productCode", nextCode);
-  }
-
   async function saveBase() {
     if (!product) return;
     const values = await form.validateFields();
@@ -263,7 +199,6 @@ function CourseProductDetailPage() {
     try {
       const saved = await updateCourseProduct(product.id, {
         productName: values.productName.trim(),
-        productCode: values.productCode.trim(),
         certificateId: values.certificateId,
         productType: values.productType,
         classTag: values.classTag,
@@ -470,22 +405,8 @@ function CourseProductDetailPage() {
                         }
                       }}
                     >
-                      <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                         <Form.Item name="productName" label="产品名称" rules={[{ required: true, message: "请输入产品名称" }]}>
-                          <Input />
-                        </Form.Item>
-                        <Form.Item
-                          name="productCode"
-                          label={
-                            <Space size={8}>
-                              <span>产品编码</span>
-                              <Button size="small" type="link" className="h-auto p-0" onClick={handleGenerateProductCode}>
-                                一键生成
-                              </Button>
-                            </Space>
-                          }
-                          rules={[{ required: true, message: "请输入产品编码" }]}
-                        >
                           <Input />
                         </Form.Item>
                         <Form.Item name="certificateId" label="主证书" rules={[{ required: true, message: "请选择主证书" }]}>

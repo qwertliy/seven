@@ -68,7 +68,6 @@ export type CourseProductStats = {
 
 export type CourseProductPayload = {
   productName: string;
-  productCode: string;
   certificateId: number;
   productType: string;
   classTag?: string;

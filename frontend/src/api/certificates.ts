@@ -94,7 +94,6 @@ export type CertificateOptionItem = {
 
 export type WorkTypeFormPayload = {
   name: string;
-  code?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -103,7 +102,6 @@ export type WorkTypeFormPayload = {
 export type WorkLevelFormPayload = {
   workTypeId: number;
   name: string;
-  code?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -113,7 +111,6 @@ export type WorkDirectionFormPayload = {
   workTypeId: number;
   workLevelId?: number;
   name: string;
-  code?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -121,7 +118,6 @@ export type WorkDirectionFormPayload = {
 
 export type CertificateFormPayload = {
   certificateName: string;
-  certificateCode: string;
   certificateCategory?: string;
   workTypeId: number;
   workLevelId?: number;

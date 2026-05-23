@@ -15,6 +15,14 @@ from app.schemas.certificates import (
     WorkTypeCreateRequest,
     WorkTypeUpdateRequest,
 )
+from app.services.code_generation import (
+    certificate_code,
+    ensure_unique_code,
+    pending_code,
+    work_direction_code,
+    work_level_code,
+    work_type_code,
+)
 
 
 VALID_STATUSES = {"ACTIVE", "DISABLED"}
@@ -79,34 +87,55 @@ def _status_from_legacy(raw_status: int | None) -> str:
     return "ACTIVE" if raw_status == 1 else "DISABLED"
 
 
-def _generate_unique_code(
-    db: Session,
-    model: type,
-    prefix: str,
-    current_id: int | None = None,
-) -> str:
-    next_number = 1
-    while True:
-        candidate = f"{prefix}_{next_number}"
-        query = db.query(model).filter(model.code == candidate)
-        if current_id is not None:
-            query = query.filter(model.id != current_id)
-        if query.first() is None:
-            return candidate
-        next_number += 1
+def _set_work_type_code(db: Session, work_type: WorkType) -> None:
+    """Assign a system-generated readable code to a work type."""
+    candidate = work_type_code(work_type.name, work_type.id)
+    work_type.code = ensure_unique_code(db, WorkType, "code", candidate, work_type.id)
 
 
-def _normalize_optional_code(
+def _set_work_level_code(db: Session, work_level: WorkLevel, work_type: WorkType) -> None:
+    """Assign a system-generated readable code to a work level."""
+    candidate = work_level_code(work_type.name, work_level.name, work_level.id)
+    work_level.code = ensure_unique_code(db, WorkLevel, "code", candidate, work_level.id)
+
+
+def _set_work_direction_code(
     db: Session,
-    model: type,
-    raw_code: str | None,
-    prefix: str,
-    current_id: int | None = None,
-) -> str:
-    normalized = _normalize_text(raw_code)
-    if normalized is None:
-        return _generate_unique_code(db, model, prefix, current_id=current_id)
-    return normalized
+    work_direction: WorkDirection,
+    work_type: WorkType,
+    work_level: WorkLevel | None,
+) -> None:
+    """Assign a system-generated readable code to a work direction."""
+    candidate = work_direction_code(
+        work_type.name,
+        work_level.name if work_level else None,
+        work_direction.name,
+        work_direction.id,
+    )
+    work_direction.code = ensure_unique_code(db, WorkDirection, "code", candidate, work_direction.id)
+
+
+def _set_certificate_code(
+    db: Session,
+    certificate: Certificate,
+    work_type: WorkType,
+    work_level: WorkLevel | None,
+    work_direction: WorkDirection | None,
+) -> None:
+    """Assign a system-generated readable code to a certificate."""
+    candidate = certificate_code(
+        work_type.name,
+        work_level.name if work_level else None,
+        work_direction.name if work_direction else None,
+        certificate.id,
+    )
+    certificate.certificate_code = ensure_unique_code(
+        db,
+        Certificate,
+        "certificate_code",
+        candidate,
+        certificate.id,
+    )
 
 
 def _ensure_unique_field(
@@ -526,12 +555,10 @@ def list_certificate_options(db: Session) -> list[dict]:
 def create_work_type(db: Session, payload: WorkTypeCreateRequest) -> WorkType:
     """Create a new work type."""
     name = payload.name.strip()
-    code = _normalize_optional_code(db, WorkType, payload.code, "WORK_TYPE")
     _ensure_unique_field(db, WorkType, "name", name, "工种名称已存在")
-    _ensure_unique_field(db, WorkType, "code", code, "工种编码已存在")
 
     work_type = WorkType(
-        code=code,
+        code=pending_code(),
         name=name,
         sort=payload.sort,
         status=_normalize_status(payload.status),
@@ -540,6 +567,8 @@ def create_work_type(db: Session, payload: WorkTypeCreateRequest) -> WorkType:
         updated_by=1,
     )
     db.add(work_type)
+    db.flush()
+    _set_work_type_code(db, work_type)
     db.commit()
     db.refresh(work_type)
     changes = _audit_diff(
@@ -562,16 +591,14 @@ def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequ
     work_type = _get_work_type_or_404(db, work_type_id)
     before = _work_type_snapshot(work_type)
     name = payload.name.strip()
-    code = _normalize_optional_code(db, WorkType, payload.code, "WORK_TYPE", current_id=work_type_id)
     _ensure_unique_field(db, WorkType, "name", name, "工种名称已存在", current_id=work_type_id)
-    _ensure_unique_field(db, WorkType, "code", code, "工种编码已存在", current_id=work_type_id)
 
     work_type.name = name
-    work_type.code = code
     work_type.sort = payload.sort
     work_type.status = _normalize_status(payload.status)
     work_type.remark = _normalize_text(payload.remark)
     work_type.updated_by = 1
+    _set_work_type_code(db, work_type)
     db.add(work_type)
     changes = _audit_diff(before, _work_type_snapshot(work_type), [
         ("code", "编码", None),
@@ -616,10 +643,8 @@ def update_work_type_status(db: Session, work_type_id: int, payload: StatusUpdat
 
 def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel:
     """Create a new work level."""
-    _get_work_type_or_404(db, payload.work_type_id)
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
     name = payload.name.strip()
-    code = _normalize_optional_code(db, WorkLevel, payload.code, "WORK_LEVEL")
-    _ensure_unique_field(db, WorkLevel, "code", code, "等级编码已存在")
 
     if (
         db.query(WorkLevel)
@@ -635,7 +660,7 @@ def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel
 
     work_level = WorkLevel(
         work_type_id=payload.work_type_id,
-        code=code,
+        code=pending_code(),
         name=name,
         sort=payload.sort,
         status=_normalize_status(payload.status),
@@ -645,7 +670,7 @@ def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel
     )
     db.add(work_level)
     db.flush()
-    work_type = _get_work_type_or_404(db, work_level.work_type_id)
+    _set_work_level_code(db, work_level, work_type)
     changes = _audit_diff(
         {},
         _work_level_snapshot(work_level),
@@ -674,7 +699,7 @@ def update_work_level(db: Session, work_level_id: int, payload: WorkLevelUpdateR
     """Update an existing work level."""
     work_level = _get_work_level_or_404(db, work_level_id)
     before = _work_level_snapshot(work_level)
-    _get_work_type_or_404(db, payload.work_type_id)
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
 
     if work_level.work_type_id != payload.work_type_id:
         has_direction = (
@@ -699,14 +724,6 @@ def update_work_level(db: Session, work_level_id: int, payload: WorkLevelUpdateR
             raise AppError("WORK-LEVEL-SCOPE-002", "该等级已被方向或证书使用，不能调整所属工种", 400)
 
     name = payload.name.strip()
-    code = _normalize_optional_code(
-        db,
-        WorkLevel,
-        payload.code,
-        "WORK_LEVEL",
-        current_id=work_level_id,
-    )
-    _ensure_unique_field(db, WorkLevel, "code", code, "等级编码已存在", current_id=work_level_id)
 
     if (
         db.query(WorkLevel)
@@ -722,16 +739,15 @@ def update_work_level(db: Session, work_level_id: int, payload: WorkLevelUpdateR
         raise AppError("WORK-LEVEL-CONFLICT-001", "同一工种下等级名称已存在", 409)
 
     work_level.work_type_id = payload.work_type_id
-    work_level.code = code
     work_level.name = name
     work_level.sort = payload.sort
     work_level.status = _normalize_status(payload.status)
     work_level.remark = _normalize_text(payload.remark)
     work_level.updated_by = 1
+    _set_work_level_code(db, work_level, work_type)
     db.add(work_level)
     db.commit()
     db.refresh(work_level)
-    work_type = _get_work_type_or_404(db, work_level.work_type_id)
     changes = _audit_diff(
         before,
         _work_level_snapshot(work_level),
@@ -778,18 +794,16 @@ def update_work_level_status(db: Session, work_level_id: int, payload: StatusUpd
 
 def create_work_direction(db: Session, payload: WorkDirectionCreateRequest) -> WorkDirection:
     """Create a new work direction."""
-    _get_work_type_or_404(db, payload.work_type_id)
-    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
+    work_level = _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
 
     name = payload.name.strip()
-    code = _normalize_optional_code(db, WorkDirection, payload.code, "WORK_DIRECTION")
-    _ensure_unique_field(db, WorkDirection, "code", code, "方向编码已存在")
     _ensure_work_direction_name_unique(db, payload.work_type_id, payload.work_level_id, name)
 
     work_direction = WorkDirection(
         work_type_id=payload.work_type_id,
         work_level_id=payload.work_level_id,
-        code=code,
+        code=pending_code(),
         name=name,
         sort=payload.sort,
         status=_normalize_status(payload.status),
@@ -798,10 +812,10 @@ def create_work_direction(db: Session, payload: WorkDirectionCreateRequest) -> W
         updated_by=1,
     )
     db.add(work_direction)
+    db.flush()
+    _set_work_direction_code(db, work_direction, work_type, work_level)
     db.commit()
     db.refresh(work_direction)
-    work_type = _get_work_type_or_404(db, work_direction.work_type_id)
-    work_level = _get_work_level_or_404(db, work_direction.work_level_id) if work_direction.work_level_id else None
     changes = _audit_diff(
         {},
         _work_direction_snapshot(work_direction),
@@ -833,8 +847,8 @@ def update_work_direction(
     """Update an existing work direction."""
     work_direction = _get_work_direction_or_404(db, work_direction_id)
     before = _work_direction_snapshot(work_direction)
-    _get_work_type_or_404(db, payload.work_type_id)
-    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
+    work_level = _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
 
     if (
         work_direction.work_type_id != payload.work_type_id
@@ -853,21 +867,6 @@ def update_work_direction(
             raise AppError("WORK-DIRECTION-SCOPE-003", "该方向已被证书使用，不能调整所属工种或等级", 400)
 
     name = payload.name.strip()
-    code = _normalize_optional_code(
-        db,
-        WorkDirection,
-        payload.code,
-        "WORK_DIRECTION",
-        current_id=work_direction_id,
-    )
-    _ensure_unique_field(
-        db,
-        WorkDirection,
-        "code",
-        code,
-        "方向编码已存在",
-        current_id=work_direction_id,
-    )
     _ensure_work_direction_name_unique(
         db,
         payload.work_type_id,
@@ -878,17 +877,15 @@ def update_work_direction(
 
     work_direction.work_type_id = payload.work_type_id
     work_direction.work_level_id = payload.work_level_id
-    work_direction.code = code
     work_direction.name = name
     work_direction.sort = payload.sort
     work_direction.status = _normalize_status(payload.status)
     work_direction.remark = _normalize_text(payload.remark)
     work_direction.updated_by = 1
+    _set_work_direction_code(db, work_direction, work_type, work_level)
     db.add(work_direction)
     db.commit()
     db.refresh(work_direction)
-    work_type = _get_work_type_or_404(db, work_direction.work_type_id)
-    work_level = _get_work_level_or_404(db, work_direction.work_level_id) if work_direction.work_level_id else None
     changes = _audit_diff(
         before,
         _work_direction_snapshot(work_direction),
@@ -943,16 +940,14 @@ def update_work_direction_status(
 def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certificate:
     """Create a new certificate."""
     certificate_name = payload.certificate_name.strip()
-    certificate_code = payload.certificate_code.strip()
-    _get_work_type_or_404(db, payload.work_type_id)
-    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
-    _validate_work_direction_scope(
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
+    work_level = _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+    work_direction = _validate_work_direction_scope(
         db,
         payload.work_type_id,
         payload.work_level_id,
         payload.work_direction_id,
     )
-    _ensure_unique_field(db, Certificate, "certificate_code", certificate_code, "证书编码已存在")
     _ensure_certificate_business_unique(
         db,
         certificate_name,
@@ -963,7 +958,7 @@ def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certif
 
     certificate = Certificate(
         certificate_name=certificate_name,
-        certificate_code=certificate_code,
+        certificate_code=pending_code(),
         certificate_category=_normalize_text(payload.certificate_category),
         work_type_id=payload.work_type_id,
         work_level_id=payload.work_level_id,
@@ -982,11 +977,10 @@ def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certif
         updated_by=1,
     )
     db.add(certificate)
+    db.flush()
+    _set_certificate_code(db, certificate, work_type, work_level, work_direction)
     db.commit()
     db.refresh(certificate)
-    work_type = _get_work_type_or_404(db, certificate.work_type_id)
-    work_level = _get_work_level_or_404(db, certificate.work_level_id) if certificate.work_level_id else None
-    work_direction = _get_work_direction_or_404(db, certificate.work_direction_id) if certificate.work_direction_id else None
     changes = _audit_diff(
         {},
         _certificate_snapshot(certificate),
@@ -1025,22 +1019,13 @@ def update_certificate(
     certificate = _get_certificate_or_404(db, certificate_id)
     before = _certificate_snapshot(certificate)
     certificate_name = payload.certificate_name.strip()
-    certificate_code = payload.certificate_code.strip()
-    _get_work_type_or_404(db, payload.work_type_id)
-    _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
-    _validate_work_direction_scope(
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
+    work_level = _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
+    work_direction = _validate_work_direction_scope(
         db,
         payload.work_type_id,
         payload.work_level_id,
         payload.work_direction_id,
-    )
-    _ensure_unique_field(
-        db,
-        Certificate,
-        "certificate_code",
-        certificate_code,
-        "证书编码已存在",
-        current_id=certificate_id,
     )
     _ensure_certificate_business_unique(
         db,
@@ -1052,7 +1037,6 @@ def update_certificate(
     )
 
     certificate.certificate_name = certificate_name
-    certificate.certificate_code = certificate_code
     certificate.certificate_category = _normalize_text(payload.certificate_category)
     certificate.work_type_id = payload.work_type_id
     certificate.work_level_id = payload.work_level_id
@@ -1068,12 +1052,10 @@ def update_certificate(
     certificate.description = _normalize_text(payload.description)
     certificate.remark = _normalize_text(payload.remark)
     certificate.updated_by = 1
+    _set_certificate_code(db, certificate, work_type, work_level, work_direction)
     db.add(certificate)
     db.commit()
     db.refresh(certificate)
-    work_type = _get_work_type_or_404(db, certificate.work_type_id)
-    work_level = _get_work_level_or_404(db, certificate.work_level_id) if certificate.work_level_id else None
-    work_direction = _get_work_direction_or_404(db, certificate.work_direction_id) if certificate.work_direction_id else None
     changes = _audit_diff(
         before,
         _certificate_snapshot(certificate),

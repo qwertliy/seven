@@ -59,7 +59,6 @@ type DirectionModalState =
 
 type TypeFormValues = {
   name: string;
-  code?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -68,7 +67,6 @@ type TypeFormValues = {
 type LevelFormValues = {
   workTypeId?: string;
   name: string;
-  code?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -78,7 +76,6 @@ type DirectionFormValues = {
   workTypeId?: string;
   workLevelId?: string;
   name: string;
-  code?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -145,7 +142,6 @@ function TypeFormModal({
     try {
       const payload: WorkTypeFormPayload = {
         name: values.name.trim(),
-        code: values.code?.trim() || undefined,
         sort: values.sort ?? 0,
         status: values.status,
         remark: values.remark?.trim() || undefined,
@@ -188,7 +184,6 @@ function TypeFormModal({
         layout="vertical"
         initialValues={{
           name: record?.name ?? "",
-          code: record?.code ?? "",
           sort: record?.sort ?? 0,
           status: record?.status ?? "ACTIVE",
           remark: record?.remark ?? "",
@@ -201,18 +196,9 @@ function TypeFormModal({
         >
           <Input placeholder="请输入工种名称" />
         </Form.Item>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <Form.Item name="code" label="工种编码">
-              <Input placeholder="留空自动生成" />
-            </Form.Item>
-          </div>
-          <div>
-            <Form.Item name="sort" label="排序">
-              <InputNumber min={0} precision={0} className="w-100" />
-            </Form.Item>
-          </div>
-        </div>
+        <Form.Item name="sort" label="排序">
+          <InputNumber min={0} precision={0} className="w-full" />
+        </Form.Item>
         <Form.Item name="status" label="状态">
           <Select searchMode="off" options={statusOptions} />
         </Form.Item>
@@ -247,7 +233,6 @@ function LevelFormModal({
       const payload: WorkLevelFormPayload = {
         workTypeId: Number(values.workTypeId),
         name: values.name.trim(),
-        code: values.code?.trim() || undefined,
         sort: values.sort ?? 0,
         status: values.status,
         remark: values.remark?.trim() || undefined,
@@ -293,7 +278,6 @@ function LevelFormModal({
             ? String(record.workTypeId)
             : undefined,
           name: record?.name ?? "",
-          code: record?.code ?? "",
           sort: record?.sort ?? 0,
           status: record?.status ?? "ACTIVE",
           remark: record?.remark ?? "",
@@ -319,18 +303,9 @@ function LevelFormModal({
         >
           <Input placeholder="请输入等级名称" />
         </Form.Item>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <Form.Item name="code" label="等级编码">
-              <Input placeholder="留空自动生成" />
-            </Form.Item>
-          </div>
-          <div>
-            <Form.Item name="sort" label="排序">
-              <InputNumber min={0} precision={0} className="w-100" />
-            </Form.Item>
-          </div>
-        </div>
+        <Form.Item name="sort" label="排序">
+          <InputNumber min={0} precision={0} className="w-full" />
+        </Form.Item>
         <Form.Item name="status" label="状态">
           <Select searchMode="off" options={statusOptions} />
         </Form.Item>
@@ -368,7 +343,6 @@ function DirectionFormModal({
       workTypeId: record?.workTypeId ? String(record.workTypeId) : undefined,
       workLevelId: record?.workLevelId ? String(record.workLevelId) : undefined,
       name: record?.name ?? "",
-      code: record?.code ?? "",
       sort: record?.sort ?? 0,
       status: record?.status ?? "ACTIVE",
       remark: record?.remark ?? "",
@@ -409,7 +383,6 @@ function DirectionFormModal({
           ? Number(values.workLevelId)
           : undefined,
         name: values.name.trim(),
-        code: values.code?.trim() || undefined,
         sort: values.sort ?? 0,
         status: values.status,
         remark: values.remark?.trim() || undefined,
@@ -452,7 +425,7 @@ function DirectionFormModal({
         layout="vertical"
         initialValues={{ status: "ACTIVE", sort: 0 }}
       >
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <Form.Item
               name="workTypeId"
@@ -493,18 +466,9 @@ function DirectionFormModal({
             </Form.Item>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <Form.Item name="code" label="方向编码">
-              <Input placeholder="留空自动生成" />
-            </Form.Item>
-          </div>
-          <div>
-            <Form.Item name="sort" label="排序">
-              <InputNumber min={0} precision={0} className="w-100" />
-            </Form.Item>
-          </div>
-        </div>
+        <Form.Item name="sort" label="排序">
+          <InputNumber min={0} precision={0} className="w-full" />
+        </Form.Item>
         <Form.Item name="status" label="状态">
           <Select searchMode="off" options={statusOptions} />
         </Form.Item>

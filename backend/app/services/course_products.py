@@ -14,6 +14,7 @@ from app.schemas.product import (
     CourseProductUpdateRequest,
     ProductSkuItemRequest,
 )
+from app.services.code_generation import course_product_code, ensure_unique_code, pending_code
 from app.services.product_skus import money_to_str, normalize_text
 
 
@@ -129,6 +130,12 @@ def _audit_product(item: CourseProduct, content: str, diff_data: list[dict[str, 
     set_audit_content(content)
     if diff_data is not None:
         set_audit_diff(diff_data)
+
+
+def _set_product_code(db: Session, item: CourseProduct) -> None:
+    """Assign a system-generated readable code to a course product."""
+    candidate = course_product_code(None, item.product_type, item.sales_channel, item.id)
+    item.product_code = ensure_unique_code(db, CourseProduct, "product_code", candidate, item.id)
 
 
 def ensure_certificate_exists(db: Session, certificate_id: int) -> Certificate:
@@ -375,10 +382,9 @@ def get_product_or_404(db: Session, product_id: int) -> CourseProduct:
 def create_product(db: Session, payload: CourseProductCreateRequest, operator_id: int | None = None) -> CourseProduct:
     """Create a course product and optional SKU combination."""
     validate_product_payload(payload)
-    ensure_certificate_exists(db, payload.certificate_id)
-    _ensure_product_code_unique(db, payload.product_code)
+    certificate = ensure_certificate_exists(db, payload.certificate_id)
     item = CourseProduct(
-        product_code=payload.product_code.strip(),
+        product_code=pending_code(),
         product_name=payload.product_name.strip(),
         certificate_id=payload.certificate_id,
         product_type=payload.product_type,
@@ -399,6 +405,7 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     )
     db.add(item)
     db.flush()
+    _set_product_code(db, item)
     _replace_product_skus(db, item.id, item.certificate_id, payload.sku_items, operator_id)
     _audit_product(
         item,
@@ -413,13 +420,11 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
 def update_product(db: Session, product_id: int, payload: CourseProductUpdateRequest, operator_id: int | None = None) -> CourseProduct:
     """Update course product base information."""
     validate_product_payload(payload)
-    ensure_certificate_exists(db, payload.certificate_id)
+    certificate = ensure_certificate_exists(db, payload.certificate_id)
     item = get_product_or_404(db, product_id)
     before = _product_snapshot(item)
-    _ensure_product_code_unique(db, payload.product_code, current_id=product_id)
     if item.certificate_id != payload.certificate_id:
         db.query(CourseProductSku).filter(CourseProductSku.product_id == item.id).delete(synchronize_session=False)
-    item.product_code = payload.product_code.strip()
     item.product_name = payload.product_name.strip()
     item.certificate_id = payload.certificate_id
     item.product_type = payload.product_type
@@ -436,6 +441,7 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.owner_id = payload.owner_id
     item.updated_by = operator_id
     item.remark = normalize_text(payload.remark)
+    _set_product_code(db, item)
     changes = _product_change_diff(before, _product_snapshot(item))
     _audit_product(
         item,
@@ -495,14 +501,9 @@ def replace_product_skus(
 def copy_product(db: Session, product_id: int, operator_id: int | None = None) -> CourseProduct:
     """Copy a course product into a new draft product."""
     source = get_product_or_404(db, product_id)
-    base_code = f"{source.product_code}-COPY"
-    product_code = base_code
-    index = 1
-    while db.query(CourseProduct.id).filter(CourseProduct.product_code == product_code, CourseProduct.is_deleted.is_(False)).first():
-        index += 1
-        product_code = f"{base_code}-{index}"
+    certificate = ensure_certificate_exists(db, source.certificate_id)
     copied = CourseProduct(
-        product_code=product_code,
+        product_code=pending_code(),
         product_name=f"{source.product_name} 副本",
         certificate_id=source.certificate_id,
         product_type=source.product_type,
@@ -523,6 +524,7 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
     )
     db.add(copied)
     db.flush()
+    _set_product_code(db, copied)
     rows = db.query(CourseProductSku).filter(CourseProductSku.product_id == source.id).all()
     for row in rows:
         db.add(
@@ -685,18 +687,6 @@ def _sku_belongs_to_certificate(db: Session, sku_id: int, certificate_id: int) -
         .first()
         is not None
     )
-
-
-def _ensure_product_code_unique(db: Session, product_code: str, current_id: int | None = None) -> None:
-    """Ensure product code is unique among active records."""
-    query = db.query(CourseProduct.id).filter(
-        CourseProduct.product_code == product_code.strip(),
-        CourseProduct.is_deleted.is_(False),
-    )
-    if current_id is not None:
-        query = query.filter(CourseProduct.id != current_id)
-    if query.first():
-        raise AppError("COURSE-PRODUCT-CODE-001", "产品编码已存在", 400)
 
 
 def _delivery_trigger(delivery_template: str) -> str:

@@ -7,7 +7,6 @@ class StatusUpdateRequest(BaseModel):
 
 class WorkTypeCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    code: str | None = Field(default=None, max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -15,7 +14,6 @@ class WorkTypeCreateRequest(BaseModel):
 
 class WorkTypeUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    code: str | None = Field(default=None, max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -24,7 +22,6 @@ class WorkTypeUpdateRequest(BaseModel):
 class WorkLevelCreateRequest(BaseModel):
     work_type_id: int = Field(alias="workTypeId")
     name: str = Field(min_length=1, max_length=100)
-    code: str | None = Field(default=None, max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -33,7 +30,6 @@ class WorkLevelCreateRequest(BaseModel):
 class WorkLevelUpdateRequest(BaseModel):
     work_type_id: int = Field(alias="workTypeId")
     name: str = Field(min_length=1, max_length=100)
-    code: str | None = Field(default=None, max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -43,7 +39,6 @@ class WorkDirectionCreateRequest(BaseModel):
     work_type_id: int = Field(alias="workTypeId")
     work_level_id: int | None = Field(default=None, alias="workLevelId")
     name: str = Field(min_length=1, max_length=100)
-    code: str | None = Field(default=None, max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -53,7 +48,6 @@ class WorkDirectionUpdateRequest(BaseModel):
     work_type_id: int = Field(alias="workTypeId")
     work_level_id: int | None = Field(default=None, alias="workLevelId")
     name: str = Field(min_length=1, max_length=100)
-    code: str | None = Field(default=None, max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -61,7 +55,6 @@ class WorkDirectionUpdateRequest(BaseModel):
 
 class CertificateCreateRequest(BaseModel):
     certificate_name: str = Field(alias="certificateName", min_length=1, max_length=200)
-    certificate_code: str = Field(alias="certificateCode", min_length=1, max_length=64)
     certificate_category: str | None = Field(
         default=None,
         alias="certificateCategory",
@@ -81,7 +74,6 @@ class CertificateCreateRequest(BaseModel):
 
 class CertificateUpdateRequest(BaseModel):
     certificate_name: str = Field(alias="certificateName", min_length=1, max_length=200)
-    certificate_code: str = Field(alias="certificateCode", min_length=1, max_length=64)
     certificate_category: str | None = Field(
         default=None,
         alias="certificateCategory",

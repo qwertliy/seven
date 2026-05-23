@@ -43,7 +43,6 @@ type ModalState =
 
 type CertificateFormValues = {
   certificateName: string;
-  certificateCode: string;
   certificateCategory?: string;
   workTypeId?: string;
   workLevelId?: string;
@@ -163,7 +162,6 @@ function CertificateFormModal({
     try {
       const payload: CertificateFormPayload = {
         certificateName: values.certificateName.trim(),
-        certificateCode: values.certificateCode.trim(),
         certificateCategory: values.certificateCategory?.trim() || undefined,
         workTypeId: Number(values.workTypeId),
         workLevelId: values.workLevelId
@@ -220,7 +218,6 @@ function CertificateFormModal({
         layout="vertical"
         initialValues={{
           certificateName: record?.certificateName ?? "",
-          certificateCode: record?.certificateCode ?? "",
           certificateCategory: record?.certificateCategory ?? "",
           workTypeId: record?.workTypeId
             ? String(record.workTypeId)
@@ -240,27 +237,14 @@ function CertificateFormModal({
           remark: record?.remark ?? "",
         }}
       >
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <Form.Item
-              name="certificateName"
-              label="证书名称"
-              rules={[{ required: true, message: "证书名称不能为空" }]}
-            >
-              <Input placeholder="请输入证书名称" />
-            </Form.Item>
-          </div>
-          <div>
-            <Form.Item
-              name="certificateCode"
-              label="证书编码"
-              rules={[{ required: true, message: "证书编码不能为空" }]}
-            >
-              <Input placeholder="请输入证书编码" />
-            </Form.Item>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Form.Item
+          name="certificateName"
+          label="证书名称"
+          rules={[{ required: true, message: "证书名称不能为空" }]}
+        >
+          <Input placeholder="请输入证书名称" />
+        </Form.Item>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <Form.Item name="certificateCategory" label="证书类别">
               <Input placeholder="如：职业资格 / 上岗证 / 执业资格" />
@@ -272,7 +256,7 @@ function CertificateFormModal({
             </Form.Item>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <Form.Item
               name="workTypeId"
@@ -310,13 +294,13 @@ function CertificateFormModal({
             </Form.Item>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <Form.Item name="validityPeriod" label="有效期（月）">
               <InputNumber
                 min={1}
                 precision={0}
-                className="w-100"
+                className="w-full"
                 placeholder="如：36"
               />
             </Form.Item>
@@ -343,14 +327,14 @@ function CertificateFormModal({
               <InputNumber
                 min={1}
                 precision={0}
-                className="w-100"
+                className="w-full"
                 disabled={!renewalRequired}
                 placeholder="如：36"
               />
             </Form.Item>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <Form.Item name="status" label="状态">
               <Select searchMode="off" options={statusOptions} />
