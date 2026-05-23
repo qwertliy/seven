@@ -151,3 +151,53 @@ class PermissionUpdateRequest(BaseModel):
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
+
+
+class SystemOrderChannelPriceRequest(BaseModel):
+    product_id: int = Field(alias="productId")
+    base_price: float = Field(alias="basePrice", ge=0)
+
+
+class SystemOrderChannelCreateRequest(BaseModel):
+    channel_code: str = Field(alias="channelCode", min_length=1, max_length=64)
+    channel_name: str = Field(alias="channelName", min_length=1, max_length=128)
+    channel_type: str = Field(default="NORMAL", alias="channelType", max_length=32)
+    status: str = Field(default="ACTIVE", max_length=32)
+    sort: int = 0
+    remark: str | None = None
+    product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemOrderChannelUpdateRequest(BaseModel):
+    channel_name: str = Field(alias="channelName", min_length=1, max_length=128)
+    channel_type: str = Field(default="NORMAL", alias="channelType", max_length=32)
+    status: str = Field(default="ACTIVE", max_length=32)
+    sort: int = 0
+    remark: str | None = None
+    product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemOrderChannelPriceSaveRequest(BaseModel):
+    product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class FinanceRebateApplicationItemCreateRequest(BaseModel):
+    order_id: int = Field(alias="orderId")
+    channel_id: int | None = Field(default=None, alias="channelId")
+    rebate_amount: float | None = Field(default=None, alias="rebateAmount", ge=0)
+    amount_modified: bool = Field(default=False, alias="amountModified")
+    amount_remark: str | None = Field(default=None, alias="amountRemark")
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
+    transfer_screenshot_files: list[dict] = Field(default_factory=list, alias="transferScreenshotFiles")
+
+
+class FinanceRebateApplicationCreateRequest(BaseModel):
+    rebate_type: str = Field(default="CHANNEL", alias="rebateType", max_length=32)
+    source_no: str = Field(alias="sourceNo", min_length=1, max_length=64)
+    rebate_reason: str = Field(alias="rebateReason", min_length=1, max_length=1000)
+    remark: str | None = None
+    items: list[FinanceRebateApplicationItemCreateRequest] = Field(default_factory=list)
+
+
+class FinanceProcessRequest(BaseModel):
+    remark: str | None = Field(default=None, max_length=1000)

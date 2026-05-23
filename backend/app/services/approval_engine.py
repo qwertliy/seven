@@ -1859,6 +1859,11 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
 
         handle_refund_approval_finished(db, instance, target_status, operator)
         return
+    if instance.biz_type == "finance_rebate":
+        from app.services.finance import handle_rebate_approval_finished
+
+        handle_rebate_approval_finished(db, instance, target_status, operator)
+        return
     if instance.biz_type == "crm_c_contract":
         contract = (
             db.query(CContract)

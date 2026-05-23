@@ -99,10 +99,20 @@ export const navigationSections: NavigationSection[] = [
     title: "财务管理",
     items: [
       {
-        label: "专项处理",
+        label: "资金管理",
+        icon: "bi-wallet2",
+        children: [
+          { label: "资金流水", path: "/finance/funds/ledgers" },
+          { label: "应收账款", path: "/finance/funds/receivables" },
+        ],
+      },
+      {
+        label: "应出账款",
         icon: "bi-kanban",
         children: [
-          { label: "退费申请", path: "/finance/special/refund-applications" },
+          { label: "退费申请", path: "/finance/payables/refund-applications" },
+          { label: "返费支出", path: "/finance/payables/rebate-applications" },
+          { label: "鉴定费支出", path: "/finance/payables/appraisal-fee-applications" },
         ],
       },
     ],
@@ -235,6 +245,7 @@ export const navigationSections: NavigationSection[] = [
       { label: "岗位管理", icon: "bi-briefcase", path: "/auth/posts" },
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
+      { label: "渠道管理", icon: "bi-diagram-3", path: "/system/order-channels" },
       {
         label: "系统设置",
         icon: "bi-gear",

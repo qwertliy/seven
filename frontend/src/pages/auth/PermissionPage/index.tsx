@@ -131,6 +131,42 @@ const BUSINESS_MODULES = [
     icon: "bi-receipt-cutoff",
     color: "#db2777",
   },
+  {
+    code: "finance:fund-ledger:menu",
+    name: "资金流水",
+    icon: "bi-wallet2",
+    color: "#16a34a",
+  },
+  {
+    code: "finance:receivable:menu",
+    name: "应收账款",
+    icon: "bi-journal-text",
+    color: "#0891b2",
+  },
+  {
+    code: "finance:refund-application:menu",
+    name: "退费申请",
+    icon: "bi-arrow-return-left",
+    color: "#dc2626",
+  },
+  {
+    code: "finance:rebate-application:menu",
+    name: "返费支出",
+    icon: "bi-cash-coin",
+    color: "#7c3aed",
+  },
+  {
+    code: "finance:appraisal-fee-application:menu",
+    name: "鉴定费支出",
+    icon: "bi-receipt",
+    color: "#ea580c",
+  },
+  {
+    code: "system:order-channel:menu",
+    name: "渠道管理",
+    icon: "bi-diagram-3",
+    color: "#0f766e",
+  },
 ];
 
 const GROUP_COLORS: Array<{ icon: string; color: string }> = [

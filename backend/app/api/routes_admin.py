@@ -21,6 +21,7 @@ from app.api.admin.reminders import router as reminders_router
 from app.api.admin.roles import router as roles_router
 from app.api.admin.storage import router as storage_router
 from app.api.admin.students import router as students_router
+from app.api.admin.system import router as system_router
 from app.api.admin.users import router as users_router
 from app.api.admin.work_dimensions import router as work_dimensions_router
 
@@ -47,5 +48,6 @@ router.include_router(product_skus_router)
 router.include_router(course_products_router)
 router.include_router(question_banks_router)
 router.include_router(students_router)
+router.include_router(system_router)
 router.include_router(education_lifecycle_router)
 router.include_router(finance_router)

@@ -164,6 +164,7 @@ function AdminLayout() {
         isMobileSidebarOpen={isMobileSidebarOpen}
         todoBadgeCount={todoBadgeCount}
         badgeCountsByPath={{
+          "/finance/payables/refund-applications": financeRefundBadgeCount,
           "/finance/special/refund-applications": financeRefundBadgeCount,
         }}
         onToggleMenu={toggleMenu}

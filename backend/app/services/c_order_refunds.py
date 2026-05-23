@@ -10,7 +10,7 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedUser
-from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, Student
+from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceFundLedger, Student
 from app.models.product import CourseProductSku, CourseSku
 from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
@@ -675,6 +675,42 @@ def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundAppli
     _sync_order_refund_state(db, order, operator_id=operator_id)
 
 
+def _create_refund_fund_ledger(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> FinanceFundLedger:
+    """Create one finance fund ledger row for a successful refund."""
+    ledger = FinanceFundLedger(
+        ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+        direction="EXPENSE",
+        amount=item.refund_amount,
+        occurred_at=_now_iso(),
+        biz_type="C_ORDER_REFUND",
+        source_table="c_order_refund_applications",
+        source_id=item.id,
+        source_no=item.application_no,
+        counterparty_type="CUSTOMER",
+        counterparty_id=order.customer_id,
+        counterparty_name=order.customer_name,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        order_id=order.id,
+        pay_method=item.refund_method,
+        pay_channel="CHINAUMS",
+        account_name=order.customer_name,
+        account_no_masked=None,
+        transaction_no=item.payment_refund_id and str(item.payment_refund_id) or None,
+        match_status="CONFIRMED",
+        confirm_status="CONFIRMED",
+        settled_amount=item.refund_amount,
+        unsettled_amount=0,
+        owner_id=item.owner_id or order.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=f"退费成功，来源单号：{item.application_no}",
+    )
+    db.add(ledger)
+    db.flush()
+    return ledger
+
+
 def list_finance_refund_applications(
     db: Session,
     current_user: UnifiedUser,
@@ -812,11 +848,14 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     db.add(item)
     db.flush()
     _mark_order_after_refund(db, order, item, current_user.id)
+    ledger = _create_refund_fund_ledger(db, order, item, current_user.id)
+    item.fund_ledger_id = ledger.id
+    db.add(item)
     db.commit()
     db.refresh(item)
     set_audit_target("c_order_refund_application", item.id, item.application_no)
     set_audit_content(f"财务确认订单【{order.order_no}】已完成手动退费，退费金额：¥{_money(item.refund_amount)}")
-    set_audit_diff({"orderNo": order.order_no, "applicationNo": item.application_no, "refundAmount": _money(item.refund_amount)})
+    set_audit_diff({"orderNo": order.order_no, "applicationNo": item.application_no, "refundAmount": _money(item.refund_amount), "fundLedgerNo": ledger.ledger_no})
     return _serialize_refund_application(item, order, current_user.real_name)
 
 

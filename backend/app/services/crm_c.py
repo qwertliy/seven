@@ -34,6 +34,7 @@ from app.models.business import (
     Lead,
     LeadAssignmentRecord,
     Student,
+    SystemOrderChannel,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
@@ -1054,6 +1055,11 @@ def serialize_c_order(
         "phone": item.phone,
         "productId": item.product_id,
         "productName": item.product_name,
+        "channelId": item.channel_id,
+        "channelNameSnapshot": item.channel_name_snapshot,
+        "channelTypeSnapshot": item.channel_type_snapshot,
+        "channelAssignedAt": item.channel_assigned_at.isoformat() if item.channel_assigned_at else None,
+        "channelAssignedBy": item.channel_assigned_by,
         "courseName": item.course_name,
         "certificateType": item.certificate_type,
         "certificateId": item.certificate_id,
@@ -3247,6 +3253,15 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     id_card_no = _normalize_id_card_no(payload.id_card_no)
     student_region_type_label = _student_region_label(payload.student_region_type)
     product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
+    channel = None
+    if payload.channel_id is not None:
+        channel = (
+            db.query(SystemOrderChannel)
+            .filter(SystemOrderChannel.id == payload.channel_id, SystemOrderChannel.is_deleted.is_(False), SystemOrderChannel.status == "ACTIVE")
+            .first()
+        )
+        if channel is None:
+            raise AppError("CRM-C-DEAL-CHANNEL-001", "所选渠道不存在或已停用", 400)
     _check_student_certificate_conflict(db, phone, product.certificate_id)
 
     lead: Lead | None = None
@@ -3334,6 +3349,11 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         status="PENDING_PAY",
         source_type=payload.source_type,
         source_id=payload.source_id,
+        channel_id=channel.id if channel else None,
+        channel_name_snapshot=channel.channel_name if channel else None,
+        channel_type_snapshot=channel.channel_type if channel else None,
+        channel_assigned_at=datetime.now(UTC),
+        channel_assigned_by=current_user.id if channel else None,
         student_material_snapshot=student_material_snapshot,
         created_by=current_user.id,
         updated_by=current_user.id,

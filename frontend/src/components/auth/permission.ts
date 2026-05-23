@@ -122,6 +122,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "system:operation-log");
   }
 
+  if (normalizedPath.startsWith("/system/order-channels")) {
+    return hasPermission(user, "system:order-channel:menu");
+  }
+
   if (
     normalizedPath === "/settings" ||
     normalizedPath.startsWith("/settings/")
@@ -134,8 +138,23 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     ]);
   }
 
-  if (normalizedPath.startsWith("/finance/special/refund-applications")) {
+  if (
+    normalizedPath.startsWith("/finance/payables/refund-applications") ||
+    normalizedPath.startsWith("/finance/special/refund-applications")
+  ) {
     return hasPermission(user, "finance:refund-application:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/payables/rebate-applications")) {
+    return hasPermission(user, "finance:rebate-application:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/funds/ledgers")) {
+    return hasPermission(user, "finance:fund-ledger:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/funds/receivables")) {
+    return hasPermission(user, "finance:receivable:menu");
   }
 
   if (normalizedPath.startsWith("/notifications")) {

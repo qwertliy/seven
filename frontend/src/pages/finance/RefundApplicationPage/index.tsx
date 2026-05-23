@@ -11,6 +11,7 @@ import {
   confirmFinanceRefundApplication,
   failFinanceRefundApplication,
   notifyFinanceRefundBadgeRefresh,
+  fetchFinanceRefundApplicationDetail,
   fetchFinanceRefundApplications,
   type FinanceRefundApplicationItem,
 } from "@/api/crm";
@@ -48,7 +49,7 @@ function RefundApplicationPage() {
       setItems(response.items);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载退费申请失败");
+      messageApi.error(error instanceof Error ? error.message : "加载应出账款-退费申请失败");
     } finally {
       setLoading(false);
     }
@@ -80,6 +81,15 @@ function RefundApplicationPage() {
         }
       },
     });
+  };
+
+  const openDetail = async (record: FinanceRefundApplicationItem) => {
+    setDetail(record);
+    try {
+      setDetail(await fetchFinanceRefundApplicationDetail(record.id));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载退费申请详情失败");
+    }
   };
 
   const columns: TableColumnsType<FinanceRefundApplicationItem> = useMemo(
@@ -164,10 +174,10 @@ function RefundApplicationPage() {
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button size="small" color="default" variant="filled" onClick={() => setDetail(record)}>
+            <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
               详情
             </Button>
-            {["FINANCE_PENDING", "REFUND_FAILED"].includes(record.refundStatus) ? (
+            {record.refundStatus === "FINANCE_PENDING" ? (
               <PermissionControl permission="finance:refund-application:process">
                 <Button
                   size="small"
@@ -230,6 +240,8 @@ function RefundApplicationPage() {
                 APPROVING: "审批中",
                 APPROVED: "审批通过",
                 APPROVAL_REJECTED: "审批驳回",
+                PENDING_APPROVAL: "待审批",
+                CANCELLED: "已取消",
               }).map(([value, label]) => ({ value, label }))}
             />
           </div>
@@ -246,6 +258,11 @@ function RefundApplicationPage() {
                 REFUNDING: "退费中",
                 REFUND_SUCCESS: "退费成功",
                 REFUND_FAILED: "退费失败",
+                PENDING_APPROVAL: "待审批",
+                APPROVING: "审批中",
+                APPROVAL_REJECTED: "审批驳回",
+                PENDING_REFUND: "待退费",
+                CANCELLED: "已取消",
               }).map(([value, label]) => ({ value, label }))}
             />
           </div>
@@ -293,10 +310,16 @@ function RefundApplicationPage() {
             <div className="grid grid-cols-2 gap-4">
               <Info label="申请单号" value={detail.applicationNo} />
               <Info label="订单号" value={detail.orderNo} />
+              <Info label="业务类型" value={enumLabel({}, "REFUND_BIZ_TYPE", detail.refundBizType)} />
+              <Info label="来源类型" value={enumLabel({}, "REFUND_SOURCE_TYPE", detail.refundSourceType)} />
               <Info label="退费方式" value={enumLabel({}, "REFUND_METHOD", detail.refundMethod)} />
               <Info label="退费金额" value={formatCurrency(detail.refundAmount)} />
+              <Info label="可退金额" value={formatCurrency(detail.refundableAmount)} />
+              <Info label="实付金额" value={formatCurrency(detail.paidAmount)} />
               <Info label="审批状态" value={enumLabel({}, "REFUND_APPROVAL_STATUS", detail.approvalStatus)} />
               <Info label="退费状态" value={enumLabel({}, "REFUND_STATUS", detail.refundStatus)} />
+              <Info label="财务处理人" value={detail.financeProcessorName} />
+              <Info label="财务处理时间" value={dateTimeOrDash(detail.financeProcessedAt)} />
             </div>
             <div>
               <div className="mb-2 font-medium text-slate-700">退费原因</div>
@@ -306,15 +329,21 @@ function RefundApplicationPage() {
               <div>
                 <div className="mb-2 font-medium text-slate-700">SKU 明细</div>
                 <Space direction="vertical" className="w-full">
-                  {detail.refundSkuItems.map((item) => (
+                {detail.refundSkuItems.map((item) => (
                     <div key={item.id} className="flex justify-between rounded border border-slate-200 px-3 py-2">
                       <span>{item.skuName}</span>
                       <span>{formatCurrency(item.amount)}</span>
                     </div>
-                  ))}
+                ))}
                 </Space>
               </div>
             ) : null}
+            <div>
+              <div className="mb-2 font-medium text-slate-700">备注 / 失败原因</div>
+              <div className="rounded border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                {detail.financeRemark || detail.failureReason || "-"}
+              </div>
+            </div>
           </div>
         ) : null}
       </Drawer>

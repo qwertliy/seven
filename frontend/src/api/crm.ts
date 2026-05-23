@@ -168,6 +168,11 @@ export type COrderItem = {
   phone?: string;
   productId?: number;
   productName: string;
+  channelId?: number;
+  channelNameSnapshot?: string;
+  channelTypeSnapshot?: string;
+  channelAssignedAt?: string;
+  channelAssignedBy?: number;
   courseName?: string;
   certificateType?: string;
   certificateId?: number;
@@ -361,6 +366,7 @@ export type FinanceRefundApplicationItem = {
   productName?: string;
   refundSourceType: string;
   refundMethod: string;
+  refundBizType?: string;
   refundAmount: number;
   refundableAmount: number;
   paidAmount: number;
@@ -377,6 +383,132 @@ export type FinanceRefundApplicationItem = {
   failureReason?: string;
   applicantName?: string;
   createdBy?: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type FinanceFundLedgerItem = {
+  id: number;
+  ledgerNo: string;
+  direction: string;
+  directionLabel?: string;
+  amount: number;
+  occurredAt?: string;
+  bizType?: string;
+  bizTypeLabel?: string;
+  sourceTable?: string;
+  sourceId?: number;
+  sourceNo?: string;
+  counterpartyType?: string;
+  counterpartyName?: string;
+  matchStatus?: string;
+  matchStatusLabel?: string;
+  confirmStatus?: string;
+  confirmStatusLabel?: string;
+  settledAmount?: number;
+  unsettledAmount?: number;
+  payMethod?: string;
+  payChannel?: string;
+  accountName?: string;
+  accountNoMasked?: string;
+  transactionNo?: string;
+  ownerId?: number;
+  ownerName?: string;
+  createdAt?: string;
+  rawPayload?: Record<string, unknown>;
+};
+
+export type FinanceReceivableItem = {
+  id: number;
+  receivableNo: string;
+  receivableType: string;
+  receivableTypeLabel?: string;
+  sourceTable?: string;
+  sourceId?: number;
+  sourceNo?: string;
+  payerType?: string;
+  payerName?: string;
+  totalAmount: number;
+  receivedAmount: number;
+  outstandingAmount: number;
+  dueDate?: string;
+  status?: string;
+  statusLabel?: string;
+  lastReceivedAt?: string;
+  ownerId?: number;
+  ownerName?: string;
+  createdAt?: string;
+  sourceSnapshot?: Record<string, unknown>;
+};
+
+export type FinanceRebateApplicationItem = {
+  id: number;
+  applicationNo: string;
+  rebateType?: string;
+  sourceBizType?: string;
+  sourceTable?: string;
+  sourceId?: number;
+  sourceNo?: string;
+  studentId?: number;
+  customerId?: number;
+  enterpriseId?: number;
+  orderId?: number;
+  contractId?: number;
+  payeeType?: string;
+  payeeId?: number;
+  payeeName?: string;
+  rebateAmount: number;
+  baseAmount?: number;
+  rebateRate?: number;
+  rebateReason?: string;
+  approvalStatus: string;
+  paymentStatus: string;
+  approvalInstanceId?: number;
+  fundLedgerId?: number;
+  paidAmount?: number;
+  paidAt?: string;
+  processorId?: number;
+  failureReason?: string;
+  financeProcessedAt?: string;
+  financeProcessorId?: number;
+  financeProcessorName?: string;
+  financeRemark?: string;
+  ownerId?: number;
+  ownerName?: string;
+  sourceSnapshot?: Record<string, unknown>;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type FinanceAppraisalFeeApplicationItem = {
+  id: number;
+  applicationNo: string;
+  feeType?: string;
+  studentId?: number;
+  studentName?: string;
+  studentPhone?: string;
+  orderId?: number;
+  orderNo?: string;
+  certificateId?: number;
+  certificateName?: string;
+  appraisalOrgId?: number;
+  appraisalOrgName?: string;
+  payeeType?: string;
+  payeeId?: number;
+  payeeName?: string;
+  feeAmount: number;
+  applyReason?: string;
+  approvalStatus: string;
+  paymentStatus: string;
+  approvalInstanceId?: number;
+  fundLedgerId?: number;
+  paidAmount?: number;
+  paidAt?: string;
+  processorId?: number;
+  failureReason?: string;
+  ownerId?: number;
+  ownerName?: string;
+  sourceSnapshot?: Record<string, unknown>;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -421,6 +553,7 @@ export type CConfirmDealPayload = {
   city?: RegionCodePath;
   address?: string;
   productId: number;
+  channelId?: number;
   contractTemplateId?: number;
   amount: number;
   specialTerms?: string;
@@ -1927,7 +2060,7 @@ export async function fetchFinanceRefundApplications(params?: {
     page: number;
     pageSize: number;
     total: number;
-  }>>("/api/admin/finance/special/refund-applications", { params });
+  }>>("/api/admin/finance/payables/refund-applications", { params });
   return response.data.data;
 }
 
@@ -1950,14 +2083,14 @@ export function notifyFinanceRefundBadgeRefresh() {
 
 export async function fetchFinanceRefundApplicationDetail(id: number) {
   const response = await apiClient.get<ApiResponse<FinanceRefundApplicationItem>>(
-    `/api/admin/finance/special/refund-applications/${id}`,
+    `/api/admin/finance/payables/refund-applications/${id}`,
   );
   return response.data.data;
 }
 
 export async function confirmFinanceRefundApplication(id: number, payload?: { remark?: string }) {
   const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
-    `/api/admin/finance/special/refund-applications/${id}/confirm`,
+    `/api/admin/finance/payables/refund-applications/${id}/confirm`,
     payload ?? {},
   );
   return response.data.data;
@@ -1965,8 +2098,101 @@ export async function confirmFinanceRefundApplication(id: number, payload?: { re
 
 export async function failFinanceRefundApplication(id: number, payload?: { remark?: string }) {
   const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
-    `/api/admin/finance/special/refund-applications/${id}/fail`,
+    `/api/admin/finance/payables/refund-applications/${id}/fail`,
     payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceFundLedgers(params?: {
+  keyword?: string;
+  direction?: string;
+  bizType?: string;
+  matchStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceFundLedgerItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/fund-ledgers", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceReceivables(params?: {
+  keyword?: string;
+  receivableType?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceReceivableItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/receivables", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceFundLedgerDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceFundLedgerItem>>(
+    `/api/admin/finance/fund-ledgers/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceReceivableDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceReceivableItem>>(
+    `/api/admin/finance/receivables/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceRebateApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  paymentStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceRebateApplicationItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/rebate-applications", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceRebateApplicationDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceRebateApplicationItem>>(
+    `/api/admin/finance/payables/rebate-applications/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceAppraisalFeeApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  paymentStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceAppraisalFeeApplicationItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/appraisal-fee-applications", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceAppraisalFeeApplicationDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
+    `/api/admin/finance/payables/appraisal-fee-applications/${id}`,
   );
   return response.data.data;
 }

@@ -92,6 +92,14 @@ const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
 const RefundApplicationPage = lazy(
   () => import("@/pages/finance/RefundApplicationPage")
 );
+const FundLedgerPage = lazy(() => import("@/pages/finance/FundLedgerPage"));
+const ReceivablePage = lazy(() => import("@/pages/finance/ReceivablePage"));
+const RebateApplicationPage = lazy(
+  () => import("@/pages/finance/RebateApplicationPage")
+);
+const AppraisalFeeApplicationPage = lazy(
+  () => import("@/pages/finance/AppraisalFeeApplicationPage")
+);
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
@@ -100,6 +108,9 @@ const OperationLogPage = lazy(
 );
 const SystemSettingsPage = lazy(
   () => import("@/pages/settings/SystemSettingsPage")
+);
+const SystemOrderChannelPage = lazy(
+  () => import("@/pages/system/SystemOrderChannelPage")
 );
 
 const pageLoadingFallback = (
@@ -236,6 +247,26 @@ function AppRouter() {
               element: renderPage(<ContractDetailPage />),
             },
             {
+              path: "finance/funds/ledgers",
+              element: renderPage(<FundLedgerPage />),
+            },
+            {
+              path: "finance/funds/receivables",
+              element: renderPage(<ReceivablePage />),
+            },
+            {
+              path: "finance/payables/refund-applications",
+              element: renderPage(<RefundApplicationPage />),
+            },
+            {
+              path: "finance/payables/rebate-applications",
+              element: renderPage(<RebateApplicationPage />),
+            },
+            {
+              path: "finance/payables/appraisal-fee-applications",
+              element: renderPage(<AppraisalFeeApplicationPage />),
+            },
+            {
               path: "finance/special/refund-applications",
               element: renderPage(<RefundApplicationPage />),
             },
@@ -294,6 +325,10 @@ function AppRouter() {
             {
               path: "system/operation-logs",
               element: renderPage(<OperationLogPage />),
+            },
+            {
+              path: "system/order-channels",
+              element: renderPage(<SystemOrderChannelPage />),
             },
             {
               path: "settings/crm-lead-rules",

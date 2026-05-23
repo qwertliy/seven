@@ -158,25 +158,37 @@ def _apply_comments(connection) -> None:
 
 def upgrade() -> None:
     """Add handler key and sync run logs."""
-    op.add_column("ai_phone_sync_jobs", sa.Column("handler_key", sa.String(length=64), nullable=True))
-    op.create_index("ix_ai_phone_sync_jobs_handler_key", "ai_phone_sync_jobs", ["handler_key"])
-
-    op.create_table(
-        "ai_phone_sync_run_logs",
-        sa.Column("run_id", sa.Integer(), sa.ForeignKey("ai_phone_sync_runs.id"), nullable=False),
-        sa.Column("stage", sa.String(64), nullable=False),
-        sa.Column("level", sa.String(16), nullable=False),
-        sa.Column("message", sa.String(255), nullable=False),
-        sa.Column("detail", sa.JSON(), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-    )
-    op.create_index("ix_ai_phone_sync_run_logs_run_id", "ai_phone_sync_run_logs", ["run_id"])
-    op.create_index("ix_ai_phone_sync_run_logs_stage", "ai_phone_sync_run_logs", ["stage"])
-    op.create_index("ix_ai_phone_sync_run_logs_level", "ai_phone_sync_run_logs", ["level"])
-
     connection = op.get_bind()
+    inspector = sa.inspect(connection)
+
+    if inspector.has_table("ai_phone_sync_jobs"):
+        job_columns = {column["name"] for column in inspector.get_columns("ai_phone_sync_jobs")}
+        if "handler_key" not in job_columns:
+            op.add_column("ai_phone_sync_jobs", sa.Column("handler_key", sa.String(length=64), nullable=True))
+        job_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_sync_jobs")}
+        if "ix_ai_phone_sync_jobs_handler_key" not in job_indexes:
+            op.create_index("ix_ai_phone_sync_jobs_handler_key", "ai_phone_sync_jobs", ["handler_key"])
+
+    if not inspector.has_table("ai_phone_sync_run_logs"):
+        op.create_table(
+            "ai_phone_sync_run_logs",
+            sa.Column("run_id", sa.Integer(), sa.ForeignKey("ai_phone_sync_runs.id"), nullable=False),
+            sa.Column("stage", sa.String(64), nullable=False),
+            sa.Column("level", sa.String(16), nullable=False),
+            sa.Column("message", sa.String(255), nullable=False),
+            sa.Column("detail", sa.JSON(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        )
+    run_log_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_sync_run_logs")} if inspector.has_table("ai_phone_sync_run_logs") else set()
+    if "ix_ai_phone_sync_run_logs_run_id" not in run_log_indexes:
+        op.create_index("ix_ai_phone_sync_run_logs_run_id", "ai_phone_sync_run_logs", ["run_id"])
+    if "ix_ai_phone_sync_run_logs_stage" not in run_log_indexes:
+        op.create_index("ix_ai_phone_sync_run_logs_stage", "ai_phone_sync_run_logs", ["stage"])
+    if "ix_ai_phone_sync_run_logs_level" not in run_log_indexes:
+        op.create_index("ix_ai_phone_sync_run_logs_level", "ai_phone_sync_run_logs", ["level"])
+
     _seed_permissions(connection)
     _apply_comments(connection)
 

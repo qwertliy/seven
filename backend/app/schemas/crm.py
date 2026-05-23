@@ -174,6 +174,7 @@ class CConfirmDealRequest(BaseModel):
     city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     product_id: int = Field(alias="productId")
+    channel_id: int | None = Field(default=None, alias="channelId")
     contract_template_id: int | None = Field(default=None, alias="contractTemplateId")
     amount: float = Field(gt=0)
     special_terms: str | None = Field(default=None, alias="specialTerms")

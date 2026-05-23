@@ -7,6 +7,7 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.crm import FinanceRefundProcessRequest
+from app.schemas.admin_manage import FinanceProcessRequest, FinanceRebateApplicationCreateRequest
 from app.services.badge_counts import get_admin_badge_counts
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
@@ -14,11 +15,93 @@ from app.services.c_order_refunds import (
     get_finance_refund_application_detail,
     list_finance_refund_applications,
 )
+from app.services.finance import (
+    create_finance_rebate_application,
+    get_finance_appraisal_fee_application_detail,
+    get_finance_fund_ledger_detail,
+    get_finance_rebate_application_detail,
+    get_finance_receivable_detail,
+    list_finance_rebate_application_candidates,
+    list_finance_appraisal_fee_applications,
+    list_finance_fund_ledgers,
+    list_finance_rebate_applications,
+    list_finance_receivables,
+    pay_finance_rebate_application,
+    submit_finance_rebate_application,
+)
 
 router = APIRouter()
 
 
-@router.get("/finance/special/refund-applications")
+@router.get("/finance/fund-ledgers")
+def list_finance_fund_ledgers_route(
+    keyword: str | None = Query(default=None),
+    direction: str | None = Query(default=None),
+    biz_type: str | None = Query(default=None, alias="bizType"),
+    match_status: str | None = Query(default=None, alias="matchStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
+):
+    """List finance fund ledger records."""
+    items, total = list_finance_fund_ledgers(
+        db,
+        current_user,
+        keyword=keyword,
+        direction=direction,
+        biz_type=biz_type,
+        match_status=match_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/fund-ledgers/{ledger_id}")
+def get_finance_fund_ledger_detail_route(
+    ledger_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:detail")),
+):
+    """Get one finance fund ledger detail."""
+    return success_response(get_finance_fund_ledger_detail(db, ledger_id, current_user), get_request_id())
+
+
+@router.get("/finance/receivables")
+def list_finance_receivables_route(
+    keyword: str | None = Query(default=None),
+    receivable_type: str | None = Query(default=None, alias="receivableType"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:menu")),
+):
+    """List finance receivables."""
+    items, total = list_finance_receivables(
+        db,
+        current_user,
+        keyword=keyword,
+        receivable_type=receivable_type,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/receivables/{receivable_id}")
+def get_finance_receivable_detail_route(
+    receivable_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:detail")),
+):
+    """Get one finance receivable detail."""
+    return success_response(get_finance_receivable_detail(db, receivable_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/refund-applications")
 def list_finance_refund_applications_route(
     keyword: str | None = Query(default=None),
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
@@ -41,7 +124,7 @@ def list_finance_refund_applications_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
-@router.get("/finance/special/refund-applications/pending-count")
+@router.get("/finance/payables/refund-applications/pending-count")
 def count_pending_finance_refund_applications_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
@@ -51,7 +134,7 @@ def count_pending_finance_refund_applications_route(
     return success_response({"count": badge_counts["financeRefundPendingCount"]}, get_request_id())
 
 
-@router.get("/finance/special/refund-applications/{application_id}")
+@router.get("/finance/payables/refund-applications/{application_id}")
 def get_finance_refund_application_detail_route(
     application_id: int,
     db: Session = Depends(db_dependency),
@@ -61,7 +144,7 @@ def get_finance_refund_application_detail_route(
     return success_response(get_finance_refund_application_detail(db, application_id, current_user), get_request_id())
 
 
-@router.post("/finance/special/refund-applications/{application_id}/confirm")
+@router.post("/finance/payables/refund-applications/{application_id}/confirm")
 @audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:refund-application:process", default_content="确认手动退费")
 def confirm_finance_refund_application_route(
     application_id: int,
@@ -74,7 +157,7 @@ def confirm_finance_refund_application_route(
     return success_response(confirm_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
 
 
-@router.post("/finance/special/refund-applications/{application_id}/fail")
+@router.post("/finance/payables/refund-applications/{application_id}/fail")
 @audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:refund-application:process", default_content="标记退费失败")
 def fail_finance_refund_application_route(
     application_id: int,
@@ -85,3 +168,188 @@ def fail_finance_refund_application_route(
     """Mark a refund application as failed."""
     payload = payload or FinanceRefundProcessRequest.model_validate({})
     return success_response(fail_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
+
+
+@router.get("/finance/special/refund-applications")
+def list_finance_refund_applications_legacy_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    refund_status: str | None = Query(default=None, alias="refundStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
+):
+    """Legacy compatibility route for refund applications."""
+    return list_finance_refund_applications_route(
+        keyword=keyword,
+        approval_status=approval_status,
+        refund_status=refund_status,
+        page=page,
+        page_size=page_size,
+        db=db,
+        current_user=current_user,
+    )
+
+
+@router.get("/finance/payables/rebate-applications")
+def list_finance_rebate_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+):
+    """List finance rebate applications."""
+    items, total = list_finance_rebate_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/rebate-applications/candidates")
+def list_finance_rebate_application_candidates_route(
+    keyword: str | None = Query(default=None),
+    month: str | None = Query(default=None),
+    missing_channel: bool | None = Query(default=None, alias="missingChannel"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+):
+    """List rebate candidate orders."""
+    items, total = list_finance_rebate_application_candidates(
+        db,
+        current_user,
+        keyword=keyword,
+        month=month,
+        missing_channel=missing_channel,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/payables/rebate-applications")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:rebate-application:create", default_content="新增返费支出")
+def create_finance_rebate_application_route(
+    payload: FinanceRebateApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:create")),
+):
+    """Create one rebate application."""
+    return success_response(create_finance_rebate_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/finance/payables/rebate-applications/{application_id}/submit")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:rebate-application:submit", default_content="提交返费审批")
+def submit_finance_rebate_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:submit")),
+):
+    """Submit one rebate application to approval."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(submit_finance_rebate_application(db, application_id, current_user, payload.remark), get_request_id())
+
+
+@router.post("/finance/payables/rebate-applications/{application_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:rebate-application:pay", default_content="确认返费付款")
+def pay_finance_rebate_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:pay")),
+):
+    """Mark one rebate application as paid."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(pay_finance_rebate_application(db, application_id, current_user, payload.remark), get_request_id())
+
+
+@router.get("/finance/payables/rebate-applications/candidates")
+def list_finance_rebate_application_candidates_route(
+    keyword: str | None = Query(default=None),
+    month: str | None = Query(default=None),
+    missing_channel: bool | None = Query(default=None, alias="missingChannel"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+):
+    """List rebate candidate orders."""
+    items, total = list_finance_rebate_application_candidates(
+        db,
+        current_user,
+        keyword=keyword,
+        month=month,
+        missing_channel=missing_channel,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/payables/rebate-applications")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:rebate-application:create", default_content="新增返费支出")
+def create_finance_rebate_application_route(
+    payload: FinanceRebateApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:create")),
+):
+    """Create one rebate application."""
+    return success_response(create_finance_rebate_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/finance/payables/rebate-applications/{application_id}/submit")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:rebate-application:submit", default_content="提交返费审批")
+def submit_finance_rebate_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:submit")),
+):
+    """Submit one rebate application to approval."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(submit_finance_rebate_application(db, application_id, current_user, payload.remark), get_request_id())
+
+
+@router.post("/finance/payables/rebate-applications/{application_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:rebate-application:pay", default_content="确认返费付款")
+def pay_finance_rebate_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:pay")),
+):
+    """Mark one rebate application as paid."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(pay_finance_rebate_application(db, application_id, current_user, payload.remark), get_request_id())
+
+
+@router.get("/finance/payables/rebate-applications/{application_id}")
+def get_finance_rebate_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:detail")),
+):
+    """Get finance rebate application detail."""
+    return success_response(get_finance_rebate_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/appraisal-fee-applications/{application_id}")
+def get_finance_appraisal_fee_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:detail")),
+):
+    """Get finance appraisal fee application detail."""
+    return success_response(get_finance_appraisal_fee_application_detail(db, application_id, current_user), get_request_id())
