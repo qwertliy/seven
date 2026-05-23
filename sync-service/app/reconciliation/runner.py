@@ -14,6 +14,7 @@ from app.reconciliation.c_crm_migrator import (
 )
 from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
+from app.reconciliation.question_bank_migrator import clear_question_bank_data, sync_question_bank_data
 from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
 
 
@@ -182,6 +183,37 @@ def print_legacy_exam_summary() -> None:
     counts = get_legacy_exam_source_counts()
     print("Legacy exam source summary:")
     print(f"- exams: {counts.source_total}")
+
+
+def run_question_bank_clear() -> None:
+    """Clear migrated question-bank data before a clean resync."""
+    clear_question_bank_data()
+    print("Question bank data cleared.")
+
+
+def run_question_bank_sync(sample_limit: int | None = None, dry_run: bool = False) -> None:
+    """Sync legacy question-bank data into the new system."""
+    result = sync_question_bank_data(sample_limit=sample_limit, dry_run=dry_run)
+    print("Question bank sync completed.")
+    print(f"- students total: {result.students_total}")
+    print(f"- students matched: {result.students_matched}")
+    print(f"- students unmatched: {result.students_unmatched}")
+    print(f"- bank upserted: {result.bank_upserted}")
+    print(f"- subjects upserted: {result.subjects_upserted}")
+    print(f"- chapters upserted: {result.chapters_upserted}")
+    print(f"- questions upserted: {result.questions_upserted}")
+    print(f"- options upserted: {result.options_upserted}")
+    print(f"- rules upserted: {result.rules_upserted}")
+    print(f"- papers upserted: {result.papers_upserted}")
+    print(f"- paper questions upserted: {result.paper_questions_upserted}")
+    print(f"- sessions upserted: {result.sessions_upserted}")
+    print(f"- answers upserted: {result.answers_upserted}")
+    print(f"- progress stats upserted: {result.progress_stats_upserted}")
+    print(f"- wrong questions upserted: {result.wrong_questions_upserted}")
+    print(f"- migration errors upserted: {result.migration_errors_upserted}")
+    print(f"- skipped chapters: {result.skipped_chapters}")
+    print(f"- skipped questions: {result.skipped_questions}")
+    print(f"- error count: {len(result.errors)}")
 
 
 def run_legacy_exam_sync() -> None:

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Drawer, message } from "antd";
+import { Button, Drawer, Input, Modal, message } from "antd";
 import { Link } from "react-router-dom";
 import {
+  approveApprovalTask,
   fetchApprovalInstanceDetail,
   fetchBizApprovalHistory,
+  rejectApprovalTask,
   type ApprovalCcItem,
   type ApprovalHistoryItem,
   type ApprovalInstanceItem,
@@ -13,6 +15,7 @@ import {
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import useAuth from "@/components/auth/useAuth";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 
@@ -38,8 +41,10 @@ function ApprovalDetailDrawer({
   onClose,
 }: ApprovalDetailDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
+  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
   const [historyItems, setHistoryItems] = useState<ApprovalHistoryItem[]>([]);
 
@@ -108,6 +113,13 @@ function ApprovalDetailDrawer({
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance]
   );
+  const currentTask = useMemo(
+    () =>
+      detail?.tasks.find(
+        (task) => task.status === "PENDING" && task.assigneeId === user?.id,
+      ) || null,
+    [detail?.tasks, user?.id],
+  );
   const latestHistoryCount = historyItems.length;
   const historyLink = useMemo(() => {
     if (!instance?.bizType) {
@@ -119,6 +131,79 @@ function ApprovalDetailDrawer({
     }
     return `/approval/instances?${params.toString()}`;
   }, [instance?.bizCode, instance?.bizType]);
+
+  function handleTaskApprove() {
+    if (!currentTask?.id) {
+      return;
+    }
+    let comment = "";
+    Modal.confirm({
+      title: "通过审批",
+      content: (
+        <Input.TextArea
+          rows={4}
+          placeholder="可填写通过理由（选填）"
+          onChange={(event) => {
+            comment = event.target.value;
+          }}
+        />
+      ),
+      okText: "通过",
+      cancelText: "取消",
+      onOk: async () => {
+        setActionLoading(true);
+        try {
+          await approveApprovalTask(currentTask.id, comment);
+          messageApi.success("审批已通过");
+          setDetail(null);
+          setHistoryItems([]);
+          onClose();
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "审批通过失败");
+          throw error;
+        } finally {
+          setActionLoading(false);
+        }
+      },
+    });
+  }
+
+  function handleTaskReject() {
+    if (!currentTask?.id) {
+      return;
+    }
+    let comment = "";
+    Modal.confirm({
+      title: "驳回审批",
+      content: (
+        <Input.TextArea
+          rows={4}
+          placeholder="请输入驳回原因"
+          onChange={(event) => {
+            comment = event.target.value;
+          }}
+        />
+      ),
+      okText: "驳回",
+      cancelText: "取消",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        setActionLoading(true);
+        try {
+          await rejectApprovalTask(currentTask.id, comment);
+          messageApi.success("审批已驳回");
+          setDetail(null);
+          setHistoryItems([]);
+          onClose();
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "审批驳回失败");
+          throw error;
+        } finally {
+          setActionLoading(false);
+        }
+      },
+    });
+  }
 
   return (
     <>
@@ -215,6 +300,38 @@ function ApprovalDetailDrawer({
                 </div>
               )}
             </section>
+
+            {currentTask ? (
+              <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      当前待办
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      你正在处理节点：{currentTask.nodeName}
+                    </div>
+                  </div>
+                  <ApprovalStatusTag status={currentTask.status} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="primary"
+                    loading={actionLoading}
+                    onClick={handleTaskApprove}
+                  >
+                    通过
+                  </Button>
+                  <Button
+                    danger
+                    loading={actionLoading}
+                    onClick={handleTaskReject}
+                  >
+                    驳回
+                  </Button>
+                </div>
+              </section>
+            ) : null}
 
             <section className="space-y-3">
               <div className="text-sm font-semibold text-slate-900">

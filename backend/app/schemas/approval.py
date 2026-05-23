@@ -65,6 +65,20 @@ class ApprovalTaskCommentRequest(BaseModel):
     comment: str | None = None
 
 
+class ApprovalTaskBatchApproveRequest(BaseModel):
+    """Carry one batch approval request."""
+
+    task_ids: list[int] = Field(alias="taskIds", min_length=1)
+    comment: str | None = None
+
+
+class ApprovalTaskBatchRejectRequest(BaseModel):
+    """Carry one batch rejection request."""
+
+    task_ids: list[int] = Field(alias="taskIds", min_length=1)
+    comment: str | None = None
+
+
 class ApprovalTaskTransferRequest(BaseModel):
     """Transfer one task to a target user."""
 

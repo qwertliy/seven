@@ -10,7 +10,7 @@ import {
   markNotificationRead,
   type NotificationItem,
 } from "@/api/notifications";
-import { notificationRefreshEventName } from "@/components/NotificationBell";
+import { notifyBadgeCountsRefresh } from "@/api/badgeCounts";
 import { formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
@@ -35,6 +35,20 @@ const messageTypeLabelMap: Record<string, string> = Object.fromEntries(
 
 const statusLabelMap: Record<string, string> = { UNREAD: "未读", READ: "已读" };
 
+function normalizeNotificationLink(linkUrl?: string) {
+  if (!linkUrl) {
+    return undefined;
+  }
+  if (linkUrl.startsWith("/approval/instances?")) {
+    const params = new URLSearchParams(linkUrl.split("?")[1] || "");
+    const instanceId = params.get("instanceId");
+    if (instanceId) {
+      return `/approval/todo?instanceId=${encodeURIComponent(instanceId)}`;
+    }
+  }
+  return linkUrl;
+}
+
 /**
  * Render the full site notification list page.
  */
@@ -51,7 +65,7 @@ function NotificationListPage() {
   const [queryKey, setQueryKey] = useState(0);
 
   const emitRefresh = () => {
-    window.dispatchEvent(new Event(notificationRefreshEventName));
+    notifyBadgeCountsRefresh();
   };
 
   const loadData = async () => {
@@ -95,8 +109,9 @@ function NotificationListPage() {
         await markNotificationRead(record.id);
         emitRefresh();
       }
-      if (record.linkUrl) {
-        navigate(record.linkUrl);
+      const linkUrl = normalizeNotificationLink(record.linkUrl);
+      if (linkUrl) {
+        navigate(linkUrl);
         return;
       }
       await loadData();

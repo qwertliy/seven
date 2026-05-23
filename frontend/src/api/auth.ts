@@ -253,9 +253,20 @@ export async function logout() {
   return response.data.data;
 }
 
+let currentUserRequest: Promise<LoginUser> | null = null;
+
+/** 获取当前登录用户，并复用进行中的请求避免启动阶段重复拉取。 */
 export async function fetchCurrentUser() {
-  const response = await apiClient.get<ApiResponse<LoginUser>>("/api/auth/me");
-  return response.data.data;
+  if (!currentUserRequest) {
+    currentUserRequest = apiClient
+      .get<ApiResponse<LoginUser>>("/api/auth/me")
+      .then((response) => response.data.data)
+      .finally(() => {
+        currentUserRequest = null;
+      });
+  }
+
+  return currentUserRequest;
 }
 
 export async function fetchUsers() {

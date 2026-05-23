@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { FileAsset, UploadCredential } from "./storage";
+import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const FINANCE_REFUND_BADGE_REFRESH_EVENT = "finance-refund-badge-refresh";
 
@@ -1931,10 +1932,20 @@ export async function fetchFinanceRefundApplications(params?: {
 }
 
 export async function fetchFinanceRefundPendingCount() {
-  const response = await apiClient.get<ApiResponse<{ count: number }>>(
-    "/api/admin/finance/special/refund-applications/pending-count",
-  );
-  return response.data.data;
+  const response = await apiClient.get<ApiResponse<{
+    approvalTodoCount: number;
+    financeRefundPendingCount: number;
+    unreadNotificationCount: number;
+  }>>("/api/admin/badge-counts");
+  return { count: response.data.data.financeRefundPendingCount };
+}
+
+export function notifyFinanceRefundBadgeRefresh() {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(FINANCE_REFUND_BADGE_REFRESH_EVENT));
+  notifyBadgeCountsRefresh();
 }
 
 export async function fetchFinanceRefundApplicationDetail(id: number) {

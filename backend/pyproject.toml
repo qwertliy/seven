@@ -17,7 +17,8 @@ dependencies = [
   "lark-oapi>=1.5.5,<2.0.0",
   "orjson>=3.10.0,<4.0.0",
   "playwright>=1.52.0,<2.0.0",
-  "pypinyin>=0.55.0,<1.0.0"
+  "pypinyin>=0.55.0,<1.0.0",
+  "pymysql>=1.1.1,<2.0.0"
 ]
 
 [project.optional-dependencies]

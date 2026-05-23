@@ -72,15 +72,27 @@ const CourseProductDetailPage = lazy(
 const CourseProductPage = lazy(
   () => import("@/pages/education/CourseProductPage")
 );
+const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
+const QuestionBankSubjectPage = lazy(
+  () => import("@/pages/education/QuestionBankSubjectPage")
+);
+const QuestionBankChapterPage = lazy(
+  () => import("@/pages/education/QuestionBankChapterPage")
+);
+const QuestionBankPage = lazy(() => import("@/pages/education/QuestionBankPage"));
 const WorkLifecyclePage = lazy(() => import("@/pages/education/WorkLifecyclePage"));
 const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
 );
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
+const ScheduleManagementPage = lazy(
+  () => import("@/pages/education/ScheduleManagementPage")
+);
 const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
 );
 const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
+const TeacherListPage = lazy(() => import("@/pages/education/TeacherListPage"));
 const RefundApplicationPage = lazy(
   () => import("@/pages/finance/RefundApplicationPage")
 );
@@ -343,8 +355,32 @@ function AppRouter() {
               element: renderPage(<CourseProductDetailPage />),
             },
             {
+              path: "education/question-banks",
+              element: renderPage(<QuestionBankPage />),
+            },
+            {
+              path: "education/question-bank-subjects",
+              element: renderPage(<QuestionBankSubjectPage />),
+            },
+            {
+              path: "education/question-bank-chapters",
+              element: renderPage(<QuestionBankChapterPage />),
+            },
+            {
+              path: "education/exam-papers",
+              element: renderPage(<ExamPaperPage />),
+            },
+            {
               path: "education/students",
               element: renderPage(<StudentListPage />),
+            },
+            {
+              path: "education/schedules",
+              element: renderPage(<ScheduleManagementPage />),
+            },
+            {
+              path: "education/teachers",
+              element: renderPage(<TeacherListPage />),
             },
             {
               path: "education/students/:id",

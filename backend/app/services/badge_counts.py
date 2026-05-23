@@ -1,0 +1,26 @@
+from sqlalchemy.orm import Session
+
+from app.api.deps import _get_user_permission_codes
+from app.models.auth import UnifiedUser
+from app.services.approval_engine import count_my_pending_approval_tasks
+from app.services.c_order_refunds import count_pending_finance_refund_applications
+from app.services.notifications import unread_notification_count
+
+
+def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, int]:
+    """Return global admin badge counts for the current user."""
+    permission_codes = _get_user_permission_codes(db, current_user)
+
+    approval_todo_count = 0
+    if "approval:task" in permission_codes:
+        approval_todo_count = count_my_pending_approval_tasks(db, current_user=current_user)
+
+    finance_refund_pending_count = 0
+    if "finance:refund-application:menu" in permission_codes:
+        finance_refund_pending_count = count_pending_finance_refund_applications(db, current_user)
+
+    return {
+        "approvalTodoCount": approval_todo_count,
+        "financeRefundPendingCount": finance_refund_pending_count,
+        "unreadNotificationCount": unread_notification_count(db, current_user),
+    }

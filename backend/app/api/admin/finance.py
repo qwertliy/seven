@@ -7,9 +7,9 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.crm import FinanceRefundProcessRequest
+from app.services.badge_counts import get_admin_badge_counts
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
-    count_pending_finance_refund_applications,
     fail_finance_refund_application,
     get_finance_refund_application_detail,
     list_finance_refund_applications,
@@ -47,8 +47,8 @@ def count_pending_finance_refund_applications_route(
     current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
 ):
     """Count approved refund applications that need finance confirmation."""
-    count = count_pending_finance_refund_applications(db, current_user)
-    return success_response({"count": count}, get_request_id())
+    badge_counts = get_admin_badge_counts(db, current_user)
+    return success_response({"count": badge_counts["financeRefundPendingCount"]}, get_request_id())
 
 
 @router.get("/finance/special/refund-applications/{application_id}")

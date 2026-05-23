@@ -36,3 +36,22 @@ export function formatDate(value?: string | null) {
     day: "2-digit",
   }).format(parsed);
 }
+
+/**
+ * Format one date or datetime string as HH:mm with unified zh-CN rules.
+ */
+export function formatTime(value?: string | null) {
+  if (!value) {
+    return "-";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    const normalized = value.replace("T", " ").replace("Z", "");
+    return normalized.length >= 16 ? normalized.slice(11, 16) : normalized;
+  }
+  return new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(parsed);
+}

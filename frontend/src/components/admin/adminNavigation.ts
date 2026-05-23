@@ -123,9 +123,11 @@ export const navigationSections: NavigationSection[] = [
         label: "题库管理",
         icon: "bi-collection",
         children: [
-          { label: "题目列表", disabled: true },
+          { label: "题目列表", path: "/education/question-banks" },
+          { label: "科目管理", path: "/education/question-bank-subjects" },
+          { label: "章节管理", path: "/education/question-bank-chapters" },
           { label: "批量导入", disabled: true },
-          { label: "试卷管理", disabled: true },
+          { label: "试卷管理", path: "/education/exam-papers" },
         ],
       },
       {
@@ -140,7 +142,7 @@ export const navigationSections: NavigationSection[] = [
       {
         label: "讲师管理",
         icon: "bi-person-video3",
-        children: [{ label: "讲师列表", disabled: true }],
+        children: [{ label: "讲师列表", path: "/education/teachers" }],
       },
     ],
   },
@@ -159,7 +161,7 @@ export const navigationSections: NavigationSection[] = [
         label: "约课管理",
         icon: "bi-calendar-check",
         children: [
-          { label: "排课管理", disabled: true },
+          { label: "排课管理", path: "/education/schedules" },
           { label: "预约记录", disabled: true },
           { label: "签到记录", disabled: true },
         ],

@@ -1,4 +1,5 @@
 import sys
+import argparse
 
 from app.reconciliation.runner import (
     print_c_crm_summary,
@@ -7,6 +8,8 @@ from app.reconciliation.runner import (
     print_student_summary,
     print_sync_plan,
     print_legacy_exam_summary,
+    run_question_bank_clear,
+    run_question_bank_sync,
     run_auth_sync,
     run_c_crm_clear,
     run_c_crm_sync,
@@ -47,6 +50,14 @@ if __name__ == "__main__":
         print_legacy_exam_summary()
     elif command == "sync-legacy-exams":
         run_legacy_exam_sync()
+    elif command == "clear-question-bank":
+        run_question_bank_clear()
+    elif command == "sync-question-bank":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--sample-limit", type=int, default=None)
+        parser.add_argument("--dry-run", action="store_true")
+        args = parser.parse_args(sys.argv[2:])
+        run_question_bank_sync(sample_limit=args.sample_limit, dry_run=args.dry_run)
     elif command == "summary-c-crm":
         print_c_crm_summary()
     elif command == "clear-c-crm":
