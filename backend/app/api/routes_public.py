@@ -12,6 +12,7 @@ from app.api.deps import db_dependency
 from app.core.request_context import get_request_id
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
+from app.schemas.booking import EducationPublicScheduleSignRequest
 from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
@@ -22,6 +23,7 @@ from app.services.crm_c import (
     record_c_contract_access,
     submit_public_c_contract_signature,
 )
+from app.services.booking import get_public_schedule_signing, submit_public_schedule_signing
 from app.services.feishu_approval import find_local_user_by_feishu_identity
 from app.services.feishu_approval_view import (
     create_feishu_task_action_token,
@@ -297,6 +299,37 @@ def submit_public_c_contract_signature_route(
             ),
             get_request_id(),
         )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.get("/education/schedules/{schedule_id}/signing")
+def get_public_schedule_signing_route(
+    schedule_id: int,
+    db: Session = Depends(db_dependency),
+):
+    """Return public education schedule sign-in information."""
+    try:
+        return success_response(get_public_schedule_signing(db, schedule_id), get_request_id())
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/education/schedules/{schedule_id}/signing/submit")
+def submit_public_schedule_signing_route(
+    schedule_id: int,
+    payload: EducationPublicScheduleSignRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Submit public education schedule sign-in by phone."""
+    try:
+        return success_response(submit_public_schedule_signing(db, schedule_id, payload), get_request_id())
     except AppError as exc:
         return JSONResponse(
             status_code=exc.status_code,

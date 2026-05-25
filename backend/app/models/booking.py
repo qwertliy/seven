@@ -1,4 +1,6 @@
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
+from datetime import time
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AuditMixin, Base
@@ -33,6 +35,10 @@ class EducationSchedule(AuditMixin, Base):
     site_name: Mapped[str | None] = mapped_column(String(128))
     start_time: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     end_time: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
+    morning_sign_start_time: Mapped[time] = mapped_column(Time(), default=time(7, 30), nullable=False, comment="上午签到开始时间")
+    morning_sign_end_time: Mapped[time] = mapped_column(Time(), default=time(12, 0), nullable=False, comment="上午签到结束时间")
+    afternoon_sign_start_time: Mapped[time] = mapped_column(Time(), default=time(12, 1), nullable=False, comment="下午签到开始时间")
+    afternoon_sign_end_time: Mapped[time] = mapped_column(Time(), default=time(19, 0), nullable=False, comment="下午签到结束时间")
     capacity: Mapped[int | None] = mapped_column(Integer)
     booked_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)

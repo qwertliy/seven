@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
@@ -7,6 +8,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.core.config import get_settings
 from app.models.auth import UnifiedUser
 from app.models.booking import (
     EducationAutoScheduleExcludeDate,
@@ -36,7 +38,13 @@ from app.schemas.booking import (
     EducationTeachingPlanAttendanceRequest,
     EducationTeachingPlanPaperSheetRequest,
     EducationTeachingPlanPullStudentsRequest,
+    EducationPublicScheduleSignRequest,
 )
+
+DEFAULT_MORNING_SIGN_START_TIME = time(7, 30)
+DEFAULT_MORNING_SIGN_END_TIME = time(12, 0)
+DEFAULT_AFTERNOON_SIGN_START_TIME = time(12, 1)
+DEFAULT_AFTERNOON_SIGN_END_TIME = time(19, 0)
 
 AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
@@ -65,6 +73,36 @@ def _normalize_text(value: str | None) -> str | None:
 def _serialize_time(value: datetime | None) -> str | None:
     """Serialize a datetime value for API responses."""
     return value.isoformat() if value else None
+
+
+def _serialize_clock_time(value: time | None) -> str | None:
+    """Serialize a clock time value as HH:mm:ss."""
+    return value.isoformat() if value else None
+
+
+def _public_frontend_base_url() -> str:
+    """Return configured public frontend base URL for QR sign links."""
+    return get_settings().public_frontend_base_url.rstrip("/")
+
+
+def _public_schedule_sign_url(schedule_id: int) -> str:
+    """Return the public student sign-in page URL for one schedule."""
+    return f"{_public_frontend_base_url()}/public/education/schedules/{schedule_id}/sign"
+
+
+def _normalize_schedule_sign_windows(payload: EducationScheduleCreateRequest | EducationScheduleUpdateRequest) -> dict[str, time]:
+    """Return validated morning and afternoon sign-in windows from request payload."""
+    windows = {
+        "morning_sign_start_time": payload.morning_sign_start_time,
+        "morning_sign_end_time": payload.morning_sign_end_time,
+        "afternoon_sign_start_time": payload.afternoon_sign_start_time,
+        "afternoon_sign_end_time": payload.afternoon_sign_end_time,
+    }
+    if windows["morning_sign_end_time"] <= windows["morning_sign_start_time"]:
+        raise AppError("EDU-SCHEDULE-MORNING-SIGN-WINDOW-001", "上午签到结束时间必须晚于开始时间", 400)
+    if windows["afternoon_sign_end_time"] <= windows["afternoon_sign_start_time"]:
+        raise AppError("EDU-SCHEDULE-AFTERNOON-SIGN-WINDOW-001", "下午签到结束时间必须晚于开始时间", 400)
+    return windows
 
 
 def serialize_site(item: EducationSite) -> dict[str, Any]:
@@ -97,6 +135,10 @@ def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
         "siteName": item.site_name,
         "startTime": _serialize_time(item.start_time),
         "endTime": _serialize_time(item.end_time),
+        "morningSignStartTime": _serialize_clock_time(item.morning_sign_start_time),
+        "morningSignEndTime": _serialize_clock_time(item.morning_sign_end_time),
+        "afternoonSignStartTime": _serialize_clock_time(item.afternoon_sign_start_time),
+        "afternoonSignEndTime": _serialize_clock_time(item.afternoon_sign_end_time),
         "capacity": item.capacity,
         "bookedCount": item.booked_count,
         "status": item.status,
@@ -117,7 +159,7 @@ def _schedule_student_stats(rows: list[EducationScheduleStudent]) -> dict[str, i
 
 def _student_qr_code_url(schedule_id: int) -> str:
     """Return a stable QR image URL for one schedule sign-in page."""
-    sign_url = f"/public/education/schedules/{schedule_id}/sign"
+    sign_url = quote(_public_schedule_sign_url(schedule_id), safe="")
     return f"https://api.qrserver.com/v1/create-qr-code/?size=180x180&data={sign_url}"
 
 
@@ -129,10 +171,28 @@ def serialize_teaching_plan(item: EducationSchedule, rows: list[EducationSchedul
         {
             **_schedule_student_stats(student_rows),
             "signQRCodeUrl": _student_qr_code_url(item.id),
-            "signUrl": f"/public/education/schedules/{item.id}/sign",
+            "signUrl": _public_schedule_sign_url(item.id),
         }
     )
     return result
+
+
+def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]:
+    """Serialize public schedule sign-in course information."""
+    return {
+        "id": item.id,
+        "courseName": item.course_name,
+        "courseType": item.course_type,
+        "teacherName": item.teacher_name,
+        "siteName": item.site_name,
+        "startTime": _serialize_time(item.start_time),
+        "endTime": _serialize_time(item.end_time),
+        "morningSignStartTime": _serialize_clock_time(item.morning_sign_start_time),
+        "morningSignEndTime": _serialize_clock_time(item.morning_sign_end_time),
+        "afternoonSignStartTime": _serialize_clock_time(item.afternoon_sign_start_time),
+        "afternoonSignEndTime": _serialize_clock_time(item.afternoon_sign_end_time),
+        "status": item.status,
+    }
 
 
 def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]:
@@ -226,6 +286,23 @@ def serialize_schedule_student_print_row(
         "academicTeacherName": None,
         "latestPracticeExam": latest_practice_exam,
         "lessonCount": lesson_count,
+    }
+
+
+def _schedule_student_display_payload(
+    db: Session,
+    schedule_id: int,
+    row: EducationScheduleStudent,
+) -> dict[str, Any]:
+    """Return one schedule student's display order and printable subject text."""
+    rows = _schedule_student_map(db, [schedule_id]).get(schedule_id, [])
+    order_map = _latest_student_order_map(db, [item.student_id for item in rows])
+    display_index = next((index + 1 for index, item in enumerate(rows) if item.id == row.id), None)
+    order = order_map.get(row.student_id)
+    return {
+        "studentIndex": display_index,
+        "studentName": row.student_name,
+        "professionalType": (order.certificate_name or order.product_name) if order else None,
     }
 
 
@@ -1007,6 +1084,7 @@ def get_schedule_stats(db: Session) -> dict[str, int]:
 def create_schedule(db: Session, payload: EducationScheduleCreateRequest, operator_id: int) -> EducationSchedule:
     """Create one education schedule."""
     _validate_schedule_time(payload.start_time, payload.end_time)
+    sign_windows = _normalize_schedule_sign_windows(payload)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
     teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
     item = EducationSchedule(
@@ -1018,6 +1096,7 @@ def create_schedule(db: Session, payload: EducationScheduleCreateRequest, operat
         site_name=site_name,
         start_time=payload.start_time,
         end_time=payload.end_time,
+        **sign_windows,
         capacity=payload.capacity,
         booked_count=payload.booked_count,
         status=payload.status,
@@ -1100,6 +1179,7 @@ def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpd
     if item.status == "CONFIRMED" and item.start_time.date() < datetime.now().date():
         raise AppError("EDU-SCHEDULE-PAST-CONFIRMED-LOCKED-001", "过往已确认排课不可修改", 400)
     _validate_schedule_time(payload.start_time, payload.end_time)
+    sign_windows = _normalize_schedule_sign_windows(payload)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
     teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
     item.course_name = payload.course_name
@@ -1110,6 +1190,10 @@ def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpd
     item.site_name = site_name
     item.start_time = payload.start_time
     item.end_time = payload.end_time
+    item.morning_sign_start_time = sign_windows["morning_sign_start_time"]
+    item.morning_sign_end_time = sign_windows["morning_sign_end_time"]
+    item.afternoon_sign_start_time = sign_windows["afternoon_sign_start_time"]
+    item.afternoon_sign_end_time = sign_windows["afternoon_sign_end_time"]
     item.capacity = payload.capacity
     item.booked_count = payload.booked_count
     item.status = payload.status
@@ -1152,6 +1236,65 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         **serialize_teaching_plan(schedule, rows),
         "students": [serialize_schedule_student(item) for item in rows],
         "printStudents": print_rows,
+    }
+
+
+def get_public_schedule_signing(db: Session, schedule_id: int) -> dict[str, Any]:
+    """Return public schedule sign-in page course information."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    return serialize_public_schedule_signing(schedule)
+
+
+def submit_public_schedule_signing(
+    db: Session,
+    schedule_id: int,
+    payload: EducationPublicScheduleSignRequest,
+) -> dict[str, Any]:
+    """Submit one public student schedule sign-in by phone."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    phone = payload.phone.strip()
+    row = (
+        db.query(EducationScheduleStudent)
+        .filter(
+            EducationScheduleStudent.schedule_id == schedule_id,
+            EducationScheduleStudent.phone == phone,
+            EducationScheduleStudent.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("EDU-PUBLIC-SIGN-STUDENT-NOT-IN-SCHEDULE-001", "该手机号不是本课程学员，请联系教务老师确认", 400)
+    now = datetime.now(tz=schedule.start_time.tzinfo) if schedule.start_time.tzinfo else datetime.now()
+    if now.date() != schedule.start_time.date():
+        raise AppError("EDU-PUBLIC-SIGN-DATE-INVALID-001", "当前不在本课程签到日期内，请联系教务老师确认", 400)
+    now_time = now.time().replace(tzinfo=None)
+    is_morning_window = schedule.morning_sign_start_time <= now_time <= schedule.morning_sign_end_time
+    is_afternoon_window = schedule.afternoon_sign_start_time <= now_time <= schedule.afternoon_sign_end_time
+    if not is_morning_window and not is_afternoon_window:
+        raise AppError("EDU-PUBLIC-SIGN-WINDOW-INVALID-001", "当前不在签到时间范围内，请在规定时间内签到", 400)
+    if row.attendance_status == "ATTENDED" and (
+        (is_morning_window and row.morning_sign_time is not None) or (is_afternoon_window and row.afternoon_sign_time is not None)
+    ):
+        raise AppError("EDU-PUBLIC-SIGN-DUPLICATE-001", "学员无需重复签到", 409)
+    before = serialize_schedule_student(row)
+    row.attendance_status = "ATTENDED"
+    row.sign_source = "QRCODE"
+    if is_morning_window:
+        row.morning_sign_time = now
+    if is_afternoon_window:
+        row.afternoon_sign_time = now
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("education_schedule_student", row.id, row.student_name)
+    set_audit_content(f"学员【{row.student_name}】扫码签到课程【{schedule.course_name}】")
+    set_audit_diff({"before": before, "after": serialize_schedule_student(row), "scheduleId": schedule.id})
+    return {
+        "success": True,
+        "message": "签到成功",
+        **_schedule_student_display_payload(db, schedule_id, row),
+        "signedAt": _serialize_time(now),
+        "schedule": serialize_public_schedule_signing(schedule),
     }
 
 
@@ -1531,6 +1674,10 @@ def generate_auto_schedule_plan(db: Session, payload: EducationAutoScheduleGener
                     site_name=site.site_name,
                     start_time=start_at,
                     end_time=end_at,
+                    morning_sign_start_time=DEFAULT_MORNING_SIGN_START_TIME,
+                    morning_sign_end_time=DEFAULT_MORNING_SIGN_END_TIME,
+                    afternoon_sign_start_time=DEFAULT_AFTERNOON_SIGN_START_TIME,
+                    afternoon_sign_end_time=DEFAULT_AFTERNOON_SIGN_END_TIME,
                     capacity=rule.capacity,
                     booked_count=0,
                     status="PENDING",

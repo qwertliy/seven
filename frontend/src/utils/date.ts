@@ -20,6 +20,22 @@ export function formatDateTime(value?: string | null) {
 }
 
 /**
+ * Format one datetime string as yyyy-mm-dd HH:mm:ss.
+ */
+export function formatDateTimeSecond(value?: string | null, emptyText = "-") {
+  if (!value) {
+    return emptyText;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    const normalized = value.replace("T", " ").replace("Z", "");
+    return normalized.length >= 19 ? normalized.slice(0, 19) : normalized;
+  }
+  const pad = (item: number) => String(item).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:${pad(parsed.getSeconds())}`;
+}
+
+/**
  * Format one date or datetime string as yyyy/mm/dd with unified zh-CN rules.
  */
 export function formatDate(value?: string | null) {

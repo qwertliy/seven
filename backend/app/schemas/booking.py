@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -40,6 +40,10 @@ class EducationScheduleBaseRequest(BaseModel):
     site_id: int | None = Field(default=None, alias="siteId")
     start_time: datetime = Field(alias="startTime")
     end_time: datetime = Field(alias="endTime")
+    morning_sign_start_time: time = Field(default=time(7, 30), alias="morningSignStartTime")
+    morning_sign_end_time: time = Field(default=time(12, 0), alias="morningSignEndTime")
+    afternoon_sign_start_time: time = Field(default=time(12, 1), alias="afternoonSignStartTime")
+    afternoon_sign_end_time: time = Field(default=time(19, 0), alias="afternoonSignEndTime")
     capacity: int | None = Field(default=None, ge=0, le=100000)
     booked_count: int = Field(default=0, alias="bookedCount", ge=0, le=100000)
     status: str = Field(default="PENDING", max_length=32)
@@ -84,6 +88,19 @@ class EducationTeachingPlanAttendanceRequest(BaseModel):
 
 class EducationTeachingPlanPaperSheetRequest(BaseModel):
     paper_sign_sheet_files: list[dict] = Field(default_factory=list, alias="paperSignSheetFiles", max_length=20)
+
+
+class EducationPublicScheduleSignRequest(BaseModel):
+    phone: str = Field(min_length=1, max_length=32)
+
+    @field_validator("phone")
+    @classmethod
+    def strip_phone(cls, value: str) -> str:
+        """Strip public sign-in phone number."""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("请输入手机号")
+        return normalized
 
 
 class EducationTeacherBaseRequest(BaseModel):

@@ -15,7 +15,6 @@ import {
   Statistic,
   Tabs,
   Tag,
-  TimePicker,
   message,
   type TableColumnsType,
 } from "antd";
@@ -48,7 +47,7 @@ import {
 } from "@/api/booking";
 import { fetchStudents, type StudentListItem, type StudentStatus } from "@/api/students";
 import type { FileAsset } from "@/api/storage";
-import { formatDate, formatDateTime, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
+import { formatDate, formatDateTime, formatDateTimeSecond, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 
@@ -186,6 +185,7 @@ function TeachingPlanPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [activePlan, setActivePlan] = useState<TeachingPlanDetail | null>(null);
+  const [detailLoadingPlanId, setDetailLoadingPlanId] = useState<number | null>(null);
   const [studentModalOpen, setStudentModalOpen] = useState(false);
   const [studentItems, setStudentItems] = useState<StudentListItem[]>([]);
   const [studentLoading, setStudentLoading] = useState(false);
@@ -259,6 +259,10 @@ function TeachingPlanPage() {
   }
 
   async function loadPlanDetail(planId: number) {
+    if (detailLoadingPlanId === planId && activePlan?.id === planId) {
+      return activePlan;
+    }
+    setDetailLoadingPlanId(planId);
     setDetailLoading(true);
     try {
       const detail = await fetchTeachingPlanDetail(planId);
@@ -269,6 +273,7 @@ function TeachingPlanPage() {
       return null;
     } finally {
       setDetailLoading(false);
+      setDetailLoadingPlanId(null);
     }
   }
 
@@ -417,15 +422,10 @@ function TeachingPlanPage() {
   }
 
   function mergeSignTime(value?: Dayjs | null) {
-    if (!value || !activePlan?.startTime) {
+    if (!value) {
       return null;
     }
-    return dayjs(activePlan.startTime)
-      .hour(value.hour())
-      .minute(value.minute())
-      .second(0)
-      .millisecond(0)
-      .toISOString();
+    return value.millisecond(0).toISOString();
   }
 
   async function submitAttendance() {
@@ -470,11 +470,11 @@ function TeachingPlanPage() {
   }
 
   function getSignUrl(record: TeachingPlanItem | TeachingPlanDetail) {
-    const value = record.signUrl || `/public/education/schedules/${record.id}/sign`;
-    if (/^https?:\/\//.test(value)) {
+    const value = record.signUrl;
+    if (value && /^https?:\/\//.test(value) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(value)) {
       return value;
     }
-    return `${window.location.origin}${value}`;
+    return publicScheduleSignUrl(record.id);
   }
 
   const columns: TableColumnsType<TeachingPlanItem> = [
@@ -564,8 +564,8 @@ function TeachingPlanPage() {
       ),
     },
     { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
-    { title: "上午签到", dataIndex: "morningSignTime", width: 140, render: (value) => formatTime(value) },
-    { title: "下午签到", dataIndex: "afternoonSignTime", width: 140, render: (value) => formatTime(value) },
+    { title: "上午签到", dataIndex: "morningSignTime", width: 190, render: (value) => formatDateTimeSecond(value) },
+    { title: "下午签到", dataIndex: "afternoonSignTime", width: 190, render: (value) => formatDateTimeSecond(value) },
     { title: "出勤状态", dataIndex: "attendanceStatus", width: 110, render: (value: TeachingPlanStudentAttendanceStatus) => attendanceStatusTag(value) },
     { title: "备注", dataIndex: "remark", width: 160, render: (value) => value || "-" },
     {
@@ -865,10 +865,10 @@ function TeachingPlanPage() {
           </Form.Item>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Form.Item name="morningSignTime" label="上午签到时间">
-              <TimePicker format="HH:mm" className="w-full" />
+              <DatePicker showTime format="YYYY-MM-DD HH:mm:ss" className="w-full" />
             </Form.Item>
             <Form.Item name="afternoonSignTime" label="下午签到时间">
-              <TimePicker format="HH:mm" className="w-full" />
+              <DatePicker showTime format="YYYY-MM-DD HH:mm:ss" className="w-full" />
             </Form.Item>
           </div>
           <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
@@ -919,11 +919,24 @@ function latestPracticeExamText(value?: string | null) {
   return formatPrintDateTimeMinute(value);
 }
 
-function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
+function teachingPlanPrintStudents(plan: TeachingPlanDetail) {
   const rows: TeachingPlanPrintStudent[] = plan.printStudents?.length
     ? plan.printStudents
     : plan.students.map((student) => ({ ...student, lessonCount: 0 }));
-  const signUrl = plan.signUrl || `/public/education/schedules/${plan.id}/sign`;
+  return rows.map((row, index) => ({
+    ...row,
+    displayIndex: index + 1,
+    professionalType: row.professionalType || plan.courseName,
+  }));
+}
+
+function publicScheduleSignUrl(scheduleId: number) {
+  return `${window.location.origin}/public/education/schedules/${scheduleId}/sign`;
+}
+
+function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
+  const rows = teachingPlanPrintStudents(plan);
+  const signUrl = publicScheduleSignUrl(plan.id);
   return (
     <div className="teaching-plan-print-surface text-slate-900">
       <style>
@@ -1182,9 +1195,7 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
               </colgroup>
               <thead>
                 <tr>
-                  <th>序号</th>
-                  <th>姓名</th>
-                  <th>专业类型</th>
+                  <th>序号-姓名-专业类型</th>
                   <th>联系电话</th>
                   <th>教务老师</th>
                   <th>最新实操考试</th>
@@ -1199,16 +1210,14 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
                 {rows.length ? (
                   rows.map((row, index) => (
                     <tr key={row.id}>
-                      <td>{index + 1}</td>
-                      <td>{printableText(row.studentName)}</td>
-                      <td>{printableText(row.professionalType || plan.courseName)}</td>
+                      <td>{`${index + 1}-${printableText(row.studentName)}-${printableText(row.professionalType || plan.courseName)}`}</td>
                       <td className="teaching-plan-print-phone">{printableText(row.phone)}</td>
                       <td>{printableText(row.academicTeacherName || plan.teacherName)}</td>
                       <td>{latestPracticeExamText(row.latestPracticeExam)}</td>
                       <td>{row.lessonCount ?? 0}</td>
                       <td><div className="teaching-plan-print-empty-cell" /></td>
-                      <td>{formatPrintTime(row.morningSignTime)}</td>
-                      <td>{formatPrintTime(row.afternoonSignTime)}</td>
+                      <td>{formatDateTimeSecond(row.morningSignTime, "")}</td>
+                      <td>{formatDateTimeSecond(row.afternoonSignTime, "")}</td>
                       <td>{printableText(row.remark)}</td>
                     </tr>
                   ))

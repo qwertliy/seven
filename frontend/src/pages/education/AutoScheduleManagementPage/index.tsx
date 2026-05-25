@@ -22,6 +22,7 @@ import { CalendarOutlined, CheckOutlined, DeleteOutlined, PlusOutlined, ReloadOu
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import "dayjs/locale/zh-cn";
+import customParseFormat from "dayjs/plugin/customParseFormat";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -84,6 +85,8 @@ type GenerateFormValues = {
 type ScheduleFormValues = Omit<EducationSchedulePayload, "startTime" | "endTime"> & {
   teacherKey?: string;
   timeRange?: [Dayjs, Dayjs];
+  morningSignRange?: [Dayjs, Dayjs];
+  afternoonSignRange?: [Dayjs, Dayjs];
 };
 
 const COURSE_TYPE_LABELS: Record<ScheduleCourseType, string> = {
@@ -123,6 +126,8 @@ const SCHEDULE_STATUS_OPTIONS = [
 ];
 
 const CALENDAR_PAGE_SIZE = 100;
+const DEFAULT_MORNING_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("07:30:00", "HH:mm:ss"), dayjs("12:00:00", "HH:mm:ss")];
+const DEFAULT_AFTERNOON_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("12:01:00", "HH:mm:ss"), dayjs("19:00:00", "HH:mm:ss")];
 
 const COURSE_NAME_COLOR_PALETTE = [
   { bg: "#e0f2fe", text: "#075985", border: "#bae6fd", hover: "#bae6fd" },
@@ -140,6 +145,7 @@ function getDefaultPreviewRange(): [Dayjs, Dayjs] {
   return [nextMonth.startOf("month"), nextMonth.endOf("month")];
 }
 
+dayjs.extend(customParseFormat);
 dayjs.locale("zh-cn");
 
 function statusTag(value: CommonStatus) {
@@ -178,6 +184,20 @@ function getCourseNameColorStyle(courseName?: string | null): CSSProperties {
 
 function getCalendarCourseTitle(item: EducationScheduleItem) {
   return `${item.courseName || "未命名课程"}-${item.siteName || "未设置站点"}（${item.teacherName || "未分配"}）`;
+}
+
+function parseClockTime(value?: string) {
+  return value ? dayjs(value, "HH:mm:ss") : undefined;
+}
+
+function signRangeFromRecord(start?: string, end?: string, fallback?: [Dayjs, Dayjs]): [Dayjs, Dayjs] | undefined {
+  const startValue = parseClockTime(start);
+  const endValue = parseClockTime(end);
+  return startValue?.isValid() && endValue?.isValid() ? [startValue, endValue] : fallback;
+}
+
+function formatClockText(value?: string | null) {
+  return value ? value.slice(0, 5) : "";
 }
 
 function isPastConfirmedSchedule(record: EducationScheduleItem) {
@@ -467,6 +487,8 @@ function AutoScheduleManagementPage() {
       teacherName: record.teacherName,
       siteId: record.siteId,
       timeRange: [dayjs(record.startTime), dayjs(record.endTime)],
+      morningSignRange: signRangeFromRecord(record.morningSignStartTime, record.morningSignEndTime, DEFAULT_MORNING_SIGN_RANGE),
+      afternoonSignRange: signRangeFromRecord(record.afternoonSignStartTime, record.afternoonSignEndTime, DEFAULT_AFTERNOON_SIGN_RANGE),
       capacity: record.capacity,
       bookedCount: record.bookedCount,
       status: record.status,
@@ -489,6 +511,10 @@ function AutoScheduleManagementPage() {
         siteId: values.siteId,
         startTime: values.timeRange![0].toISOString(),
         endTime: values.timeRange![1].toISOString(),
+        morningSignStartTime: values.morningSignRange![0].format("HH:mm:ss"),
+        morningSignEndTime: values.morningSignRange![1].format("HH:mm:ss"),
+        afternoonSignStartTime: values.afternoonSignRange![0].format("HH:mm:ss"),
+        afternoonSignEndTime: values.afternoonSignRange![1].format("HH:mm:ss"),
         capacity: values.capacity,
         bookedCount: values.bookedCount ?? 0,
         status: values.status,
@@ -557,6 +583,12 @@ function AutoScheduleManagementPage() {
         <Descriptions size="small" column={1} labelStyle={{ width: 76 }} contentStyle={{ color: "#0f172a" }}>
           <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[record.courseType]}</Descriptions.Item>
           <Descriptions.Item label="上课时间">{formatTime(record.startTime)} - {formatTime(record.endTime)}</Descriptions.Item>
+          <Descriptions.Item label="上午签到">
+            {formatClockText(record.morningSignStartTime)} - {formatClockText(record.morningSignEndTime)}
+          </Descriptions.Item>
+          <Descriptions.Item label="下午签到">
+            {formatClockText(record.afternoonSignStartTime)} - {formatClockText(record.afternoonSignEndTime)}
+          </Descriptions.Item>
           <Descriptions.Item label="讲师">{record.teacherName || "-"}</Descriptions.Item>
           <Descriptions.Item label="站点">{record.siteName || "-"}</Descriptions.Item>
           <Descriptions.Item label="容量">{record.capacity ?? "-"}</Descriptions.Item>
@@ -1020,6 +1052,14 @@ function AutoScheduleManagementPage() {
           <Form.Item name="timeRange" label="上课时间" rules={[{ required: true, message: "请选择上课时间" }]}>
             <DatePicker.RangePicker showTime format="YYYY-MM-DD HH:mm" className="w-full" />
           </Form.Item>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Form.Item name="morningSignRange" label="上午签到时间段" rules={[{ required: true, message: "请选择上午签到时间段" }]}>
+              <TimePicker.RangePicker format="HH:mm:ss" className="w-full" />
+            </Form.Item>
+            <Form.Item name="afternoonSignRange" label="下午签到时间段" rules={[{ required: true, message: "请选择下午签到时间段" }]}>
+              <TimePicker.RangePicker format="HH:mm:ss" className="w-full" />
+            </Form.Item>
+          </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Form.Item name="capacity" label="容量">
               <InputNumber min={0} max={100000} className="w-full" />

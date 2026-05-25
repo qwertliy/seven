@@ -17,6 +17,7 @@ const AiPhoneMessagePage = lazy(
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
+const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
 const PermissionPage = lazy(() => import("@/pages/auth/PermissionPage"));
@@ -148,6 +149,10 @@ function AppRouter() {
     {
       path: "/public/contracts/sign",
       element: renderPage(<ContractSignPage />),
+    },
+    {
+      path: "/public/education/schedules/:id/sign",
+      element: renderPage(<ScheduleSignPage />),
     },
     {
       element: <RouteGuard />,

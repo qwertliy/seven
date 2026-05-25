@@ -56,6 +56,10 @@ export type EducationScheduleItem = {
   siteName?: string;
   startTime: string;
   endTime: string;
+  morningSignStartTime: string;
+  morningSignEndTime: string;
+  afternoonSignStartTime: string;
+  afternoonSignEndTime: string;
   capacity?: number;
   bookedCount: number;
   status: ScheduleStatus;
@@ -105,6 +109,31 @@ export type TeachingPlanDetail = TeachingPlanItem & {
   printStudents?: TeachingPlanPrintStudent[];
 };
 
+export type PublicScheduleSigning = {
+  id: number;
+  courseName: string;
+  courseType: ScheduleCourseType;
+  teacherName?: string;
+  siteName?: string;
+  startTime: string;
+  endTime: string;
+  morningSignStartTime: string;
+  morningSignEndTime: string;
+  afternoonSignStartTime: string;
+  afternoonSignEndTime: string;
+  status: ScheduleStatus;
+};
+
+export type PublicScheduleSignResult = {
+  success: boolean;
+  message: string;
+  studentIndex?: number;
+  studentName?: string;
+  professionalType?: string;
+  signedAt?: string;
+  schedule: PublicScheduleSigning;
+};
+
 export type TeachingPlanAttendancePayload = {
   attendanceStatus: TeachingPlanStudentAttendanceStatus;
   morningSignTime?: string | null;
@@ -120,6 +149,10 @@ export type EducationSchedulePayload = {
   siteId?: number;
   startTime: string;
   endTime: string;
+  morningSignStartTime: string;
+  morningSignEndTime: string;
+  afternoonSignStartTime: string;
+  afternoonSignEndTime: string;
   capacity?: number;
   bookedCount: number;
   status: ScheduleStatus;
@@ -419,6 +452,21 @@ export async function saveTeachingPlanPaperSheet(id: number, paperSignSheetFiles
   const response = await apiClient.put<ApiResponse<EducationScheduleItem>>(
     `/api/admin/education/teaching-plans/${id}/paper-sign-sheet`,
     { paperSignSheetFiles },
+  );
+  return response.data.data;
+}
+
+export async function fetchPublicScheduleSigning(id: number) {
+  const response = await apiClient.get<ApiResponse<PublicScheduleSigning>>(
+    `/api/public/education/schedules/${id}/signing`,
+  );
+  return response.data.data;
+}
+
+export async function submitPublicScheduleSigning(id: number, phone: string) {
+  const response = await apiClient.post<ApiResponse<PublicScheduleSignResult>>(
+    `/api/public/education/schedules/${id}/signing/submit`,
+    { phone },
   );
   return response.data.data;
 }
