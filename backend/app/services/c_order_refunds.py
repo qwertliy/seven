@@ -20,8 +20,9 @@ from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _ge
 
 
 REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
-ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"}
+ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
 FINAL_APPROVAL_STATUSES = {"APPROVED", "REJECTED", "CANCELED", "TERMINATED"}
+SUPPLIER_REFUND_WAITING_MESSAGE = "绑定供应商的订单需先确认供应商实际退款金额后才能完成学员退费"
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -201,6 +202,15 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "financeProcessorId": item.finance_processor_id,
         "financeRemark": item.finance_remark,
         "failureReason": item.failure_reason,
+        "supplierId": item.supplier_id or (order.supplier_id if order else None),
+        "supplierNameSnapshot": item.supplier_name_snapshot or (order.supplier_name_snapshot if order else None),
+        "supplierExpenseId": item.supplier_expense_id,
+        "supplierRefundReceivableId": item.supplier_refund_receivable_id,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot if item.supplier_price_snapshot is not None else (order.supplier_price_snapshot if order else None)),
+        "supplierRefundDefaultAmount": _money(item.supplier_refund_default_amount),
+        "supplierRefundActualAmount": _money(item.supplier_refund_actual_amount) if item.supplier_refund_actual_amount is not None else None,
+        "supplierRefundConfirmedAt": item.supplier_refund_confirmed_at.isoformat() if item.supplier_refund_confirmed_at else None,
+        "supplierRefundProcessorId": item.supplier_refund_processor_id,
         "applicantName": applicant_name,
         "createdBy": item.created_by,
         "createdAt": item.created_at.isoformat() if item.created_at else None,
@@ -224,7 +234,12 @@ def _sync_refund_application_approval_instance(
             item.approval_status = "APPROVED"
             changed = True
         if item.refund_status in {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND"}:
-            item.refund_status = "FINANCE_PENDING" if item.refund_source_type == "LEGACY_SYNC" else "PENDING_REFUND"
+            order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first() if item.order_id else None
+            if order is not None and order.supplier_id and order.supplier_price_snapshot and not item.supplier_refund_receivable_id:
+                from app.services.supplier_finance import create_supplier_refund_receivable_for_application
+
+                create_supplier_refund_receivable_for_application(db, item, order, operator_id or 1)
+            item.refund_status = "FINANCE_PENDING" if item.refund_source_type == "LEGACY_SYNC" or item.supplier_refund_receivable_id else "PENDING_REFUND"
             changed = True
     elif instance.status == "REJECTED":
         if item.approval_status != "APPROVAL_REJECTED":
@@ -310,7 +325,7 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
 def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant: UnifiedUser) -> dict[str, Any]:
     """Build an approval snapshot for a refund application."""
     order = db.query(COrder).filter(COrder.id == item.order_id).first()
-    return {
+    snapshot = {
         "applicationNo": item.application_no,
         "orderNo": item.order_no,
         "studentName": order.customer_name if order else None,
@@ -326,6 +341,17 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "refundSourceType": item.refund_source_type,
         "applicantName": applicant.real_name,
     }
+    if order is not None and order.supplier_id and order.supplier_price_snapshot:
+        snapshot.update(
+            {
+                "supplierName": order.supplier_name_snapshot,
+                "supplierProductName": order.supplier_product_name_snapshot,
+                "supplierReceivableType": "供应商退款应收",
+                "supplierReceivableAmount": _money(order.supplier_price_snapshot),
+                "supplierReceivableStatus": "退费审批通过后自动创建",
+            }
+        )
+    return snapshot
 
 
 def _build_refund_variables(item: COrderRefundApplication, applicant: UnifiedUser) -> dict[str, Any]:
@@ -579,9 +605,21 @@ def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, tar
         return
     item.approval_status = "APPROVED"
     item.updated_by = operator.id
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is not None and order.supplier_id and order.supplier_price_snapshot and not item.supplier_refund_receivable_id:
+        from app.services.supplier_finance import create_supplier_refund_receivable_for_application
+
+        create_supplier_refund_receivable_for_application(db, item, order, operator)
+    if item.supplier_refund_receivable_id:
+        item.refund_status = "FINANCE_PENDING"
+        if order is not None:
+            order.refund_status = "FINANCE_PENDING"
+            order.updated_by = operator.id
+            db.add(order)
+        db.add(item)
+        return
     if item.refund_source_type == "LEGACY_SYNC":
         item.refund_status = "FINANCE_PENDING"
-        order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
         if order is not None:
             order.refund_status = "FINANCE_PENDING"
             order.updated_by = operator.id
@@ -589,7 +627,6 @@ def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, tar
         db.add(item)
         return
     item.refund_status = "REFUNDING"
-    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
     if order is not None:
         order.refund_status = "REFUNDING"
         order.updated_by = operator.id
@@ -606,6 +643,15 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
         item.refund_status = "REFUND_FAILED"
         item.failure_reason = "订单不存在"
         db.add(item)
+        return
+    if item.supplier_refund_receivable_id and item.supplier_refund_actual_amount is None:
+        item.refund_status = "FINANCE_PENDING"
+        item.failure_reason = SUPPLIER_REFUND_WAITING_MESSAGE
+        item.updated_by = operator.id
+        order.refund_status = "FINANCE_PENDING"
+        order.updated_by = operator.id
+        db.add(item)
+        db.add(order)
         return
     payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.id == item.payment_order_id).first() if item.payment_order_id else _latest_paid_payment_order(db, order.id)
     payment_record = _latest_payment_record(db, order, payment_order)
@@ -838,6 +884,8 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
         db.flush()
     if item.refund_status not in {"FINANCE_PENDING", "REFUND_FAILED"}:
         raise AppError("FINANCE-REFUND-STATUS-001", "当前退费申请不可确认", 400)
+    if item.supplier_refund_receivable_id and item.supplier_refund_actual_amount is None:
+        raise AppError("FINANCE-REFUND-SUPPLIER-PENDING-001", SUPPLIER_REFUND_WAITING_MESSAGE, 400)
     current_refundable_amount = _current_refundable_amount(db, order)
     if _to_decimal(item.refund_amount) > current_refundable_amount:
         raise AppError("FINANCE-REFUND-AMOUNT-001", "退费金额超过订单当前可退金额，请重新核对后处理", 400)

@@ -202,6 +202,54 @@ class SystemOrderChannelPriceSaveRequest(BaseModel):
     product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
 
 
+class SystemSupplierProductPriceRequest(BaseModel):
+    product_id: int = Field(alias="productId")
+    supply_price: float = Field(alias="supplyPrice", ge=0)
+    price_unit: str | None = Field(default=None, alias="priceUnit", max_length=32)
+    effective_start_at: str | None = Field(default=None, alias="effectiveStartAt", max_length=64)
+    effective_end_at: str | None = Field(default=None, alias="effectiveEndAt", max_length=64)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemSupplierCreateRequest(BaseModel):
+    supplier_name: str = Field(alias="supplierName", min_length=1, max_length=200)
+    supplier_type: str = Field(default="OUTSOURCED_TRAINING", alias="supplierType", max_length=32)
+    unified_social_credit_code: str | None = Field(default=None, alias="unifiedSocialCreditCode", max_length=64)
+    contact_name: str | None = Field(default=None, alias="contactName", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
+    address: str | None = Field(default=None, max_length=500)
+    settlement_cycle: str | None = Field(default=None, alias="settlementCycle", max_length=32)
+    payment_account_snapshot: dict | None = Field(default=None, alias="paymentAccountSnapshot")
+    qualification_files: list[dict] = Field(default_factory=list, alias="qualificationFiles")
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+    product_prices: list[SystemSupplierProductPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemSupplierUpdateRequest(SystemSupplierCreateRequest):
+    pass
+
+
+class SystemSupplierProductPriceSaveRequest(BaseModel):
+    product_prices: list[SystemSupplierProductPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class FinanceSupplierExpensePayRequest(BaseModel):
+    actual_payable_amount: float | None = Field(default=None, alias="actualPayableAmount", ge=0)
+    paid_at: str | None = Field(default=None, alias="paidAt", max_length=64)
+    payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceSupplierRefundConfirmRequest(BaseModel):
+    actual_refund_amount: float = Field(alias="actualRefundAmount", ge=0)
+    received_at: str | None = Field(default=None, alias="receivedAt", max_length=64)
+    payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class FinanceRebateApplicationItemCreateRequest(BaseModel):
     order_id: int = Field(alias="orderId")
     channel_id: int | None = Field(default=None, alias="channelId")

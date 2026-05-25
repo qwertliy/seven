@@ -60,11 +60,14 @@ function RefundApplicationPage() {
   }, [page, pageSize, queryKey]);
 
   const processApplication = (record: FinanceRefundApplicationItem, action: "confirm" | "fail") => {
+    const supplierRefundPending = Boolean(record.supplierRefundReceivableId && record.supplierRefundActualAmount === undefined);
     Modal.confirm({
       title: action === "confirm" ? "确认已手动退费" : "标记退费失败",
-      content: `退费申请 ${record.applicationNo}，金额 ${formatCurrency(record.refundAmount)}`,
+      content: supplierRefundPending && action === "confirm"
+        ? `退费申请 ${record.applicationNo} 已创建供应商退款应收，请先确认供应商实际退款金额后再处理学员退费。`
+        : `退费申请 ${record.applicationNo}，金额 ${formatCurrency(record.refundAmount)}`,
       okText: action === "confirm" ? "确认已退费" : "标记失败",
-      okButtonProps: { danger: action === "fail" },
+      okButtonProps: { danger: action === "fail", disabled: supplierRefundPending && action === "confirm" },
       async onOk() {
         try {
           if (action === "confirm") {
@@ -170,7 +173,7 @@ function RefundApplicationPage() {
       {
         title: "操作",
         key: "actions",
-        width: 220,
+        width: 260,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
@@ -179,14 +182,16 @@ function RefundApplicationPage() {
             </Button>
             {record.refundStatus === "FINANCE_PENDING" ? (
               <PermissionControl permission="finance:refund-application:process">
-                <Button
-                  size="small"
-                  color="default"
-                  variant="filled"
-                  onClick={() => processApplication(record, "confirm")}
-                >
-                  确认退费
-                </Button>
+                {record.supplierRefundReceivableId && record.supplierRefundActualAmount === undefined ? null : (
+                  <Button
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    onClick={() => processApplication(record, "confirm")}
+                  >
+                    确认退费
+                  </Button>
+                )}
               </PermissionControl>
             ) : null}
             {["FINANCE_PENDING", "REFUNDING"].includes(record.refundStatus) ? (
@@ -262,6 +267,7 @@ function RefundApplicationPage() {
                 APPROVING: "审批中",
                 APPROVAL_REJECTED: "审批驳回",
                 PENDING_REFUND: "待退费",
+                SUPPLIER_REFUND_PENDING: "待确认供应商退款",
                 CANCELLED: "已取消",
               }).map(([value, label]) => ({ value, label }))}
             />
@@ -292,7 +298,7 @@ function RefundApplicationPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1900 }}
+          scroll={{ x: 1940 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -320,6 +326,10 @@ function RefundApplicationPage() {
               <Info label="退费状态" value={enumLabel({}, "REFUND_STATUS", detail.refundStatus)} />
               <Info label="财务处理人" value={detail.financeProcessorName} />
               <Info label="财务处理时间" value={dateTimeOrDash(detail.financeProcessedAt)} />
+              <Info label="供应商" value={detail.supplierNameSnapshot} />
+              <Info label="供应商默认应退" value={formatCurrency(detail.supplierRefundDefaultAmount)} />
+              <Info label="供应商实际退款" value={detail.supplierRefundActualAmount === undefined ? "待确认" : formatCurrency(detail.supplierRefundActualAmount)} />
+              <Info label="供应商确认时间" value={dateTimeOrDash(detail.supplierRefundConfirmedAt)} />
             </div>
             <div>
               <div className="mb-2 font-medium text-slate-700">退费原因</div>

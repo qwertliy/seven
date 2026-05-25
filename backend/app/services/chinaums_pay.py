@@ -251,6 +251,9 @@ def finalize_paid_order(
         from app.services.finance import sync_order_receivable_after_payment
 
         sync_order_receivable_after_payment(db, order, current_user)
+    from app.services.supplier_finance import create_supplier_expense_for_order
+
+    create_supplier_expense_for_order(db, order, current_user)
 
     db.add(order)
     db.commit()

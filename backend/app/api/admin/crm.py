@@ -89,6 +89,7 @@ from app.services.crm_c import (
     list_c_leads,
     list_c_crm_meta_options,
     list_c_orders,
+    list_c_order_ledger_records,
     list_c_order_refund_history,
     list_c_payment_records,
     match_c_deal_student,
@@ -618,6 +619,16 @@ def get_c_order_refund_history_route(
 ):
     """Get refund history for one C-end order."""
     return success_response(list_c_order_refund_history(db, current_user, order_id), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/ledger-records")
+def get_c_order_ledger_records_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:ledger-records")),
+):
+    """Get all order-related ledger records for one C-end order."""
+    return success_response(list_c_order_ledger_records(db, current_user, order_id), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/refund-applications")

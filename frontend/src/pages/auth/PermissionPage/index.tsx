@@ -162,10 +162,22 @@ const BUSINESS_MODULES = [
     color: "#ea580c",
   },
   {
+    code: "finance:supplier-expense:menu",
+    name: "供应商支出",
+    icon: "bi-building-check",
+    color: "#2563eb",
+  },
+  {
     code: "system:order-channel:menu",
     name: "渠道管理",
     icon: "bi-diagram-3",
     color: "#0f766e",
+  },
+  {
+    code: "system:supplier:menu",
+    name: "供应商管理",
+    icon: "bi-building-gear",
+    color: "#475569",
   },
 ];
 

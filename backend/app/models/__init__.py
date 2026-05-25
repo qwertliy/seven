@@ -51,6 +51,7 @@ from app.models.business import (
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
     FinanceRefundApplication,
+    FinanceSupplierExpense,
     Contract,
     ContractProduct,
     Customer,
@@ -76,6 +77,8 @@ from app.models.business import (
     SystemOrderChannel,
     SystemOrderChannelChangeRequest,
     SystemOrderChannelProductPrice,
+    SystemSupplier,
+    SystemSupplierProductPrice,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import (
@@ -147,6 +150,7 @@ __all__ = [
     "FinanceRebateApplication",
     "FinanceRebateApplicationItem",
     "FinanceRefundApplication",
+    "FinanceSupplierExpense",
     "ExamPaper",
     "ExamPaperQuestion",
     "ExamPaperRule",
@@ -182,6 +186,8 @@ __all__ = [
     "SystemOrderChannel",
     "SystemOrderChannelChangeRequest",
     "SystemOrderChannelProductPrice",
+    "SystemSupplier",
+    "SystemSupplierProductPrice",
     "StudentMaterialField",
     "StudentMaterialSubmission",
     "SystemConfig",

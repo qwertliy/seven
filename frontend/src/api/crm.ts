@@ -169,6 +169,14 @@ export type COrderItem = {
   productId?: number;
   productName: string;
   channelId?: number;
+  supplierId?: number;
+  supplierProductPriceId?: number;
+  supplierNameSnapshot?: string;
+  supplierProductNameSnapshot?: string;
+  supplierPriceSnapshot?: number;
+  supplierPriceUnitSnapshot?: string;
+  supplierBoundAt?: string;
+  supplierBoundBy?: number;
   channelName?: string;
   channelType?: string;
   channelAssignedAt?: string;
@@ -395,6 +403,15 @@ export type FinanceRefundApplicationItem = {
   financeProcessorName?: string;
   financeRemark?: string;
   failureReason?: string;
+  supplierId?: number;
+  supplierNameSnapshot?: string;
+  supplierExpenseId?: number;
+  supplierRefundReceivableId?: number;
+  supplierPriceSnapshot?: number;
+  supplierRefundDefaultAmount?: number;
+  supplierRefundActualAmount?: number;
+  supplierRefundConfirmedAt?: string;
+  supplierRefundProcessorId?: number;
   applicantName?: string;
   createdBy?: number;
   createdAt?: string;
@@ -507,6 +524,16 @@ export type FinanceReceivableItem = {
   paymentMethodLabel?: string;
   approvalInstanceId?: number;
   fundLedgerId?: number;
+  orderId?: number;
+  supplierId?: number;
+  supplierNameSnapshot?: string;
+  supplierExpenseId?: number;
+  supplierRefundReceivableId?: number;
+  supplierPriceSnapshot?: number;
+  supplierRefundDefaultAmount?: number;
+  supplierRefundActualAmount?: number;
+  supplierRefundConfirmedAt?: string;
+  supplierRefundProcessorId?: number;
 };
 
 export type FinanceRebateApplicationItem = {
@@ -607,6 +634,26 @@ export type COrderRefundHistory = {
   items: COrderRefundHistoryItem[];
 };
 
+export type COrderLedgerRecordItem = {
+  id: string;
+  recordType: string;
+  recordTypeLabel: string;
+  recordNo?: string;
+  direction?: "INCOME" | "EXPENSE" | string;
+  amount: number;
+  status?: string;
+  counterpartyName?: string;
+  occurredAt?: string;
+  sourceNo?: string;
+  remark?: string;
+};
+
+export type COrderLedgerRecords = {
+  orderId: number;
+  orderNo: string;
+  items: COrderLedgerRecordItem[];
+};
+
 export type CConfirmDealPayload = {
   sourceType: "lead" | "customer" | "manual";
   sourceId?: number;
@@ -624,6 +671,7 @@ export type CConfirmDealPayload = {
   address?: string;
   productId: number;
   channelId?: number;
+  supplierProductPriceId?: number;
   dealPayMethod?: "ONLINE" | "BANK_TRANSFER" | "FREE_SERVICE";
   receiptAccountId?: number;
   fundLedgerId?: number;
@@ -2026,6 +2074,13 @@ export async function fetchCOrderRefundHistory(id: number) {
   return response.data.data;
 }
 
+export async function fetchCOrderLedgerRecords(id: number) {
+  const response = await apiClient.get<ApiResponse<COrderLedgerRecords>>(
+    `/api/admin/crm/c-deals/${id}/ledger-records`,
+  );
+  return response.data.data;
+}
+
 export async function createCOrderRefundApplication(
   id: number,
   payload: COrderRefundApplicationPayload,
@@ -2267,6 +2322,7 @@ export async function fetchFinanceRefundPendingCount() {
   const response = await apiClient.get<ApiResponse<{
     approvalTodoCount: number;
     financeRefundPendingCount: number;
+    supplierRefundReceivablePendingCount: number;
     unreadNotificationCount: number;
   }>>("/api/admin/badge-counts");
   return { count: response.data.data.financeRefundPendingCount };

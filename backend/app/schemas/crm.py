@@ -177,6 +177,7 @@ class CConfirmDealRequest(BaseModel):
     address: str | None = Field(default=None, max_length=500)
     product_id: int = Field(alias="productId")
     channel_id: int | None = Field(default=None, alias="channelId")
+    supplier_product_price_id: int | None = Field(default=None, alias="supplierProductPriceId")
     deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
     receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
     fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")

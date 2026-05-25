@@ -58,6 +58,7 @@ FUND_BIZ_TYPE_LABELS = {
     "C_ORDER_REFUND": "C端订单退费",
     "REBATE_PAYMENT": "返费支出",
     "APPRAISAL_FEE_PAYMENT": "鉴定费支出",
+    "SUPPLIER_EXPENSE": "供应商支出",
     "MANUAL_EXPENSE": "人工付款",
 }
 
@@ -83,6 +84,7 @@ RECEIVABLE_TYPE_LABELS = {
     "B_CONTRACT": "B端合同应收",
     "C_ORDER": "C端订单应收",
     "APPRAISAL_ADVANCE": "鉴定费预收",
+    "SUPPLIER_REFUND": "供应商退款应收",
     "OTHER": "其他应收",
 }
 
@@ -323,6 +325,9 @@ def activate_service_first_order(db: Session, order: COrder, operator: UnifiedUs
     order.updated_by = operator.id if operator else (order.updated_by or order.created_by or 1)
     db.add(order)
     db.flush()
+    from app.services.supplier_finance import create_supplier_expense_for_order
+
+    create_supplier_expense_for_order(db, order, operator)
     return create_or_update_service_first_receivable(db, order, operator)
 
 
@@ -627,6 +632,9 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         if order.payment_status == "PAID":
             student = _create_or_update_student_from_paid_order(db, order, operator)
             order.student_id = student.id
+            from app.services.supplier_finance import create_supplier_expense_for_order
+
+            create_supplier_expense_for_order(db, order, operator)
         order.updated_by = operator.id
         db.add(order)
         sync_order_receivable_after_payment(db, order, fund_ledger=ledger)

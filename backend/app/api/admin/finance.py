@@ -14,6 +14,8 @@ from app.schemas.admin_manage import (
     FinanceProcessRequest,
     FinanceRebateApplicationCreateRequest,
     FinanceReceivableConfirmIncomeRequest,
+    FinanceSupplierExpensePayRequest,
+    FinanceSupplierRefundConfirmRequest,
 )
 from app.services.badge_counts import get_admin_badge_counts
 from app.services.c_order_refunds import (
@@ -41,6 +43,12 @@ from app.services.finance import (
     list_finance_receivables,
     pay_finance_rebate_application,
     submit_finance_rebate_application,
+)
+from app.services.supplier_finance import (
+    confirm_supplier_refund_receivable,
+    get_finance_supplier_expense_detail,
+    list_finance_supplier_expenses,
+    pay_finance_supplier_expense,
 )
 
 router = APIRouter()
@@ -232,6 +240,32 @@ def confirm_receivable_income_route(
     )
 
 
+@router.post("/finance/receivables/{receivable_id}/confirm-supplier-refund")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:supplier-refund-receivable:confirm", default_content="确认供应商退款", is_sensitive=True)
+def confirm_supplier_refund_receivable_route(
+    receivable_id: int,
+    payload: FinanceSupplierRefundConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-refund-receivable:confirm")),
+):
+    """Confirm supplier refund receivable and continue student refund flow."""
+    item, order, should_auto_refund = confirm_supplier_refund_receivable(
+        db,
+        receivable_id,
+        current_user,
+        actual_refund_amount=payload.actual_refund_amount,
+        received_at=payload.received_at,
+        payment_method=payload.payment_method,
+        remark=payload.remark,
+    )
+    if should_auto_refund:
+        from app.services.c_order_refunds import _execute_auto_refund
+
+        _execute_auto_refund(db, item, current_user)
+    db.commit()
+    return success_response({"applicationId": item.id, "orderId": order.id, "refundStatus": item.refund_status}, get_request_id())
+
+
 @router.get("/finance/payables/refund-applications")
 def list_finance_refund_applications_route(
     keyword: str | None = Query(default=None),
@@ -299,6 +333,54 @@ def fail_finance_refund_application_route(
     """Mark a refund application as failed."""
     payload = payload or FinanceRefundProcessRequest.model_validate({})
     return success_response(fail_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses")
+def list_finance_supplier_expenses_route(
+    keyword: str | None = Query(default=None),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:menu")),
+):
+    """List supplier expenses."""
+    items, total = list_finance_supplier_expenses(db, current_user, keyword=keyword, payment_status=payment_status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses/{expense_id}")
+def get_finance_supplier_expense_detail_route(
+    expense_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:detail")),
+):
+    """Get supplier expense detail."""
+    return success_response(get_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
+
+
+@router.post("/finance/payables/supplier-expenses/{expense_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:supplier-expense:pay", default_content="确认供应商付款", is_sensitive=True)
+def pay_finance_supplier_expense_route(
+    expense_id: int,
+    payload: FinanceSupplierExpensePayRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:pay")),
+):
+    """Confirm supplier expense payment."""
+    payload = payload or FinanceSupplierExpensePayRequest.model_validate({})
+    return success_response(
+        pay_finance_supplier_expense(
+            db,
+            expense_id,
+            current_user,
+            actual_payable_amount=payload.actual_payable_amount,
+            paid_at=payload.paid_at,
+            payment_method=payload.payment_method,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+    )
 
 
 @router.get("/finance/special/refund-applications")

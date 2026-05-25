@@ -14,7 +14,7 @@ import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
-import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
+import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -62,7 +62,7 @@ function CDealListPage() {
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
-  const [refundHistoryOrder, setRefundHistoryOrder] = useState<COrderItem | null>(null);
+  const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
@@ -288,7 +288,7 @@ function CDealListPage() {
       {
         title: "操作",
         key: "actions",
-        width: 190,
+        width: 270,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
@@ -323,18 +323,16 @@ function CDealListPage() {
                 </Button>
               </PermissionControl>
             ) : null}
-            {Number(record.refundedAmount || 0) > 0 || ["REFUNDED", "PARTIAL_REFUNDED", "REFUNDING", "FINANCE_PENDING", "PENDING_REFUND"].includes(record.refundStatus || "") ? (
-              <PermissionControl permission="crm:c-deal:refund-history">
-                <Button
-                  size="small"
-                  color="default"
-                  variant="filled"
-                  onClick={() => setRefundHistoryOrder(record)}
-                >
-                  退款记录
-                </Button>
-              </PermissionControl>
-            ) : null}
+            <PermissionControl permission="crm:c-deal:ledger-records">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                onClick={() => setLedgerOrder(record)}
+              >
+                订单流水
+              </Button>
+            </PermissionControl>
           </div>
         ),
       },
@@ -458,7 +456,7 @@ function CDealListPage() {
               disabled: !canApplyRefund(record),
             }),
           }}
-          scroll={{ x: 2350 }}
+          scroll={{ x: 2430 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -499,10 +497,10 @@ function CDealListPage() {
           setBatchRefundOpen(false);
         }}
       />
-      <RefundHistoryDrawer
-        open={Boolean(refundHistoryOrder)}
-        order={refundHistoryOrder}
-        onClose={() => setRefundHistoryOrder(null)}
+      <OrderLedgerDrawer
+        open={Boolean(ledgerOrder)}
+        order={ledgerOrder}
+        onClose={() => setLedgerOrder(null)}
       />
       <ApprovalDetailDrawer
         open={Boolean(approvalInstanceId)}

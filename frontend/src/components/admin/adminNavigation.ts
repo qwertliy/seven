@@ -113,6 +113,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "退费申请", path: "/finance/payables/refund-applications" },
           { label: "返费支出", path: "/finance/payables/rebate-applications" },
           { label: "鉴定费支出", path: "/finance/payables/appraisal-fee-applications" },
+          { label: "供应商支出", path: "/finance/payables/supplier-expenses" },
         ],
       },
     ],
@@ -246,6 +247,7 @@ export const navigationSections: NavigationSection[] = [
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
       { label: "渠道管理", icon: "bi-diagram-3", path: "/system/order-channels" },
+      { label: "供应商管理", icon: "bi-building-gear", path: "/system/suppliers" },
       {
         label: "系统设置",
         icon: "bi-gear",

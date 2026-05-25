@@ -66,6 +66,7 @@ function AdminLayout() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [todoBadgeCount, setTodoBadgeCount] = useState(0);
   const [financeRefundBadgeCount, setFinanceRefundBadgeCount] = useState(0);
+  const [supplierRefundReceivableBadgeCount, setSupplierRefundReceivableBadgeCount] = useState(0);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     createInitialExpandedMenus(pathname),
   );
@@ -79,11 +80,13 @@ function AdminLayout() {
           if (active) {
             setTodoBadgeCount(response.approvalTodoCount || 0);
             setFinanceRefundBadgeCount(response.financeRefundPendingCount || 0);
+            setSupplierRefundReceivableBadgeCount(response.supplierRefundReceivablePendingCount || 0);
           }
         })
         .catch(() => {
           if (active) {
             setFinanceRefundBadgeCount(0);
+            setSupplierRefundReceivableBadgeCount(0);
             setTodoBadgeCount(0);
           }
         });
@@ -164,6 +167,7 @@ function AdminLayout() {
         isMobileSidebarOpen={isMobileSidebarOpen}
         todoBadgeCount={todoBadgeCount}
         badgeCountsByPath={{
+          "/finance/funds/receivables": supplierRefundReceivableBadgeCount,
           "/finance/payables/refund-applications": financeRefundBadgeCount,
           "/finance/special/refund-applications": financeRefundBadgeCount,
         }}

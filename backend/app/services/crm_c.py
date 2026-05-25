@@ -32,11 +32,16 @@ from app.models.business import (
     FieldOption,
     FollowRecord,
     FinanceFundLedger,
+    FinanceFundLedgerAllocation,
+    FinanceReceivable,
+    FinanceSupplierExpense,
     Lead,
     LeadAssignmentRecord,
     Student,
     SystemReceiptAccount,
     SystemOrderChannel,
+    SystemSupplier,
+    SystemSupplierProductPrice,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
@@ -846,6 +851,9 @@ def create_or_bind_student_from_free_service_order(db: Session, order: COrder, c
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     db.add(order)
     db.flush()
+    from app.services.supplier_finance import create_supplier_expense_for_order
+
+    create_supplier_expense_for_order(db, order, current_user)
     return student
 
 
@@ -1252,6 +1260,14 @@ def serialize_c_order(
         "channelType": channel.channel_type if channel else None,
         "channelAssignedAt": item.channel_assigned_at.isoformat() if item.channel_assigned_at else None,
         "channelAssignedBy": item.channel_assigned_by,
+        "supplierId": item.supplier_id,
+        "supplierProductPriceId": item.supplier_product_price_id,
+        "supplierNameSnapshot": item.supplier_name_snapshot,
+        "supplierProductNameSnapshot": item.supplier_product_name_snapshot,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot),
+        "supplierPriceUnitSnapshot": item.supplier_price_unit_snapshot,
+        "supplierBoundAt": item.supplier_bound_at.isoformat() if item.supplier_bound_at else None,
+        "supplierBoundBy": item.supplier_bound_by,
         "courseName": item.course_name,
         "certificateType": item.certificate_type,
         "certificateId": item.certificate_id,
@@ -1411,6 +1427,234 @@ def list_c_order_refund_history(db: Session, current_user: UnifiedUser, order_id
             for item in applications
         ],
     }
+
+
+def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """List all payment, refund, finance and supplier ledger records for one C-end order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    items: list[dict[str, Any]] = []
+    suppressed_fund_ledger_ids: set[int] = set()
+
+    payment_records = (
+        db.query(CPaymentRecord)
+        .filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+        .order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc())
+        .all()
+    )
+    for row in payment_records:
+        items.append(
+            {
+                "id": f"payment_record_{row.id}",
+                "recordType": "PAYMENT_RECORD",
+                "recordTypeLabel": "收款记录",
+                "recordNo": row.payment_no,
+                "direction": "INCOME",
+                "amount": _money(row.amount),
+                "status": row.status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": row.paid_at or _serialize_timestamp(row.created_at),
+                "sourceNo": order.order_no,
+                "remark": row.remark,
+            }
+        )
+
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order.id)
+        .order_by(CPaymentOrder.created_at.desc(), CPaymentOrder.id.desc())
+        .all()
+    )
+    payment_order_map = {row.id: row for row in payment_orders}
+    recorded_payment_order_ids = {
+        payment_order.id
+        for row in payment_records
+        for payment_order in payment_orders
+        if row.transaction_no and payment_order.pay_seq_id == row.transaction_no
+    }
+    for row in payment_orders:
+        if row.id in recorded_payment_order_ids:
+            continue
+        items.append(
+            {
+                "id": f"payment_order_{row.id}",
+                "recordType": "PAYMENT_ORDER",
+                "recordTypeLabel": "在线支付单",
+                "recordNo": row.payment_no,
+                "direction": "INCOME",
+                "amount": _money(Decimal(row.amount_cent) / Decimal("100")),
+                "status": row.status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": row.paid_at.isoformat() if row.paid_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.bill_no,
+                "remark": row.remark,
+            }
+        )
+
+    refund_applications = (
+        db.query(COrderRefundApplication)
+        .filter(COrderRefundApplication.order_id == order.id, COrderRefundApplication.is_deleted.is_(False))
+        .all()
+    )
+    payment_refund_ids = {row.payment_refund_id for row in refund_applications if row.payment_refund_id}
+    payment_refunds = (
+        db.query(CPaymentRefund)
+        .filter(CPaymentRefund.payment_order_id.in_([row.id for row in payment_orders] or [-1]))
+        .order_by(CPaymentRefund.created_at.desc(), CPaymentRefund.id.desc())
+        .all()
+    )
+    for row in payment_refunds:
+        if row.id in payment_refund_ids:
+            continue
+        payment_order = payment_order_map.get(row.payment_order_id)
+        items.append(
+            {
+                "id": f"payment_refund_{row.id}",
+                "recordType": "PAYMENT_REFUND",
+                "recordTypeLabel": "在线退款单",
+                "recordNo": row.refund_no,
+                "direction": "EXPENSE",
+                "amount": _money(Decimal(row.refund_amount_cent) / Decimal("100")),
+                "status": row.refund_status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": _serialize_timestamp(row.created_at),
+                "sourceNo": payment_order.payment_no if payment_order else row.bill_no,
+                "remark": row.refund_reason or row.remark,
+            }
+        )
+
+    for row in refund_applications:
+        if row.refund_status in {"PENDING_APPROVAL", "APPROVING", "APPROVAL_REJECTED", "CANCELLED", "CANCELED"}:
+            continue
+        items.append(
+            {
+                "id": f"refund_application_{row.id}",
+                "recordType": "REFUND_APPLICATION",
+                "recordTypeLabel": "学员退费",
+                "recordNo": row.application_no,
+                "direction": "EXPENSE",
+                "amount": _money(row.refund_amount),
+                "status": row.refund_status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": row.finance_processed_at.isoformat() if row.finance_processed_at else _serialize_timestamp(row.updated_at or row.created_at),
+                "sourceNo": order.order_no,
+                "remark": row.refund_reason,
+            }
+        )
+
+    order_receivable_ids = [row.id for row in db.query(FinanceReceivable.id).filter(FinanceReceivable.order_id == order.id, FinanceReceivable.is_deleted.is_(False)).all()]
+    allocation_rows = (
+        db.query(FinanceFundLedgerAllocation)
+        .filter(
+            FinanceFundLedgerAllocation.is_deleted.is_(False),
+            or_(
+                FinanceFundLedgerAllocation.target_type == "C_ORDER",
+                FinanceFundLedgerAllocation.target_type == "FINANCE_RECEIVABLE",
+            ),
+            or_(
+                FinanceFundLedgerAllocation.target_id == order.id,
+                FinanceFundLedgerAllocation.target_id.in_(order_receivable_ids or [-1]),
+                FinanceFundLedgerAllocation.allocation_source_id == order.id,
+            ),
+        )
+        .all()
+    )
+    related_ledger_ids = {row.fund_ledger_id for row in allocation_rows if row.fund_ledger_id}
+    if order.fund_ledger_id:
+        related_ledger_ids.add(order.fund_ledger_id)
+    supplier_expenses = (
+        db.query(FinanceSupplierExpense)
+        .filter(FinanceSupplierExpense.order_id == order.id, FinanceSupplierExpense.is_deleted.is_(False))
+        .order_by(FinanceSupplierExpense.created_at.desc(), FinanceSupplierExpense.id.desc())
+        .all()
+    )
+    suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in supplier_expenses if row.fund_ledger_id)
+    suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in refund_applications if row.fund_ledger_id)
+    direct_ledgers = (
+        db.query(FinanceFundLedger.id)
+        .filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False))
+        .all()
+    )
+    related_ledger_ids.update(row.id for row in direct_ledgers)
+    allocation_map: dict[int, list[FinanceFundLedgerAllocation]] = {}
+    for allocation in allocation_rows:
+        allocation_map.setdefault(allocation.fund_ledger_id, []).append(allocation)
+    fund_ledgers = (
+        db.query(FinanceFundLedger)
+        .filter(FinanceFundLedger.id.in_(related_ledger_ids or {-1}), FinanceFundLedger.is_deleted.is_(False))
+        .order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc())
+        .all()
+    )
+    for row in fund_ledgers:
+        if row.id in suppressed_fund_ledger_ids:
+            continue
+        allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
+        display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)
+        items.append(
+            {
+                "id": f"fund_ledger_{row.id}",
+                "recordType": "FUND_LEDGER",
+                "recordTypeLabel": "资金流水",
+                "recordNo": row.ledger_no,
+                "direction": row.direction,
+                "amount": display_amount,
+                "status": row.confirm_status or row.match_status,
+                "counterpartyName": row.counterparty_name,
+                "occurredAt": row.occurred_at.isoformat() if row.occurred_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.source_no,
+                "remark": row.remark or (f"分配到订单金额：{display_amount:.2f}" if allocation_amount > 0 else None),
+            }
+        )
+
+    for row in supplier_expenses:
+        items.append(
+            {
+                "id": f"supplier_expense_{row.id}",
+                "recordType": "SUPPLIER_EXPENSE",
+                "recordTypeLabel": "供应商支出",
+                "recordNo": row.expense_no,
+                "direction": "EXPENSE",
+                "amount": _money(row.actual_payable_amount),
+                "status": row.payment_status,
+                "counterpartyName": row.supplier_name_snapshot,
+                "occurredAt": row.paid_at.isoformat() if row.paid_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.order_no,
+                "remark": row.remark,
+            }
+        )
+
+    receivables = (
+        db.query(FinanceReceivable)
+        .filter(
+            FinanceReceivable.order_id == order.id,
+            FinanceReceivable.receivable_type == "SUPPLIER_REFUND",
+            FinanceReceivable.is_deleted.is_(False),
+        )
+        .order_by(FinanceReceivable.created_at.desc(), FinanceReceivable.id.desc())
+        .all()
+    )
+    for row in receivables:
+        display_amount = _money(row.received_amount if row.status == "SETTLED" else row.total_amount)
+        items.append(
+            {
+                "id": f"receivable_{row.id}",
+                "recordType": "RECEIVABLE",
+                "recordTypeLabel": "供应商退款应收",
+                "recordNo": row.receivable_no,
+                "direction": "INCOME",
+                "amount": display_amount,
+                "status": row.status,
+                "counterpartyName": row.payer_name,
+                "occurredAt": row.last_received_at.isoformat() if row.last_received_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.source_no,
+                "remark": row.remark,
+            }
+        )
+
+    def sort_key(item: dict[str, Any]) -> str:
+        return str(item.get("occurredAt") or "")
+
+    return {"orderId": order.id, "orderNo": order.order_no, "items": sorted(items, key=sort_key, reverse=True)}
 
 
 def serialize_c_contract_template(item: CContractTemplate) -> dict:
@@ -3704,6 +3948,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     if existing_student:
         _check_existing_student_product_conflict(db, existing_student, product)
     channel = None
+    supplier = None
+    supplier_price = None
     deal_pay_method = None
     receipt_account = None
     if payload.channel_id:
@@ -3738,6 +3984,30 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
                 raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
     if channel is None and payload.deal_pay_method:
         raise AppError("CRM-C-DEAL-PAY-METHOD-002", "选择成交渠道后才能设置支付方式", 400)
+    if payload.supplier_product_price_id:
+        supplier_price = (
+            db.query(SystemSupplierProductPrice)
+            .filter(
+                SystemSupplierProductPrice.id == payload.supplier_product_price_id,
+                SystemSupplierProductPrice.is_deleted.is_(False),
+                SystemSupplierProductPrice.status == "ACTIVE",
+                SystemSupplierProductPrice.product_id == payload.product_id,
+            )
+            .first()
+        )
+        if supplier_price is None:
+            raise AppError("CRM-C-DEAL-SUPPLIER-PRICE-001", "请选择当前产品可用的供应商价格", 400)
+        supplier = (
+            db.query(SystemSupplier)
+            .filter(
+                SystemSupplier.id == supplier_price.supplier_id,
+                SystemSupplier.is_deleted.is_(False),
+                SystemSupplier.status == "ACTIVE",
+            )
+            .first()
+        )
+        if supplier is None:
+            raise AppError("CRM-C-DEAL-SUPPLIER-001", "请选择合作中的供应商", 400)
     is_free_service = deal_pay_method == "FREE_SERVICE"
     service_first = bool(payload.service_first)
     service_first_reason = _normalize_text(payload.service_first_reason or payload.remark)
@@ -3748,6 +4018,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "先服务后收费仅支持在线支付或对公转账", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
+    if deal_pay_method == "BANK_TRANSFER" and payload.fund_ledger_id is None:
+        raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
         if deal_pay_method != "BANK_TRANSFER":
             raise AppError("CRM-C-DEAL-FUND-LEDGER-001", "只有对公转账可以选择收款流水", 400)
@@ -3868,6 +4140,14 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         channel_id=channel.id if channel else None,
         channel_assigned_at=datetime.now(UTC) if channel else None,
         channel_assigned_by=current_user.id if channel else None,
+        supplier_id=supplier.id if supplier else None,
+        supplier_product_price_id=supplier_price.id if supplier_price else None,
+        supplier_name_snapshot=supplier.supplier_name if supplier else None,
+        supplier_product_name_snapshot=supplier_price.product_name_snapshot if supplier_price else None,
+        supplier_price_snapshot=supplier_price.supply_price if supplier_price else None,
+        supplier_price_unit_snapshot=supplier_price.price_unit if supplier_price else None,
+        supplier_bound_at=datetime.now(UTC) if supplier else None,
+        supplier_bound_by=current_user.id if supplier else None,
         student_material_snapshot=student_material_snapshot,
         created_by=current_user.id,
         updated_by=current_user.id,
@@ -4402,6 +4682,10 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     order.updated_by = current_user.id
     db.add(item)
     db.add(order)
+    if order.payment_status == "PAID":
+        from app.services.supplier_finance import create_supplier_expense_for_order
+
+        create_supplier_expense_for_order(db, order, current_user)
     db.commit()
     db.refresh(item)
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)

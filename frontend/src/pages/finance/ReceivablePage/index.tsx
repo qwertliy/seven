@@ -17,6 +17,7 @@ import {
   type FinanceFundLedgerItem,
   type FinanceReceivableItem,
 } from "@/api/crm";
+import { confirmSupplierRefundReceivable } from "@/api/finance";
 
 const receivableTypeOptions = [
   { label: "B端合同应收", value: "B_CONTRACT" },
@@ -38,12 +39,15 @@ function ReceivablePage() {
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceReceivableItem | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<FinanceReceivableItem | null>(null);
+  const [supplierRefundTarget, setSupplierRefundTarget] = useState<FinanceReceivableItem | null>(null);
   const [ledgerItems, setLedgerItems] = useState<FinanceFundLedgerItem[]>([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerKeyword, setLedgerKeyword] = useState("");
   const [selectedLedger, setSelectedLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [supplierRefundConfirming, setSupplierRefundConfirming] = useState(false);
   const [form] = Form.useForm<{ settledAmount?: number; remark?: string }>();
+  const [supplierRefundForm] = Form.useForm<{ actualRefundAmount?: number; remark?: string }>();
 
   const loadData = async () => {
     setLoading(true);
@@ -89,6 +93,14 @@ function ReceivablePage() {
     void loadMatchLedgers(record, "");
   };
 
+  const openSupplierRefundConfirm = (record: FinanceReceivableItem) => {
+    setSupplierRefundTarget(record);
+    supplierRefundForm.setFieldsValue({
+      actualRefundAmount: Number(record.outstandingAmount || record.totalAmount || 0),
+      remark: undefined,
+    });
+  };
+
   const submitConfirmIncome = async () => {
     if (!confirmTarget || !selectedLedger) {
       messageApi.warning("请选择要匹配的收入流水");
@@ -112,6 +124,27 @@ function ReceivablePage() {
     }
   };
 
+  const submitSupplierRefundConfirm = async () => {
+    if (!supplierRefundTarget) {
+      return;
+    }
+    const values = await supplierRefundForm.validateFields();
+    setSupplierRefundConfirming(true);
+    try {
+      await confirmSupplierRefundReceivable(supplierRefundTarget.id, {
+        actualRefundAmount: Number(values.actualRefundAmount || 0),
+        remark: values.remark,
+      });
+      messageApi.success("供应商退款已确认");
+      setSupplierRefundTarget(null);
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "确认供应商退款失败");
+    } finally {
+      setSupplierRefundConfirming(false);
+    }
+  };
+
   const openDetail = async (record: FinanceReceivableItem) => {
     setDetail(record);
     try {
@@ -128,7 +161,7 @@ function ReceivablePage() {
   const columns: TableColumnsType<FinanceReceivableItem> = useMemo(
     () => [
       { title: "应收单号", dataIndex: "receivableNo", fixed: "left", width: 180 },
-      { title: "来源", dataIndex: "receivableType", width: 140, render: (value?: string) => enumLabel({}, "RECEIVABLE_TYPE", value) },
+      { title: "来源", dataIndex: "receivableType", width: 140, render: (_value?: string, record?: FinanceReceivableItem) => record?.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", record?.receivableType) },
       { title: "付款方", dataIndex: "payerName", width: 180 },
       { title: "来源单号", dataIndex: "sourceNo", width: 170 },
       { title: "应收金额", dataIndex: "totalAmount", width: 120, render: (value?: number) => formatCurrency(value) },
@@ -152,7 +185,12 @@ function ReceivablePage() {
         render: (_, record) => (
           <div className="prototype-table-actions">
             <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>详情</Button>
-            {record.paymentMethod === "BANK_TRANSFER" && record.status !== "SETTLED" && record.approvalInstanceId ? (
+            {record.receivableType === "SUPPLIER_REFUND" && record.status !== "SETTLED" ? (
+              <PermissionControl permission="finance:supplier-refund-receivable:confirm">
+                <Button size="small" type="primary" onClick={() => openSupplierRefundConfirm(record)}>确认供应商退款</Button>
+              </PermissionControl>
+            ) : null}
+            {record.receivableType !== "SUPPLIER_REFUND" && record.paymentMethod === "BANK_TRANSFER" && record.status !== "SETTLED" && record.approvalInstanceId ? (
               <PermissionControl permission="finance:receivable:confirm-income">
                 <Button size="small" type="primary" onClick={() => openConfirmIncome(record)}>确认收入</Button>
               </PermissionControl>
@@ -216,12 +254,17 @@ function ReceivablePage() {
               <Info label="来源类型" value={enumLabel({}, "RECEIVABLE_TYPE", detail.receivableType)} />
               <Info label="来源单号" value={detail.sourceNo} />
               <Info label="付款方" value={detail.payerName} />
+              <Info label="供应商" value={detail.supplierNameSnapshot} />
               <Info label="应收金额" value={formatCurrency(detail.totalAmount)} />
               <Info label="已收金额" value={formatCurrency(detail.receivedAmount)} />
               <Info label="未收金额" value={formatCurrency(detail.outstandingAmount)} />
               <Info label="支付方式" value={detail.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", detail.paymentMethod)} />
               <Info label="审批实例ID" value={detail.approvalInstanceId} />
               <Info label="资金流水ID" value={detail.fundLedgerId} />
+              <Info label="供应商退款应收ID" value={detail.supplierRefundReceivableId} />
+              <Info label="供应商支出ID" value={detail.supplierExpenseId} />
+              <Info label="供应商退款确认时间" value={dateTimeOrDash(detail.supplierRefundConfirmedAt)} />
+              <Info label="供应商退款确认人ID" value={detail.supplierRefundProcessorId} />
               <Info label="到期日" value={dateTimeOrDash(detail.dueDate)} />
               <Info label="状态" value={enumLabel({}, "RECEIVABLE_STATUS", detail.status)} />
               <Info label="最近收款时间" value={dateTimeOrDash(detail.lastReceivedAt)} />
@@ -302,6 +345,29 @@ function ReceivablePage() {
             </Form.Item>
           </Form>
         </div>
+      </Modal>
+      <Modal
+        open={Boolean(supplierRefundTarget)}
+        width={640}
+        title="确认供应商退款"
+        confirmLoading={supplierRefundConfirming}
+        onCancel={() => setSupplierRefundTarget(null)}
+        onOk={submitSupplierRefundConfirm}
+      >
+        <div className="mb-3 grid grid-cols-2 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm">
+          <Info label="应收单号" value={supplierRefundTarget?.receivableNo} />
+          <Info label="供应商" value={supplierRefundTarget?.supplierNameSnapshot || supplierRefundTarget?.payerName} />
+          <Info label="默认应收" value={formatCurrency(supplierRefundTarget?.totalAmount)} />
+          <Info label="未收金额" value={formatCurrency(supplierRefundTarget?.outstandingAmount)} />
+        </div>
+        <Form form={supplierRefundForm} layout="vertical">
+          <Form.Item label="供应商实际退款金额" name="actualRefundAmount" rules={[{ required: true, message: "请输入供应商实际退款金额" }]}>
+            <InputNumber min={0} precision={2} className="w-full" />
+          </Form.Item>
+          <Form.Item label="备注" name="remark" rules={[{ max: 500, message: "备注不能超过 500 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="如金额大于默认应收，请填写原因" />
+          </Form.Item>
+        </Form>
       </Modal>
     </div>
   );

@@ -100,6 +100,9 @@ const RebateApplicationPage = lazy(
 const AppraisalFeeApplicationPage = lazy(
   () => import("@/pages/finance/AppraisalFeeApplicationPage")
 );
+const SupplierExpensePage = lazy(
+  () => import("@/pages/finance/SupplierExpensePage")
+);
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
@@ -111,6 +114,9 @@ const SystemSettingsPage = lazy(
 );
 const SystemOrderChannelPage = lazy(
   () => import("@/pages/system/SystemOrderChannelPage")
+);
+const SystemSupplierPage = lazy(
+  () => import("@/pages/system/SystemSupplierPage")
 );
 
 const pageLoadingFallback = (
@@ -267,6 +273,10 @@ function AppRouter() {
               element: renderPage(<AppraisalFeeApplicationPage />),
             },
             {
+              path: "finance/payables/supplier-expenses",
+              element: renderPage(<SupplierExpensePage />),
+            },
+            {
               path: "finance/special/refund-applications",
               element: renderPage(<RefundApplicationPage />),
             },
@@ -329,6 +339,10 @@ function AppRouter() {
             {
               path: "system/order-channels",
               element: renderPage(<SystemOrderChannelPage />),
+            },
+            {
+              path: "system/suppliers",
+              element: renderPage(<SystemSupplierPage />),
             },
             {
               path: "settings/crm-lead-rules",

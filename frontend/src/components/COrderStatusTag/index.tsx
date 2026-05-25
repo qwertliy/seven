@@ -30,6 +30,9 @@ function refundProgressTag(refundStatus?: string | null) {
   if (["PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"].includes(refundStatus || "")) {
     return <StatusTag variant="warning" label="退费中" />;
   }
+  if (refundStatus === "SUPPLIER_REFUND_PENDING") {
+    return <StatusTag variant="warning" label="待确认供应商退款" />;
+  }
   return null;
 }
 

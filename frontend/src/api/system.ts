@@ -233,3 +233,140 @@ export async function deleteSystemOrderChannel(id: number) {
   );
   return response.data.data;
 }
+
+export type SystemSupplierProductPrice = {
+  id?: number;
+  supplierId?: number;
+  productId: number;
+  productNameSnapshot?: string;
+  supplyPrice: number;
+  priceUnit?: string;
+  effectiveStartAt?: string;
+  effectiveEndAt?: string;
+  status?: string;
+  statusLabel?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemSupplier = {
+  id: number;
+  supplierCode: string;
+  supplierName: string;
+  supplierType: string;
+  supplierTypeLabel?: string;
+  unifiedSocialCreditCode?: string;
+  contactName?: string;
+  contactPhone?: string;
+  address?: string;
+  settlementCycle?: string;
+  paymentAccountSnapshot?: Record<string, unknown>;
+  qualificationFiles?: Array<Record<string, unknown>>;
+  ownerId?: number;
+  ownerName?: string;
+  status: string;
+  statusLabel?: string;
+  remark?: string;
+  productPriceCount?: number;
+  productPrices: SystemSupplierProductPrice[];
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemSupplierPayload = {
+  supplierName: string;
+  supplierType: string;
+  unifiedSocialCreditCode?: string;
+  contactName?: string;
+  contactPhone?: string;
+  address?: string;
+  settlementCycle?: string;
+  paymentAccountSnapshot?: Record<string, unknown>;
+  qualificationFiles?: Array<Record<string, unknown>>;
+  ownerId?: number;
+  status: string;
+  remark?: string;
+  productPrices: Array<{
+    productId: number;
+    supplyPrice: number;
+    priceUnit?: string;
+    effectiveStartAt?: string;
+    effectiveEndAt?: string;
+    status?: string;
+    remark?: string;
+  }>;
+};
+
+export type SystemSupplierProductPriceOption = {
+  id: number;
+  supplierId: number;
+  supplierName: string;
+  supplierType?: string;
+  supplierTypeLabel?: string;
+  productId: number;
+  productNameSnapshot?: string;
+  supplyPrice: number;
+  priceUnit?: string;
+};
+
+export async function fetchSystemSuppliers(params?: {
+  keyword?: string;
+  supplierType?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: SystemSupplier[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/system/suppliers", { params });
+  return response.data.data;
+}
+
+export async function fetchSystemSupplierProductPriceOptions(params?: {
+  keyword?: string;
+  productId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: SystemSupplierProductPriceOption[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/system/supplier-product-prices/options", { params });
+  return response.data.data;
+}
+
+export async function fetchSystemSupplierDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<SystemSupplier>>(
+    `/api/admin/system/suppliers/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createSystemSupplier(payload: SystemSupplierPayload) {
+  const response = await apiClient.post<ApiResponse<SystemSupplier>>(
+    "/api/admin/system/suppliers",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemSupplier(id: number, payload: SystemSupplierPayload) {
+  const response = await apiClient.put<ApiResponse<SystemSupplier>>(
+    `/api/admin/system/suppliers/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function setSystemSupplierEnabled(id: number, enabled: boolean) {
+  const response = await apiClient.post<ApiResponse<SystemSupplier>>(
+    `/api/admin/system/suppliers/${id}/${enabled ? "enable" : "disable"}`,
+  );
+  return response.data.data;
+}

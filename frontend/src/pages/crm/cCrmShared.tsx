@@ -19,7 +19,7 @@ import type {
   ReceiptAccountItem,
 } from "@/api/crm";
 import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
-import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
+import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
 import Select from "@/components/Select";
 import { formatCurrency } from "@/components/crm/crmShared";
 
@@ -90,15 +90,26 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     CANCELED: "已取消",
   },
   REFUND_STATUS: {
+    INIT: "待处理",
+    PROCESSING: "处理中",
+    SUCCESS: "成功",
+    FAIL: "失败",
+    FAILED: "失败",
     PENDING_APPROVAL: "待审批",
     APPROVING: "审批中",
     APPROVAL_REJECTED: "审批驳回",
     PENDING_REFUND: "待退费",
     REFUNDING: "退费中",
     FINANCE_PENDING: "财务待处理",
+    SUPPLIER_REFUND_PENDING: "待确认供应商退款",
     REFUND_SUCCESS: "退费成功",
     REFUND_FAILED: "退费失败",
     CANCELLED: "已取消",
+  },
+  SUPPLIER_EXPENSE_PAYMENT_STATUS: {
+    PENDING_PAYMENT: "待付款",
+    PAID: "已付款",
+    CLOSED: "已关闭",
   },
   REBATE_PAYMENT_STATUS: {
     PENDING_PAYMENT: "待付款",
@@ -126,12 +137,14 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     C_ORDER_REFUND: "C端订单退费",
     REBATE_PAYMENT: "返费支出",
     APPRAISAL_FEE_PAYMENT: "鉴定费支出",
+    SUPPLIER_EXPENSE: "供应商支出",
     MANUAL_EXPENSE: "人工付款",
   },
   FUND_MATCH_STATUS: {
     UNMATCHED: "未匹配",
     PARTIAL_MATCHED: "部分匹配",
     MATCHED: "已匹配",
+    CONFIRMED: "已确认",
     ABNORMAL: "异常",
   },
   FUND_CONFIRM_STATUS: {
@@ -153,6 +166,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     B_CONTRACT: "B端合同应收",
     C_ORDER: "C端订单应收",
     APPRAISAL_ADVANCE: "鉴定费预收",
+    SUPPLIER_REFUND: "供应商退款应收",
     OTHER: "其他应收",
   },
   RECEIVABLE_STATUS: {
@@ -690,6 +704,7 @@ export function ConfirmDealModal({
   const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [templateOptions, setTemplateOptions] = useState<Array<{ id: number; name: string; isDefault?: boolean }>>([]);
   const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
+  const [supplierPriceOptions, setSupplierPriceOptions] = useState<SystemSupplierProductPriceOption[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
   const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
   const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
@@ -711,6 +726,7 @@ export function ConfirmDealModal({
       ...values,
       studentDealMode: dealMode,
       amount: values.dealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
+      supplierProductPriceId: values.supplierProductPriceId,
       receiptAccountId: values.dealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
       fundLedgerId: values.dealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
       fundLedgerAllocatedAmount: undefined,
@@ -728,9 +744,10 @@ export function ConfirmDealModal({
     await onSubmit(nextValues);
   };
 
-  const selectedProductId = Form.useWatch("productId", form);
+  const selectedProductId = Form.useWatch("productId", form) as number | undefined;
   const selectedChannelId = Form.useWatch("channelId", form);
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
+  const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
   const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
@@ -758,6 +775,10 @@ export function ConfirmDealModal({
     }
     return Math.max(0, Number(dealAmount) - Number(selectedChannelBasePrice));
   }, [dealAmount, selectedChannelBasePrice, selectedDealPayMethod]);
+  const selectedSupplierPrice = useMemo(
+    () => supplierPriceOptions.find((item) => item.id === selectedSupplierProductPriceId),
+    [selectedSupplierProductPriceId, supplierPriceOptions],
+  );
   const shouldShowNoChannelPrice = Boolean(selectedProductId && selectedChannelId && selectedChannel && selectedChannelBasePrice === undefined);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
   const canServiceFirst = selectedDealPayMethod === "ONLINE" || selectedDealPayMethod === "BANK_TRANSFER";
@@ -819,6 +840,7 @@ export function ConfirmDealModal({
       address: initialValues?.address,
       productId: initialValues?.productId,
       channelId: initialValues?.channelId,
+      supplierProductPriceId: initialValues?.supplierProductPriceId,
       dealPayMethod: initialValues?.dealPayMethod,
       receiptAccountId: initialValues?.receiptAccountId,
       fundLedgerId: initialValues?.fundLedgerId,
@@ -832,6 +854,7 @@ export function ConfirmDealModal({
     });
     fetchCDealProductOptions({ studentId: initialValues?.studentId }).then(setProductOptions).catch(() => setProductOptions([]));
     fetchSystemOrderChannelOptions().then(setChannelOptions).catch(() => setChannelOptions([]));
+    fetchSystemSupplierProductPriceOptions({ productId: initialValues?.productId, page: 1, pageSize: 20 }).then((response) => setSupplierPriceOptions(response.items)).catch(() => setSupplierPriceOptions([]));
     fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
     fetchCContractTemplateOptions()
       .then((options) => {
@@ -1141,11 +1164,15 @@ export function ConfirmDealModal({
                   .then(setProductOptions)
                   .catch(() => setProductOptions([]));
               }}
-              onChange={(productId) => {
+              onChange={(productId: number) => {
                 const product = productOptions.find((item) => item.id === productId);
                 if (selectedDealPayMethod !== "FREE_SERVICE" && !product?.isAgreementPrice && product?.salePrice) {
                   form.setFieldValue("amount", product.salePrice);
                 }
+                form.setFieldValue("supplierProductPriceId", undefined);
+                fetchSystemSupplierProductPriceOptions({ productId, page: 1, pageSize: 20 })
+                  .then((response) => setSupplierPriceOptions(response.items))
+                  .catch(() => setSupplierPriceOptions([]));
                 form.validateFields(["channelId"]).catch(() => undefined);
               }}
               options={productOptions.map((item) => ({
@@ -1175,6 +1202,32 @@ export function ConfirmDealModal({
           {shouldShowNoChannelPrice ? (
             <div className="md:col-span-2 -mt-3 mb-3 text-xs text-amber-600">
               渠道下暂无对应产品底价。
+            </div>
+          ) : null}
+          <Form.Item
+            className="md:col-span-2"
+            label="供应商产品"
+            name="supplierProductPriceId"
+          >
+            <Select
+              allowClear
+              showSearch
+              placeholder="不外包时可不选择"
+              onSearch={(keyword) => {
+                fetchSystemSupplierProductPriceOptions({ keyword, productId: selectedProductId, page: 1, pageSize: 20 })
+                  .then((response) => setSupplierPriceOptions(response.items))
+                  .catch(() => setSupplierPriceOptions([]));
+              }}
+              options={supplierPriceOptions.map((item) => ({
+                value: item.id,
+                label: `${item.supplierName} / ${item.productNameSnapshot || "产品"} / ${formatCurrency(item.supplyPrice)}${item.priceUnit ? `/${item.priceUnit}` : ""}`,
+              }))}
+            />
+          </Form.Item>
+          {selectedSupplierPrice ? (
+            <div className="md:col-span-2 -mt-3 mb-3 text-xs text-slate-500">
+              供应价格：{formatCurrency(selectedSupplierPrice.supplyPrice)}
+              {selectedSupplierPrice.priceUnit ? ` / ${selectedSupplierPrice.priceUnit}` : ""}，订单生效后将自动生成供应商支出。
             </div>
           ) : null}
           {selectedChannelId ? (
@@ -1213,12 +1266,16 @@ export function ConfirmDealModal({
           ) : null}
           {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId ? (
             <>
-              <Form.Item className="md:col-span-2" label="关联收款流水" name="fundLedgerId">
+              <Form.Item
+                className="md:col-span-2"
+                label="关联收款流水"
+                name="fundLedgerId"
+                rules={[{ required: true, message: "请选择关联收款流水" }]}
+              >
                 <Select
-                  allowClear
                   showSearch
                   loading={fundLedgerLoading}
-                  placeholder="可选择未匹配或部分匹配的收款流水"
+                  placeholder="请选择未匹配或部分匹配的收款流水"
                   filterOption={false}
                   onSearch={(keyword) => {
                     fetchMatchableFundLedgers({

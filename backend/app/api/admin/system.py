@@ -6,7 +6,14 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.schemas.admin_manage import SystemOrderChannelCreateRequest, SystemOrderChannelPriceSaveRequest, SystemOrderChannelUpdateRequest
+from app.schemas.admin_manage import (
+    SystemOrderChannelCreateRequest,
+    SystemOrderChannelPriceSaveRequest,
+    SystemOrderChannelUpdateRequest,
+    SystemSupplierCreateRequest,
+    SystemSupplierProductPriceSaveRequest,
+    SystemSupplierUpdateRequest,
+)
 from app.services.system_order_channels import (
     create_system_order_channel,
     delete_system_order_channel,
@@ -18,6 +25,15 @@ from app.services.system_order_channels import (
     resubmit_system_order_channel_price_request,
     save_system_order_channel_prices,
     update_system_order_channel,
+)
+from app.services.system_suppliers import (
+    create_system_supplier,
+    get_system_supplier_detail,
+    list_system_supplier_options,
+    list_system_suppliers,
+    save_system_supplier_prices,
+    set_system_supplier_status,
+    update_system_supplier,
 )
 router = APIRouter()
 
@@ -151,3 +167,99 @@ def delete_system_order_channel_route(
     """Delete one order channel."""
     delete_system_order_channel(db, channel_id, current_user)
     return success_response({"deleted": True}, get_request_id())
+
+
+@router.get("/system/suppliers")
+def list_system_suppliers_route(
+    keyword: str | None = None,
+    supplier_type: str | None = Query(default=None, alias="supplierType"),
+    status: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:menu")),
+):
+    """List suppliers."""
+    items, total = list_system_suppliers(db, current_user, keyword=keyword, supplier_type=supplier_type, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/system/supplier-product-prices/options")
+def list_system_supplier_product_price_options_route(
+    keyword: str | None = None,
+    product_id: int | None = Query(default=None, alias="productId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:menu", "crm:c-deal:create")),
+):
+    """List active supplier product price options."""
+    items, total = list_system_supplier_options(db, current_user, keyword=keyword, product_id=product_id, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/system/suppliers/{supplier_id}")
+def get_system_supplier_detail_route(
+    supplier_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:detail")),
+):
+    """Get one supplier detail."""
+    return success_response(get_system_supplier_detail(db, supplier_id, current_user), get_request_id())
+
+
+@router.post("/system/suppliers")
+@audit_log(module="system", module_name="系统管理", operation_type="CREATE", action="system:supplier:create", default_content="新增供应商")
+def create_system_supplier_route(
+    payload: SystemSupplierCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:create")),
+):
+    """Create one supplier."""
+    return success_response(create_system_supplier(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/system/suppliers/{supplier_id}")
+@audit_log(module="system", module_name="系统管理", operation_type="UPDATE", action="system:supplier:update", default_content="编辑供应商")
+def update_system_supplier_route(
+    supplier_id: int,
+    payload: SystemSupplierUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:update")),
+):
+    """Update one supplier."""
+    return success_response(update_system_supplier(db, supplier_id, payload, current_user), get_request_id())
+
+
+@router.post("/system/suppliers/{supplier_id}/enable")
+@audit_log(module="system", module_name="系统管理", operation_type="UPDATE", action="system:supplier:enable", default_content="启用供应商")
+def enable_system_supplier_route(
+    supplier_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:enable")),
+):
+    """Enable one supplier."""
+    return success_response(set_system_supplier_status(db, supplier_id, "ACTIVE", current_user), get_request_id())
+
+
+@router.post("/system/suppliers/{supplier_id}/disable")
+@audit_log(module="system", module_name="系统管理", operation_type="UPDATE", action="system:supplier:disable", default_content="停用供应商")
+def disable_system_supplier_route(
+    supplier_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:disable")),
+):
+    """Disable one supplier."""
+    return success_response(set_system_supplier_status(db, supplier_id, "DISABLED", current_user), get_request_id())
+
+
+@router.post("/system/suppliers/{supplier_id}/product-prices")
+@audit_log(module="system", module_name="系统管理", operation_type="UPDATE", action="system:supplier-product:manage", default_content="配置供应产品价格")
+def save_system_supplier_prices_route(
+    supplier_id: int,
+    payload: SystemSupplierProductPriceSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier-product:manage")),
+):
+    """Save supplier product prices."""
+    return success_response(save_system_supplier_prices(db, supplier_id, payload.product_prices, current_user), get_request_id())

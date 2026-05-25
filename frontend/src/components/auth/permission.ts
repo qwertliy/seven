@@ -126,6 +126,14 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "system:order-channel:menu");
   }
 
+  if (normalizedPath.startsWith("/system/suppliers")) {
+    return hasPermission(user, "system:supplier:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/payables/supplier-expenses")) {
+    return hasPermission(user, "finance:supplier-expense:menu");
+  }
+
   if (
     normalizedPath === "/settings" ||
     normalizedPath.startsWith("/settings/")

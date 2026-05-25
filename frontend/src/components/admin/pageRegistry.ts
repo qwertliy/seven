@@ -75,6 +75,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/system/order-channels": {
     title: "渠道管理",
   },
+  "/system/suppliers": {
+    title: "供应商管理",
+  },
   "/system/order-channels/:id": {
     title: "渠道详情",
   },
@@ -122,6 +125,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/finance/payables/appraisal-fee-applications": {
     title: "鉴定费支出",
+  },
+  "/finance/payables/supplier-expenses": {
+    title: "供应商支出",
   },
   "/education/certificates": {
     title: "证书管理",

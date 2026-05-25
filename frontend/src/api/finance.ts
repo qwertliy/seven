@@ -171,3 +171,85 @@ export async function payFinanceRebateApplication(id: number, payload?: { remark
   );
   return response.data.data;
 }
+
+export type FinanceSupplierExpense = {
+  id: number;
+  expenseNo: string;
+  sourceTable?: string;
+  sourceId?: number;
+  sourceNo?: string;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  customerId?: number;
+  studentNameSnapshot?: string;
+  phoneSnapshot?: string;
+  productId?: number;
+  productNameSnapshot?: string;
+  supplierId?: number;
+  supplierNameSnapshot?: string;
+  supplierProductPriceId?: number;
+  defaultPayableAmount: number;
+  actualPayableAmount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  paymentStatusLabel?: string;
+  paidAt?: string;
+  processorId?: number;
+  processorName?: string;
+  fundLedgerId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  sourceSnapshot?: Record<string, unknown>;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export async function fetchFinanceSupplierExpenses(params?: {
+  keyword?: string;
+  paymentStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceSupplierExpense[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/supplier-expenses", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceSupplierExpenseDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceSupplierExpense>>(
+    `/api/admin/finance/payables/supplier-expenses/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function payFinanceSupplierExpense(id: number, payload?: {
+  actualPayableAmount?: number;
+  paidAt?: string;
+  paymentMethod?: string;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceSupplierExpense>>(
+    `/api/admin/finance/payables/supplier-expenses/${id}/pay`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function confirmSupplierRefundReceivable(id: number, payload: {
+  actualRefundAmount: number;
+  receivedAt?: string;
+  paymentMethod?: string;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{ applicationId: number; orderId: number; refundStatus: string }>>(
+    `/api/admin/finance/receivables/${id}/confirm-supplier-refund`,
+    payload,
+  );
+  return response.data.data;
+}
