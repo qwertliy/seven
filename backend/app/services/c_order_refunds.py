@@ -692,6 +692,7 @@ def _create_refund_fund_ledger(db: Session, order: COrder, item: COrderRefundApp
         student_id=order.student_id,
         customer_id=order.customer_id,
         order_id=order.id,
+        channel_id=order.channel_id,
         pay_method=item.refund_method,
         pay_channel="CHINAUMS",
         account_name=order.customer_name,

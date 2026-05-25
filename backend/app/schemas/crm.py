@@ -162,23 +162,55 @@ class CCustomerUpdateRequest(CCustomerCreateRequest):
 
 class CConfirmDealRequest(BaseModel):
     source_type: str = Field(alias="sourceType", min_length=1, max_length=32)
-    source_id: int = Field(alias="sourceId")
-    customer_name: str = Field(alias="customerName", min_length=1, max_length=128)
-    phone: str = Field(min_length=1, max_length=32)
-    id_card_no: str = Field(alias="idCardNo", min_length=1, max_length=32)
-    sex: str = Field(min_length=1, max_length=16)
-    student_region_type: str = Field(alias="studentRegionType", min_length=1, max_length=32)
-    is_employed: bool = Field(alias="isEmployed")
+    source_id: int | None = Field(default=None, alias="sourceId")
+    student_deal_mode: str = Field(default="NEW", alias="studentDealMode", max_length=32)
+    student_id: int | None = Field(default=None, alias="studentId")
+    customer_name: str | None = Field(default=None, alias="customerName", max_length=128)
+    phone: str | None = Field(default=None, max_length=32)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    sex: str | None = Field(default=None, max_length=16)
+    student_region_type: str | None = Field(default=None, alias="studentRegionType", max_length=32)
+    is_employed: bool | None = Field(default=None, alias="isEmployed")
     wechat: str | None = Field(default=None, max_length=100)
     education: str | None = Field(default=None, max_length=64)
     city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
     product_id: int = Field(alias="productId")
     channel_id: int | None = Field(default=None, alias="channelId")
+    deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
+    receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
+    fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")
+    fund_ledger_allocated_amount: float | None = Field(default=None, alias="fundLedgerAllocatedAmount", gt=0)
+    service_first: bool = Field(default=False, alias="serviceFirst")
+    service_first_reason: str | None = Field(default=None, alias="serviceFirstReason", max_length=1000)
     contract_template_id: int | None = Field(default=None, alias="contractTemplateId")
-    amount: float = Field(gt=0)
+    amount: float = Field(ge=0)
     special_terms: str | None = Field(default=None, alias="specialTerms")
     remark: str | None = None
+
+
+class SystemReceiptAccountCreateRequest(BaseModel):
+    account_name: str = Field(alias="accountName", min_length=1, max_length=128)
+    bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
+    account_no: str = Field(alias="accountNo", min_length=4, max_length=128)
+    account_type: str = Field(default="BANK", alias="accountType", max_length=32)
+    is_default: bool = Field(default=False, alias="isDefault")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemReceiptAccountUpdateRequest(BaseModel):
+    account_name: str = Field(alias="accountName", min_length=1, max_length=128)
+    bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
+    account_no: str = Field(alias="accountNo", min_length=4, max_length=128)
+    account_type: str = Field(default="BANK", alias="accountType", max_length=32)
+    is_default: bool = Field(default=False, alias="isDefault")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemReceiptAccountStatusRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=32)
 
 
 class CContractTemplateSaveRequest(BaseModel):
@@ -375,15 +407,22 @@ class ProjectStageChangeRequest(BaseModel):
     change_reason: str | None = Field(default=None, alias="changeReason")
 
 
+class ContractProductRequest(BaseModel):
+    product_id: int = Field(alias="productId")
+    contract_price: float = Field(alias="contractPrice", ge=0)
+    channel_base_price: float | None = Field(default=None, alias="channelBasePrice", ge=0)
+    remark: str | None = None
+
+
 class ContractCreateRequest(BaseModel):
-    contract_no: str = Field(alias="contractNo", min_length=1, max_length=128)
+    contract_no: str | None = Field(default=None, alias="contractNo", max_length=128)
     contract_name: str = Field(alias="contractName", min_length=1, max_length=200)
     contract_type: str = Field(alias="contractType", min_length=1, max_length=50)
     enterprise_id: int | None = Field(default=None, alias="enterpriseId")
     opportunity_id: int | None = Field(default=None, alias="opportunityId")
     project_id: int | None = Field(default=None, alias="projectId")
     amount: float | None = Field(default=None, ge=0)
-    paid_amount: float | None = Field(default=0, alias="paidAmount", ge=0)
+    paid_amount: float | None = Field(default=None, alias="paidAmount", ge=0)
     currency: str = Field(default="CNY", max_length=10)
     sign_method: str | None = Field(default=None, alias="signMethod", max_length=32)
     status: str = Field(default="DRAFT", max_length=32)
@@ -393,6 +432,7 @@ class ContractCreateRequest(BaseModel):
     auto_renew: bool = Field(default=False, alias="autoRenew")
     owner_id: int | None = Field(default=None, alias="ownerId")
     attachments: list[dict] = Field(default_factory=list)
+    products: list[ContractProductRequest] = Field(default_factory=list)
     remark: str | None = None
 
 

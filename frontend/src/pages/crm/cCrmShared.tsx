@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Form, Input, InputNumber, Modal } from "antd";
+import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Spin } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
 import { formatDateTime } from "@/utils/date";
@@ -10,13 +10,18 @@ import type {
   CCustomerFormPayload,
   CCustomerItem,
   CDealProductOption,
+  CDealStudentMatchResult,
   CLeadFormPayload,
   CLeadItem,
+  FinanceFundLedgerItem,
   FieldOptionGroups,
   OptionItem,
+  ReceiptAccountItem,
 } from "@/api/crm";
-import { fetchCContractTemplateOptions, fetchCDealProductOptions } from "@/api/crm";
+import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
+import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
 import Select from "@/components/Select";
+import { formatCurrency } from "@/components/crm/crmShared";
 
 export const actionTypeLabelMap: Record<string, string> = {
   assign: "分配",
@@ -39,12 +44,20 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     PARTIAL_REFUNDED: "部分退款",
     CANCELLED: "已取消",
     CANCELED: "已取消",
+    FREE_SERVICE: "免费服务订单",
+    EFFECTIVE_PENDING_PAYMENT: "已生效待收款",
   },
   C_PAYMENT_STATUS: {
     UNPAID: "未支付",
     PARTIAL: "部分支付",
     PAID: "已支付",
     REFUNDED: "已退款",
+    FREE_SERVICE: "免费服务订单",
+  },
+  DEAL_PAY_METHOD: {
+    ONLINE: "在线支付",
+    BANK_TRANSFER: "对公转账",
+    FREE_SERVICE: "免费服务",
   },
   C_PAYMENT_ORDER_STATUS: {
     INIT: "待生成",
@@ -74,6 +87,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     APPROVED: "审批通过",
     APPROVAL_REJECTED: "审批驳回",
     CANCELLED: "已取消",
+    CANCELED: "已取消",
   },
   REFUND_STATUS: {
     PENDING_APPROVAL: "待审批",
@@ -125,6 +139,16 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     CONFIRMED: "已确认",
     VOIDED: "已作废",
   },
+  FUND_ALLOCATION_TARGET_TYPE: {
+    C_ORDER: "C端订单",
+    FINANCE_RECEIVABLE: "应收账款",
+    CHANNEL: "渠道",
+  },
+  FUND_ALLOCATION_SOURCE_TYPE: {
+    DIRECT: "直接关联",
+    C_ORDER_CONFIRM: "确认成交",
+    RECEIVABLE_CONFIRM_INCOME: "应收确认收入",
+  },
   RECEIVABLE_TYPE: {
     B_CONTRACT: "B端合同应收",
     C_ORDER: "C端订单应收",
@@ -140,11 +164,18 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   PAY_METHOD: {
     CHINAUMS_BILLS_QR: "银联商务二维码",
+    ONLINE: "在线支付",
+    BANK_TRANSFER: "对公转账",
+    FREE_SERVICE: "免费服务",
+    MANUAL: "手工录入",
     wechat: "微信",
     alipay: "支付宝",
     bank: "银行转账",
+    BANK: "银行转账",
     cash: "现金",
+    CASH: "现金",
     other: "其他",
+    OTHER: "其他",
   },
   C_CONTRACT_STATUS: {
     DRAFT: "草稿",
@@ -265,6 +296,13 @@ export function cSignStatusOptions() {
 
 export function payMethodOptions() {
   return Object.entries(fixedEnumLabels.PAY_METHOD).map(([value, label]) => ({
+    label,
+    value,
+  }));
+}
+
+export function dealPayMethodOptions() {
+  return Object.entries(fixedEnumLabels.DEAL_PAY_METHOD).map(([value, label]) => ({
     label,
     value,
   }));
@@ -630,8 +668,8 @@ export function CustomerFormModal({
 type ConfirmDealModalProps = {
   open: boolean;
   loading?: boolean;
-  sourceType: "lead" | "customer";
-  sourceId: number;
+  sourceType: "lead" | "customer" | "manual";
+  sourceId?: number;
   initialValues?: Partial<CConfirmDealPayload>;
   fieldOptions: FieldOptionGroups;
   onCancel: () => void;
@@ -651,17 +689,113 @@ export function ConfirmDealModal({
   const [form] = Form.useForm<CConfirmDealPayload>();
   const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [templateOptions, setTemplateOptions] = useState<Array<{ id: number; name: string; isDefault?: boolean }>>([]);
+  const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
+  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
+  const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
+  const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
+  const [studentMatch, setStudentMatch] = useState<CDealStudentMatchResult | null>(null);
+  const [studentMatchLoading, setStudentMatchLoading] = useState(false);
+  const [boundStudentName, setBoundStudentName] = useState<string>();
+  const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
+  const [studentBindError, setStudentBindError] = useState<string>();
   const initializedKeyRef = useRef<string | null>(null);
   const submit = async () => {
     const values = await form.validateFields();
-    await onSubmit({ ...values, sourceType, sourceId });
+    const dealMode = values.studentDealMode || "NEW";
+    if (dealMode === "EXISTING" && !values.studentId) {
+      setStudentBindError("请先查询并绑定已有学员后再确认成交。");
+      return;
+    }
+    setStudentBindError(undefined);
+    const nextValues: CConfirmDealPayload = {
+      ...values,
+      studentDealMode: dealMode,
+      amount: values.dealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
+      receiptAccountId: values.dealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
+      fundLedgerId: values.dealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
+      fundLedgerAllocatedAmount: undefined,
+      serviceFirst: ["ONLINE", "BANK_TRANSFER"].includes(values.dealPayMethod || "") ? Boolean(values.serviceFirst) : false,
+      serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
+      sourceType,
+      sourceId,
+    };
+    if (dealMode === "EXISTING") {
+      nextValues.wechat = undefined;
+      nextValues.education = undefined;
+      nextValues.city = undefined;
+      nextValues.address = undefined;
+    }
+    await onSubmit(nextValues);
   };
 
   const selectedProductId = Form.useWatch("productId", form);
+  const selectedChannelId = Form.useWatch("channelId", form);
+  const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
+  const selectedServiceFirst = Form.useWatch("serviceFirst", form);
+  const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
+  const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
+  const selectedStudentDealMode = Form.useWatch("studentDealMode", form) || "NEW";
+  const selectedStudentId = Form.useWatch("studentId", form);
+  const watchedPhone = Form.useWatch("phone", form);
+  const watchedIdCardNo = Form.useWatch("idCardNo", form);
+  const dealAmount = Form.useWatch("amount", form);
   const selectedProduct = useMemo(
     () => productOptions.find((item) => item.id === selectedProductId),
     [productOptions, selectedProductId],
   );
+  const selectedChannel = useMemo(
+    () => channelOptions.find((item) => item.value === selectedChannelId),
+    [channelOptions, selectedChannelId],
+  );
+  const selectedChannelBasePrice = useMemo(() => {
+    if (!selectedProductId || !selectedChannel) return undefined;
+    return selectedChannel.productPrices?.find((item) => item.productId === selectedProductId)?.basePrice;
+  }, [selectedChannel, selectedProductId]);
+  const rebatePreview = useMemo(() => {
+    if (selectedDealPayMethod === "FREE_SERVICE") return undefined;
+    if (dealAmount === undefined || dealAmount === null || selectedChannelBasePrice === undefined || selectedChannelBasePrice === null) {
+      return undefined;
+    }
+    return Math.max(0, Number(dealAmount) - Number(selectedChannelBasePrice));
+  }, [dealAmount, selectedChannelBasePrice, selectedDealPayMethod]);
+  const shouldShowNoChannelPrice = Boolean(selectedProductId && selectedChannelId && selectedChannel && selectedChannelBasePrice === undefined);
+  const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
+  const canServiceFirst = selectedDealPayMethod === "ONLINE" || selectedDealPayMethod === "BANK_TRANSFER";
+  const selectedFundLedger = useMemo(
+    () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
+    [fundLedgerOptions, selectedFundLedgerId],
+  );
+  const bindMatchedStudent = () => {
+    const student = studentMatch?.student;
+    if (!student) return;
+    form.setFieldsValue({
+      studentDealMode: "EXISTING",
+      studentId: student.id,
+      productId: undefined,
+      customerName: student.studentName,
+      phone: student.phone,
+      idCardNo: student.idCardNo,
+    });
+    setStudentBindError(undefined);
+    setBoundStudentName(student.studentName);
+    setBoundStudentPhone(student.phone);
+  };
+  const searchExistingStudent = async () => {
+    const phone = (form.getFieldValue("phone") || "").trim();
+    const idCardNo = (form.getFieldValue("idCardNo") || "").trim();
+    if (!phone && !idCardNo) {
+      form.setFields([{ name: "phone", errors: ["请输入手机号或身份证号查询"] }]);
+      return;
+    }
+    setStudentMatchLoading(true);
+    try {
+      const result = await fetchCDealStudentMatch({ phone, idCardNo });
+      setStudentMatch(result);
+      setStudentBindError(result.matched ? undefined : "未查询到可绑定的已有学员。");
+    } finally {
+      setStudentMatchLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -671,6 +805,8 @@ export function ConfirmDealModal({
     form.setFieldsValue({
       sourceType,
       sourceId,
+      studentDealMode: initialValues?.studentDealMode || "NEW",
+      studentId: initialValues?.studentId,
       customerName: initialValues?.customerName || "",
       phone: initialValues?.phone || "",
       idCardNo: initialValues?.idCardNo,
@@ -682,12 +818,21 @@ export function ConfirmDealModal({
       city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
       productId: initialValues?.productId,
+      channelId: initialValues?.channelId,
+      dealPayMethod: initialValues?.dealPayMethod,
+      receiptAccountId: initialValues?.receiptAccountId,
+      fundLedgerId: initialValues?.fundLedgerId,
+      fundLedgerAllocatedAmount: undefined,
+      serviceFirst: initialValues?.serviceFirst || false,
+      serviceFirstReason: initialValues?.serviceFirstReason,
       contractTemplateId: initialValues?.contractTemplateId,
       amount: initialValues?.amount,
       specialTerms: initialValues?.specialTerms,
       remark: initialValues?.remark,
     });
-    fetchCDealProductOptions().then(setProductOptions).catch(() => setProductOptions([]));
+    fetchCDealProductOptions({ studentId: initialValues?.studentId }).then(setProductOptions).catch(() => setProductOptions([]));
+    fetchSystemOrderChannelOptions().then(setChannelOptions).catch(() => setChannelOptions([]));
+    fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
     fetchCContractTemplateOptions()
       .then((options) => {
         setTemplateOptions(options);
@@ -702,8 +847,87 @@ export function ConfirmDealModal({
   useEffect(() => {
     if (!open) {
       initializedKeyRef.current = null;
+      setStudentMatch(null);
+      setBoundStudentName(undefined);
+      setBoundStudentPhone(undefined);
+      setStudentBindError(undefined);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || selectedStudentDealMode !== "NEW") {
+      return;
+    }
+    if (boundStudentPhone && watchedPhone === boundStudentPhone) {
+      return;
+    }
+    const phone = (watchedPhone || "").trim();
+    const idCardNo = (watchedIdCardNo || "").trim();
+    if (phone.length < 11 && idCardNo.length < 15) {
+      setStudentMatch(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setStudentMatchLoading(true);
+      fetchCDealStudentMatch({ phone, idCardNo })
+        .then(setStudentMatch)
+        .catch(() => setStudentMatch(null))
+        .finally(() => setStudentMatchLoading(false));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [open, selectedStudentDealMode, watchedPhone, watchedIdCardNo]);
+
+  useEffect(() => {
+    if (!open) return;
+    fetchCDealProductOptions({ studentId: selectedStudentDealMode === "EXISTING" ? selectedStudentId : undefined })
+      .then(setProductOptions)
+      .catch(() => setProductOptions([]));
+  }, [open, selectedStudentDealMode, selectedStudentId]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!selectedChannelId) {
+      form.setFieldsValue({ dealPayMethod: undefined, receiptAccountId: undefined });
+      return;
+    }
+    if (!selectedDealPayMethod) {
+      form.setFieldValue("dealPayMethod", "ONLINE");
+    }
+  }, [form, open, selectedChannelId, selectedDealPayMethod]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (selectedDealPayMethod !== "BANK_TRANSFER") {
+      form.setFieldsValue({ receiptAccountId: undefined, fundLedgerId: undefined });
+      setFundLedgerOptions([]);
+    }
+    if (!["ONLINE", "BANK_TRANSFER"].includes(selectedDealPayMethod || "")) {
+      form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+    }
+    if (selectedDealPayMethod === "FREE_SERVICE") {
+      form.setFieldValue("amount", 0);
+    } else if (selectedProduct && !selectedProduct.isAgreementPrice && selectedProduct.salePrice && Number(form.getFieldValue("amount") || 0) <= 0) {
+      form.setFieldValue("amount", selectedProduct.salePrice);
+    }
+  }, [form, open, selectedDealPayMethod, selectedProduct]);
+
+  useEffect(() => {
+    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || !selectedReceiptAccountId || !selectedChannelId) {
+      setFundLedgerOptions([]);
+      form.setFieldsValue({ fundLedgerId: undefined });
+      return;
+    }
+    setFundLedgerLoading(true);
+    fetchMatchableFundLedgers({ receiptAccountId: selectedReceiptAccountId, channelId: selectedChannelId, page: 1, pageSize: 10 })
+      .then((response) => setFundLedgerOptions(response.items))
+      .catch(() => setFundLedgerOptions([]))
+      .finally(() => setFundLedgerLoading(false));
+  }, [form, open, selectedChannelId, selectedDealPayMethod, selectedReceiptAccountId]);
+
+  useEffect(() => {
+    if (!open || !selectedFundLedgerId || !selectedServiceFirst) return;
+    form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+  }, [form, open, selectedFundLedgerId, selectedServiceFirst]);
 
   return (
     <Modal
@@ -717,89 +941,188 @@ export function ConfirmDealModal({
     >
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-          <Form.Item
-            label="真实姓名"
-            name="customerName"
-            rules={[
-              { required: true, message: "请输入真实姓名" },
-              { max: 64, message: "姓名不能超过 64 个字符" },
-            ]}
-          >
-            <Input placeholder="请输入真实姓名" />
-          </Form.Item>
-          <Form.Item
-            label="手机号"
-            name="phone"
-            rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}
-          >
-            <Input placeholder="请输入手机号" />
-          </Form.Item>
-          <Form.Item
-            label="身份证号"
-            name="idCardNo"
-            rules={[
-              { required: true, message: "请输入身份证号" },
-              {
-                pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/,
-                message: "请输入正确的身份证号",
-              },
-            ]}
-          >
-            <Input maxLength={18} placeholder="请输入身份证号" />
-          </Form.Item>
-          <Form.Item label="性别" name="sex" rules={[{ required: true, message: "请选择性别" }]}>
-            <Select
-              searchMode="off"
-              placeholder="请选择性别"
-              options={optionItems(fieldOptions, "SEX")}
+          <Form.Item className="md:col-span-2 mb-3" name="studentDealMode">
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              options={[
+                { label: "新学员成交", value: "NEW" },
+                { label: "已有学员成交", value: "EXISTING" },
+              ]}
+              onChange={(event) => {
+                if (event.target.value === "NEW") {
+                  form.setFieldValue("studentId", undefined);
+                  setStudentMatch(null);
+                  setStudentBindError(undefined);
+                }
+              }}
             />
           </Form.Item>
-          <Form.Item
-            label="所在地区"
-            name="studentRegionType"
-            rules={[{ required: true, message: "请选择所在地区" }]}
-          >
-            <Select
-              searchMode="off"
-              placeholder="请选择所在地区"
-              options={studentRegionTypeOptions}
-            />
+          <Form.Item hidden name="studentId">
+            <Input />
           </Form.Item>
-          <Form.Item
-            label="是否在职"
-            name="isEmployed"
-            rules={[{ required: true, message: "请选择是否在职" }]}
-          >
-            <Select
-              searchMode="off"
-              placeholder="请选择是否在职"
-              options={employmentOptions}
-            />
-          </Form.Item>
-          <Form.Item
-            label="微信"
-            name="wechat"
-            rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
-          >
-            <Input placeholder="请输入微信号" />
-          </Form.Item>
-          <Form.Item label="学历" name="education">
-            <Select
-              allowClear
-              options={optionItems(fieldOptions, "EDUCATION")}
-              placeholder="请选择学历"
-            />
-          </Form.Item>
-          <Form.Item label="城市" name="city">
-            <CityCascader />
-          </Form.Item>
-          <Form.Item
-            label="地址"
-            name="address"
-            rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}
-          >
-            <Input placeholder="请输入地址" />
-          </Form.Item>
+          {selectedStudentDealMode === "EXISTING" ? (
+            <div className="md:col-span-2 mb-3 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-sm text-slate-700">
+              {selectedStudentId ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    已绑定学员：<span className="font-semibold text-slate-900">{boundStudentName || form.getFieldValue("customerName") || "-"}</span>
+                    <span className="ml-2 text-slate-500">{boundStudentPhone || form.getFieldValue("phone") || "-"}</span>
+                  </span>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      form.setFieldsValue({ studentDealMode: "NEW", studentId: undefined });
+                      setBoundStudentName(undefined);
+                      setBoundStudentPhone(undefined);
+                      setStudentMatch(null);
+                      setStudentBindError(undefined);
+                    }}
+                  >
+                    重新填写
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
+                    <Form.Item className="mb-0" label="手机号" name="phone" rules={phoneRules}>
+                      <Input placeholder="请输入已有学员手机号" />
+                    </Form.Item>
+                    <Form.Item className="mb-0" label="身份证号" name="idCardNo">
+                      <Input maxLength={18} placeholder="可输入身份证号辅助核对" />
+                    </Form.Item>
+                    <div className="flex items-end">
+                      <Button loading={studentMatchLoading} onClick={searchExistingStudent}>
+                        查询
+                      </Button>
+                    </div>
+                  </div>
+                  {studentMatch?.conflict ? (
+                    <Alert type="warning" showIcon message={studentMatch.message || "手机号和身份证号匹配到不同学员，请人工核对。"} />
+                  ) : null}
+                  {studentBindError ? (
+                    <Alert type="warning" showIcon message={studentBindError} />
+                  ) : null}
+                  {studentMatch?.matched && studentMatch.student ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
+                      <span>
+                        找到学员：{studentMatch.student.studentName} / {studentMatch.student.phone || "-"}
+                      </span>
+                      <Button type="link" size="small" className="px-0" onClick={bindMatchedStudent}>
+                        点击绑定
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : null}
+          {selectedStudentDealMode !== "EXISTING" ? (
+            <>
+              <Form.Item
+                label="真实姓名"
+                name="customerName"
+                rules={[
+                  { required: true, message: "请输入真实姓名" },
+                  { max: 64, message: "姓名不能超过 64 个字符" },
+                ]}
+              >
+                <Input placeholder="请输入真实姓名" />
+              </Form.Item>
+              <Form.Item
+                label="手机号"
+                name="phone"
+                rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}
+              >
+                <Input placeholder="请输入手机号" />
+              </Form.Item>
+              {studentMatchLoading ? (
+                <div className="md:col-span-2 -mt-3 mb-3 text-xs text-slate-500">
+                  <Spin size="small" className="mr-2" />正在检测已有学员
+                </div>
+              ) : null}
+              {studentMatch?.conflict ? (
+                <Alert className="md:col-span-2 mb-3" type="warning" showIcon message={studentMatch.message || "手机号和身份证号匹配到不同学员，请人工核对。"} />
+              ) : null}
+              {studentMatch?.matched && studentMatch.student ? (
+                <div className="md:col-span-2 -mt-3 mb-3 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
+                  该手机号已存在学员
+                  <Button type="link" size="small" className="px-1" onClick={bindMatchedStudent}>
+                    点击绑定
+                  </Button>
+                  <span className="text-slate-600">
+                    {studentMatch.student.studentName} / {studentMatch.student.phone || "-"}
+                  </span>
+                </div>
+              ) : null}
+              <Form.Item
+                label="身份证号"
+                name="idCardNo"
+                rules={[
+                  { required: true, message: "请输入身份证号" },
+                  {
+                    pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/,
+                    message: "请输入正确的身份证号",
+                  },
+                ]}
+              >
+                <Input maxLength={18} placeholder="请输入身份证号" />
+              </Form.Item>
+              <Form.Item label="性别" name="sex" rules={[{ required: true, message: "请选择性别" }]}>
+                <Select
+                  searchMode="off"
+                  placeholder="请选择性别"
+                  options={optionItems(fieldOptions, "SEX")}
+                />
+              </Form.Item>
+              <Form.Item
+                label="所在地区"
+                name="studentRegionType"
+                rules={[{ required: true, message: "请选择所在地区" }]}
+              >
+                <Select
+                  searchMode="off"
+                  placeholder="请选择所在地区"
+                  options={studentRegionTypeOptions}
+                />
+              </Form.Item>
+              <Form.Item
+                label="是否在职"
+                name="isEmployed"
+                rules={[{ required: true, message: "请选择是否在职" }]}
+              >
+                <Select
+                  searchMode="off"
+                  placeholder="请选择是否在职"
+                  options={employmentOptions}
+                />
+              </Form.Item>
+              <Form.Item
+                label="微信"
+                name="wechat"
+                rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
+              >
+                <Input placeholder="请输入微信号" />
+              </Form.Item>
+              <Form.Item label="学历" name="education">
+                <Select
+                  allowClear
+                  options={optionItems(fieldOptions, "EDUCATION")}
+                  placeholder="请选择学历"
+                />
+              </Form.Item>
+              <Form.Item label="城市" name="city">
+                <CityCascader />
+              </Form.Item>
+              <Form.Item
+                label="地址"
+                name="address"
+                rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}
+              >
+                <Input placeholder="请输入地址" />
+              </Form.Item>
+            </>
+          ) : null}
           <Form.Item
             className="md:col-span-2"
             label="产品套餐"
@@ -811,15 +1134,19 @@ export function ConfirmDealModal({
               placeholder="请选择已上架产品套餐"
               filterOption={false}
               onSearch={(keyword) => {
-                fetchCDealProductOptions({ keyword })
+                fetchCDealProductOptions({
+                  keyword,
+                  studentId: selectedStudentDealMode === "EXISTING" ? selectedStudentId : undefined,
+                })
                   .then(setProductOptions)
                   .catch(() => setProductOptions([]));
               }}
               onChange={(productId) => {
                 const product = productOptions.find((item) => item.id === productId);
-                if (!product?.isAgreementPrice && product?.salePrice) {
+                if (selectedDealPayMethod !== "FREE_SERVICE" && !product?.isAgreementPrice && product?.salePrice) {
                   form.setFieldValue("amount", product.salePrice);
                 }
+                form.validateFields(["channelId"]).catch(() => undefined);
               }}
               options={productOptions.map((item) => ({
                 value: item.id,
@@ -827,6 +1154,146 @@ export function ConfirmDealModal({
               }))}
             />
           </Form.Item>
+          <Form.Item
+            className="md:col-span-2"
+            label="成交渠道"
+            name="channelId"
+          >
+            <Select
+              allowClear
+              showSearch
+              placeholder="请选择本次成交渠道"
+              onChange={() => {
+                form.setFieldValue("receiptAccountId", undefined);
+              }}
+              options={channelOptions.map((item) => ({
+                value: item.value,
+                label: item.label,
+              }))}
+            />
+          </Form.Item>
+          {shouldShowNoChannelPrice ? (
+            <div className="md:col-span-2 -mt-3 mb-3 text-xs text-amber-600">
+              渠道下暂无对应产品底价。
+            </div>
+          ) : null}
+          {selectedChannelId ? (
+            <Form.Item
+              className="md:col-span-2"
+              label="支付方式"
+              name="dealPayMethod"
+              rules={[{ required: true, message: "请选择支付方式" }]}
+            >
+              <Select
+                searchMode="off"
+                placeholder="请选择支付方式"
+                options={dealPayMethodOptions()}
+              />
+            </Form.Item>
+          ) : null}
+          {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" ? (
+            <Form.Item
+              className="md:col-span-2"
+              label="到账账户"
+              name="receiptAccountId"
+              rules={[{ required: true, message: "请选择到账账户" }]}
+            >
+              <Select
+                showSearch
+                placeholder="请选择对公转账到账账户"
+                onChange={() => {
+                  form.setFieldsValue({ fundLedgerId: undefined });
+                }}
+                options={receiptAccounts.map((item) => ({
+                  value: item.id,
+                  label: `${item.accountName}${item.bankName ? ` / ${item.bankName}` : ""}（${item.accountNoMasked || "-"}）`,
+                }))}
+              />
+            </Form.Item>
+          ) : null}
+          {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId ? (
+            <>
+              <Form.Item className="md:col-span-2" label="关联收款流水" name="fundLedgerId">
+                <Select
+                  allowClear
+                  showSearch
+                  loading={fundLedgerLoading}
+                  placeholder="可选择未匹配或部分匹配的收款流水"
+                  filterOption={false}
+                  onSearch={(keyword) => {
+                    fetchMatchableFundLedgers({
+                      receiptAccountId: selectedReceiptAccountId,
+                      channelId: selectedChannelId,
+                      keyword,
+                      page: 1,
+                      pageSize: 10,
+                    })
+                      .then((response) => setFundLedgerOptions(response.items))
+                      .catch(() => setFundLedgerOptions([]));
+                  }}
+                  onChange={(ledgerId) => {
+                    if (ledgerId) {
+                      form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+                    }
+                  }}
+                  options={fundLedgerOptions.map((item) => ({
+                    value: item.id,
+                    label: `${item.ledgerNo} / ${item.counterpartyName || "未知对方"} / 剩余 ${formatCurrency(item.unsettledAmount)}`,
+                  }))}
+                />
+              </Form.Item>
+              {selectedFundLedger ? (
+                <div className="md:col-span-2 -mt-3 mb-3 rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3 text-xs text-slate-600">
+                  <div className="flex flex-wrap gap-x-5 gap-y-1">
+                    <span>流水金额：{formatCurrency(selectedFundLedger.amount)}</span>
+                    <span>已匹配：{formatCurrency(selectedFundLedger.settledAmount)}</span>
+                    <span className="font-semibold text-emerald-700">剩余可匹配：{formatCurrency(selectedFundLedger.unsettledAmount)}</span>
+                    <span>{selectedFundLedger.channelId ? "当前渠道流水" : "未关联渠道流水"}</span>
+                    <span className="text-slate-500">关联流水提交之后将有财务审核后生效</span>
+                    {selectedChannel?.channelType === "B_CONTRACT" ? (
+                      <span className="text-blue-700">该流水会同步展示到对应企业合同收款记录</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {selectedChannelId && selectedDealPayMethod === "FREE_SERVICE" ? (
+            <Alert
+              className="md:col-span-2 mb-3"
+              type="info"
+              showIcon
+              message="免费服务订单创建后成交金额为 0，并自动发起免费服务审批。"
+            />
+          ) : null}
+          {selectedChannelId && canServiceFirst && !selectedFundLedgerId ? (
+            <>
+              <Form.Item className="md:col-span-2 mb-2" name="serviceFirst" valuePropName="checked">
+                <Checkbox>先服务后收费</Checkbox>
+              </Form.Item>
+              {selectedServiceFirst ? (
+                <>
+                  <Alert
+                    className="md:col-span-2 mb-3"
+                    type="info"
+                    showIcon
+                    message="订单提交后将发起先服务后收费审批，审批通过后订单未支付也会生效，并同步生成应收账款。"
+                  />
+                  <Form.Item
+                    className="md:col-span-2"
+                    label="申请原因"
+                    name="serviceFirstReason"
+                    rules={[
+                      { required: true, message: "请输入先服务后收费申请原因" },
+                      { max: 1000, message: "申请原因不能超过 1000 个字符" },
+                    ]}
+                  >
+                    <Input.TextArea rows={3} placeholder="请输入先服务后收费申请原因" />
+                  </Form.Item>
+                </>
+              ) : null}
+            </>
+          ) : null}
           <Form.Item
             className="md:col-span-2"
             label="合同模板"
@@ -860,18 +1327,30 @@ export function ConfirmDealModal({
               </div>
             </div>
           ) : null}
-          <Form.Item
-            label="成交金额"
-            name="amount"
-            rules={[{ required: true, message: "请输入成交金额" }]}
-          >
-            <InputNumber
-              min={0.01}
-              precision={2}
-              className="w-full"
-              placeholder="请输入成交金额"
-            />
-          </Form.Item>
+          {!isFreeService ? (
+            <Form.Item
+              label="成交金额"
+              name="amount"
+              rules={[{ required: true, message: "请输入成交金额" }]}
+            >
+              <InputNumber
+                min={0.01}
+                precision={2}
+                className="w-full"
+                placeholder="请输入成交金额"
+              />
+            </Form.Item>
+          ) : null}
+          {selectedChannelId && selectedProductId && selectedChannelBasePrice !== undefined && !isFreeService ? (
+            <div className="mb-3 rounded-[8px] border border-emerald-100 bg-emerald-50/70 px-3 py-3 text-xs text-slate-600 md:col-span-2">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                <span>渠道底价：{formatCurrency(Number(selectedChannelBasePrice))}</span>
+                <span className="font-semibold text-emerald-700">
+                  预计返费：{formatCurrency(rebatePreview)}
+                </span>
+              </div>
+            </div>
+          ) : null}
           <Form.Item
             className="md:col-span-2"
             label="特殊条款"

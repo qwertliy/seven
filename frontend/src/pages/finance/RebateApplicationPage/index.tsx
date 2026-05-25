@@ -60,6 +60,7 @@ function RebateApplicationPage() {
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
   const [form] = Form.useForm<RebateFormValues>();
+  const formItems = Form.useWatch("items", form);
   const [createVisible, setCreateVisible] = useState(false);
   const [candidateVisible, setCandidateVisible] = useState(false);
   const [editingVisible, setEditingVisible] = useState(false);
@@ -143,6 +144,11 @@ function RebateApplicationPage() {
     setCandidateMonth("");
     setMissingChannel(false);
     setCandidatePage(1);
+  };
+
+  const isSpecialChannelId = (channelId?: number) => {
+    const option = channelOptions.find((item) => item.value === channelId);
+    return option?.channelType === "SPECIAL";
   };
 
   const appendSelectedOrders = async () => {
@@ -363,9 +369,11 @@ function RebateApplicationPage() {
                       <Form.Item name={[field.name, "invoiceFiles"]} label="发票" rules={[{ required: true, message: "请上传发票" }]}>
                         <FileUploader bizType="finance/rebate-invoice" maxCount={10} />
                       </Form.Item>
-                      <Form.Item name={[field.name, "transferScreenshotFiles"]} label="转账截图">
-                        <FileUploader bizType="finance/rebate-transfer" maxCount={10} />
-                      </Form.Item>
+                      {isSpecialChannelId(formItems?.[index]?.channelId) ? (
+                        <Form.Item name={[field.name, "transferScreenshotFiles"]} label="转账截图" rules={[{ required: true, message: "特殊渠道必须上传转账截图" }]}>
+                          <FileUploader bizType="finance/rebate-transfer" maxCount={10} />
+                        </Form.Item>
+                      ) : null}
                     </div>
                     <div className="mt-2 text-xs text-slate-500">第 {index + 1} 条明细会参与返费审批。</div>
                   </div>
@@ -457,9 +465,11 @@ function RebateApplicationPage() {
                     <Form.Item name={[field.name, "invoiceFiles"]} label="发票" rules={[{ required: true, message: "每单都要上传发票" }]}>
                       <FileUploader bizType="finance/rebate-invoice" maxCount={10} />
                     </Form.Item>
-                    <Form.Item name={[field.name, "transferScreenshotFiles"]} label="转账截图">
-                      <FileUploader bizType="finance/rebate-transfer" maxCount={10} />
-                    </Form.Item>
+                    {isSpecialChannelId(formItems?.[index]?.channelId) ? (
+                      <Form.Item name={[field.name, "transferScreenshotFiles"]} label="转账截图" rules={[{ required: true, message: "特殊渠道必须上传转账截图" }]}>
+                        <FileUploader bizType="finance/rebate-transfer" maxCount={10} />
+                      </Form.Item>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -494,7 +504,7 @@ function RebateApplicationPage() {
                 { title: "学员", dataIndex: "studentNameSnapshot", width: 130, render: (_value, record) => <UserProfilePopover userId={record.studentId} name={record.studentNameSnapshot} /> },
                 { title: "手机号", dataIndex: "phoneSnapshot", width: 120, render: textOrDash },
                 { title: "产品", dataIndex: "productNameSnapshot", width: 180, render: textOrDash },
-                { title: "渠道", dataIndex: "channelNameSnapshot", width: 140, render: textOrDash },
+                { title: "渠道", dataIndex: "channelName", width: 140, render: textOrDash },
                 { title: "默认返费", dataIndex: "defaultRebateAmount", width: 120, render: formatCurrency },
                 { title: "返费金额", dataIndex: "rebateAmount", width: 120, render: formatCurrency },
                 { title: "发票", dataIndex: "invoiceFiles", width: 180, render: (value) => <FileAssetList files={value} size="small" emptyText="暂无发票" /> },

@@ -34,6 +34,7 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   PAID: "已支付",
   PARTIAL_PAID: "部分支付",
   PARTIAL: "部分支付",
+  FREE_SERVICE: "免费服务订单",
   AUXILIARY: "辅助数据",
 };
 
@@ -42,6 +43,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   PENDING_PAY: "待支付",
   PARTIAL_PAID: "部分支付",
   PAID: "已支付",
+  FREE_SERVICE: "免费服务订单",
   REJECTED: "已驳回",
   CANCELED: "已取消",
   REFUNDING: "退款中",

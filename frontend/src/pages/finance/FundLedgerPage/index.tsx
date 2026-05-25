@@ -1,14 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
 import { submitOnEnter } from "@/utils/form";
-import { fetchFinanceFundLedgerDetail, fetchFinanceFundLedgers, type FinanceFundLedgerItem } from "@/api/crm";
+import {
+  createIncomeFundLedger,
+  fetchFinanceFundLedgerAllocations,
+  fetchFinanceFundLedgerDetail,
+  fetchFinanceFundLedgers,
+  fetchReceiptAccountOptions,
+  type FinanceFundLedgerAllocationItem,
+  type FinanceFundLedgerIncomePayload,
+  type FinanceFundLedgerItem,
+  type ReceiptAccountItem,
+} from "@/api/crm";
+import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
 
 const fundBizTypeOptions = [
   { label: "C端订单收款", value: "C_ORDER_PAYMENT" },
@@ -34,6 +46,12 @@ function FundLedgerPage() {
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceFundLedgerItem | null>(null);
+  const [allocations, setAllocations] = useState<FinanceFundLedgerAllocationItem[]>([]);
+  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
+  const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [form] = Form.useForm<FinanceFundLedgerIncomePayload & { occurredAtValue?: unknown }>();
 
   const loadData = async () => {
     setLoading(true);
@@ -58,7 +76,12 @@ function FundLedgerPage() {
   const openDetail = async (record: FinanceFundLedgerItem) => {
     setDetail(record);
     try {
-      setDetail(await fetchFinanceFundLedgerDetail(record.id));
+      const [nextDetail, nextAllocations] = await Promise.all([
+        fetchFinanceFundLedgerDetail(record.id),
+        fetchFinanceFundLedgerAllocations(record.id),
+      ]);
+      setDetail(nextDetail);
+      setAllocations(nextAllocations);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载资金流水详情失败");
     }
@@ -67,6 +90,11 @@ function FundLedgerPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey]);
+
+  useEffect(() => {
+    fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
+    fetchSystemOrderChannelOptions().then(setChannelOptions).catch(() => setChannelOptions([]));
+  }, []);
 
   const columns: TableColumnsType<FinanceFundLedgerItem> = useMemo(
     () => [
@@ -123,10 +151,43 @@ function FundLedgerPage() {
     setQueryKey((value) => value + 1);
   };
 
+  const submitCreate = async () => {
+    const values = await form.validateFields();
+    setCreating(true);
+    try {
+      const occurredAtValue = values.occurredAtValue as { toISOString?: () => string } | undefined;
+      await createIncomeFundLedger({
+        receiptAccountId: values.receiptAccountId,
+        channelId: values.channelId,
+        amount: values.amount,
+        occurredAt: occurredAtValue?.toISOString?.() || values.occurredAt,
+        counterpartyName: values.counterpartyName,
+        transactionNo: values.transactionNo,
+        sourceNo: values.sourceNo,
+        remark: values.remark,
+      });
+      messageApi.success("收款流水已添加");
+      setCreateOpen(false);
+      form.resetFields();
+      search();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "添加收款流水失败");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader title="资金流水" />
+      <PageHeader
+        title="资金流水"
+        actions={
+          <PermissionControl permission="finance:fund-ledger:create-income">
+            <Button type="primary" onClick={() => setCreateOpen(true)}>添加收款流水</Button>
+          </PermissionControl>
+        }
+      />
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <div>
@@ -183,12 +244,35 @@ function FundLedgerPage() {
               <Info label="已核销" value={formatCurrency(detail.settledAmount)} />
               <Info label="未核销" value={formatCurrency(detail.unsettledAmount)} />
               <Info label="支付方式" value={enumLabel({}, "PAY_METHOD", detail.payMethod)} />
-              <Info label="支付渠道" value={detail.payChannel} />
+              <Info label="支付渠道" value={enumLabel({}, "PAY_METHOD", detail.payChannel)} />
               <Info label="账户名称" value={detail.accountName} />
               <Info label="脱敏账号" value={detail.accountNoMasked} />
+              <Info label="关联渠道" value={channelOptions.find((item) => item.value === detail.channelId)?.label} />
             </div>
             <Info label="交易流水号" value={detail.transactionNo} />
             <Info label="负责人" value={detail.ownerName} />
+            <div>
+              <div className="mb-2 font-medium text-slate-700">分配明细</div>
+              {allocations.length ? (
+                <DataTable<FinanceFundLedgerAllocationItem>
+                  rowKey="id"
+                  size="small"
+                  className="prototype-ant-table"
+                  columns={[
+                    { title: "对象类型", dataIndex: "targetType", width: 120, render: (value?: string) => enumLabel({}, "FUND_ALLOCATION_TARGET_TYPE", value) || value || "-" },
+                    { title: "对象编号", dataIndex: "targetNo", width: 160 },
+                    { title: "分配金额", dataIndex: "allocatedAmount", width: 120, render: (value?: number) => formatCurrency(value) },
+                    { title: "来源", dataIndex: "allocationSourceType", width: 160, render: (value?: string) => enumLabel({}, "FUND_ALLOCATION_SOURCE_TYPE", value) || value || "-" },
+                    { title: "分配时间", dataIndex: "allocatedAt", width: 170, render: dateTimeOrDash },
+                  ]}
+                  dataSource={allocations}
+                  pagination={false}
+                  scroll={{ x: 740 }}
+                />
+              ) : (
+                <div className="rounded border border-slate-100 bg-slate-50 p-3 text-xs text-slate-500">暂无分配明细</div>
+              )}
+            </div>
             <div>
               <div className="mb-2 font-medium text-slate-700">原始数据</div>
               <pre className="max-h-72 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
@@ -198,6 +282,56 @@ function FundLedgerPage() {
           </div>
         ) : null}
       </Drawer>
+      <Modal
+        open={createOpen}
+        width={640}
+        title="添加收款流水"
+        confirmLoading={creating}
+        onCancel={() => setCreateOpen(false)}
+        onOk={submitCreate}
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item label="到账账户" name="receiptAccountId" rules={[{ required: true, message: "请选择到账账户" }]}>
+            <Select
+              showSearch
+              placeholder="请选择到账账户"
+              options={receiptAccounts.map((item) => ({
+                value: item.id,
+                label: `${item.accountName}${item.bankName ? ` / ${item.bankName}` : ""}（${item.accountNoMasked || "-"}）`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item label="关联渠道" name="channelId">
+            <Select
+              allowClear
+              showSearch
+              placeholder="可选，选择后该流水只用于该成交渠道"
+              options={channelOptions.map((item) => ({
+                value: item.value,
+                label: `${item.label}${item.channelCode ? `（${item.channelCode}）` : ""}`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item label="流水金额" name="amount" rules={[{ required: true, message: "请输入流水金额" }]}>
+            <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入流水金额" />
+          </Form.Item>
+          <Form.Item label="到账时间" name="occurredAtValue" rules={[{ required: true, message: "请选择到账时间" }]}>
+            <DatePicker showTime className="w-full" />
+          </Form.Item>
+          <Form.Item label="对方户名" name="counterpartyName" rules={[{ max: 200, message: "对方户名不能超过 200 个字符" }]}>
+            <Input placeholder="请输入对方户名" />
+          </Form.Item>
+          <Form.Item label="交易流水号" name="transactionNo" rules={[{ max: 128, message: "交易流水号不能超过 128 个字符" }]}>
+            <Input placeholder="请输入银行交易流水号" />
+          </Form.Item>
+          <Form.Item label="来源单号" name="sourceNo" rules={[{ max: 64, message: "来源单号不能超过 64 个字符" }]}>
+            <Input placeholder="可填写银行回单号或业务来源单号" />
+          </Form.Item>
+          <Form.Item label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

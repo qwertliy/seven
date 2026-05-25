@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, Modal, message } from "antd";
+import { Button, Drawer, Input, Modal, message, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import {
   approveApprovalTask,
@@ -16,6 +16,8 @@ import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
 import useAuth from "@/components/auth/useAuth";
+import DataTable from "@/components/DataTable";
+import { formatCurrency } from "@/components/crm/crmShared";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 
@@ -31,6 +33,34 @@ type ApprovalDetailData = {
   logs: ApprovalTimelineItem[];
   ccRecords: ApprovalCcItem[];
 };
+
+type ChannelProductPriceSnapshot = {
+  sort?: number;
+  productId?: number;
+  productCode?: string;
+  productName?: string;
+  productNameSnapshot?: string;
+  productPrice?: number;
+  basePrice?: number;
+  rebateAmount?: number;
+};
+
+const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> = [
+  {
+    title: "产品",
+    dataIndex: "productName",
+    width: 220,
+    render: (_, record) => record.productName || record.productNameSnapshot || "-",
+  },
+  { title: "产品编码", dataIndex: "productCode", width: 140, render: (value?: string) => value || "-" },
+  { title: "产品价格", dataIndex: "productPrice", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+  { title: "底价", dataIndex: "basePrice", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+  { title: "反费金额", dataIndex: "rebateAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+];
+
+function isChannelProductPriceSnapshotList(value: unknown): value is ChannelProductPriceSnapshot[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("basePrice" in item || "productName" in item || "productNameSnapshot" in item));
+}
 
 /**
  * Render one shared approval detail drawer with approval data and timeline.
@@ -113,6 +143,10 @@ function ApprovalDetailDrawer({
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance]
   );
+  const channelProductPrices = useMemo(() => {
+    const value = instance?.snapshotJson?.productPrices;
+    return isChannelProductPriceSnapshotList(value) ? value : [];
+  }, [instance?.snapshotJson]);
   const currentTask = useMemo(
     () =>
       detail?.tasks.find(
@@ -279,20 +313,39 @@ function ApprovalDetailDrawer({
                 </div>
               </div>
               {snapshotItems.length > 0 ? (
-                <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
-                  {snapshotItems.map((item) => (
-                    <div
-                      key={item.key}
-                      className="flex items-start gap-3 border-b border-slate-100 py-2 text-sm"
-                    >
-                      <div className="w-24 shrink-0 pt-0.5 text-slate-400">
-                        {item.label}
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+                    {snapshotItems
+                      .filter((item) => item.key !== "productPrices")
+                      .map((item) => (
+                        <div
+                          key={item.key}
+                          className="flex items-start gap-3 border-b border-slate-100 py-2 text-sm"
+                        >
+                          <div className="w-24 shrink-0 pt-0.5 text-slate-400">
+                            {item.label}
+                          </div>
+                          <div className="min-w-0 flex-1 break-all leading-6 text-slate-700">
+                            {item.value}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                  {channelProductPrices.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">底价明细</span>
+                        <span className="text-xs text-slate-400">{channelProductPrices.length} 项</span>
                       </div>
-                      <div className="min-w-0 flex-1 break-all leading-6 text-slate-700">
-                        {item.value}
-                      </div>
+                      <DataTable<ChannelProductPriceSnapshot>
+                        rowKey={(record, index) => `${record.productId || record.productCode || "price"}-${index}`}
+                        size="small"
+                        columns={channelProductPriceColumns}
+                        dataSource={channelProductPrices}
+                        pagination={false}
+                      />
                     </div>
-                  ))}
+                  ) : null}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">

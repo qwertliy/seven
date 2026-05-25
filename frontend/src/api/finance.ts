@@ -21,6 +21,7 @@ export type FinanceRebateApplicationCandidate = {
   channelId?: number;
   channelName?: string;
   channelType?: string;
+  isSpecialChannel?: boolean;
   channelMissing?: boolean;
   channelBasePrice?: number;
   defaultRebateAmount?: number;
@@ -48,8 +49,8 @@ export type FinanceRebateApplicationItem = {
   productNameSnapshot?: string;
   orderAmount: number;
   channelId?: number;
-  channelNameSnapshot?: string;
-  channelTypeSnapshot?: string;
+  channelName?: string;
+  channelType?: string;
   channelBasePriceSnapshot?: number;
   defaultRebateAmount?: number;
   rebateAmount: number;

@@ -11,6 +11,7 @@ type ApprovalSnapshotDisplayItem = {
 const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
   crm_contract: ["contractNo", "contractName", "enterpriseName", "amount", "signDate", "applicantName"],
   crm_c_contract: ["contractNo", "contractName", "orderNo", "customerName", "productName", "amount"],
+  system_order_channel: ["requestNo", "requestTypeLabel", "channelCode", "channelName", "channelTypeLabel", "priceCount", "productPrices"],
   finance_refund: [
     "applicationNo",
     "orderNo",
@@ -20,14 +21,103 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "refundSourceType",
     "convertToRefundStudent",
   ],
+  crm_c_free_service: [
+    "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "productName",
+    "dealPayMethod",
+    "applicationReason",
+  ],
+  crm_c_service_first: [
+    "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "productName",
+    "amount",
+    "dealPayMethod",
+    "channelName",
+    "serviceFirstReason",
+  ],
+  crm_c_order_fund_ledger: [
+    "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "productName",
+    "amount",
+    "dealPayMethod",
+    "channelName",
+    "channelCode",
+    "channelTypeLabel",
+    "ledgerNo",
+    "ledgerAmount",
+    "ledgerUnsettledAmount",
+    "ledgerCounterpartyName",
+    "ledgerAccountName",
+    "ledgerAccountNoMasked",
+    "ledgerTransactionNo",
+    "receiptAccountName",
+    "applicantName",
+  ],
 };
 
 const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  application_no: "申请单号",
+  requestNo: "申请单号",
+  request_no: "申请单号",
+  orderNo: "订单编号",
+  order_no: "订单编号",
+  contractNo: "合同编号",
+  contract_no: "合同编号",
+  studentName: "学员姓名",
+  student_name: "学员姓名",
+  customerName: "客户姓名",
+  customer_name: "客户姓名",
+  phone: "手机号",
+  idCardNo: "身份证号",
+  id_card_no: "身份证号",
+  productName: "产品名称",
+  product_name: "产品名称",
+  amount: "金额",
+  dealPayMethod: "支付方式",
+  deal_pay_method: "支付方式",
+  channelName: "渠道名称",
+  channel_name: "渠道名称",
+  channelCode: "渠道编码",
+  channel_code: "渠道编码",
+  channelType: "渠道类型编码",
+  channel_type: "渠道类型编码",
+  channelTypeLabel: "渠道类型",
+  channel_type_label: "渠道类型",
   applicantName: "提交人",
   applicant_name: "提交人",
   ownerName: "负责人",
   owner_name: "负责人",
   remark: "备注",
+  applicationReason: "申请原因",
+  application_reason: "申请原因",
+  serviceFirstReason: "申请原因",
+  service_first_reason: "申请原因",
+  ledgerNo: "流水号",
+  ledger_no: "流水号",
+  ledgerAmount: "流水金额",
+  ledger_amount: "流水金额",
+  ledgerUnsettledAmount: "流水剩余金额",
+  ledger_unsettled_amount: "流水剩余金额",
+  ledgerCounterpartyName: "流水交易对方",
+  ledger_counterparty_name: "流水交易对方",
+  ledgerAccountName: "流水到账账户",
+  ledger_account_name: "流水到账账户",
+  ledgerAccountNoMasked: "流水到账账号",
+  ledger_account_no_masked: "流水到账账号",
+  ledgerTransactionNo: "银行交易流水号",
+  ledger_transaction_no: "银行交易流水号",
+  receiptAccountName: "订单到账账户",
+  receipt_account_name: "订单到账账户",
 };
 
 const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -80,6 +170,66 @@ const C_CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   sign_method: "签约方式",
 };
 
+const C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  orderNo: "订单编号",
+  order_no: "订单编号",
+  studentName: "学员姓名",
+  student_name: "学员姓名",
+  phone: "手机号",
+  idCardNo: "身份证号",
+  id_card_no: "身份证号",
+  sex: "性别",
+  studentRegionType: "所在地区",
+  student_region_type: "所在地区",
+  isEmployed: "是否在职",
+  is_employed: "是否在职",
+  productName: "报名项目",
+  product_name: "报名项目",
+  amount: "成交金额",
+  dealPayMethod: "支付方式",
+  deal_pay_method: "支付方式",
+  channelName: "成交渠道",
+  channel_name: "成交渠道",
+  applicationReason: "申请原因",
+  application_reason: "申请原因",
+  ownerName: "负责人",
+  owner_name: "负责人",
+  applicantName: "提交人",
+  applicant_name: "提交人",
+};
+
+const C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  ...C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
+  amount: "成交金额",
+  serviceFirstReason: "申请原因",
+  service_first_reason: "申请原因",
+};
+
+const C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  ...C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
+  amount: "成交金额",
+  channelCode: "渠道编码",
+  channel_code: "渠道编码",
+  channelTypeLabel: "渠道类型",
+  channel_type_label: "渠道类型",
+  ledgerNo: "流水号",
+  ledger_no: "流水号",
+  ledgerAmount: "流水金额",
+  ledger_amount: "流水金额",
+  ledgerUnsettledAmount: "流水剩余金额",
+  ledger_unsettled_amount: "流水剩余金额",
+  ledgerCounterpartyName: "流水交易对方",
+  ledger_counterparty_name: "流水交易对方",
+  ledgerAccountName: "流水到账账户",
+  ledger_account_name: "流水到账账户",
+  ledgerAccountNoMasked: "流水到账账号",
+  ledger_account_no_masked: "流水到账账号",
+  ledgerTransactionNo: "银行交易流水号",
+  ledger_transaction_no: "银行交易流水号",
+  receiptAccountName: "订单到账账户",
+  receipt_account_name: "订单到账账户",
+};
+
 const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicationNo: "退费申请单号",
   application_no: "退费申请单号",
@@ -112,10 +262,47 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicant_name: "提交人",
 };
 
+const SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  requestNo: "申请单号",
+  request_no: "申请单号",
+  requestType: "申请类型编码",
+  request_type: "申请类型编码",
+  requestTypeLabel: "申请类型",
+  request_type_label: "申请类型",
+  channelCode: "渠道编码",
+  channel_code: "渠道编码",
+  channelName: "渠道名称",
+  channel_name: "渠道名称",
+  channelType: "渠道类型编码",
+  channel_type: "渠道类型编码",
+  channelTypeLabel: "渠道类型",
+  channel_type_label: "渠道类型",
+  channelStatus: "渠道状态编码",
+  channel_status: "渠道状态编码",
+  channelStatusLabel: "渠道状态",
+  channel_status_label: "渠道状态",
+  priceCount: "底价数量",
+  price_count: "底价数量",
+  productPrices: "底价明细",
+  product_prices: "底价明细",
+  productId: "产品ID",
+  productCode: "产品编码",
+  productName: "产品名称",
+  productNameSnapshot: "产品名称",
+  productPrice: "产品价格",
+  basePrice: "底价",
+  rebateAmount: "反费金额",
+  sort: "序号",
+};
+
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
+  crm_c_free_service: C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
+  crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
+  crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
+  system_order_channel: SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS,
 };
 
 const DATE_FIELD_KEYS = new Set([
@@ -140,6 +327,16 @@ const CURRENCY_FIELD_KEYS = new Set([
   "refundable_amount",
   "refundAmount",
   "refund_amount",
+  "productPrice",
+  "product_price",
+  "basePrice",
+  "base_price",
+  "rebateAmount",
+  "rebate_amount",
+  "ledgerAmount",
+  "ledger_amount",
+  "ledgerUnsettledAmount",
+  "ledger_unsettled_amount",
 ]);
 const COUNT_FIELD_KEYS = new Set(["attachmentCount", "attachment_count"]);
 const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
@@ -173,12 +370,65 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     NEW_SYSTEM_PAYMENT: "系统原路退费",
     LEGACY_SYNC: "财务手动退费",
   },
+  requestType: {
+    CREATE_CHANNEL: "新增渠道",
+    ADD_PRICES: "新增底价",
+    UPDATE_PRICES: "底价变更",
+  },
+  request_type: {
+    CREATE_CHANNEL: "新增渠道",
+    ADD_PRICES: "新增底价",
+    UPDATE_PRICES: "底价变更",
+  },
+  channelType: {
+    PRIVATE_ENTERPRISE: "私企",
+    STATE_OWNED_ENTERPRISE: "国企",
+    SOCIAL_ORGANIZATION: "社会组织",
+    INDIVIDUAL: "个人",
+    B_CONTRACT: "B端合同",
+    SPECIAL: "特殊渠道",
+  },
+  channel_type: {
+    PRIVATE_ENTERPRISE: "私企",
+    STATE_OWNED_ENTERPRISE: "国企",
+    SOCIAL_ORGANIZATION: "社会组织",
+    INDIVIDUAL: "个人",
+    B_CONTRACT: "B端合同",
+    SPECIAL: "特殊渠道",
+  },
+  channelStatus: {
+    ACTIVE: "启用",
+    DISABLED: "停用",
+  },
+  channel_status: {
+    ACTIVE: "启用",
+    DISABLED: "停用",
+  },
+  dealPayMethod: {
+    ONLINE: "在线支付",
+    BANK_TRANSFER: "对公转账",
+    FREE_SERVICE: "免费服务",
+  },
+  deal_pay_method: {
+    ONLINE: "在线支付",
+    BANK_TRANSFER: "对公转账",
+    FREE_SERVICE: "免费服务",
+  },
 };
 
 function formatRefundSkuItem(value: Record<string, unknown>) {
   const name = value.displayName || value.skuName || value.skuCode || "SKU";
   const amount = typeof value.amount === "number" ? formatCurrency(value.amount) : value.amount;
   return amount ? `${name}（${amount}）` : String(name);
+}
+
+function formatProductPriceItem(value: Record<string, unknown>, index: number) {
+  const productName = value.productName || value.productNameSnapshot || "未命名产品";
+  const productCode = value.productCode ? `（${value.productCode}）` : "";
+  const productPrice = typeof value.productPrice === "number" ? formatCurrency(value.productPrice) : value.productPrice || "-";
+  const basePrice = typeof value.basePrice === "number" ? formatCurrency(value.basePrice) : value.basePrice || "-";
+  const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
+  return `${index + 1}. ${productName}${productCode}，产品价格：${productPrice}，底价：${basePrice}，反费金额：${rebateAmount}`;
 }
 
 export function getApprovalSnapshotFieldLabel(
@@ -188,7 +438,7 @@ export function getApprovalSnapshotFieldLabel(
   return (
     SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE[bizType || ""]?.[fieldKey] ||
     COMMON_SNAPSHOT_FIELD_LABELS[fieldKey] ||
-    fieldKey
+    "未配置字段"
   );
 }
 
@@ -220,7 +470,7 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
   }
   if (Array.isArray(value)) {
     const items = value
-      .map((item) => {
+      .map((item, index) => {
         if (item === null || item === undefined || item === "") {
           return "";
         }
@@ -229,6 +479,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (fieldKey === "refundSkuItems" || fieldKey === "refund_sku_items") {
           return formatRefundSkuItem(item as Record<string, unknown>);
+        }
+        if (fieldKey === "productPrices" || fieldKey === "product_prices") {
+          return formatProductPriceItem(item as Record<string, unknown>, index);
         }
         return JSON.stringify(item);
       })

@@ -19,6 +19,30 @@ class BatchSetDataPermissionsRequest(BaseModel):
     rules: list[SetDataPermissionRequest] = Field(default_factory=list)
 
 
+class FinanceReceivableConfirmIncomeRequest(BaseModel):
+    fund_ledger_id: int = Field(alias="fundLedgerId")
+    settled_amount: float = Field(alias="settledAmount", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceFundLedgerIncomeCreateRequest(BaseModel):
+    receipt_account_id: int = Field(alias="receiptAccountId")
+    channel_id: int | None = Field(default=None, alias="channelId")
+    amount: float = Field(gt=0)
+    occurred_at: str = Field(alias="occurredAt", min_length=1, max_length=64)
+    counterparty_name: str | None = Field(default=None, alias="counterpartyName", max_length=200)
+    transaction_no: str | None = Field(default=None, alias="transactionNo", max_length=128)
+    source_no: str | None = Field(default=None, alias="sourceNo", max_length=64)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceFundLedgerAllocationRequest(BaseModel):
+    target_type: str = Field(alias="targetType", min_length=1, max_length=32)
+    target_id: int = Field(alias="targetId")
+    allocated_amount: float | None = Field(default=None, alias="allocatedAmount", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class CompanyCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     short_name: str | None = Field(default=None, alias="shortName", max_length=64)
@@ -159,20 +183,17 @@ class SystemOrderChannelPriceRequest(BaseModel):
 
 
 class SystemOrderChannelCreateRequest(BaseModel):
-    channel_code: str = Field(alias="channelCode", min_length=1, max_length=64)
     channel_name: str = Field(alias="channelName", min_length=1, max_length=128)
-    channel_type: str = Field(default="NORMAL", alias="channelType", max_length=32)
+    channel_type: str = Field(default="PRIVATE_ENTERPRISE", alias="channelType", max_length=32)
     status: str = Field(default="ACTIVE", max_length=32)
-    sort: int = 0
     remark: str | None = None
     product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
 
 
 class SystemOrderChannelUpdateRequest(BaseModel):
     channel_name: str = Field(alias="channelName", min_length=1, max_length=128)
-    channel_type: str = Field(default="NORMAL", alias="channelType", max_length=32)
+    channel_type: str = Field(default="PRIVATE_ENTERPRISE", alias="channelType", max_length=32)
     status: str = Field(default="ACTIVE", max_length=32)
-    sort: int = 0
     remark: str | None = None
     product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
 

@@ -1,5 +1,11 @@
 from app.reconciliation.certificate_migrator import sync_certificate_dimensions
 from app.reconciliation.class_product_migrator import print_class_product_plan, sync_class_products
+from app.reconciliation.channel_migrator import (
+    get_channel_source_counts,
+    sync_legacy_student_order_channels,
+    sync_order_channels,
+    verify_channel_migration,
+)
 from app.reconciliation.c_crm_migrator import (
     clear_c_crm_data,
     get_c_crm_source_counts,
@@ -71,6 +77,46 @@ def run_class_product_sync() -> None:
     print(f"- work directions upserted: {result.work_directions_upserted}")
     print(f"- certificates upserted: {result.certificates_upserted}")
     print(f"- products upserted: {result.products_upserted}")
+
+
+def print_channel_summary() -> None:
+    """Print legacy order channel source counts."""
+    counts = get_channel_source_counts()
+    print("Legacy channel source summary:")
+    print(f"- channels: {counts.source_channels}")
+    print(f"- prices: {counts.source_prices}")
+
+
+def run_channel_sync() -> None:
+    """Sync legacy order channels and channel product prices."""
+    result = sync_order_channels()
+    print("Legacy channel migration completed.")
+    print(f"- source channels: {result.source_channels}")
+    print(f"- source prices: {result.source_prices}")
+    print(f"- channels upserted: {result.channels_upserted}")
+    print(f"- prices upserted: {result.prices_upserted}")
+    print(f"- missing products: {len(result.missing_products)}")
+    print(f"- missing channels: {len(result.missing_channels)}")
+
+
+def run_student_order_channel_sync(force: bool = False) -> None:
+    """Backfill migrated student orders with legacy channel ids."""
+    result = sync_legacy_student_order_channels(force=force)
+    print("Legacy student order channel backfill completed.")
+    print(f"- orders linked: {result.orders_linked}")
+    print(f"- missing channels: {len(result.missing_channels)}")
+
+
+def print_channel_verify() -> None:
+    """Print channel migration verification counts."""
+    result = verify_channel_migration()
+    print("Channel migration verification:")
+    print(f"- source channels: {result['source']['channels']}")
+    print(f"- target channels: {result['target']['channels']}")
+    print(f"- source prices: {result['source']['prices']}")
+    print(f"- target prices: {result['target']['prices']}")
+    print(f"- source student channel rows: {result['source']['studentChannelRows']}")
+    print(f"- linked legacy student orders: {result['target']['linkedOrders']}")
 
 
 def print_c_crm_summary() -> None:

@@ -95,6 +95,7 @@ LEGACY_PAYLOAD_FIELDS = [
     "source_user_id",
     "source_class_id",
     "source_details_class_id",
+    "ditch_class_id",
     "source_details",
     "word_class_id",
     "card_level_class_id",

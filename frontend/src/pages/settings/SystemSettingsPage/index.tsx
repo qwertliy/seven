@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Form, Input, InputNumber, Switch, message } from "antd";
+import { Button, Form, Input, InputNumber, Modal, Space, Switch, Tag, message, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
 import {
+  createReceiptAccount,
   fetchCrmLeadRule,
+  fetchReceiptAccounts,
   updateCrmLeadRule,
+  updateReceiptAccount,
+  updateReceiptAccountStatus,
   type CrmLeadRule,
   type LeadRulePayload,
+  type ReceiptAccountItem,
+  type ReceiptAccountPayload,
 } from "@/api/crm";
 import type { FileAsset } from "@/api/storage";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -18,6 +25,7 @@ import FieldManagementPage from "@/pages/settings/FieldManagementPage";
 import StudentMaterialPage from "@/pages/education/StudentMaterialPage";
 import ExamRuleSettingsPanel from "@/pages/settings/ExamRuleSettingsPanel";
 import { submitOnEnter } from "@/utils/form";
+import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
 
 type SettingsTabKey =
@@ -25,6 +33,7 @@ type SettingsTabKey =
   | "lead-rule"
   | "rebate"
   | "notification"
+  | "receipt-account"
   | "dictionary"
   | "student-material"
   | "exam-rule";
@@ -61,6 +70,7 @@ const SETTINGS_TABS: Array<{
     label: "消息通知",
     permission: "settings:crm-lead-rule",
   },
+  { key: "receipt-account", label: "收款账户", permission: "settings:receipt-account" },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
   { key: "student-material", label: "学员资料", permission: "education:student-material:menu" },
   { key: "exam-rule", label: "考试规则", permission: "education:exam-rule:menu" },
@@ -193,6 +203,245 @@ function RulePanel({
         </Form.Item>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">{children}</div>
+    </div>
+  );
+}
+
+function statusLabel(value?: string) {
+  return value === "ACTIVE" ? "启用" : "停用";
+}
+
+function ReceiptAccountPanel() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [form] = Form.useForm<ReceiptAccountPayload>();
+  const [items, setItems] = useState<ReceiptAccountItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [queryKey, setQueryKey] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ReceiptAccountItem | null>(null);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const response = await fetchReceiptAccounts({
+        keyword: keyword || undefined,
+        status,
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setTotal(response.total);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载收款账户失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [page, pageSize, queryKey]);
+
+  const openCreate = () => {
+    setEditing(null);
+    form.setFieldsValue({ accountType: "BANK", status: "ACTIVE", isDefault: false });
+    setModalOpen(true);
+  };
+
+  const openEdit = (record: ReceiptAccountItem) => {
+    setEditing(record);
+    form.setFieldsValue({
+      accountName: record.accountName,
+      bankName: record.bankName,
+      accountNo: "",
+      accountType: record.accountType || "BANK",
+      isDefault: record.isDefault,
+      status: record.status,
+      remark: record.remark,
+    });
+    setModalOpen(true);
+  };
+
+  const submitAccount = async () => {
+    const values = await form.validateFields();
+    try {
+      if (editing) {
+        await updateReceiptAccount(editing.id, values);
+        messageApi.success("收款账户已更新");
+      } else {
+        await createReceiptAccount(values);
+        messageApi.success("收款账户已新增");
+      }
+      setModalOpen(false);
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存收款账户失败");
+    }
+  };
+
+  const changeStatus = async (record: ReceiptAccountItem) => {
+    const nextStatus = record.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
+    try {
+      await updateReceiptAccountStatus(record.id, nextStatus);
+      messageApi.success(nextStatus === "ACTIVE" ? "收款账户已启用" : "收款账户已停用");
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新状态失败");
+    }
+  };
+
+  const columns: TableColumnsType<ReceiptAccountItem> = [
+    { title: "账户名称", dataIndex: "accountName", width: 180 },
+    { title: "开户行", dataIndex: "bankName", width: 180, render: (value?: string) => value || "-" },
+    { title: "账号", dataIndex: "accountNoMasked", width: 180, render: (value?: string) => value || "-" },
+    {
+      title: "默认",
+      dataIndex: "isDefault",
+      width: 90,
+      render: (value: boolean) => (value ? <Tag color="blue">默认</Tag> : "-"),
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (value: string) => <Tag color={value === "ACTIVE" ? "green" : "default"}>{statusLabel(value)}</Tag>,
+    },
+    { title: "更新时间", dataIndex: "updatedAt", width: 180, render: formatDateTime },
+    {
+      title: "操作",
+      key: "actions",
+      width: 180,
+      fixed: "right",
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="settings:receipt-account:update">
+            <Button size="small" color="default" variant="filled" onClick={() => openEdit(record)}>
+              编辑
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="settings:receipt-account:status">
+            <Button size="small" color={record.status === "ACTIVE" ? "danger" : "default"} variant="filled" onClick={() => changeStatus(record)}>
+              {record.status === "ACTIVE" ? "停用" : "启用"}
+            </Button>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      {contextHolder}
+      <div className="mb-4 rounded-[8px] bg-white p-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <Space wrap>
+            <Input
+              allowClear
+              className="w-[240px]"
+              placeholder="账户名称 / 开户行 / 账号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              onPressEnter={() => {
+                setPage(1);
+                setQueryKey((previous) => previous + 1);
+              }}
+            />
+            <Select
+              allowClear
+              searchMode="off"
+              className="w-[160px]"
+              placeholder="账户状态"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { label: "启用", value: "ACTIVE" },
+                { label: "停用", value: "DISABLED" },
+              ]}
+            />
+            <Button
+              type="primary"
+              onClick={() => {
+                setPage(1);
+                setQueryKey((previous) => previous + 1);
+              }}
+            >
+              查询
+            </Button>
+            <Button
+              onClick={() => {
+                setKeyword("");
+                setStatus(undefined);
+                setPage(1);
+                setQueryKey((previous) => previous + 1);
+              }}
+            >
+              重置
+            </Button>
+          </Space>
+          <PermissionControl permission="settings:receipt-account:create">
+            <Button type="primary" onClick={openCreate}>
+              新增账户
+            </Button>
+          </PermissionControl>
+        </div>
+      </div>
+      <div className="prototype-table-card">
+        <DataTable<ReceiptAccountItem>
+          rowKey="id"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          onChange={(pagination) => {
+            setPage(pagination.current || 1);
+            setPageSize(pagination.pageSize || 10);
+          }}
+        />
+      </div>
+      <Modal
+        destroyOnHidden
+        open={modalOpen}
+        title={editing ? "编辑收款账户" : "新增收款账户"}
+        onCancel={() => setModalOpen(false)}
+        onOk={submitAccount}
+      >
+        <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submitAccount)}>
+          <Form.Item name="accountName" label="账户名称" rules={[{ required: true, message: "请输入账户名称" }, { max: 128, message: "账户名称不能超过128个字符" }]}>
+            <Input placeholder="请输入账户名称" />
+          </Form.Item>
+          <Form.Item name="bankName" label="开户行" rules={[{ max: 128, message: "开户行不能超过128个字符" }]}>
+            <Input placeholder="请输入开户行" />
+          </Form.Item>
+          <Form.Item
+            name="accountNo"
+            label="账号"
+            rules={[
+              { required: true, message: editing ? "请重新输入账号后保存" : "请输入账号" },
+              { min: 4, message: "账号至少4位" },
+              { max: 128, message: "账号不能超过128个字符" },
+            ]}
+          >
+            <Input placeholder={editing ? "为安全起见，编辑时请重新输入账号" : "请输入账号"} />
+          </Form.Item>
+          <Form.Item name="accountType" label="账户类型" rules={[{ required: true, message: "请选择账户类型" }]}>
+            <Select searchMode="off" options={[{ label: "银行账户", value: "BANK" }]} />
+          </Form.Item>
+          <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+            <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+          </Form.Item>
+          <Form.Item name="isDefault" valuePropName="checked">
+            <Switch checkedChildren="默认" unCheckedChildren="非默认" />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
@@ -494,6 +743,9 @@ function SystemSettingsPage() {
     if (activeTab === "exam-rule") {
       return <ExamRuleSettingsPanel />;
     }
+    if (activeTab === "receipt-account") {
+      return <ReceiptAccountPanel />;
+    }
     if (activeTab === "lead-rule") {
       return renderLeadRules();
     }
@@ -512,7 +764,7 @@ function SystemSettingsPage() {
       <PageHeader
         title="系统设置"
         actions={
-          !["dictionary", "student-material", "exam-rule"].includes(activeTab) ? (
+          !["dictionary", "student-material", "exam-rule", "receipt-account"].includes(activeTab) ? (
             <PermissionControl permission="settings:crm-lead-rule:update">
               <Button type="primary" loading={loading} onClick={submit}>
                 保存设置
@@ -537,7 +789,7 @@ function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {["dictionary", "student-material", "exam-rule"].includes(activeTab) ? (
+      {["dictionary", "student-material", "exam-rule", "receipt-account"].includes(activeTab) ? (
         renderActiveTab()
       ) : (
         <Form

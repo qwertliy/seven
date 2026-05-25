@@ -247,6 +247,10 @@ def finalize_paid_order(
         payment_order.paid_at = paid_at
         payment_order.pay_seq_id = transaction_no
         payment_order.updated_by = current_user.id if current_user else (payment_order.updated_by or 1)
+    if order.service_first:
+        from app.services.finance import sync_order_receivable_after_payment
+
+        sync_order_receivable_after_payment(db, order, current_user)
 
     db.add(order)
     db.commit()
@@ -266,6 +270,8 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         raise AppError("CHINAUMS-PAY-PARAM-001", "订单ID不能为空", 400)
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_c_order_access(db, current_user, order)
+    if order.payment_status == "FREE_SERVICE":
+        raise AppError("CHINAUMS-PAY-003", "免费服务订单无需生成支付码", 409)
     if order.payment_status == "PAID":
         raise AppError("CHINAUMS-PAY-001", "订单已支付，无需重复生成支付码", 409)
 

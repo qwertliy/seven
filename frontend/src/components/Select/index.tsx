@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Select as AntdSelect, type SelectProps } from "antd";
 import type {
   BaseOptionType,
   DefaultOptionType,
+  SelectHandler,
 } from "@rc-component/select/lib/Select";
 import { buildSearchableOptions, normalizeSearchValue } from "./search";
 
@@ -26,8 +27,16 @@ function Select<
   options,
   filterOption,
   showSearch,
+  searchValue,
+  onSearch,
+  onChange,
+  onSelect,
+  onOpenChange,
   ...props
 }: AppSelectProps<ValueType, OptionType>) {
+  const [internalSearchValue, setInternalSearchValue] = useState("");
+  const searchValueControlled = typeof searchValue !== "undefined";
+
   const searchableOptions = useMemo(
     () =>
       searchMode === "local"
@@ -67,6 +76,47 @@ function Select<
   }, [filterOption, searchMode]);
 
   const resolvedShowSearch = searchMode === "off" ? false : showSearch ?? true;
+  const resetSearchValue = useCallback(() => {
+    if (!searchValueControlled) {
+      setInternalSearchValue("");
+    }
+  }, [searchValueControlled]);
+
+  const handleSearch = useCallback(
+    (value: string) => {
+      if (!searchValueControlled) {
+        setInternalSearchValue(value);
+      }
+      onSearch?.(value);
+    },
+    [onSearch, searchValueControlled]
+  );
+
+  const handleChange = useCallback<NonNullable<SelectProps<ValueType, OptionType>["onChange"]>>(
+    (value, option) => {
+      resetSearchValue();
+      onChange?.(value, option);
+    },
+    [onChange, resetSearchValue]
+  );
+
+  const handleSelect = useCallback<SelectHandler<unknown, OptionType>>(
+    (value, option) => {
+      resetSearchValue();
+      (onSelect as SelectHandler<unknown, OptionType> | undefined)?.(value, option);
+    },
+    [onSelect, resetSearchValue]
+  );
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        resetSearchValue();
+      }
+      onOpenChange?.(open);
+    },
+    [onOpenChange, resetSearchValue]
+  );
 
   return (
     <AntdSelect<ValueType, OptionType>
@@ -74,6 +124,11 @@ function Select<
       options={searchableOptions as OptionType[] | undefined}
       showSearch={resolvedShowSearch}
       filterOption={resolvedFilterOption}
+      searchValue={searchValueControlled ? searchValue : internalSearchValue}
+      onSearch={handleSearch}
+      onChange={handleChange}
+      onSelect={handleSelect}
+      onOpenChange={handleOpenChange}
     />
   );
 }

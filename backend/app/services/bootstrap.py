@@ -17,6 +17,7 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
+from app.models.business import SystemOrderChannel
 
 
 LEGACY_PERMISSION_CODE_MAPPING = {
@@ -266,6 +267,9 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             1,
         ),
+        ("finance:fund-ledger:detail", "查看资金流水详情", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
+        ("finance:fund-ledger:create-income", "添加收款流水", "BUTTON", None, None, "finance:fund-ledger:menu", 2),
+        ("finance:fund-ledger:allocate", "分配资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 3),
         (
             "finance:receivable:menu",
             "应收账款",
@@ -275,6 +279,9 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             2,
         ),
+        ("finance:receivable:detail", "查看应收详情", "BUTTON", None, None, "finance:receivable:menu", 1),
+        ("finance:receivable:confirm-income", "确认应收收入", "BUTTON", None, None, "finance:receivable:menu", 7),
+        ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
         ("finance:payable:menu", "应出账款", "MENU", "/finance/payables", None, "finance:menu", 11),
         (
             "finance:refund-application:menu",
@@ -292,6 +299,10 @@ def seed_initial_data(db: Session) -> None:
         ("system:order-channel:update", "编辑渠道", "BUTTON", None, None, "system:order-channel:menu", 2),
         ("system:order-channel:price", "配置渠道底价", "BUTTON", None, None, "system:order-channel:menu", 3),
         ("system:order-channel:disable", "删除渠道", "BUTTON", None, None, "system:order-channel:menu", 4),
+        ("system:order-channel:submit-approval", "提交渠道审核", "BUTTON", None, None, "system:order-channel:menu", 5),
+        ("system:order-channel:price-approval", "提交底价审核", "BUTTON", None, None, "system:order-channel:menu", 6),
+        ("system:order-channel:request-history", "查看渠道审核记录", "BUTTON", None, None, "system:order-channel:menu", 7),
+        ("system:order-channel:orders", "查看渠道订单", "BUTTON", None, None, "system:order-channel:menu", 8),
         ("finance:rebate-application:detail", "查看返费支出详情", "BUTTON", None, None, "finance:rebate-application:menu", 1),
         ("finance:appraisal-fee-application:detail", "查看鉴定费支出详情", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("approval:center",     "审批中心",   "MENU",   None,                  None,          None,              35),
@@ -370,6 +381,15 @@ def seed_initial_data(db: Session) -> None:
             "SystemDictionary",
             "settings:crm-lead-rule",
             53,
+        ),
+        (
+            "settings:receipt-account",
+            "收款账户",
+            "MENU",
+            "/settings?tab=receipt-account",
+            "SystemReceiptAccount",
+            "settings:crm-lead-rule",
+            54,
         ),
         ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
         (
@@ -705,6 +725,9 @@ def seed_initial_data(db: Session) -> None:
         ("settings:field-option:update", "编辑字段选项", "BUTTON", None, None, "settings:field", 4),
         ("settings:field-option:delete", "删除字段选项", "BUTTON", None, None, "settings:field", 5),
         ("settings:field-option:sort", "字段选项排序", "BUTTON", None, None, "settings:field", 6),
+        ("settings:receipt-account:create", "新增收款账户", "BUTTON", None, None, "settings:receipt-account", 1),
+        ("settings:receipt-account:update", "编辑收款账户", "BUTTON", None, None, "settings:receipt-account", 2),
+        ("settings:receipt-account:status", "启停收款账户", "BUTTON", None, None, "settings:receipt-account", 3),
         ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "dashboard:view", 20),
         ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "dashboard:view", 21),
         ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "dashboard:view", 22),
@@ -999,6 +1022,31 @@ def seed_initial_data(db: Session) -> None:
         )
 
     seed_builtin_approval_definitions(db)
+
+    special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
+    if special_channel is None:
+        special_channel = SystemOrderChannel(
+            channel_code="SPECIAL",
+            channel_name="特殊渠道",
+            channel_type="SPECIAL",
+            source_type="SYSTEM",
+            is_system=True,
+            approval_status="APPROVED",
+            status="ACTIVE",
+            remark="系统内置特殊渠道",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(special_channel)
+    else:
+        special_channel.channel_name = "特殊渠道"
+        special_channel.channel_type = "SPECIAL"
+        special_channel.source_type = "SYSTEM"
+        special_channel.is_system = True
+        special_channel.approval_status = "APPROVED"
+        special_channel.status = "ACTIVE"
+        special_channel.updated_by = 1
+        db.add(special_channel)
 
     default_sync_job = db.query(AiPhoneSyncJob).filter(AiPhoneSyncJob.job_code == "AI_PHONE_MESSAGE_SYNC_DEFAULT").first()
     if default_sync_job is None:

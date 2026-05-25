@@ -2,12 +2,19 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
+from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.crm import FinanceRefundProcessRequest
-from app.schemas.admin_manage import FinanceProcessRequest, FinanceRebateApplicationCreateRequest
+from app.schemas.admin_manage import (
+    FinanceFundLedgerAllocationRequest,
+    FinanceFundLedgerIncomeCreateRequest,
+    FinanceProcessRequest,
+    FinanceRebateApplicationCreateRequest,
+    FinanceReceivableConfirmIncomeRequest,
+)
 from app.services.badge_counts import get_admin_badge_counts
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
@@ -16,11 +23,17 @@ from app.services.c_order_refunds import (
     list_finance_refund_applications,
 )
 from app.services.finance import (
+    allocate_fund_ledger,
     create_finance_rebate_application,
+    create_income_fund_ledger,
     get_finance_appraisal_fee_application_detail,
     get_finance_fund_ledger_detail,
     get_finance_rebate_application_detail,
     get_finance_receivable_detail,
+    confirm_receivable_income,
+    list_fund_ledger_allocations,
+    list_matchable_fund_ledgers,
+    list_receivable_match_ledgers,
     list_finance_rebate_application_candidates,
     list_finance_appraisal_fee_applications,
     list_finance_fund_ledgers,
@@ -58,6 +71,55 @@ def list_finance_fund_ledgers_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
+@router.post("/finance/fund-ledgers/income")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:fund-ledger:create-income", default_content="添加收款流水", is_sensitive=True)
+def create_income_fund_ledger_route(
+    payload: FinanceFundLedgerIncomeCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:create-income")),
+):
+    """Create one manually entered income fund ledger."""
+    return success_response(
+        create_income_fund_ledger(
+            db,
+            current_user,
+            receipt_account_id=payload.receipt_account_id,
+            channel_id=payload.channel_id,
+            amount=payload.amount,
+            occurred_at=payload.occurred_at,
+            counterparty_name=payload.counterparty_name,
+            transaction_no=payload.transaction_no,
+            source_no=payload.source_no,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.get("/finance/fund-ledgers/matchable")
+def list_matchable_fund_ledgers_route(
+    receipt_account_id: int | None = Query(default=None, alias="receiptAccountId"),
+    channel_id: int | None = Query(default=None, alias="channelId"),
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
+):
+    """List income fund ledgers that still have available amount."""
+    items, total = list_matchable_fund_ledgers(
+        db,
+        current_user,
+        receipt_account_id=receipt_account_id,
+        channel_id=channel_id,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
 @router.get("/finance/fund-ledgers/{ledger_id}")
 def get_finance_fund_ledger_detail_route(
     ledger_id: int,
@@ -66,6 +128,39 @@ def get_finance_fund_ledger_detail_route(
 ):
     """Get one finance fund ledger detail."""
     return success_response(get_finance_fund_ledger_detail(db, ledger_id, current_user), get_request_id())
+
+
+@router.get("/finance/fund-ledgers/{ledger_id}/allocations")
+def list_fund_ledger_allocations_route(
+    ledger_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:detail")),
+):
+    """List allocation records for one fund ledger."""
+    return success_response(list_fund_ledger_allocations(db, ledger_id, current_user), get_request_id())
+
+
+@router.post("/finance/fund-ledgers/{ledger_id}/allocations")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:fund-ledger:allocate", default_content="分配资金流水", is_sensitive=True)
+def allocate_fund_ledger_route(
+    ledger_id: int,
+    payload: FinanceFundLedgerAllocationRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:allocate")),
+):
+    """Allocate one fund ledger to a business target."""
+    if payload.allocated_amount is None:
+        raise AppError("FINANCE-ALLOC-AMOUNT-001", "分配金额必须大于0", 400)
+    allocation = allocate_fund_ledger(
+        db,
+        ledger_id,
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        allocated_amount=payload.allocated_amount,
+        current_user=current_user,
+        remark=payload.remark,
+    )
+    return success_response({"id": allocation.id}, get_request_id(), status_code=201)
 
 
 @router.get("/finance/receivables")
@@ -99,6 +194,42 @@ def get_finance_receivable_detail_route(
 ):
     """Get one finance receivable detail."""
     return success_response(get_finance_receivable_detail(db, receivable_id, current_user), get_request_id())
+
+
+@router.get("/finance/receivables/{receivable_id}/match-ledgers")
+def list_receivable_match_ledgers_route(
+    receivable_id: int,
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:confirm-income")),
+):
+    """List fund ledgers that can be matched to one receivable."""
+    items, total = list_receivable_match_ledgers(db, receivable_id, current_user, keyword=keyword, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/receivables/{receivable_id}/confirm-income")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:receivable:confirm-income", default_content="确认应收收入", is_sensitive=True)
+def confirm_receivable_income_route(
+    receivable_id: int,
+    payload: FinanceReceivableConfirmIncomeRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:confirm-income")),
+):
+    """Confirm receivable income by matching one fund ledger."""
+    return success_response(
+        confirm_receivable_income(
+            db,
+            receivable_id,
+            fund_ledger_id=payload.fund_ledger_id,
+            settled_amount=payload.settled_amount,
+            remark=payload.remark,
+            current_user=current_user,
+        ),
+        get_request_id(),
+    )
 
 
 @router.get("/finance/payables/refund-applications")

@@ -6,6 +6,8 @@ from app.reconciliation.runner import (
     print_c_crm_verify,
     print_source_summary,
     print_student_summary,
+    print_channel_summary,
+    print_channel_verify,
     print_sync_plan,
     print_legacy_exam_summary,
     run_question_bank_clear,
@@ -20,6 +22,8 @@ from app.reconciliation.runner import (
     run_c_crm_order_sync,
     run_certificate_dimension_sync,
     run_class_product_sync,
+    run_channel_sync,
+    run_student_order_channel_sync,
     run_legacy_course_order_cleanup,
     run_legacy_exam_sync,
     run_order_student_link_sync,
@@ -42,6 +46,17 @@ if __name__ == "__main__":
         print_class_product_summary()
     elif command == "sync-class-products":
         run_class_product_sync()
+    elif command == "summary-channels":
+        print_channel_summary()
+    elif command == "sync-channels":
+        run_channel_sync()
+    elif command == "sync-student-order-channels":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--force", action="store_true")
+        args = parser.parse_args(sys.argv[2:])
+        run_student_order_channel_sync(force=args.force)
+    elif command == "verify-channels":
+        print_channel_verify()
     elif command == "summary-students":
         print_student_summary()
     elif command == "sync-students":

@@ -14,7 +14,37 @@ export type SystemOrderChannelProductPrice = {
   productId: number;
   productNameSnapshot?: string;
   basePrice: number;
+  originalPrice?: number;
+  rebateAmount?: number;
+  sourceType?: string;
+  sourceId?: number;
   status?: string;
+  createdBy?: number;
+  creatorName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemOrderChannelChangeRequest = {
+  id: number;
+  requestNo: string;
+  requestType: string;
+  requestTypeLabel?: string;
+  channelId?: number;
+  approvalStatus: string;
+  approvalStatusLabel?: string;
+  approvalInstanceId?: number;
+  productPrices?: Array<{
+    productId: number;
+    productNameSnapshot?: string;
+    basePrice: number;
+  }>;
+  applicantId?: number;
+  applicantName?: string;
+  appliedAt?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type SystemOrderChannel = {
@@ -22,11 +52,22 @@ export type SystemOrderChannel = {
   channelCode: string;
   channelName: string;
   channelType: string;
+  channelTypeLabel?: string;
+  sourceType?: string;
+  sourceId?: number;
+  legacyId?: number;
   isSystem: boolean;
+  approvalStatus: string;
+  approvalStatusLabel?: string;
+  approvalInstanceId?: number;
+  locked?: boolean;
   status: string;
-  sort: number;
+  statusLabel?: string;
   remark?: string;
+  latestRequest?: SystemOrderChannelChangeRequest | null;
   productPrices: SystemOrderChannelProductPrice[];
+  createdBy?: number;
+  creatorName?: string;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -38,19 +79,53 @@ export type SystemOrderChannelListResponse = {
   total: number;
 };
 
+export type SystemOrderChannelOrder = {
+  id: number;
+  orderNo: string;
+  studentId?: number;
+  customerName: string;
+  phone?: string;
+  productId?: number;
+  productName?: string;
+  amount: number;
+  paidAmount: number;
+  paymentStatus?: string;
+  status?: string;
+  refundStatus?: string;
+  orderEffectStatus?: string;
+  channelId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  rebatePaid: boolean;
+  rebateApplicationId?: number;
+  rebateApplicationNo?: string;
+  rebateApprovalStatus?: string;
+  rebatePaymentStatus?: string;
+  rebateAmount?: number;
+  createdAt?: string;
+  paidAt?: string;
+};
+
+export type SystemOrderChannelOrderListResponse = {
+  items: SystemOrderChannelOrder[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
 export type SystemOrderChannelOption = {
   value: number;
   label: string;
+  channelCode?: string;
   channelType: string;
   isSystem: boolean;
+  productPrices?: SystemOrderChannelProductPrice[];
 };
 
 export type SystemOrderChannelPayload = {
-  channelCode?: string;
   channelName: string;
   channelType: string;
   status: string;
-  sort: number;
   remark?: string;
   productPrices: Array<{
     productId: number;
@@ -65,9 +140,18 @@ export async function fetchSystemOrderChannels(params?: {
   page?: number;
   pageSize?: number;
 }) {
+  const requestParams = params
+    ? {
+        keyword: params.keyword,
+        channel_type: params.channelType,
+        status: params.status,
+        page: params.page,
+        pageSize: params.pageSize,
+      }
+    : undefined;
   const response = await apiClient.get<ApiResponse<SystemOrderChannelListResponse>>(
     "/api/admin/system/order-channels",
-    { params },
+    { params: requestParams },
   );
   return response.data.data;
 }
@@ -82,6 +166,24 @@ export async function fetchSystemOrderChannelOptions() {
 export async function fetchSystemOrderChannelDetail(id: number) {
   const response = await apiClient.get<ApiResponse<SystemOrderChannel>>(
     `/api/admin/system/order-channels/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemOrderChannelRequests(id: number) {
+  const response = await apiClient.get<ApiResponse<SystemOrderChannelChangeRequest[]>>(
+    `/api/admin/system/order-channels/${id}/requests`,
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemOrderChannelOrders(
+  id: number,
+  params?: { keyword?: string; page?: number; pageSize?: number },
+) {
+  const response = await apiClient.get<ApiResponse<SystemOrderChannelOrderListResponse>>(
+    `/api/admin/system/order-channels/${id}/orders`,
+    { params },
   );
   return response.data.data;
 }
@@ -108,6 +210,18 @@ export async function saveSystemOrderChannelPrices(
 ) {
   const response = await apiClient.post<ApiResponse<SystemOrderChannel>>(
     `/api/admin/system/order-channels/${id}/product-prices`,
+    { productPrices },
+  );
+  return response.data.data;
+}
+
+export async function resubmitSystemOrderChannelPriceRequest(
+  id: number,
+  requestId: number,
+  productPrices: Array<{ productId: number; basePrice: number }>,
+) {
+  const response = await apiClient.post<ApiResponse<SystemOrderChannel>>(
+    `/api/admin/system/order-channels/${id}/requests/${requestId}/resubmit`,
     { productPrices },
   );
   return response.data.data;

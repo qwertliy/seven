@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -5,13 +7,14 @@ import app.models.approval  # noqa: F401
 from app.db.base import Base
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalSyncLog, ApprovalTask
 from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedUser
-from app.models.business import Contract, Notification
+from app.models.business import Contract, ContractProduct, Notification
 from app.services import feishu_approval
 from app.services.approval_engine import (
     approve_task,
     publish_approval_definition_version,
     submit_contract_for_approval,
 )
+from app.services.feishu_approval import _looks_like_feishu_not_found, resolve_feishu_approval_group
 
 
 def _db_session():
@@ -139,7 +142,16 @@ def _seed_approval_contract_flow(db):
         owner_id=1,
         is_deleted=False,
     )
-    db.add_all([company, department, applicant, manager, general_manager, definition, version, contract])
+    contract_product = ContractProduct(
+        id=1,
+        contract_id=1,
+        product_id=1,
+        product_name_snapshot="测试产品",
+        contract_price=60000,
+        channel_base_price=50000,
+        is_deleted=False,
+    )
+    db.add_all([company, department, applicant, manager, general_manager, definition, version, contract, contract_product])
     db.commit()
     return applicant, manager, general_manager
 
@@ -211,3 +223,28 @@ def test_feishu_definition_publish_reuses_existing_remote_definition(monkeypatch
         assert sync_log.response_payload["approval_code"] == "CONTRACT_APPROVAL"
     finally:
         db.close()
+
+
+def test_feishu_definitions_use_shared_custom_group() -> None:
+    """Verify approval definitions sync into the shared Feishu custom group."""
+    definition = ApprovalDefinition(
+        code="CRM_C_FREE_SERVICE_APPROVAL",
+        name="免费服务审批",
+        biz_type="crm_c_free_service",
+        category="crm",
+        status="ACTIVE",
+    )
+
+    assert resolve_feishu_approval_group(definition) == ("system_custom_approval", "系统自定义审批")
+
+
+def test_feishu_external_approval_65001_is_treated_as_missing() -> None:
+    """Verify deleted Feishu external approvals can be recreated after Feishu returns 65001."""
+    response = SimpleNamespace(
+        code=65001,
+        msg="服务内部错误，如超时、出现错误码",
+        error=SimpleNamespace(message=""),
+        raw=SimpleNamespace(status_code=200),
+    )
+
+    assert _looks_like_feishu_not_found(response) is True
