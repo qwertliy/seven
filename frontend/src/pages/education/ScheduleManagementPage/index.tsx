@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   Button,
   Calendar,
@@ -64,6 +64,7 @@ type ScheduleFormValues = Omit<EducationSchedulePayload, "startTime" | "endTime"
 };
 
 type ViewMode = "calendar" | "list";
+type DateQuickFilter = "all" | "day" | "week" | "month";
 
 const COURSE_TYPE_LABELS: Record<ScheduleCourseType, string> = {
   OFFLINE: "线下实操",
@@ -100,6 +101,24 @@ const DEFAULT_STATS: ScheduleStats = {
 
 const CALENDAR_PAGE_SIZE = 100;
 
+const DATE_QUICK_FILTER_OPTIONS = [
+  { label: "全部", value: "all" },
+  { label: "日", value: "day" },
+  { label: "周", value: "week" },
+  { label: "月", value: "month" },
+];
+
+const COURSE_NAME_COLOR_PALETTE = [
+  { bg: "#e0f2fe", text: "#075985", border: "#bae6fd", hover: "#bae6fd" },
+  { bg: "#dcfce7", text: "#166534", border: "#bbf7d0", hover: "#bbf7d0" },
+  { bg: "#fef3c7", text: "#92400e", border: "#fde68a", hover: "#fde68a" },
+  { bg: "#fee2e2", text: "#991b1b", border: "#fecaca", hover: "#fecaca" },
+  { bg: "#ede9fe", text: "#5b21b6", border: "#ddd6fe", hover: "#ddd6fe" },
+  { bg: "#ccfbf1", text: "#115e59", border: "#99f6e4", hover: "#99f6e4" },
+  { bg: "#fce7f3", text: "#9d174d", border: "#fbcfe8", hover: "#fbcfe8" },
+  { bg: "#e2e8f0", text: "#334155", border: "#cbd5e1", hover: "#cbd5e1" },
+];
+
 dayjs.extend(weekday);
 dayjs.extend(localeData);
 dayjs.locale("zh-cn");
@@ -119,14 +138,23 @@ function statusTag(value: ScheduleStatus) {
   return <Tag color={colorMap[value]}>{SCHEDULE_STATUS_LABELS[value]}</Tag>;
 }
 
-function courseTypeClassName(value: ScheduleCourseType) {
-  if (value === "LIVE") {
-    return "bg-amber-100 text-amber-700 hover:bg-amber-200";
-  }
-  if (value === "ONE_TO_ONE") {
-    return "bg-sky-100 text-sky-700 hover:bg-sky-200";
-  }
-  return "bg-emerald-100 text-emerald-700 hover:bg-emerald-200";
+function hashText(value: string) {
+  return Array.from(value).reduce((total, char) => total + char.charCodeAt(0), 0);
+}
+
+function getCourseNameColorStyle(courseName?: string | null): CSSProperties {
+  const normalized = courseName?.trim() || "未命名课程";
+  const color = COURSE_NAME_COLOR_PALETTE[hashText(normalized) % COURSE_NAME_COLOR_PALETTE.length];
+  return {
+    "--schedule-course-bg": color.bg,
+    "--schedule-course-text": color.text,
+    "--schedule-course-border": color.border,
+    "--schedule-course-hover": color.hover,
+  } as CSSProperties;
+}
+
+function getCalendarCourseTitle(item: EducationScheduleItem) {
+  return `${item.courseName || "未命名课程"}-${item.siteName || "未设置站点"}（${item.teacherName || "未分配"}）`;
 }
 
 /**
@@ -151,6 +179,7 @@ function ScheduleManagementPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
+  const [dateQuickFilter, setDateQuickFilter] = useState<DateQuickFilter | undefined>("all");
 
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
@@ -267,6 +296,34 @@ function ScheduleManagementPage() {
     }
   }
 
+  function getQuickDateRange(value: DateQuickFilter): [Dayjs, Dayjs] {
+    const today = dayjs();
+    if (value === "day") {
+      return [today.startOf("day"), today.endOf("day")];
+    }
+    if (value === "week") {
+      return [today.startOf("week"), today.endOf("week")];
+    }
+    return [today.startOf("month"), today.endOf("month")];
+  }
+
+  function applyDateQuickFilter(value: string | number) {
+    const nextFilter = value as DateQuickFilter;
+    if (nextFilter === "all") {
+      filterForm.setFieldsValue({ dateRange: undefined });
+      setDateQuickFilter("all");
+      void loadSchedules(1, pageSize);
+      void loadCalendarSchedules(calendarDate);
+      return;
+    }
+    const dateRange = getQuickDateRange(nextFilter);
+    filterForm.setFieldsValue({ dateRange });
+    setDateQuickFilter(nextFilter);
+    setCalendarDate(dateRange[0]);
+    void loadSchedules(1, pageSize);
+    void loadCalendarSchedules(dateRange[0]);
+  }
+
   useEffect(() => {
     void loadSiteOptions();
     void loadTeacherOptions();
@@ -289,13 +346,18 @@ function ScheduleManagementPage() {
     return matched ? String(matched.id) : undefined;
   }
 
-  function openCreateModal() {
+  function openCreateModal(date?: Dayjs) {
+    const defaultRange = date
+      ? [date.hour(9).minute(0).second(0).millisecond(0), date.hour(17).minute(30).second(0).millisecond(0)]
+      : undefined;
     setEditingItem(null);
+    scheduleForm.resetFields();
     scheduleForm.setFieldsValue({
       courseType: "OFFLINE",
       teacherKey: undefined,
       teacherId: undefined,
       teacherName: undefined,
+      timeRange: defaultRange,
       status: "PENDING",
       bookedCount: 0,
     });
@@ -405,7 +467,10 @@ function ScheduleManagementPage() {
     const isCurrentMonth = date.month() === calendarDate.month();
     const isToday = date.isSame(dayjs(), "day");
     return (
-      <div className={`min-h-[118px] px-2 py-2 ${isCurrentMonth ? "bg-white" : "bg-slate-50"}`}>
+      <div
+        className={`min-h-[118px] cursor-pointer px-2 py-2 transition hover:bg-sky-50 ${isCurrentMonth ? "bg-white" : "bg-slate-50"}`}
+        onClick={() => openCreateModal(date)}
+      >
         <div className="mb-2 flex items-center justify-between">
           <span className={`text-sm ${isCurrentMonth ? "text-slate-900" : "text-slate-400"}`}>{date.date()}</span>
           {isToday ? <Tag color="blue" className="mr-0">今天</Tag> : null}
@@ -415,14 +480,14 @@ function ScheduleManagementPage() {
             <Popover key={item.id} trigger={["hover", "focus"]} placement="rightTop" content={renderScheduleDetail(item)}>
               <button
                 type="button"
-                className={`block h-7 w-full truncate rounded-[4px] px-2 text-left text-xs transition ${courseTypeClassName(item.courseType)}`}
+                className="schedule-calendar-course block h-7 w-full truncate rounded-[4px] border px-2 text-left text-xs transition"
+                style={getCourseNameColorStyle(item.courseName)}
                 onClick={(event) => {
                   event.stopPropagation();
                   openEditModal(item);
                 }}
               >
-                {formatTime(item.startTime)} {item.courseName}
-                {item.teacherName ? `-${item.teacherName}` : ""}
+                {getCalendarCourseTitle(item)}
               </button>
             </Popover>
           ))}
@@ -487,6 +552,7 @@ function ScheduleManagementPage() {
 
   function resetSearch() {
     filterForm.resetFields();
+    setDateQuickFilter("all");
     void loadSchedules(1, pageSize);
     void loadCalendarSchedules(calendarDate);
   }
@@ -498,7 +564,7 @@ function ScheduleManagementPage() {
         title="排课管理"
         actions={
           <PermissionControl permission="education:schedule:create">
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreateModal()}>
               新增排课
             </Button>
           </PermissionControl>
@@ -538,16 +604,19 @@ function ScheduleManagementPage() {
             <Select allowClear options={SCHEDULE_STATUS_OPTIONS} placeholder="全部状态" />
           </Form.Item>
           <Form.Item name="dateRange" label="排课日期" className="mb-0">
-            <DatePicker.RangePicker className="w-full" />
+            <DatePicker.RangePicker className="w-full" onChange={() => setDateQuickFilter(undefined)} />
           </Form.Item>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" icon={<SearchOutlined />} onClick={search}>
-            查询
-          </Button>
-          <Button icon={<ReloadOutlined />} onClick={resetSearch}>
-            重置
-          </Button>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <Segmented value={dateQuickFilter} options={DATE_QUICK_FILTER_OPTIONS} onChange={applyDateQuickFilter} />
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <Button type="primary" icon={<SearchOutlined />} onClick={search}>
+              查询
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={resetSearch}>
+              重置
+            </Button>
+          </div>
         </div>
       </Form>
 

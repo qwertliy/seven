@@ -55,3 +55,49 @@ export function formatTime(value?: string | null) {
     hour12: false,
   }).format(parsed);
 }
+
+/**
+ * Format one date or datetime string as yyyy-mm-dd for fixed print templates.
+ */
+export function formatPrintDate(value?: string | null) {
+  if (!value) {
+    return "";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value.replace("T", " ").replace("Z", "").slice(0, 10);
+  }
+  const pad = (item: number) => String(item).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+}
+
+/**
+ * Format one date or datetime string as HH:mm for fixed print templates.
+ */
+export function formatPrintTime(value?: string | null) {
+  if (!value) {
+    return "";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    const normalized = value.replace("T", " ").replace("Z", "");
+    return normalized.length >= 16 ? normalized.slice(11, 16) : normalized;
+  }
+  const pad = (item: number) => String(item).padStart(2, "0");
+  return `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+}
+
+/**
+ * Format one datetime string as yyyy-mm-dd HH:mm for fixed print templates.
+ */
+export function formatPrintDateTimeMinute(value?: string | null) {
+  if (!value) {
+    return "";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    const normalized = value.replace("T", " ").replace("Z", "");
+    return `${normalized.slice(0, 10)}${normalized.length >= 16 ? ` ${normalized.slice(11, 16)}` : ""}`;
+  }
+  return `${formatPrintDate(value)} ${formatPrintTime(value)}`;
+}

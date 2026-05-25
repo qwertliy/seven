@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -63,6 +63,29 @@ class EducationScheduleUpdateRequest(EducationScheduleBaseRequest):
     pass
 
 
+class EducationScheduleConfirmRequest(BaseModel):
+    schedule_ids: list[int] = Field(alias="scheduleIds", min_length=1, max_length=500)
+
+
+class EducationScheduleResetPendingRequest(BaseModel):
+    schedule_ids: list[int] = Field(alias="scheduleIds", min_length=1, max_length=500)
+
+
+class EducationTeachingPlanPullStudentsRequest(BaseModel):
+    student_ids: list[int] = Field(alias="studentIds", min_length=1, max_length=500)
+
+
+class EducationTeachingPlanAttendanceRequest(BaseModel):
+    attendance_status: str = Field(alias="attendanceStatus", max_length=32)
+    morning_sign_time: datetime | None = Field(default=None, alias="morningSignTime")
+    afternoon_sign_time: datetime | None = Field(default=None, alias="afternoonSignTime")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class EducationTeachingPlanPaperSheetRequest(BaseModel):
+    paper_sign_sheet_files: list[dict] = Field(default_factory=list, alias="paperSignSheetFiles", max_length=20)
+
+
 class EducationTeacherBaseRequest(BaseModel):
     teacher_name: str = Field(alias="teacherName", min_length=1, max_length=64)
     teacher_type: str = Field(alias="teacherType", min_length=1, max_length=32)
@@ -113,3 +136,82 @@ class EducationTeacherCreateRequest(EducationTeacherBaseRequest):
 
 class EducationTeacherUpdateRequest(EducationTeacherBaseRequest):
     pass
+
+
+class EducationAutoScheduleTimeSlot(BaseModel):
+    start_time: str = Field(alias="startTime", pattern=r"^\d{2}:\d{2}$")
+    end_time: str = Field(alias="endTime", pattern=r"^\d{2}:\d{2}$")
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def validate_time_text(cls, value: str) -> str:
+        """Validate one HH:mm time text."""
+        hour_text, minute_text = value.split(":")
+        hour = int(hour_text)
+        minute = int(minute_text)
+        if hour > 23 or minute > 59:
+            raise ValueError("时间格式不正确")
+        return value
+
+
+class EducationAutoScheduleExcludeDateRequest(BaseModel):
+    date: date
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class EducationAutoScheduleRuleBaseRequest(BaseModel):
+    rule_code: str = Field(alias="ruleCode", min_length=1, max_length=64)
+    rule_name: str = Field(alias="ruleName", min_length=1, max_length=128)
+    course_name: str = Field(alias="courseName", min_length=1, max_length=128)
+    course_type: str = Field(alias="courseType", min_length=1, max_length=32)
+    site_ids: list[int] = Field(alias="siteIds", min_length=1, max_length=100)
+    teacher_ids: list[int] = Field(alias="teacherIds", min_length=1, max_length=100)
+    schedule_time_slots: list[EducationAutoScheduleTimeSlot] = Field(alias="scheduleTimeSlots", min_length=1, max_length=20)
+    include_weekends: bool = Field(default=False, alias="includeWeekends")
+    include_holidays: bool = Field(default=False, alias="includeHolidays")
+    holiday_dates: list[date] = Field(default_factory=list, alias="holidayDates", max_length=366)
+    exclude_dates: list[EducationAutoScheduleExcludeDateRequest] = Field(default_factory=list, alias="excludeDates", max_length=366)
+    capacity: int | None = Field(default=None, ge=0, le=100000)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("rule_code", "rule_name", "course_name", "course_type")
+    @classmethod
+    def strip_required_rule_text(cls, value: str) -> str:
+        """Strip required auto schedule rule text fields."""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("不能为空")
+        return normalized
+
+    @field_validator("site_ids", "teacher_ids")
+    @classmethod
+    def normalize_id_list(cls, value: list[int]) -> list[int]:
+        """Normalize selected IDs."""
+        return list(dict.fromkeys(value))
+
+
+class EducationAutoScheduleRuleCreateRequest(EducationAutoScheduleRuleBaseRequest):
+    pass
+
+
+class EducationAutoScheduleRuleUpdateRequest(EducationAutoScheduleRuleBaseRequest):
+    pass
+
+
+class EducationAutoScheduleGenerateRequest(BaseModel):
+    rule_id: int = Field(alias="ruleId")
+    site_ids: list[int] | None = Field(default=None, alias="siteIds", max_length=100)
+    date_range: list[date] = Field(alias="dateRange", min_length=2, max_length=2)
+    include_weekends: bool | None = Field(default=None, alias="includeWeekends")
+    include_holidays: bool | None = Field(default=None, alias="includeHolidays")
+    exclude_dates: list[date] = Field(default_factory=list, alias="excludeDates", max_length=366)
+    overwrite_existing: bool = Field(default=False, alias="overwriteExisting")
+
+    @field_validator("site_ids")
+    @classmethod
+    def normalize_optional_site_ids(cls, value: list[int] | None) -> list[int] | None:
+        """Normalize optional selected site IDs."""
+        if value is None:
+            return None
+        return list(dict.fromkeys(value))

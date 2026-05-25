@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { FileAsset } from "./storage";
 
 type ApiResponse<T> = {
   code: string;
@@ -58,9 +59,57 @@ export type EducationScheduleItem = {
   capacity?: number;
   bookedCount: number;
   status: ScheduleStatus;
+  paperSignSheetFiles?: FileAsset[];
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type TeachingPlanStudentAttendanceStatus = "PENDING" | "ATTENDED" | "ABSENT" | "LEAVE";
+
+export type TeachingPlanStudent = {
+  id: number;
+  scheduleId: number;
+  studentId: number;
+  studentName: string;
+  phone?: string;
+  studentNo?: string;
+  attendanceStatus: TeachingPlanStudentAttendanceStatus;
+  morningSignTime?: string;
+  afternoonSignTime?: string;
+  signSource?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type TeachingPlanPrintStudent = TeachingPlanStudent & {
+  professionalType?: string;
+  academicTeacherName?: string;
+  latestPracticeExam?: string;
+  lessonCount?: number;
+};
+
+export type TeachingPlanItem = EducationScheduleItem & {
+  pulledCount: number;
+  attendedCount: number;
+  attendanceRate: number;
+  signQRCodeUrl?: string;
+  signUrl?: string;
+};
+
+export type TeachingPlanCategory = "UPCOMING" | "ARCHIVED";
+
+export type TeachingPlanDetail = TeachingPlanItem & {
+  students: TeachingPlanStudent[];
+  printStudents?: TeachingPlanPrintStudent[];
+};
+
+export type TeachingPlanAttendancePayload = {
+  attendanceStatus: TeachingPlanStudentAttendanceStatus;
+  morningSignTime?: string | null;
+  afternoonSignTime?: string | null;
+  remark?: string;
 };
 
 export type EducationSchedulePayload = {
@@ -131,6 +180,16 @@ export type ScheduleStats = {
   activeSiteCount: number;
 };
 
+export type EducationScheduleConfirmResult = {
+  confirmedCount: number;
+  scheduleIds: number[];
+};
+
+export type EducationScheduleResetPendingResult = {
+  resetCount: number;
+  scheduleIds: number[];
+};
+
 export type TeacherStats = {
   totalCount: number;
   fullTimeCount: number;
@@ -152,6 +211,83 @@ export type TeacherSystemUserOption = {
   status: string;
 };
 
+export type AutoScheduleTimeSlot = {
+  startTime: string;
+  endTime: string;
+};
+
+export type AutoScheduleExcludeDate = {
+  date: string;
+  reason?: string;
+};
+
+export type AutoScheduleRuleSite = {
+  siteId: number;
+  siteName: string;
+};
+
+export type AutoScheduleRuleTeacher = {
+  teacherId: number;
+  teacherName: string;
+  userId?: number;
+};
+
+export type AutoScheduleRuleItem = {
+  id: number;
+  ruleCode: string;
+  ruleName: string;
+  courseName: string;
+  courseType: ScheduleCourseType;
+  sites: AutoScheduleRuleSite[];
+  siteIds: number[];
+  teachers: AutoScheduleRuleTeacher[];
+  teacherIds: number[];
+  scheduleTimeSlots: AutoScheduleTimeSlot[];
+  includeWeekends: boolean;
+  includeHolidays: boolean;
+  holidayDates: string[];
+  excludeDates: AutoScheduleExcludeDate[];
+  capacity?: number;
+  status: CommonStatus;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AutoScheduleRulePayload = {
+  ruleCode: string;
+  ruleName: string;
+  courseName: string;
+  courseType: ScheduleCourseType;
+  siteIds: number[];
+  teacherIds: number[];
+  scheduleTimeSlots: AutoScheduleTimeSlot[];
+  includeWeekends: boolean;
+  includeHolidays: boolean;
+  holidayDates: string[];
+  excludeDates: AutoScheduleExcludeDate[];
+  capacity?: number;
+  status: CommonStatus;
+  remark?: string;
+};
+
+export type AutoScheduleGeneratePayload = {
+  ruleId: number;
+  siteIds?: number[];
+  dateRange: string[];
+  includeWeekends?: boolean;
+  includeHolidays?: boolean;
+  excludeDates?: string[];
+  overwriteExisting?: boolean;
+};
+
+export type AutoScheduleGenerateResult = {
+  createdCount: number;
+  skippedCount: number;
+  createdScheduleIds: number[];
+  skipped: Array<{ date: string; siteId?: number; reason: string }>;
+};
+
 export type SiteQuery = {
   keyword?: string;
   status?: CommonStatus;
@@ -167,6 +303,7 @@ export type ScheduleQuery = {
   status?: ScheduleStatus;
   startDate?: string;
   endDate?: string;
+  planCategory?: TeachingPlanCategory;
   page?: number;
   pageSize?: number;
 };
@@ -175,6 +312,14 @@ export type TeacherQuery = {
   keyword?: string;
   teacherType?: TeacherType;
   subject?: string;
+  siteId?: number;
+  status?: CommonStatus;
+  page?: number;
+  pageSize?: number;
+};
+
+export type AutoScheduleRuleQuery = {
+  keyword?: string;
   siteId?: number;
   status?: CommonStatus;
   page?: number;
@@ -228,6 +373,56 @@ export async function fetchEducationSchedules(params: ScheduleQuery) {
   return response.data.data;
 }
 
+export async function fetchTeachingPlans(params: ScheduleQuery) {
+  const response = await apiClient.get<ApiResponse<ListResponse<TeachingPlanItem>>>(
+    "/api/admin/education/teaching-plans",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchTeachingPlanDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<TeachingPlanDetail>>(
+    `/api/admin/education/teaching-plans/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchTeachingPlanPrintPreview(id: number) {
+  const response = await apiClient.get<ApiResponse<TeachingPlanDetail>>(
+    `/api/admin/education/teaching-plans/${id}/print-preview`,
+  );
+  return response.data.data;
+}
+
+export async function pullTeachingPlanStudents(id: number, studentIds: number[]) {
+  const response = await apiClient.post<ApiResponse<TeachingPlanDetail>>(
+    `/api/admin/education/teaching-plans/${id}/students`,
+    { studentIds },
+  );
+  return response.data.data;
+}
+
+export async function updateTeachingPlanStudentAttendance(
+  id: number,
+  scheduleStudentId: number,
+  payload: TeachingPlanAttendancePayload,
+) {
+  const response = await apiClient.put<ApiResponse<TeachingPlanStudent>>(
+    `/api/admin/education/teaching-plans/${id}/students/${scheduleStudentId}/attendance`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function saveTeachingPlanPaperSheet(id: number, paperSignSheetFiles: FileAsset[]) {
+  const response = await apiClient.put<ApiResponse<EducationScheduleItem>>(
+    `/api/admin/education/teaching-plans/${id}/paper-sign-sheet`,
+    { paperSignSheetFiles },
+  );
+  return response.data.data;
+}
+
 export async function fetchEducationScheduleStats() {
   const response = await apiClient.get<ApiResponse<ScheduleStats>>(
     "/api/admin/education/schedules/stats",
@@ -254,6 +449,22 @@ export async function updateEducationSchedule(id: number, payload: EducationSche
 export async function deleteEducationSchedule(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
     `/api/admin/education/schedules/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function confirmEducationSchedules(payload: { scheduleIds: number[] }) {
+  const response = await apiClient.post<ApiResponse<EducationScheduleConfirmResult>>(
+    "/api/admin/education/schedules/confirm",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function resetAutoGeneratedPendingSchedules(payload: { scheduleIds: number[] }) {
+  const response = await apiClient.post<ApiResponse<EducationScheduleResetPendingResult>>(
+    "/api/admin/education/schedules/reset-auto-pending",
+    payload,
   );
   return response.data.data;
 }
@@ -300,6 +511,52 @@ export async function updateEducationTeacher(id: number, payload: EducationTeach
 export async function deleteEducationTeacher(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
     `/api/admin/education/teachers/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchAutoScheduleRules(params: AutoScheduleRuleQuery) {
+  const response = await apiClient.get<ApiResponse<ListResponse<AutoScheduleRuleItem>>>(
+    "/api/admin/education/auto-schedule-rules",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchAutoScheduleRule(id: number) {
+  const response = await apiClient.get<ApiResponse<AutoScheduleRuleItem>>(
+    `/api/admin/education/auto-schedule-rules/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createAutoScheduleRule(payload: AutoScheduleRulePayload) {
+  const response = await apiClient.post<ApiResponse<AutoScheduleRuleItem>>(
+    "/api/admin/education/auto-schedule-rules",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateAutoScheduleRule(id: number, payload: AutoScheduleRulePayload) {
+  const response = await apiClient.put<ApiResponse<AutoScheduleRuleItem>>(
+    `/api/admin/education/auto-schedule-rules/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteAutoScheduleRule(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/education/auto-schedule-rules/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function generateAutoSchedulePlan(payload: AutoScheduleGeneratePayload) {
+  const response = await apiClient.post<ApiResponse<AutoScheduleGenerateResult>>(
+    "/api/admin/education/auto-schedule-rules/generate",
+    payload,
   );
   return response.data.data;
 }

@@ -85,8 +85,14 @@ const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
 );
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
+const AutoScheduleManagementPage = lazy(
+  () => import("@/pages/education/AutoScheduleManagementPage")
+);
 const ScheduleManagementPage = lazy(
   () => import("@/pages/education/ScheduleManagementPage")
+);
+const TeachingPlanPage = lazy(
+  () => import("@/pages/education/TeachingPlanPage")
 );
 const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
@@ -377,6 +383,14 @@ function AppRouter() {
             {
               path: "education/schedules",
               element: renderPage(<ScheduleManagementPage />),
+            },
+            {
+              path: "education/teaching-plans",
+              element: renderPage(<TeachingPlanPage />),
+            },
+            {
+              path: "education/auto-schedules",
+              element: renderPage(<AutoScheduleManagementPage />),
             },
             {
               path: "education/teachers",

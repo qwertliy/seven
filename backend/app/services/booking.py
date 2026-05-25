@@ -1,23 +1,58 @@
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import String, cast, or_
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
-from app.models.booking import EducationSchedule, EducationSite, EducationTeacher, EducationTeacherSite
+from app.models.booking import (
+    EducationAutoScheduleExcludeDate,
+    EducationAutoScheduleRule,
+    EducationAutoScheduleRuleSite,
+    EducationAutoScheduleRuleTeacher,
+    EducationSchedule,
+    EducationScheduleStudent,
+    EducationSite,
+    EducationTeacher,
+    EducationTeacherSite,
+)
+from app.models.business import COrder, Student
+from app.models.education_lifecycle import EducationExamScore
 from app.schemas.booking import (
+    EducationAutoScheduleGenerateRequest,
+    EducationAutoScheduleRuleCreateRequest,
+    EducationAutoScheduleRuleUpdateRequest,
+    EducationScheduleConfirmRequest,
     EducationScheduleCreateRequest,
+    EducationScheduleResetPendingRequest,
     EducationScheduleUpdateRequest,
     EducationSiteCreateRequest,
     EducationSiteUpdateRequest,
     EducationTeacherCreateRequest,
     EducationTeacherUpdateRequest,
+    EducationTeachingPlanAttendanceRequest,
+    EducationTeachingPlanPaperSheetRequest,
+    EducationTeachingPlanPullStudentsRequest,
 )
 
+AUTO_SCHEDULE_RULE_PERMISSIONS = [
+    ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
+    ("education:teaching-plan:menu", "教学计划", "MENU", "/education/teaching-plans", "EducationTeachingPlanList", "education:teaching:group", 3),
+    ("education:teaching-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 1),
+    ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 2),
+    ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 3),
+    ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+    ("education:auto-schedule:menu", "自动排课管理", "MENU", "/education/auto-schedules", "EducationAutoScheduleList", "education:teaching:group", 2),
+    ("education:auto-schedule:create", "新增自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 1),
+    ("education:auto-schedule:update", "编辑自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 2),
+    ("education:auto-schedule:delete", "删除自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 3),
+    ("education:auto-schedule:generate", "生成自动排课计划", "BUTTON", None, None, "education:auto-schedule:menu", 4),
+    ("education:auto-schedule:confirm", "确认排班", "BUTTON", None, None, "education:auto-schedule:menu", 5),
+    ("education:auto-schedule:reset", "重置待确认排课", "BUTTON", None, None, "education:auto-schedule:menu", 6),
+]
 
 def _normalize_text(value: str | None) -> str | None:
     """Return trimmed text or None."""
@@ -65,9 +100,132 @@ def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
         "capacity": item.capacity,
         "bookedCount": item.booked_count,
         "status": item.status,
+        "paperSignSheetFiles": item.paper_sign_sheet_files or [],
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def _schedule_student_stats(rows: list[EducationScheduleStudent]) -> dict[str, int | float]:
+    """Return schedule student attendance counters."""
+    pulled_count = len(rows)
+    attended_count = len([item for item in rows if item.attendance_status == "ATTENDED"])
+    attendance_rate = round(attended_count * 100 / pulled_count, 1) if pulled_count else 0
+    return {"pulledCount": pulled_count, "attendedCount": attended_count, "attendanceRate": attendance_rate}
+
+
+def _student_qr_code_url(schedule_id: int) -> str:
+    """Return a stable QR image URL for one schedule sign-in page."""
+    sign_url = f"/public/education/schedules/{schedule_id}/sign"
+    return f"https://api.qrserver.com/v1/create-qr-code/?size=180x180&data={sign_url}"
+
+
+def serialize_teaching_plan(item: EducationSchedule, rows: list[EducationScheduleStudent] | None = None) -> dict[str, Any]:
+    """Serialize one teaching plan list row."""
+    student_rows = rows or []
+    result = serialize_schedule(item)
+    result.update(
+        {
+            **_schedule_student_stats(student_rows),
+            "signQRCodeUrl": _student_qr_code_url(item.id),
+            "signUrl": f"/public/education/schedules/{item.id}/sign",
+        }
+    )
+    return result
+
+
+def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]:
+    """Serialize one schedule student row."""
+    return {
+        "id": item.id,
+        "scheduleId": item.schedule_id,
+        "studentId": item.student_id,
+        "studentName": item.student_name,
+        "phone": item.phone,
+        "studentNo": item.student_no,
+        "attendanceStatus": item.attendance_status,
+        "morningSignTime": _serialize_time(item.morning_sign_time),
+        "afternoonSignTime": _serialize_time(item.afternoon_sign_time),
+        "signSource": item.sign_source,
+        "remark": item.remark,
+        "createdAt": _serialize_time(item.created_at),
+        "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def _latest_student_order_map(db: Session, student_ids: list[int]) -> dict[int, COrder]:
+    """Return latest active student orders grouped by student ID."""
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(COrder)
+        .filter(COrder.student_id.in_(student_ids), COrder.is_deleted.is_(False))
+        .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+    result: dict[int, COrder] = {}
+    for row in rows:
+        if row.student_id is not None and row.student_id not in result:
+            result[row.student_id] = row
+    return result
+
+
+def _schedule_student_lesson_counts(db: Session, student_ids: list[int], before_time: datetime | None = None) -> dict[int, int]:
+    """Return confirmed or completed lesson counts for selected students."""
+    if not student_ids:
+        return {}
+    query = (
+        db.query(EducationScheduleStudent.student_id, EducationScheduleStudent.id)
+        .join(EducationSchedule, EducationSchedule.id == EducationScheduleStudent.schedule_id)
+        .filter(
+            EducationScheduleStudent.student_id.in_(student_ids),
+            EducationScheduleStudent.is_deleted.is_(False),
+            EducationSchedule.is_deleted.is_(False),
+            EducationSchedule.status.in_(["CONFIRMED", "COMPLETED"]),
+        )
+    )
+    if before_time is not None:
+        query = query.filter(EducationSchedule.start_time <= before_time)
+    result: dict[int, int] = {}
+    for student_id, _row_id in query.all():
+        result[student_id] = result.get(student_id, 0) + 1
+    return result
+
+
+def _latest_practice_exam_map(db: Session, student_ids: list[int]) -> dict[int, str]:
+    """Return latest practical exam date text grouped by student ID."""
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(EducationExamScore.student_id, func.max(EducationExamScore.exam_time))
+        .filter(EducationExamScore.student_id.in_(student_ids), EducationExamScore.subject_type == "LEARN")
+        .group_by(EducationExamScore.student_id)
+        .all()
+    )
+    result: dict[int, str] = {}
+    for student_id, exam_time in rows:
+        if exam_time:
+            result[student_id] = exam_time.isoformat()
+    return result
+
+
+def serialize_schedule_student_print_row(
+    item: EducationScheduleStudent,
+    *,
+    order: COrder | None = None,
+    lesson_count: int = 0,
+    latest_practice_exam: str | None = None,
+) -> dict[str, Any]:
+    """Serialize one printable sign sheet student row."""
+    professional_type = order.certificate_name or order.product_name if order else None
+    return {
+        **serialize_schedule_student(item),
+        "professionalType": professional_type,
+        "academicTeacher": order.teacher_id if order else None,
+        "academicTeacherName": None,
+        "latestPracticeExam": latest_practice_exam,
+        "lessonCount": lesson_count,
     }
 
 
@@ -92,6 +250,54 @@ def serialize_teacher(item: EducationTeacher, sites: list[EducationTeacherSite] 
         "courseCount": item.course_count,
         "studentCount": item.student_count,
         "rating": float(item.rating) if item.rating is not None else None,
+        "status": item.status,
+        "remark": item.remark,
+        "createdAt": _serialize_time(item.created_at),
+        "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def _serialize_auto_schedule_site(item: EducationAutoScheduleRuleSite) -> dict[str, Any]:
+    """Serialize one auto schedule rule site row."""
+    return {"siteId": item.site_id, "siteName": item.site_name}
+
+
+def _serialize_auto_schedule_teacher(item: EducationAutoScheduleRuleTeacher) -> dict[str, Any]:
+    """Serialize one auto schedule rule teacher row."""
+    return {"teacherId": item.teacher_id, "teacherName": item.teacher_name, "userId": item.user_id}
+
+
+def _serialize_auto_schedule_exclude_date(item: EducationAutoScheduleExcludeDate) -> dict[str, Any]:
+    """Serialize one auto schedule rule exclude date row."""
+    return {"date": item.exclude_date.isoformat(), "reason": item.reason}
+
+
+def serialize_auto_schedule_rule(
+    item: EducationAutoScheduleRule,
+    sites: list[EducationAutoScheduleRuleSite] | None = None,
+    teachers: list[EducationAutoScheduleRuleTeacher] | None = None,
+    exclude_dates: list[EducationAutoScheduleExcludeDate] | None = None,
+) -> dict[str, Any]:
+    """Serialize one auto schedule rule row."""
+    site_items = sites or []
+    teacher_items = teachers or []
+    exclude_date_items = exclude_dates or []
+    return {
+        "id": item.id,
+        "ruleCode": item.rule_code,
+        "ruleName": item.rule_name,
+        "courseName": item.course_name,
+        "courseType": item.course_type,
+        "sites": [_serialize_auto_schedule_site(row) for row in site_items],
+        "siteIds": [row.site_id for row in site_items],
+        "teachers": [_serialize_auto_schedule_teacher(row) for row in teacher_items],
+        "teacherIds": [row.teacher_id for row in teacher_items],
+        "scheduleTimeSlots": item.schedule_time_slots or [],
+        "includeWeekends": item.include_weekends,
+        "includeHolidays": item.include_holidays,
+        "holidayDates": item.holiday_dates or [],
+        "excludeDates": [_serialize_auto_schedule_exclude_date(row) for row in exclude_date_items],
+        "capacity": item.capacity,
         "status": item.status,
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
@@ -132,6 +338,18 @@ def _get_teacher_or_404(db: Session, teacher_id: int) -> EducationTeacher:
     )
     if item is None:
         raise AppError("EDU-TEACHER-NOT-FOUND-001", "讲师不存在", 404)
+    return item
+
+
+def _get_auto_schedule_rule_or_404(db: Session, rule_id: int) -> EducationAutoScheduleRule:
+    """Return one auto schedule rule by ID or raise an error."""
+    item = (
+        db.query(EducationAutoScheduleRule)
+        .filter(EducationAutoScheduleRule.id == rule_id, EducationAutoScheduleRule.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("EDU-AUTO-SCHEDULE-RULE-NOT-FOUND-001", "自动排课规则不存在", 404)
     return item
 
 
@@ -195,6 +413,17 @@ def _schedule_diff(before: dict[str, Any] | None, after: EducationSchedule) -> d
     return {"before": before, "after": after_data}
 
 
+def _auto_schedule_rule_diff(
+    before: dict[str, Any] | None,
+    after: EducationAutoScheduleRule,
+    sites: list[EducationAutoScheduleRuleSite],
+    teachers: list[EducationAutoScheduleRuleTeacher],
+    exclude_dates: list[EducationAutoScheduleExcludeDate],
+) -> dict[str, Any]:
+    """Build a compact auto schedule rule change summary."""
+    return {"before": before, "after": serialize_auto_schedule_rule(after, sites, teachers, exclude_dates)}
+
+
 def _teacher_diff(before: dict[str, Any] | None, after: EducationTeacher, sites: list[EducationTeacherSite]) -> dict[str, Any]:
     """Build a compact teacher change summary."""
     after_data = serialize_teacher(after, sites)
@@ -215,6 +444,59 @@ def _teacher_site_map(db: Session, teacher_ids: list[int]) -> dict[int, list[Edu
     for row in rows:
         result.setdefault(row.teacher_id, []).append(row)
     return result
+
+
+def _auto_schedule_rule_relation_maps(
+    db: Session,
+    rule_ids: list[int],
+) -> tuple[
+    dict[int, list[EducationAutoScheduleRuleSite]],
+    dict[int, list[EducationAutoScheduleRuleTeacher]],
+    dict[int, list[EducationAutoScheduleExcludeDate]],
+]:
+    """Return auto schedule rule relations grouped by rule ID."""
+    if not rule_ids:
+        return {}, {}, {}
+    sites = (
+        db.query(EducationAutoScheduleRuleSite)
+        .filter(EducationAutoScheduleRuleSite.rule_id.in_(rule_ids))
+        .order_by(EducationAutoScheduleRuleSite.id.asc())
+        .all()
+    )
+    teachers = (
+        db.query(EducationAutoScheduleRuleTeacher)
+        .filter(EducationAutoScheduleRuleTeacher.rule_id.in_(rule_ids))
+        .order_by(EducationAutoScheduleRuleTeacher.id.asc())
+        .all()
+    )
+    exclude_dates = (
+        db.query(EducationAutoScheduleExcludeDate)
+        .filter(EducationAutoScheduleExcludeDate.rule_id.in_(rule_ids))
+        .order_by(EducationAutoScheduleExcludeDate.exclude_date.asc(), EducationAutoScheduleExcludeDate.id.asc())
+        .all()
+    )
+    site_map: dict[int, list[EducationAutoScheduleRuleSite]] = {}
+    teacher_map: dict[int, list[EducationAutoScheduleRuleTeacher]] = {}
+    exclude_date_map: dict[int, list[EducationAutoScheduleExcludeDate]] = {}
+    for row in sites:
+        site_map.setdefault(row.rule_id, []).append(row)
+    for row in teachers:
+        teacher_map.setdefault(row.rule_id, []).append(row)
+    for row in exclude_dates:
+        exclude_date_map.setdefault(row.rule_id, []).append(row)
+    return site_map, teacher_map, exclude_date_map
+
+
+def _assert_auto_schedule_rule_code_unique(db: Session, rule_code: str, exclude_id: int | None = None) -> None:
+    """Ensure one auto schedule rule code is unique among non-deleted rules."""
+    query = db.query(EducationAutoScheduleRule).filter(
+        EducationAutoScheduleRule.rule_code == rule_code,
+        EducationAutoScheduleRule.is_deleted.is_(False),
+    )
+    if exclude_id is not None:
+        query = query.filter(EducationAutoScheduleRule.id != exclude_id)
+    if query.first() is not None:
+        raise AppError("EDU-AUTO-SCHEDULE-RULE-CODE-CONFLICT-001", "自动排课规则编码已存在", 409)
 
 
 def get_teacher_sites(db: Session, teacher_id: int) -> list[EducationTeacherSite]:
@@ -245,6 +527,71 @@ def _replace_teacher_sites(db: Session, teacher: EducationTeacher, site_ids: lis
         rows.append(row)
     db.flush()
     return rows
+
+
+def _replace_auto_schedule_rule_relations(
+    db: Session,
+    rule: EducationAutoScheduleRule,
+    site_ids: list[int],
+    teacher_ids: list[int],
+    exclude_dates: list[Any],
+) -> tuple[list[EducationAutoScheduleRuleSite], list[EducationAutoScheduleRuleTeacher], list[EducationAutoScheduleExcludeDate]]:
+    """Replace auto schedule rule sites, teachers, and exclude dates."""
+    normalized_site_ids = list(dict.fromkeys(site_ids))
+    normalized_teacher_ids = list(dict.fromkeys(teacher_ids))
+    db.query(EducationAutoScheduleRuleSite).filter(EducationAutoScheduleRuleSite.rule_id == rule.id).delete(synchronize_session=False)
+    db.query(EducationAutoScheduleRuleTeacher).filter(EducationAutoScheduleRuleTeacher.rule_id == rule.id).delete(synchronize_session=False)
+    db.query(EducationAutoScheduleExcludeDate).filter(EducationAutoScheduleExcludeDate.rule_id == rule.id).delete(synchronize_session=False)
+
+    sites = (
+        db.query(EducationSite)
+        .filter(EducationSite.id.in_(normalized_site_ids), EducationSite.is_deleted.is_(False), EducationSite.status == "ACTIVE")
+        .all()
+    )
+    site_map = {site.id: site for site in sites}
+    missing_site_ids = [site_id for site_id in normalized_site_ids if site_id not in site_map]
+    if missing_site_ids:
+        raise AppError("EDU-AUTO-SCHEDULE-SITE-INVALID-001", "请选择有效的启用教学站点", 400)
+
+    teachers = (
+        db.query(EducationTeacher)
+        .filter(EducationTeacher.id.in_(normalized_teacher_ids), EducationTeacher.is_deleted.is_(False), EducationTeacher.status == "ACTIVE")
+        .all()
+    )
+    teacher_map = {teacher.id: teacher for teacher in teachers}
+    missing_teacher_ids = [teacher_id for teacher_id in normalized_teacher_ids if teacher_id not in teacher_map]
+    if missing_teacher_ids:
+        raise AppError("EDU-AUTO-SCHEDULE-TEACHER-INVALID-001", "请选择有效的在职讲师", 400)
+
+    site_rows: list[EducationAutoScheduleRuleSite] = []
+    teacher_rows: list[EducationAutoScheduleRuleTeacher] = []
+    exclude_date_rows: list[EducationAutoScheduleExcludeDate] = []
+    for site_id in normalized_site_ids:
+        site = site_map[site_id]
+        row = EducationAutoScheduleRuleSite(rule_id=rule.id, site_id=site.id, site_name=site.site_name)
+        db.add(row)
+        site_rows.append(row)
+    for teacher_id in normalized_teacher_ids:
+        teacher = teacher_map[teacher_id]
+        row = EducationAutoScheduleRuleTeacher(
+            rule_id=rule.id,
+            teacher_id=teacher.id,
+            teacher_name=teacher.teacher_name,
+            user_id=teacher.user_id,
+        )
+        db.add(row)
+        teacher_rows.append(row)
+    seen_dates: set[date] = set()
+    for item in exclude_dates:
+        exclude_date = item.date
+        if exclude_date in seen_dates:
+            continue
+        seen_dates.add(exclude_date)
+        row = EducationAutoScheduleExcludeDate(rule_id=rule.id, exclude_date=exclude_date, reason=_normalize_text(item.reason))
+        db.add(row)
+        exclude_date_rows.append(row)
+    db.flush()
+    return site_rows, teacher_rows, exclude_date_rows
 
 
 def _course_count_by_teacher(db: Session, teacher_ids: list[int], teacher_names: list[str]) -> dict[str, int]:
@@ -463,6 +810,76 @@ def list_schedules(
     return rows, total
 
 
+def _schedule_student_map(db: Session, schedule_ids: list[int]) -> dict[int, list[EducationScheduleStudent]]:
+    """Return active schedule students grouped by schedule ID."""
+    if not schedule_ids:
+        return {}
+    rows = (
+        db.query(EducationScheduleStudent)
+        .filter(EducationScheduleStudent.schedule_id.in_(schedule_ids), EducationScheduleStudent.is_deleted.is_(False))
+        .order_by(EducationScheduleStudent.id.asc())
+        .all()
+    )
+    result: dict[int, list[EducationScheduleStudent]] = {}
+    for row in rows:
+        result.setdefault(row.schedule_id, []).append(row)
+    return result
+
+
+def list_teaching_plans(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    course_type: str | None = None,
+    teacher_name: str | None = None,
+    site_id: int | None = None,
+    status: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    plan_category: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """List teaching plans based on education schedules."""
+    query = db.query(EducationSchedule).filter(EducationSchedule.is_deleted.is_(False))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                EducationSchedule.course_name.ilike(like),
+                EducationSchedule.teacher_name.ilike(like),
+                EducationSchedule.site_name.ilike(like),
+            )
+        )
+    if course_type:
+        query = query.filter(EducationSchedule.course_type == course_type)
+    if teacher_name:
+        query = query.filter(EducationSchedule.teacher_name.ilike(f"%{teacher_name.strip()}%"))
+    if site_id is not None:
+        query = query.filter(EducationSchedule.site_id == site_id)
+    if status:
+        query = query.filter(EducationSchedule.status == status)
+    if start_date:
+        query = query.filter(EducationSchedule.start_time >= datetime.combine(datetime.fromisoformat(start_date).date(), time.min))
+    if end_date:
+        query = query.filter(EducationSchedule.start_time <= datetime.combine(datetime.fromisoformat(end_date).date(), time.max))
+    normalized_category = _normalize_text(plan_category)
+    today_start = datetime.combine(date.today(), time.min)
+    if normalized_category == "UPCOMING":
+        query = query.filter(EducationSchedule.start_time >= today_start)
+        order_by = (EducationSchedule.start_time.asc(), EducationSchedule.id.asc())
+    elif normalized_category == "ARCHIVED":
+        query = query.filter(EducationSchedule.start_time < today_start)
+        order_by = (EducationSchedule.start_time.desc(), EducationSchedule.id.desc())
+    else:
+        order_by = (EducationSchedule.created_at.desc(), EducationSchedule.id.desc())
+    total = query.count()
+    rows = query.order_by(*order_by).offset((page - 1) * page_size).limit(page_size).all()
+    student_map = _schedule_student_map(db, [item.id for item in rows])
+    return [serialize_teaching_plan(item, student_map.get(item.id, [])) for item in rows], total
+
+
 def list_teachers(
     db: Session,
     *,
@@ -499,6 +916,62 @@ def list_teachers(
     _apply_teacher_course_counts(db, rows)
     site_map = _teacher_site_map(db, [item.id for item in rows])
     return rows, total, site_map
+
+
+def list_auto_schedule_rules(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    site_id: int | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[
+    list[EducationAutoScheduleRule],
+    int,
+    dict[int, list[EducationAutoScheduleRuleSite]],
+    dict[int, list[EducationAutoScheduleRuleTeacher]],
+    dict[int, list[EducationAutoScheduleExcludeDate]],
+]:
+    """List auto schedule rules with pagination."""
+    query = db.query(EducationAutoScheduleRule).filter(EducationAutoScheduleRule.is_deleted.is_(False))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                EducationAutoScheduleRule.rule_code.ilike(like),
+                EducationAutoScheduleRule.rule_name.ilike(like),
+                EducationAutoScheduleRule.course_name.ilike(like),
+            )
+        )
+    if site_id is not None:
+        query = query.join(EducationAutoScheduleRuleSite, EducationAutoScheduleRuleSite.rule_id == EducationAutoScheduleRule.id).filter(
+            EducationAutoScheduleRuleSite.site_id == site_id
+        )
+    if status:
+        query = query.filter(EducationAutoScheduleRule.status == status)
+    total = query.count()
+    rows = (
+        query.order_by(EducationAutoScheduleRule.created_at.desc(), EducationAutoScheduleRule.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    site_map, teacher_map, exclude_date_map = _auto_schedule_rule_relation_maps(db, [item.id for item in rows])
+    return rows, total, site_map, teacher_map, exclude_date_map
+
+
+def get_auto_schedule_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:
+    """Return one auto schedule rule detail."""
+    item = _get_auto_schedule_rule_or_404(db, rule_id)
+    site_map, teacher_map, exclude_date_map = _auto_schedule_rule_relation_maps(db, [item.id])
+    return serialize_auto_schedule_rule(
+        item,
+        site_map.get(item.id, []),
+        teacher_map.get(item.id, []),
+        exclude_date_map.get(item.id, []),
+    )
 
 
 def get_teacher_stats(db: Session) -> dict[str, int | float]:
@@ -591,10 +1064,41 @@ def create_teacher(db: Session, payload: EducationTeacherCreateRequest, operator
     return item
 
 
+def create_auto_schedule_rule(db: Session, payload: EducationAutoScheduleRuleCreateRequest, operator_id: int) -> EducationAutoScheduleRule:
+    """Create one auto schedule rule."""
+    _assert_auto_schedule_rule_code_unique(db, payload.rule_code)
+    item = EducationAutoScheduleRule(
+        rule_code=payload.rule_code,
+        rule_name=payload.rule_name,
+        course_name=payload.course_name,
+        course_type=payload.course_type,
+        schedule_time_slots=[slot.model_dump(by_alias=True) for slot in payload.schedule_time_slots],
+        include_weekends=payload.include_weekends,
+        include_holidays=payload.include_holidays,
+        holiday_dates=[item.isoformat() for item in payload.holiday_dates],
+        capacity=payload.capacity,
+        status=payload.status,
+        remark=_normalize_text(payload.remark),
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    db.add(item)
+    db.flush()
+    sites, teachers, exclude_dates = _replace_auto_schedule_rule_relations(db, item, payload.site_ids, payload.teacher_ids, payload.exclude_dates)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("education_auto_schedule_rule", item.id, item.rule_name)
+    set_audit_content(f"新增自动排课规则【{item.rule_name}】")
+    set_audit_diff(_auto_schedule_rule_diff(None, item, sites, teachers, exclude_dates))
+    return item
+
+
 def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpdateRequest, operator_id: int) -> EducationSchedule:
     """Update one education schedule."""
     item = _get_schedule_or_404(db, schedule_id)
     before = serialize_schedule(item)
+    if item.status == "CONFIRMED" and item.start_time.date() < datetime.now().date():
+        raise AppError("EDU-SCHEDULE-PAST-CONFIRMED-LOCKED-001", "过往已确认排课不可修改", 400)
     _validate_schedule_time(payload.start_time, payload.end_time)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
     teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
@@ -618,6 +1122,218 @@ def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpd
     set_audit_content(f"修改排课【{item.course_name}】")
     set_audit_diff(_schedule_diff(before, item))
     return item
+
+
+def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
+    """Return teaching plan schedule detail and pulled students."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    rows = _schedule_student_map(db, [schedule_id]).get(schedule_id, [])
+    student_ids = [item.student_id for item in rows]
+    order_map = _latest_student_order_map(db, student_ids)
+    lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
+    latest_practice_exam_map = _latest_practice_exam_map(db, student_ids)
+    user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
+    user_map = {
+        user.id: user.real_name or user.username
+        for user in db.query(UnifiedUser).filter(UnifiedUser.id.in_(user_ids), UnifiedUser.is_deleted.is_(False)).all()
+    } if user_ids else {}
+    print_rows = []
+    for item in rows:
+        order = order_map.get(item.student_id)
+        row = serialize_schedule_student_print_row(
+            item,
+            order=order,
+            lesson_count=lesson_count_map.get(item.student_id, 0),
+            latest_practice_exam=latest_practice_exam_map.get(item.student_id),
+        )
+        row["academicTeacherName"] = user_map.get(order.teacher_id) if order and order.teacher_id else None
+        print_rows.append(row)
+    return {
+        **serialize_teaching_plan(schedule, rows),
+        "students": [serialize_schedule_student(item) for item in rows],
+        "printStudents": print_rows,
+    }
+
+
+def pull_teaching_plan_students(
+    db: Session,
+    schedule_id: int,
+    payload: EducationTeachingPlanPullStudentsRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Pull selected students into one teaching plan."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    student_ids = list(dict.fromkeys(payload.student_ids))
+    students = (
+        db.query(Student)
+        .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+        .order_by(Student.id.asc())
+        .all()
+    )
+    found_ids = {item.id for item in students}
+    missing_ids = [student_id for student_id in student_ids if student_id not in found_ids]
+    if missing_ids:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-001", f"学员不存在：{missing_ids[:10]}", 404)
+    existing = {
+        row.student_id: row
+        for row in db.query(EducationScheduleStudent)
+        .filter(EducationScheduleStudent.schedule_id == schedule_id, EducationScheduleStudent.student_id.in_(student_ids))
+        .all()
+    }
+    added_ids: list[int] = []
+    restored_ids: list[int] = []
+    for student in students:
+        row = existing.get(student.id)
+        if row is None:
+            row = EducationScheduleStudent(
+                schedule_id=schedule_id,
+                student_id=student.id,
+                student_name=student.student_name,
+                phone=student.phone,
+                student_no=student.student_no,
+                attendance_status="PENDING",
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+            db.add(row)
+            db.flush()
+            added_ids.append(row.id)
+        elif row.is_deleted:
+            row.is_deleted = False
+            row.student_name = student.student_name
+            row.phone = student.phone
+            row.student_no = student.student_no
+            row.updated_by = operator_id
+            db.add(row)
+            restored_ids.append(row.id)
+    db.commit()
+    set_audit_target("education_schedule", schedule.id, schedule.course_name)
+    set_audit_content(f"教学计划【{schedule.course_name}】拉取{len(added_ids) + len(restored_ids)}名学员")
+    set_audit_diff({"studentIds": student_ids, "addedIds": added_ids, "restoredIds": restored_ids})
+    return get_teaching_plan_detail(db, schedule_id)
+
+
+def update_teaching_plan_student_attendance(
+    db: Session,
+    schedule_id: int,
+    schedule_student_id: int,
+    payload: EducationTeachingPlanAttendanceRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Update one teaching plan student's attendance status."""
+    _get_schedule_or_404(db, schedule_id)
+    row = (
+        db.query(EducationScheduleStudent)
+        .filter(
+            EducationScheduleStudent.id == schedule_student_id,
+            EducationScheduleStudent.schedule_id == schedule_id,
+            EducationScheduleStudent.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-002", "排课学员不存在", 404)
+    before = serialize_schedule_student(row)
+    row.attendance_status = payload.attendance_status
+    row.morning_sign_time = payload.morning_sign_time
+    row.afternoon_sign_time = payload.afternoon_sign_time
+    row.sign_source = "MANUAL"
+    row.remark = _normalize_text(payload.remark)
+    row.updated_by = operator_id
+    db.add(row)
+    db.commit()
+    set_audit_target("education_schedule_student", row.id, row.student_name)
+    set_audit_content(f"登记学员【{row.student_name}】出勤状态")
+    set_audit_diff({"before": before, "after": serialize_schedule_student(row)})
+    return serialize_schedule_student(row)
+
+
+def save_teaching_plan_paper_sheet(
+    db: Session,
+    schedule_id: int,
+    payload: EducationTeachingPlanPaperSheetRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Save uploaded paper sign sheet files on a teaching plan."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    before = serialize_schedule(schedule)
+    schedule.paper_sign_sheet_files = payload.paper_sign_sheet_files
+    schedule.updated_by = operator_id
+    db.add(schedule)
+    db.commit()
+    db.refresh(schedule)
+    set_audit_target("education_schedule", schedule.id, schedule.course_name)
+    set_audit_content(f"上传教学计划【{schedule.course_name}】纸质签到表")
+    set_audit_diff({"before": before, "after": serialize_schedule(schedule)})
+    return serialize_schedule(schedule)
+
+
+def confirm_schedules(db: Session, payload: EducationScheduleConfirmRequest, operator_id: int) -> dict[str, Any]:
+    """Confirm pending schedules and move them into the formal schedule list."""
+    schedule_ids = list(dict.fromkeys(payload.schedule_ids))
+    rows = (
+        db.query(EducationSchedule)
+        .filter(EducationSchedule.id.in_(schedule_ids), EducationSchedule.is_deleted.is_(False))
+        .order_by(EducationSchedule.start_time.asc(), EducationSchedule.id.asc())
+        .all()
+    )
+    found_ids = {item.id for item in rows}
+    missing_ids = [schedule_id for schedule_id in schedule_ids if schedule_id not in found_ids]
+    if missing_ids:
+        raise AppError("EDU-SCHEDULE-CONFIRM-NOT-FOUND-001", f"排课不存在：{missing_ids[:10]}", 404)
+
+    invalid_status_ids = [item.id for item in rows if item.status != "PENDING"]
+    if invalid_status_ids:
+        raise AppError("EDU-SCHEDULE-CONFIRM-STATUS-INVALID-001", "只能确认待确认状态的排课", 400)
+
+    before = [serialize_schedule(item) for item in rows]
+    for item in rows:
+        item.status = "CONFIRMED"
+        item.updated_by = operator_id
+        db.add(item)
+    db.commit()
+
+    confirmed_ids = [item.id for item in rows]
+    set_audit_target("education_schedule", confirmed_ids[0], f"确认排班{len(confirmed_ids)}条")
+    set_audit_content(f"确认排班{len(confirmed_ids)}条，已进入正式排课列表")
+    set_audit_diff({"before": before, "afterStatus": "CONFIRMED", "scheduleIds": confirmed_ids})
+    return {"confirmedCount": len(confirmed_ids), "scheduleIds": confirmed_ids}
+
+
+def reset_auto_generated_pending_schedules(db: Session, payload: EducationScheduleResetPendingRequest, operator_id: int) -> dict[str, Any]:
+    """Clear auto-generated pending schedules before they are confirmed."""
+    schedule_ids = list(dict.fromkeys(payload.schedule_ids))
+    rows = (
+        db.query(EducationSchedule)
+        .filter(EducationSchedule.id.in_(schedule_ids), EducationSchedule.is_deleted.is_(False))
+        .order_by(EducationSchedule.start_time.asc(), EducationSchedule.id.asc())
+        .all()
+    )
+    found_ids = {item.id for item in rows}
+    missing_ids = [schedule_id for schedule_id in schedule_ids if schedule_id not in found_ids]
+    if missing_ids:
+        raise AppError("EDU-SCHEDULE-RESET-NOT-FOUND-001", f"排课不存在：{missing_ids[:10]}", 404)
+
+    invalid_rows = [
+        item.id
+        for item in rows
+        if item.status != "PENDING" or not (item.remark or "").startswith("自动排课规则：")
+    ]
+    if invalid_rows:
+        raise AppError("EDU-SCHEDULE-RESET-SCOPE-INVALID-001", "只能重置自动排课生成的待确认排课", 400)
+
+    before = [serialize_schedule(item) for item in rows]
+    for item in rows:
+        item.is_deleted = True
+        item.updated_by = operator_id
+        db.add(item)
+    db.commit()
+
+    reset_ids = [item.id for item in rows]
+    set_audit_target("education_schedule", reset_ids[0], f"重置待确认排课{len(reset_ids)}条")
+    set_audit_content(f"重置自动排课生成的待确认排课{len(reset_ids)}条")
+    set_audit_diff({"before": before, "scheduleIds": reset_ids})
+    return {"resetCount": len(reset_ids), "scheduleIds": reset_ids}
 
 
 def update_teacher(db: Session, teacher_id: int, payload: EducationTeacherUpdateRequest, operator_id: int) -> EducationTeacher:
@@ -646,6 +1362,203 @@ def update_teacher(db: Session, teacher_id: int, payload: EducationTeacherUpdate
     set_audit_content(f"修改讲师【{item.teacher_name}】")
     set_audit_diff(_teacher_diff(before, item, sites))
     return item
+
+
+def update_auto_schedule_rule(
+    db: Session,
+    rule_id: int,
+    payload: EducationAutoScheduleRuleUpdateRequest,
+    operator_id: int,
+) -> EducationAutoScheduleRule:
+    """Update one auto schedule rule."""
+    item = _get_auto_schedule_rule_or_404(db, rule_id)
+    site_map, teacher_map, exclude_date_map = _auto_schedule_rule_relation_maps(db, [rule_id])
+    before = serialize_auto_schedule_rule(item, site_map.get(rule_id, []), teacher_map.get(rule_id, []), exclude_date_map.get(rule_id, []))
+    _assert_auto_schedule_rule_code_unique(db, payload.rule_code, exclude_id=rule_id)
+    item.rule_code = payload.rule_code
+    item.rule_name = payload.rule_name
+    item.course_name = payload.course_name
+    item.course_type = payload.course_type
+    item.schedule_time_slots = [slot.model_dump(by_alias=True) for slot in payload.schedule_time_slots]
+    item.include_weekends = payload.include_weekends
+    item.include_holidays = payload.include_holidays
+    item.holiday_dates = [row.isoformat() for row in payload.holiday_dates]
+    item.capacity = payload.capacity
+    item.status = payload.status
+    item.remark = _normalize_text(payload.remark)
+    item.updated_by = operator_id
+    db.add(item)
+    db.flush()
+    sites, teachers, exclude_dates = _replace_auto_schedule_rule_relations(db, item, payload.site_ids, payload.teacher_ids, payload.exclude_dates)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("education_auto_schedule_rule", item.id, item.rule_name)
+    set_audit_content(f"修改自动排课规则【{item.rule_name}】")
+    set_audit_diff(_auto_schedule_rule_diff(before, item, sites, teachers, exclude_dates))
+    return item
+
+
+def delete_auto_schedule_rule(db: Session, rule_id: int, operator_id: int) -> None:
+    """Soft delete one auto schedule rule."""
+    item = _get_auto_schedule_rule_or_404(db, rule_id)
+    site_map, teacher_map, exclude_date_map = _auto_schedule_rule_relation_maps(db, [rule_id])
+    before = serialize_auto_schedule_rule(item, site_map.get(rule_id, []), teacher_map.get(rule_id, []), exclude_date_map.get(rule_id, []))
+    item.is_deleted = True
+    item.updated_by = operator_id
+    db.add(item)
+    db.commit()
+    set_audit_target("education_auto_schedule_rule", item.id, item.rule_name)
+    set_audit_content(f"删除自动排课规则【{item.rule_name}】")
+    set_audit_diff({"before": before})
+
+
+def _parse_time_slot(value: dict[str, Any]) -> tuple[time, time]:
+    """Parse one schedule time slot from rule settings."""
+    start_text = str(value.get("startTime") or "").strip()
+    end_text = str(value.get("endTime") or "").strip()
+    try:
+        start_hour, start_minute = [int(part) for part in start_text.split(":")]
+        end_hour, end_minute = [int(part) for part in end_text.split(":")]
+        start = time(start_hour, start_minute)
+        end = time(end_hour, end_minute)
+    except (TypeError, ValueError) as exc:
+        raise AppError("EDU-AUTO-SCHEDULE-TIME-SLOT-INVALID-001", "排课时间段格式不正确", 400) from exc
+    if end <= start:
+        raise AppError("EDU-AUTO-SCHEDULE-TIME-SLOT-INVALID-002", "排课结束时间必须晚于开始时间", 400)
+    return start, end
+
+
+def _daterange(start_date: date, end_date: date) -> list[date]:
+    """Return inclusive date list."""
+    if end_date < start_date:
+        raise AppError("EDU-AUTO-SCHEDULE-DATE-RANGE-INVALID-001", "排课结束日期不能早于开始日期", 400)
+    result: list[date] = []
+    current = start_date
+    while current <= end_date:
+        result.append(current)
+        current += timedelta(days=1)
+    return result
+
+
+def _auto_schedule_existing_exists(db: Session, site_id: int, start_at: datetime, end_at: datetime) -> bool:
+    """Return whether one site already has overlapping schedules."""
+    return (
+        db.query(EducationSchedule)
+        .filter(
+            EducationSchedule.site_id == site_id,
+            EducationSchedule.is_deleted.is_(False),
+            EducationSchedule.start_time < end_at,
+            EducationSchedule.end_time > start_at,
+        )
+        .first()
+        is not None
+    )
+
+
+def generate_auto_schedule_plan(db: Session, payload: EducationAutoScheduleGenerateRequest, operator_id: int) -> dict[str, Any]:
+    """Generate pending schedules from one auto schedule rule."""
+    rule = _get_auto_schedule_rule_or_404(db, payload.rule_id)
+    if rule.status != "ACTIVE":
+        raise AppError("EDU-AUTO-SCHEDULE-RULE-DISABLED-001", "只能使用启用状态的自动排课规则", 400)
+    site_map, teacher_map, exclude_date_map = _auto_schedule_rule_relation_maps(db, [rule.id])
+    rule_sites = site_map.get(rule.id, [])
+    rule_teachers = teacher_map.get(rule.id, [])
+    if not rule_sites:
+        raise AppError("EDU-AUTO-SCHEDULE-SITE-EMPTY-001", "自动排课规则未配置站点", 400)
+    if not rule_teachers:
+        raise AppError("EDU-AUTO-SCHEDULE-TEACHER-EMPTY-001", "自动排课规则未配置老师", 400)
+
+    allowed_site_ids = {row.site_id for row in rule_sites}
+    requested_site_ids = list(dict.fromkeys(payload.site_ids or [row.site_id for row in rule_sites]))
+    invalid_site_ids = [site_id for site_id in requested_site_ids if site_id not in allowed_site_ids]
+    if invalid_site_ids:
+        raise AppError("EDU-AUTO-SCHEDULE-SITE-SCOPE-INVALID-001", "只能选择规则内配置的站点生成排课", 400)
+
+    selected_sites = [row for row in rule_sites if row.site_id in requested_site_ids]
+    include_weekends = rule.include_weekends if payload.include_weekends is None else payload.include_weekends
+    include_holidays = rule.include_holidays if payload.include_holidays is None else payload.include_holidays
+    configured_exclude_dates = {row.exclude_date for row in exclude_date_map.get(rule.id, [])}
+    requested_exclude_dates = set(payload.exclude_dates)
+    holiday_dates = {date.fromisoformat(row) for row in (rule.holiday_dates or [])}
+    excluded_dates = configured_exclude_dates | requested_exclude_dates
+    start_date, end_date = payload.date_range[0], payload.date_range[1]
+    today = datetime.now().date()
+    time_slots = [_parse_time_slot(row) for row in (rule.schedule_time_slots or [])]
+    if not time_slots:
+        raise AppError("EDU-AUTO-SCHEDULE-TIME-SLOT-EMPTY-001", "自动排课规则未配置排课时间", 400)
+
+    created: list[EducationSchedule] = []
+    skipped: list[dict[str, Any]] = []
+    teacher_cursor = 0
+    if payload.overwrite_existing:
+        db.query(EducationSchedule).filter(
+            EducationSchedule.site_id.in_([row.site_id for row in selected_sites]),
+            EducationSchedule.is_deleted.is_(False),
+            EducationSchedule.status == "PENDING",
+            EducationSchedule.start_time >= datetime.combine(max(start_date, today), time.min),
+            EducationSchedule.start_time <= datetime.combine(end_date, time.max),
+        ).update({EducationSchedule.is_deleted: True, EducationSchedule.updated_by: operator_id}, synchronize_session=False)
+        db.flush()
+
+    for current_date in _daterange(start_date, end_date):
+        if current_date < today:
+            skipped.append({"date": current_date.isoformat(), "reason": "过往日期不可排课"})
+            continue
+        if current_date in excluded_dates:
+            skipped.append({"date": current_date.isoformat(), "reason": "排除日期"})
+            continue
+        if current_date.weekday() >= 5 and not include_weekends:
+            skipped.append({"date": current_date.isoformat(), "reason": "周末不排课"})
+            continue
+        if current_date in holiday_dates and not include_holidays:
+            skipped.append({"date": current_date.isoformat(), "reason": "节假日不排课"})
+            continue
+        for site in selected_sites:
+            for start_time, end_time in time_slots:
+                start_at = datetime.combine(current_date, start_time)
+                end_at = datetime.combine(current_date, end_time)
+                if _auto_schedule_existing_exists(db, site.site_id, start_at, end_at):
+                    skipped.append({"date": current_date.isoformat(), "siteId": site.site_id, "reason": "同站点同时间已有排课"})
+                    continue
+                teacher = rule_teachers[teacher_cursor % len(rule_teachers)]
+                teacher_cursor += 1
+                item = EducationSchedule(
+                    course_name=rule.course_name,
+                    course_type=rule.course_type,
+                    teacher_id=teacher.user_id,
+                    teacher_name=teacher.teacher_name,
+                    site_id=site.site_id,
+                    site_name=site.site_name,
+                    start_time=start_at,
+                    end_time=end_at,
+                    capacity=rule.capacity,
+                    booked_count=0,
+                    status="PENDING",
+                    remark=f"自动排课规则：{rule.rule_name}",
+                    created_by=operator_id,
+                    updated_by=operator_id,
+                )
+                db.add(item)
+                created.append(item)
+    db.flush()
+    created_ids = [item.id for item in created]
+    db.commit()
+    set_audit_target("education_auto_schedule_rule", rule.id, rule.rule_name)
+    set_audit_content(f"执行自动排课【{rule.rule_name}】，生成{len(created_ids)}条待确认排课")
+    set_audit_diff(
+        {
+            "rule": get_auto_schedule_rule_detail(db, rule.id),
+            "request": payload.model_dump(by_alias=True),
+            "createdScheduleIds": created_ids,
+            "skipped": skipped[:100],
+        }
+    )
+    return {
+        "createdCount": len(created_ids),
+        "skippedCount": len(skipped),
+        "createdScheduleIds": created_ids,
+        "skipped": skipped[:100],
+    }
 
 
 def delete_schedule(db: Session, schedule_id: int, operator_id: int) -> None:
