@@ -71,6 +71,7 @@ export function createApprovalStep(name = "审批"): ApprovalDesignerStep {
     actions: {
       allowTransfer: true,
       allowReject: true,
+      autoApproveWhenSubmitterIsApprover: false,
     },
   };
 }
@@ -245,6 +246,14 @@ export function parseDesignerDocument(
             typeof (source.actions as { allowReject?: unknown } | undefined)?.allowReject === "boolean"
               ? Boolean((source.actions as { allowReject?: boolean }).allowReject)
               : true,
+          autoApproveWhenSubmitterIsApprover:
+            typeof (source.actions as { autoApproveWhenSubmitterIsApprover?: unknown } | undefined)
+              ?.autoApproveWhenSubmitterIsApprover === "boolean"
+              ? Boolean(
+                  (source.actions as { autoApproveWhenSubmitterIsApprover?: boolean })
+                    .autoApproveWhenSubmitterIsApprover,
+                )
+              : false,
         },
       };
     }
@@ -360,6 +369,14 @@ export function parseDesignerDocument(
             typeof (node.actions as { allowReject?: unknown } | undefined)?.allowReject === "boolean"
               ? Boolean((node.actions as { allowReject?: boolean }).allowReject)
               : true,
+          autoApproveWhenSubmitterIsApprover:
+            typeof (node.actions as { autoApproveWhenSubmitterIsApprover?: unknown } | undefined)
+              ?.autoApproveWhenSubmitterIsApprover === "boolean"
+              ? Boolean(
+                  (node.actions as { autoApproveWhenSubmitterIsApprover?: boolean })
+                    .autoApproveWhenSubmitterIsApprover,
+                )
+              : false,
         },
       };
     }
@@ -596,6 +613,8 @@ export function serializeDesignerDocument(document: ApprovalDesignerDocument) {
               actions: {
                 allowTransfer: step.actions.allowTransfer,
                 allowReject: step.actions.allowReject,
+                autoApproveWhenSubmitterIsApprover:
+                  step.actions.autoApproveWhenSubmitterIsApprover,
               },
               x: nextX,
               y: startY,
@@ -655,6 +674,8 @@ function serializeDocumentStep(step: ApprovalDesignerStep): Record<string, unkno
       actions: {
         allowTransfer: step.actions.allowTransfer,
         allowReject: step.actions.allowReject,
+        autoApproveWhenSubmitterIsApprover:
+          step.actions.autoApproveWhenSubmitterIsApprover,
       },
     };
   }

@@ -144,6 +144,101 @@ def _seed_approval_contract_flow(db):
     return applicant, manager, general_manager
 
 
+def _seed_submitter_auto_approval_flow(db, *, approval_mode: str = "ANY_ONE"):
+    """Seed a flow whose first approver list includes the submitter."""
+    company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
+    department = UnifiedDepartment(
+        id=1,
+        company_id=1,
+        code="D001",
+        name="测试部门",
+        leader_user_id=1,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    applicant = UnifiedUser(
+        id=1,
+        username="applicant",
+        password_hash="hashed",
+        real_name="申请人",
+        department_id=1,
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    reviewer = UnifiedUser(
+        id=2,
+        username="reviewer",
+        password_hash="hashed",
+        real_name="复核人",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    definition = ApprovalDefinition(
+        id=1,
+        code="CONTRACT_APPROVAL",
+        name="合同审批",
+        biz_type="crm_contract",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=1,
+        feishu_approval_code="CONTRACT_APPROVAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    dsl_json = {
+        "meta": {"definitionCode": "CONTRACT_APPROVAL", "version": 1, "bizType": "crm_contract"},
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_submitter",
+                "type": "approval",
+                "name": "提交人审批",
+                "approvalMode": approval_mode,
+                "assigneeRule": {"type": "USER", "userIds": [1, 2]},
+                "actions": {
+                    "allowTransfer": True,
+                    "allowReject": True,
+                    "autoApproveWhenSubmitterIsApprover": True,
+                },
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_submitter"},
+            {"source": "approve_submitter", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "合同金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True, "rejectToApplicantOnly": True},
+    }
+    version = ApprovalDefinitionVersion(
+        id=1,
+        definition_id=1,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    contract = Contract(
+        id=1,
+        contract_no="HT-2026-001",
+        contract_name="测试合同",
+        contract_type="培训合同",
+        amount=60000,
+        status="ACTIVE",
+        owner_id=1,
+        is_deleted=False,
+    )
+    db.add_all([company, department, applicant, reviewer, definition, version, contract])
+    db.commit()
+    return applicant, reviewer
+
+
 def test_submit_contract_creates_site_notification_for_pending_approver(monkeypatch) -> None:
     """Verify submitting a contract creates a site notification for the approver."""
     db = _db_session()
@@ -162,8 +257,66 @@ def test_submit_contract_creates_site_notification_for_pending_approver(monkeypa
         notification = db.query(Notification).filter(Notification.receiver_id == manager.id).one()
         assert notification.message_type == "APPROVAL"
         assert notification.biz_type == "approval_task"
-        assert notification.link_url == f"/approval/instances?instanceId={instance.id}"
+        assert notification.link_url == f"/approval/todo?instanceId={instance.id}"
         assert db.query(ApprovalTask).filter(ApprovalTask.assignee_id == manager.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_submitter_auto_approval_finishes_any_one_node(monkeypatch) -> None:
+    """Verify submitter-as-approver can auto approve an any-one node."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, reviewer = _seed_submitter_auto_approval_flow(db)
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        applicant_task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == applicant.id).one()
+        reviewer_task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == reviewer.id).one()
+        db.refresh(instance)
+        contract = db.query(Contract).filter(Contract.id == 1).one()
+
+        assert applicant_task.status == "APPROVED"
+        assert applicant_task.action_comment == "提交人与审批人相同，系统自动通过"
+        assert reviewer_task.status == "SKIPPED"
+        assert instance.status == "APPROVED"
+        assert contract.status == "APPROVED"
+        assert db.query(Notification).count() == 0
+    finally:
+        db.close()
+
+
+def test_submitter_auto_approval_keeps_other_all_approver_pending(monkeypatch) -> None:
+    """Verify all-approver nodes keep non-submitter tasks pending after auto approval."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, reviewer = _seed_submitter_auto_approval_flow(db, approval_mode="ALL")
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        applicant_task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == applicant.id).one()
+        reviewer_task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == reviewer.id).one()
+        db.refresh(instance)
+
+        assert applicant_task.status == "APPROVED"
+        assert reviewer_task.status == "PENDING"
+        assert instance.status == "RUNNING"
+        assert instance.current_node_key == "approve_submitter"
+        assert db.query(Notification).filter(Notification.receiver_id == reviewer.id).count() == 1
     finally:
         db.close()
 

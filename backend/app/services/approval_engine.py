@@ -40,6 +40,7 @@ APPROVAL_TRIGGER_TYPES = {"MANUAL", "ON_CREATE", "ON_UPDATE", "ON_STATUS_CHANGE"
 APPROVAL_ACTIONS = {
     "SUBMIT",
     "AUTO_SUBMIT",
+    "AUTO_APPROVE",
     "APPROVE",
     "REJECT",
     "TRANSFER",
@@ -395,6 +396,139 @@ def _resolve_assignee_user_ids(
         manager_user_id = _find_direct_manager_user_id(db, applicant)
         return [manager_user_id] if manager_user_id is not None else []
     return []
+
+
+def _is_auto_approve_submitter_enabled(node: dict[str, Any]) -> bool:
+    """Return whether one approval node can auto-approve submitter tasks."""
+    actions = node.get("actions")
+    return (
+        isinstance(actions, dict)
+        and actions.get("autoApproveWhenSubmitterIsApprover") is True
+    )
+
+
+def _get_node_approval_mode(node: dict[str, Any]) -> str:
+    """Return the supported approval mode for one approval node."""
+    return "ALL" if node.get("approvalMode") == "ALL" else "ANY_ONE"
+
+
+def _is_approval_node_complete(db: Session, instance_id: int, node_key: str, approval_mode: str) -> bool:
+    """Return whether tasks for the current node have satisfied its approval mode."""
+    pending_count = (
+        db.query(ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id == instance_id,
+            ApprovalTask.node_key == node_key,
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .count()
+    )
+    if approval_mode == "ALL":
+        return pending_count == 0
+    approved_count = (
+        db.query(ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id == instance_id,
+            ApprovalTask.node_key == node_key,
+            ApprovalTask.status == "APPROVED",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .count()
+    )
+    return approved_count > 0
+
+
+def _skip_other_pending_node_tasks(
+    db: Session,
+    *,
+    instance_id: int,
+    node_key: str,
+    exclude_task_ids: set[int],
+    operator_id: int | None,
+) -> None:
+    """Skip remaining pending tasks in an any-one approval node."""
+    query = db.query(ApprovalTask).filter(
+        ApprovalTask.instance_id == instance_id,
+        ApprovalTask.node_key == node_key,
+        ApprovalTask.status == "PENDING",
+        ApprovalTask.is_deleted.is_(False),
+    )
+    if exclude_task_ids:
+        query = query.filter(ApprovalTask.id.notin_(exclude_task_ids))
+    query.update({"status": "SKIPPED", "updated_by": operator_id}, synchronize_session=False)
+
+
+def _create_approval_tasks_for_node(
+    db: Session,
+    *,
+    instance: ApprovalInstance,
+    node: dict[str, Any],
+    assignee_ids: list[int],
+    sequence_no: int,
+    applicant: UnifiedUser,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Create pending or auto-approved runtime tasks for one approval node."""
+    approval_mode = _get_node_approval_mode(node)
+    auto_approve_submitter = _is_auto_approve_submitter_enabled(node)
+    created_tasks: list[ApprovalTask] = []
+    auto_approved_tasks: list[ApprovalTask] = []
+    now = _now_iso()
+    for assignee_id in assignee_ids:
+        should_auto_approve = auto_approve_submitter and assignee_id == applicant.id
+        task = ApprovalTask(
+            instance_id=instance.id,
+            node_key=node["key"],
+            node_name=node["name"],
+            assignee_type=node.get("assigneeRule", {}).get("type", "USER"),
+            assignee_id=assignee_id,
+            status="APPROVED" if should_auto_approve else "PENDING",
+            sequence_no=sequence_no,
+            action_comment="提交人与审批人相同，系统自动通过" if should_auto_approve else None,
+            acted_at=now if should_auto_approve else None,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+        db.add(task)
+        db.flush()
+        created_tasks.append(task)
+        if should_auto_approve:
+            auto_approved_tasks.append(task)
+            _create_action_log(
+                db,
+                instance.id,
+                "AUTO_APPROVE",
+                applicant.id,
+                applicant.real_name,
+                "RUNNING",
+                "RUNNING",
+                "提交人与审批人相同，系统自动通过",
+                task_id=task.id,
+                extra_json={
+                    "nodeKey": node["key"],
+                    "nodeName": node["name"],
+                    "approvalMode": approval_mode,
+                },
+            )
+
+    completed = bool(auto_approved_tasks)
+    if approval_mode == "ALL":
+        completed = bool(auto_approved_tasks) and all(task.status == "APPROVED" for task in created_tasks)
+    elif completed:
+        _skip_other_pending_node_tasks(
+            db,
+            instance_id=instance.id,
+            node_key=node["key"],
+            exclude_task_ids={task.id for task in auto_approved_tasks},
+            operator_id=operator.id,
+        )
+    return {
+        "createdTasks": created_tasks,
+        "autoApprovedTasks": auto_approved_tasks,
+        "completed": completed,
+        "approvalMode": approval_mode,
+    }
 
 
 def _create_action_log(
@@ -1538,6 +1672,7 @@ def _next_runtime_steps(
             instance.current_node_key = next_node["key"]
             instance.current_node_name = next_node.get("name")
             db.add(instance)
+            auto_completed_count = 0
             for sequence_no, branch_key in enumerate(branch_targets, start=1):
                 branch_node = nodes.get(branch_key)
                 if branch_node is None or branch_node.get("type") != "approval":
@@ -1545,20 +1680,22 @@ def _next_runtime_steps(
                 assignee_ids = _resolve_assignee_user_ids(db, branch_node.get("assigneeRule", {}), applicant)
                 if not assignee_ids:
                     raise AppError("APPROVAL-RUNTIME-005", f"节点 {branch_node['name']} 未解析到审批人", 400)
-                for assignee_id in assignee_ids:
-                    db.add(
-                        ApprovalTask(
-                            instance_id=instance.id,
-                            node_key=branch_node["key"],
-                            node_name=branch_node["name"],
-                            assignee_type=branch_node.get("assigneeRule", {}).get("type", "USER"),
-                            assignee_id=assignee_id,
-                            status="PENDING",
-                            sequence_no=sequence_no,
-                            created_by=operator.id,
-                            updated_by=operator.id,
-                        )
-                    )
+                task_result = _create_approval_tasks_for_node(
+                    db,
+                    instance=instance,
+                    node=branch_node,
+                    assignee_ids=assignee_ids,
+                    sequence_no=sequence_no,
+                    applicant=applicant,
+                    operator=operator,
+                )
+                if task_result["completed"]:
+                    auto_completed_count += 1
+            if auto_completed_count == len(branch_targets):
+                next_keys = []
+                for branch_key in branch_targets:
+                    next_keys.extend(_edge_targets(dsl_json, branch_key))
+                continue
             return {"finished": False, "nextNode": next_node}
         if next_type == "approval":
             assignee_ids = _resolve_assignee_user_ids(db, next_node.get("assigneeRule", {}), applicant)
@@ -1567,20 +1704,18 @@ def _next_runtime_steps(
             instance.current_node_key = next_node["key"]
             instance.current_node_name = next_node.get("name")
             db.add(instance)
-            for assignee_id in assignee_ids:
-                db.add(
-                    ApprovalTask(
-                        instance_id=instance.id,
-                        node_key=next_node["key"],
-                        node_name=next_node["name"],
-                        assignee_type=next_node.get("assigneeRule", {}).get("type", "USER"),
-                        assignee_id=assignee_id,
-                        status="PENDING",
-                        sequence_no=1,
-                        created_by=operator.id,
-                        updated_by=operator.id,
-                    )
-                )
+            task_result = _create_approval_tasks_for_node(
+                db,
+                instance=instance,
+                node=next_node,
+                assignee_ids=assignee_ids,
+                sequence_no=1,
+                applicant=applicant,
+                operator=operator,
+            )
+            if task_result["completed"]:
+                next_keys = _edge_targets(dsl_json, next_node["key"])
+                continue
             return {"finished": False, "nextNode": next_node}
         raise AppError("APPROVAL-RUNTIME-007", "当前节点类型不支持继续流转", 400)
     raise AppError("APPROVAL-RUNTIME-008", "流程不存在有效下游节点", 400)
@@ -1673,18 +1808,21 @@ def submit_contract_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_contract_approval_state(
-        db,
-        contract,
-        approval_status="PENDING_REVIEW",
-        operator_id=operator.id,
-    )
-    _notify_pending_approval_tasks(
-        db,
-        instance=instance,
-        applicant=applicant,
-        operator_id=operator.id,
-    )
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_contract_approval_state(
+            db,
+            contract,
+            approval_status="PENDING_REVIEW",
+            operator_id=operator.id,
+        )
+        _notify_pending_approval_tasks(
+            db,
+            instance=instance,
+            applicant=applicant,
+            operator_id=operator.id,
+        )
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -1806,13 +1944,16 @@ def submit_c_contract_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_contract_approval_state(db, contract, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(
-        db,
-        instance=instance,
-        applicant=applicant,
-        operator_id=operator.id,
-    )
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_contract_approval_state(db, contract, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(
+            db,
+            instance=instance,
+            applicant=applicant,
+            operator_id=operator.id,
+        )
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2314,17 +2455,6 @@ def approve_task(
     task.updated_by = operator.id
     db.add(task)
 
-    (
-        db.query(ApprovalTask)
-        .filter(
-            ApprovalTask.instance_id == instance.id,
-            ApprovalTask.node_key == task.node_key,
-            ApprovalTask.id != task.id,
-            ApprovalTask.status == "PENDING",
-        )
-        .update({"status": "SKIPPED", "updated_by": operator.id}, synchronize_session=False)
-    )
-
     _create_action_log(
         db,
         instance.id,
@@ -2336,6 +2466,22 @@ def approve_task(
         comment,
         task_id=task.id,
     )
+
+    dsl_json = _normalize_approval_dsl(version.dsl_json)
+    task_node = _node_map(dsl_json).get(task.node_key, {})
+    approval_mode = _get_node_approval_mode(task_node)
+    if not _is_approval_node_complete(db, instance.id, task.node_key, approval_mode):
+        db.commit()
+        db.refresh(task)
+        return task
+    if approval_mode == "ANY_ONE":
+        _skip_other_pending_node_tasks(
+            db,
+            instance_id=instance.id,
+            node_key=task.node_key,
+            exclude_task_ids={task.id},
+            operator_id=operator.id,
+        )
 
     runtime = _next_runtime_steps(
         db=db,

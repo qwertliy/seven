@@ -271,6 +271,24 @@ function StepEditor({
             }
           />
         </div>
+        <ToggleField
+          label="提交人与审批人相同时自动通过"
+          description="开启后，运行时解析到提交人本人作为本节点审批人时，会自动记录通过并继续按审批方式流转。"
+          checked={approvalStep.actions.autoApproveWhenSubmitterIsApprover}
+          onChange={(checked) =>
+            onUpdate((current) =>
+              current.type === "approval"
+                ? {
+                    ...current,
+                    actions: {
+                      ...current.actions,
+                      autoApproveWhenSubmitterIsApprover: checked,
+                    },
+                  }
+                : current
+            )
+          }
+        />
       </Section>
     );
   }
@@ -822,16 +840,25 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function ToggleField({
   label,
+  description,
   checked,
   onChange,
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-[18px] border border-slate-200 px-4 py-3">
-      <div className="text-sm text-slate-700">{label}</div>
+    <div className="flex items-center justify-between gap-4 rounded-[18px] border border-slate-200 px-4 py-3">
+      <div className="min-w-0">
+        <div className="text-sm text-slate-700">{label}</div>
+        {description ? (
+          <div className="mt-1 text-xs leading-5 text-slate-400">
+            {description}
+          </div>
+        ) : null}
+      </div>
       <Switch checked={checked} onChange={onChange} />
     </div>
   );
