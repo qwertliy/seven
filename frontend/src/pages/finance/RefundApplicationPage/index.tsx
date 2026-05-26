@@ -27,7 +27,6 @@ function RefundApplicationPage() {
   const [items, setItems] = useState<FinanceRefundApplicationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
-  const [approvalStatus, setApprovalStatus] = useState<string>();
   const [refundStatus, setRefundStatus] = useState<string>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -41,7 +40,6 @@ function RefundApplicationPage() {
     try {
       const response = await fetchFinanceRefundApplications({
         keyword: keyword || undefined,
-        approvalStatus,
         refundStatus,
         page,
         pageSize,
@@ -49,7 +47,7 @@ function RefundApplicationPage() {
       setItems(response.items);
       setTotal(response.total);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载应出账款-退费申请失败");
+      messageApi.error(error instanceof Error ? error.message : "加载应付账款-退费支出失败");
     } finally {
       setLoading(false);
     }
@@ -221,9 +219,9 @@ function RefundApplicationPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader title="退费申请" />
+      <PageHeader title="退费支出" />
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="prototype-filter-label">关键词</label>
             <Input
@@ -231,23 +229,6 @@ function RefundApplicationPage() {
               placeholder="申请单号 / 订单号 / 学员 / 手机号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
-            />
-          </div>
-          <div>
-            <label className="prototype-filter-label">审批状态</label>
-            <Select
-              allowClear
-              searchMode="off"
-              placeholder="全部审批状态"
-              value={approvalStatus}
-              onChange={setApprovalStatus}
-              options={Object.entries({
-                APPROVING: "审批中",
-                APPROVED: "审批通过",
-                APPROVAL_REJECTED: "审批驳回",
-                PENDING_APPROVAL: "待审批",
-                CANCELLED: "已取消",
-              }).map(([value, label]) => ({ value, label }))}
             />
           </div>
           <div>
@@ -280,7 +261,6 @@ function RefundApplicationPage() {
           <Button
             onClick={() => {
               setKeyword("");
-              setApprovalStatus(undefined);
               setRefundStatus(undefined);
               setPage(1);
               setQueryKey((value) => value + 1);

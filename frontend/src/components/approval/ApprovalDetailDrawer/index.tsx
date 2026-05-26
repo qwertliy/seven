@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Drawer, Input, Modal, message, type TableColumnsType } from "antd";
+import { EyeOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import {
   approveApprovalTask,
@@ -15,11 +16,14 @@ import {
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import FilePreviewModal from "@/components/FilePreviewModal";
 import useAuth from "@/components/auth/useAuth";
 import DataTable from "@/components/DataTable";
 import { formatCurrency } from "@/components/crm/crmShared";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
+import type { FileAsset } from "@/api/storage";
 
 type ApprovalDetailDrawerProps = {
   open: boolean;
@@ -45,6 +49,19 @@ type ChannelProductPriceSnapshot = {
   rebateAmount?: number;
 };
 
+type RebateSnapshotOrderItem = {
+  orderNo?: string;
+  studentName?: string;
+  phone?: string;
+  productName?: string;
+  channelName?: string;
+  orderAmount?: number;
+  baseAmount?: number;
+  rebateAmount?: number;
+  invoiceFiles?: FileAsset[];
+  transferScreenshotFiles?: FileAsset[];
+};
+
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> = [
   {
     title: "产品",
@@ -62,6 +79,14 @@ function isChannelProductPriceSnapshotList(value: unknown): value is ChannelProd
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("basePrice" in item || "productName" in item || "productNameSnapshot" in item));
 }
 
+function isFinanceRebateApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_rebate";
+}
+
+function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
+}
+
 /**
  * Render one shared approval detail drawer with approval data and timeline.
  */
@@ -77,6 +102,7 @@ function ApprovalDetailDrawer({
   const [actionLoading, setActionLoading] = useState(false);
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
   const [historyItems, setHistoryItems] = useState<ApprovalHistoryItem[]>([]);
+  const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
 
   useEffect(() => {
     if (!open || !instanceId) {
@@ -142,6 +168,69 @@ function ApprovalDetailDrawer({
   const snapshotItems = useMemo(
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance]
+  );
+  const rebateOrderItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.rebateItems;
+      return isRebateItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const rebateOrderColumns = useMemo<TableColumnsType<RebateSnapshotOrderItem>>(
+    () => [
+      {
+        title: "订单编号",
+        dataIndex: "orderNo",
+        width: 160,
+        render: (value?: string) => value || "-",
+      },
+      {
+        title: "学员",
+        dataIndex: "studentName",
+        width: 180,
+        render: (_, record) => (
+          <StudentProfilePopover name={record.studentName} phone={record.phone} />
+        ),
+      },
+      { title: "报名项目", dataIndex: "productName", width: 200, render: (value?: string) => value || "-" },
+      { title: "渠道", dataIndex: "channelName", width: 180, render: (value?: string) => value || "-" },
+      { title: "订单金额", dataIndex: "orderAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "返费基数", dataIndex: "baseAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "反费金额", dataIndex: "rebateAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      {
+        title: "附件",
+        key: "attachments",
+        width: 220,
+        render: (_, record) => {
+          const invoiceFiles = record.invoiceFiles || [];
+          const transferFiles = record.transferScreenshotFiles || [];
+          const files = [
+            ...invoiceFiles.map((file, index) => ({ file, label: file.name || `发票${index + 1}` })),
+            ...transferFiles.map((file, index) => ({ file, label: file.name || `转账截图${index + 1}` })),
+          ];
+          if (!files.length) {
+            return "-";
+          }
+          return (
+            <div className="flex flex-wrap gap-1">
+              {files.map(({ file, label }) => (
+                <Button
+                  key={file.key || file.url || label}
+                  size="small"
+                  type="link"
+                  icon={<EyeOutlined />}
+                  className="h-auto px-0"
+                  onClick={() => setPreviewFile(file)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          );
+        },
+      },
+    ],
+    []
   );
   const channelProductPrices = useMemo(() => {
     const value = instance?.snapshotJson?.productPrices;
@@ -316,7 +405,7 @@ function ApprovalDetailDrawer({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                     {snapshotItems
-                      .filter((item) => item.key !== "productPrices")
+                      .filter((item) => item.key !== "productPrices" && item.key !== "rebateItems" && item.key !== "rebate_items")
                       .map((item) => (
                         <div
                           key={item.key}
@@ -331,6 +420,21 @@ function ApprovalDetailDrawer({
                         </div>
                       ))}
                   </div>
+                  {isFinanceRebateApproval(instance) && rebateOrderItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">返费订单明细</span>
+                        <span className="text-xs text-slate-400">{rebateOrderItems.length} 项</span>
+                      </div>
+                      <DataTable
+                        rowKey={(record, index) => `${record.orderNo || "rebate"}-${index}`}
+                        size="small"
+                        columns={rebateOrderColumns}
+                        dataSource={rebateOrderItems}
+                        pagination={false}
+                      />
+                    </div>
+                  ) : null}
                   {channelProductPrices.length > 0 ? (
                     <div className="rounded-[8px] border border-slate-100 bg-white">
                       <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
@@ -479,6 +583,13 @@ function ApprovalDetailDrawer({
           </div>
         )}
       </Drawer>
+      <FilePreviewModal
+        open={Boolean(previewFile)}
+        file={previewFile}
+        bizType={instance?.bizType}
+        bizId={instance?.bizId}
+        onClose={() => setPreviewFile(null)}
+      />
     </>
   );
 }

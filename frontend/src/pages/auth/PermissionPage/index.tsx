@@ -145,7 +145,7 @@ const BUSINESS_MODULES = [
   },
   {
     code: "finance:refund-application:menu",
-    name: "退费申请",
+    name: "退费支出",
     icon: "bi-arrow-return-left",
     color: "#dc2626",
   },

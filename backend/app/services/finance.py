@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -163,6 +163,27 @@ def _previous_month_range(reference: datetime | None = None) -> tuple[datetime, 
     start = datetime(year, month, 1, tzinfo=UTC)
     end_day = monthrange(year, month)[1]
     end = datetime(year, month, end_day, 23, 59, 59, tzinfo=UTC)
+    return start, end
+
+
+def _parse_month_range(month: str | None) -> tuple[datetime, datetime]:
+    """Return one month range by YYYY-MM text or fallback to previous month."""
+    if not month:
+        return _previous_month_range()
+    text = month.strip()
+    if not text:
+        return _previous_month_range()
+    try:
+        year_text, month_text = text.split("-", 1)
+        year = int(year_text)
+        month_num = int(month_text)
+        if month_num < 1 or month_num > 12:
+            raise ValueError
+    except ValueError as exc:
+        raise AppError("FINANCE-REBATE-MONTH-001", "月份格式不正确，请使用YYYY-MM", 400) from exc
+    start = datetime(year, month_num, 1, tzinfo=UTC)
+    end_day = monthrange(year, month_num)[1]
+    end = datetime(year, month_num, end_day, 23, 59, 59, tzinfo=UTC)
     return start, end
 
 
@@ -910,6 +931,48 @@ def _serialize_rebate_item(item: FinanceRebateApplicationItem, channel: SystemOr
     }
 
 
+def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
+    """Serialize one rebate item for approval snapshot display."""
+    return {
+        "orderNo": item.order_no,
+        "studentName": item.student_name_snapshot,
+        "phone": item.phone_snapshot,
+        "productName": item.product_name_snapshot,
+        "channelName": channel.channel_name if channel else None,
+        "channelType": channel.channel_type if channel else None,
+        "orderAmount": _to_float(item.order_amount),
+        "baseAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
+        "rebateAmount": _to_float(item.rebate_amount),
+        "amountModified": item.amount_modified,
+        "amountRemark": item.amount_remark,
+        "invoiceFiles": item.invoice_files or [],
+        "transferScreenshotFiles": item.transfer_screenshot_files or [],
+    }
+
+
+def assert_rebate_file_access(db: Session, application_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one rebate attachment key."""
+    application = (
+        db.query(FinanceRebateApplication)
+        .filter(FinanceRebateApplication.id == application_id, FinanceRebateApplication.is_deleted.is_(False))
+        .first()
+    )
+    if application is None:
+        raise AppError("FINANCE-REBATE-NOT_FOUND-001", "返费支出不存在", 404)
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1]
+    if visible_user_ids is not None and {candidate for candidate in [application.owner_id, application.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    item_rows = _get_rebate_items(db, application.id)
+    document_keys = {
+        str(document.get("key") or "")
+        for row in item_rows
+        for document in (row.invoice_files or []) + (row.transfer_screenshot_files or [])
+        if isinstance(document, dict)
+    }
+    if key not in document_keys:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
 def _serialize_rebate_application(
     row: FinanceRebateApplication,
     owner_name: str | None,
@@ -969,18 +1032,20 @@ def _filter_visible_orders(db: Session, current_user: UnifiedUser):
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 
-def _channel_prices_for_orders(db: Session, channel_ids: list[int], product_id: int | None = None) -> dict[int, SystemOrderChannelProductPrice]:
-    """Return channel price rows keyed by channel id."""
+def _channel_prices_for_orders(db: Session, channel_ids: list[int]) -> dict[tuple[int, int], SystemOrderChannelProductPrice]:
+    """Return channel price rows keyed by channel id and product id."""
     if not channel_ids:
         return {}
     query = (
         db.query(SystemOrderChannelProductPrice)
         .filter(SystemOrderChannelProductPrice.channel_id.in_(channel_ids), SystemOrderChannelProductPrice.is_deleted.is_(False))
     )
-    if product_id is not None:
-        query = query.filter(SystemOrderChannelProductPrice.product_id == product_id)
     rows = query.all()
-    return {row.channel_id: row for row in rows}
+    return {
+        (row.channel_id, row.product_id): row
+        for row in rows
+        if row.channel_id is not None and row.product_id is not None
+    }
 
 
 def _serialize_candidate_order(
@@ -1020,8 +1085,26 @@ def _serialize_candidate_order(
         "channelBasePrice": _money(price.base_price) if price else None,
         "defaultRebateAmount": default_rebate_amount,
         "validationMessage": validation_message,
+        "paidAt": order.paid_at,
         "createdAt": order.created_at.isoformat() if order.created_at else None,
     }
+
+
+def _rebate_application_active_order_ids(db: Session) -> set[int]:
+    """Return order ids that already have active rebate applications."""
+    rows = (
+        db.query(FinanceRebateApplicationItem.order_id)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplication.is_deleted.is_(False),
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceRebateApplication.payment_status != "CANCELLED",
+        )
+        .distinct()
+        .all()
+    )
+    return {row[0] for row in rows if row[0]}
 
 
 def list_finance_fund_ledgers(
@@ -1220,13 +1303,9 @@ def list_finance_rebate_application_candidates(
 ):
     """List rebate candidate orders."""
     query = _filter_visible_orders(db, current_user)
-    if month:
-        year, month_num = [int(part) for part in month.split("-")]
-        start = datetime(year, month_num, 1, tzinfo=UTC)
-        end = datetime(year + (1 if month_num == 12 else 0), 1 if month_num == 12 else month_num + 1, 1, tzinfo=UTC) - timedelta(microseconds=1)
-    else:
-        start, end = _previous_month_range()
-    query = query.filter(COrder.created_at >= start, COrder.created_at <= end)
+    start, end = _parse_month_range(month)
+    query = query.filter(COrder.paid_at.isnot(None))
+    query = query.filter(COrder.paid_at >= start.isoformat()[:10], COrder.paid_at <= end.isoformat()[:10] + "T23:59:59")
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(or_(COrder.order_no.ilike(pattern), COrder.customer_name.ilike(pattern), COrder.phone.ilike(pattern)))
@@ -1234,16 +1313,45 @@ def list_finance_rebate_application_candidates(
         query = query.filter(COrder.channel_id.is_(None))
     if missing_channel is False:
         query = query.filter(COrder.channel_id.isnot(None))
+        query = (
+            query.join(SystemOrderChannel, SystemOrderChannel.id == COrder.channel_id)
+            .outerjoin(
+                SystemOrderChannelProductPrice,
+                and_(
+                    SystemOrderChannelProductPrice.channel_id == COrder.channel_id,
+                    SystemOrderChannelProductPrice.product_id == COrder.product_id,
+                    SystemOrderChannelProductPrice.is_deleted.is_(False),
+                ),
+            )
+            .filter(
+                SystemOrderChannel.is_deleted.is_(False),
+                or_(
+                    and_(
+                        or_(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.channel_type == "SPECIAL"),
+                        COrder.amount > 0,
+                    ),
+                    and_(
+                        SystemOrderChannel.channel_code != "SPECIAL",
+                        SystemOrderChannel.channel_type != "SPECIAL",
+                        SystemOrderChannelProductPrice.id.isnot(None),
+                        COrder.amount > SystemOrderChannelProductPrice.base_price,
+                    ),
+                ),
+            )
+        )
+    active_order_ids = _rebate_application_active_order_ids(db)
+    if active_order_ids:
+        query = query.filter(~COrder.id.in_(active_order_ids))
     total = query.count()
-    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    rows = query.order_by(COrder.paid_at.desc().nullslast(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     channel_ids = [row.channel_id for row in rows if row.channel_id]
     channel_map = {row.id: row for row in db.query(SystemOrderChannel).filter(SystemOrderChannel.id.in_(channel_ids or [-1])).all()}
-    price_map = _channel_prices_for_orders(db, channel_ids, None)
+    price_map = _channel_prices_for_orders(db, channel_ids)
     return [
         _serialize_candidate_order(
             row,
             channel_map.get(row.channel_id) if row.channel_id else None,
-            price_map.get(row.channel_id) if row.channel_id else None,
+            price_map.get((row.channel_id, row.product_id)) if row.channel_id and row.product_id else None,
             channel_missing=row.channel_id is None,
         )
         for row in rows
@@ -1270,6 +1378,8 @@ def _get_rebate_items(db: Session, application_id: int) -> list[FinanceRebateApp
 
 def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrderChannel | None, payload_item) -> FinanceRebateApplicationItem:
     """Build one rebate item from order and chosen channel."""
+    if channel is None:
+        raise AppError("FINANCE-REBATE-CHANNEL-001", f"订单【{order.order_no}】请选择渠道后再提交返费", 400)
     product_id = order.product_id
     channel_price = None
     is_special_channel = _is_special_rebate_channel(channel)
@@ -1293,6 +1403,10 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
     )
     if rebate_amount < 0:
         raise AppError("FINANCE-REBATE-AMOUNT-001", "返费金额不能小于0", 400)
+    if not is_special_channel and rebate_amount > _to_decimal(default_amount):
+        raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
+    if is_special_channel and rebate_amount > _to_decimal(order.amount):
+        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
     invoice_files = payload_item.get("invoice_files") or []
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
     if not invoice_files:
@@ -1319,7 +1433,7 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
         transfer_screenshot_files=transfer_screenshot_files,
         validation_status="PENDING",
         validation_message=None,
-        source_snapshot={"order": {"orderNo": order.order_no, "channelId": order.channel_id}},
+        source_snapshot={"order": {"orderNo": order.order_no, "paidAt": order.paid_at, "channelId": order.channel_id}},
         created_by=order.created_by,
         updated_by=order.updated_by,
     )
@@ -1327,12 +1441,21 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
 
 def create_finance_rebate_application(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Create one rebate application draft."""
+    application, item_rows = _create_rebate_application_rows(db, payload, current_user)
+    db.commit()
+    db.refresh(application)
+    item_rows = _get_rebate_items(db, application.id)
+    channel_map = _channel_map_by_ids(db, {item.channel_id for item in item_rows if item.channel_id})
+    set_audit_target("finance_rebate_application", application.id, application.application_no)
+    set_audit_content(f"新增返费支出【{application.application_no}】")
+    set_audit_diff({"applicationNo": application.application_no, "rebateAmount": _money(application.rebate_amount), "orderCount": len(item_rows)})
+    return _serialize_rebate_application(application, current_user.real_name, items=item_rows, channel_map=channel_map)
+
+
+def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedUser) -> tuple[FinanceRebateApplication, list[FinanceRebateApplicationItem]]:
+    """Build and flush one rebate application and its item rows without committing."""
     if not payload.items:
         raise AppError("FINANCE-REBATE-ITEMS-001", "请至少选择一个返费订单", 400)
-    source_no = payload.source_no.strip()
-    existing = db.query(FinanceRebateApplication).filter(FinanceRebateApplication.source_no == source_no, FinanceRebateApplication.is_deleted.is_(False)).first()
-    if existing is not None:
-        raise AppError("FINANCE-REBATE-DUP-001", "返费申请单号已存在", 409)
     order_ids = [int(item.order_id) for item in payload.items]
     orders = (
         _filter_visible_orders(db, current_user)
@@ -1355,8 +1478,22 @@ def create_finance_rebate_application(db: Session, payload, current_user: Unifie
         channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
         item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
     rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
+    base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
+    rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
+    period_month = None
+    for item in item_rows:
+        order_snapshot = item.source_snapshot.get("order") if isinstance(item.source_snapshot, dict) else None
+        if isinstance(order_snapshot, dict):
+            paid_at = order_snapshot.get("paidAt")
+            if paid_at:
+                paid_at_text = str(paid_at)
+                if len(paid_at_text) >= 7:
+                    period_month = paid_at_text[:7]
+                    break
+    application_no = _generate_biz_no(db, FinanceRebateApplication, "application_no", "RB")
+    source_no = (payload.source_no or "").strip() or application_no
     application = FinanceRebateApplication(
-        application_no=_generate_biz_no(db, FinanceRebateApplication, "application_no", "RB"),
+        application_no=application_no,
         rebate_type=payload.rebate_type.upper(),
         source_biz_type="CHANNEL",
         source_table="c_orders",
@@ -1366,6 +1503,8 @@ def create_finance_rebate_application(db: Session, payload, current_user: Unifie
         payee_id=item_rows[0].channel_id if item_rows and item_rows[0].channel_id else None,
         payee_name=channels.get(item_rows[0].channel_id).channel_name if item_rows and item_rows[0].channel_id and channels.get(item_rows[0].channel_id) else None,
         rebate_amount=rebate_amount,
+        base_amount=base_amount if base_amount > Decimal("0") else None,
+        rebate_rate=rebate_rate,
         rebate_reason=_normalize_text(payload.rebate_reason),
         approval_status="PENDING_APPROVAL",
         payment_status="PENDING_PAYMENT",
@@ -1373,7 +1512,7 @@ def create_finance_rebate_application(db: Session, payload, current_user: Unifie
         created_by=current_user.id,
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
-        source_snapshot={"sourceNo": source_no, "itemCount": len(item_rows)},
+        source_snapshot={"sourceNo": source_no, "itemCount": len(item_rows), "periodMonth": period_month},
     )
     db.add(application)
     db.flush()
@@ -1381,18 +1520,49 @@ def create_finance_rebate_application(db: Session, payload, current_user: Unifie
         item.application_id = application.id
         item.updated_by = current_user.id
         db.add(item)
-    db.commit()
+    db.flush()
+    return application, item_rows
+
+
+def submit_finance_rebate_application_request(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one rebate application and submit it to approval in one step."""
+    try:
+        application, item_rows = _create_rebate_application_rows(db, payload, current_user)
+        instance = _submit_rebate_approval(db, application, current_user, item_rows=item_rows)
+        db.add(application)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(application)
-    item_rows = _get_rebate_items(db, application.id)
-    channel_map = _channel_map_by_ids(db, {item.channel_id for item in item_rows if item.channel_id})
     set_audit_target("finance_rebate_application", application.id, application.application_no)
-    set_audit_content(f"新增返费支出【{application.application_no}】")
-    set_audit_diff({"applicationNo": application.application_no, "rebateAmount": _money(application.rebate_amount), "orderCount": len(item_rows)})
-    return _serialize_rebate_application(application, current_user.real_name, items=item_rows, channel_map=channel_map)
+    set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
+    set_audit_diff({"applicationNo": application.application_no, "approvalInstanceId": instance.id, "orderCount": len(item_rows)})
+    return get_finance_rebate_application_detail(db, application.id, current_user)
 
 
-def _submit_rebate_approval(db: Session, item: FinanceRebateApplication, applicant: UnifiedUser) -> ApprovalInstance:
+def _submit_rebate_approval(
+    db: Session,
+    item: FinanceRebateApplication,
+    applicant: UnifiedUser,
+    *,
+    item_rows: list[FinanceRebateApplicationItem] | None = None,
+) -> ApprovalInstance:
     """Create an approval instance for one rebate application."""
+    item_rows = item_rows if item_rows is not None else _get_rebate_items(db, item.id)
+    channel_map = _channel_map_by_ids(db, {row.channel_id for row in item_rows if row.channel_id})
+    rebate_items_snapshot = [_serialize_rebate_snapshot_item(row, channel_map.get(row.channel_id)) for row in item_rows]
+    period_month = None
+    for row in item_rows:
+        order_snapshot = row.source_snapshot.get("order") if isinstance(row.source_snapshot, dict) else None
+        if isinstance(order_snapshot, dict):
+            paid_at = order_snapshot.get("paidAt")
+            if paid_at:
+                paid_at_text = str(paid_at)
+                if len(paid_at_text) >= 7:
+                    period_month = paid_at_text[:7]
+                    break
+    order_count = len(item_rows)
     definition = (
         db.query(ApprovalDefinition)
         .filter(
@@ -1426,13 +1596,20 @@ def _submit_rebate_approval(db: Session, item: FinanceRebateApplication, applica
             "sourceNo": item.source_no,
             "payeeName": item.payee_name,
             "rebateAmount": _money(item.rebate_amount),
+            "baseAmount": _money(item.base_amount) if item.base_amount is not None else None,
+            "rebateRate": _money(item.rebate_rate) if item.rebate_rate is not None else None,
+            "orderCount": order_count,
+            "periodMonth": period_month,
+            "rebateItems": rebate_items_snapshot,
         },
         variables_json={
             "applicationNo": item.application_no,
             "sourceNo": item.source_no,
             "rebateAmount": _money(item.rebate_amount),
-            "orderCount": db.query(FinanceRebateApplicationItem).filter(FinanceRebateApplicationItem.application_id == item.id, FinanceRebateApplicationItem.is_deleted.is_(False)).count(),
-            "periodMonth": item.created_at.strftime("%Y-%m") if item.created_at else None,
+            "baseAmount": _money(item.base_amount) if item.base_amount is not None else None,
+            "rebateRate": _money(item.rebate_rate) if item.rebate_rate is not None else None,
+            "orderCount": order_count,
+            "periodMonth": period_month,
             "applicantDepartmentId": applicant.department_id,
         },
         latest_action="SUBMIT",
@@ -1481,8 +1658,53 @@ def submit_finance_rebate_application(db: Session, application_id: int, current_
     return get_finance_rebate_application_detail(db, application.id, current_user)
 
 
-def _create_rebate_fund_ledger(db: Session, application: FinanceRebateApplication, operator_id: int) -> FinanceFundLedger:
-    """Create one finance fund ledger row for a paid rebate application."""
+def _create_or_update_rebate_fund_ledger(
+    db: Session,
+    application: FinanceRebateApplication,
+    operator_id: int,
+    *,
+    confirmed: bool,
+) -> FinanceFundLedger:
+    """Create or update one finance fund ledger row for a rebate application."""
+    ledger = None
+    if application.fund_ledger_id:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(FinanceFundLedger.id == application.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False))
+            .first()
+        )
+    if ledger is None:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(
+                FinanceFundLedger.source_table == "finance_rebate_applications",
+                FinanceFundLedger.source_id == application.id,
+                FinanceFundLedger.is_deleted.is_(False),
+            )
+            .first()
+        )
+    confirm_status = "CONFIRMED" if confirmed else "PENDING"
+    match_status = "MATCHED" if confirmed else "UNMATCHED"
+    settled_amount = application.rebate_amount if confirmed else 0
+    unsettled_amount = 0 if confirmed else application.rebate_amount
+    if ledger is not None:
+        ledger.amount = application.rebate_amount
+        ledger.occurred_at = _now_iso() if confirmed else (ledger.occurred_at or application.updated_at or _now_iso())
+        ledger.counterparty_type = application.payee_type or "CHANNEL"
+        ledger.counterparty_id = application.payee_id
+        ledger.counterparty_name = application.payee_name
+        ledger.channel_id = application.payee_id if application.payee_type == "CHANNEL" else None
+        ledger.account_name = application.payee_name
+        ledger.match_status = match_status
+        ledger.confirm_status = confirm_status
+        ledger.settled_amount = settled_amount
+        ledger.unsettled_amount = unsettled_amount
+        ledger.owner_id = application.owner_id
+        ledger.updated_by = operator_id
+        ledger.remark = "返费待付款" if not confirmed else f"返费付款，申请单号：{application.application_no}"
+        db.add(ledger)
+        db.flush()
+        return ledger
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
         direction="EXPENSE",
@@ -1501,14 +1723,14 @@ def _create_rebate_fund_ledger(db: Session, application: FinanceRebateApplicatio
         account_name=application.payee_name,
         account_no_masked=None,
         transaction_no=None,
-        match_status="MATCHED",
-        confirm_status="CONFIRMED",
-        settled_amount=application.rebate_amount,
-        unsettled_amount=0,
+        match_status=match_status,
+        confirm_status=confirm_status,
+        settled_amount=settled_amount,
+        unsettled_amount=unsettled_amount,
         owner_id=application.owner_id,
         created_by=operator_id,
         updated_by=operator_id,
-        remark=f"返费付款，来源单号：{application.application_no}",
+        remark="返费待付款" if not confirmed else f"返费付款，申请单号：{application.application_no}",
     )
     db.add(ledger)
     db.flush()
@@ -1522,7 +1744,7 @@ def pay_finance_rebate_application(db: Session, application_id: int, current_use
         raise AppError("FINANCE-REBATE-PAY-001", "返费申请未审批通过，不能付款", 400)
     if application.payment_status == "PAID":
         raise AppError("FINANCE-REBATE-PAY-002", "返费申请已付款", 409)
-    ledger = _create_rebate_fund_ledger(db, application, current_user.id)
+    ledger = _create_or_update_rebate_fund_ledger(db, application, current_user.id, confirmed=True)
     application.payment_status = "PAID"
     application.paid_amount = application.rebate_amount
     application.paid_at = _now_iso()
@@ -1548,6 +1770,7 @@ def list_finance_rebate_applications(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    only_approved: bool = True,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -1562,6 +1785,8 @@ def list_finance_rebate_applications(
     if keyword:
         like = f"%{keyword.strip()}%"
         query = query.filter(or_(FinanceRebateApplication.application_no.ilike(like), FinanceRebateApplication.source_no.ilike(like), FinanceRebateApplication.payee_name.ilike(like)))
+    if only_approved:
+        query = query.filter(FinanceRebateApplication.approval_status == "APPROVED")
     if approval_status:
         query = query.filter(FinanceRebateApplication.approval_status == approval_status)
     if payment_status:
@@ -1591,6 +1816,22 @@ def list_finance_rebate_applications(
         )
         for row in rows
     ], total
+
+
+def count_pending_finance_rebate_applications(db: Session, current_user: UnifiedUser) -> int:
+    """Count approved rebate applications that still need payment confirmation."""
+    query = db.query(FinanceRebateApplication.id).filter(
+        FinanceRebateApplication.approval_status == "APPROVED",
+        FinanceRebateApplication.payment_status != "PAID",
+        FinanceRebateApplication.is_deleted.is_(False),
+    )
+    query = _apply_related_scope(
+        query,
+        FinanceRebateApplication.owner_id,
+        FinanceRebateApplication.created_by,
+        _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1],
+    )
+    return query.count()
 
 
 def get_finance_rebate_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
@@ -1743,5 +1984,7 @@ def handle_rebate_approval_finished(db: Session, instance: ApprovalInstance, tar
     elif target_status == "APPROVED":
         item.approval_status = "APPROVED"
         item.payment_status = "PENDING_PAYMENT"
+        ledger = _create_or_update_rebate_fund_ledger(db, item, operator.id, confirmed=False)
+        item.fund_ledger_id = ledger.id
     item.updated_by = operator.id
     db.add(item)

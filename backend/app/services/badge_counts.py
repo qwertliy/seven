@@ -4,6 +4,7 @@ from app.api.deps import _get_user_permission_codes
 from app.models.auth import UnifiedUser
 from app.services.approval_engine import count_my_pending_approval_tasks
 from app.services.c_order_refunds import count_pending_finance_refund_applications
+from app.services.finance import count_pending_finance_rebate_applications
 from app.services.notifications import unread_notification_count
 from app.services.supplier_finance import count_pending_supplier_refund_receivables
 
@@ -20,6 +21,10 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
     if "finance:refund-application:menu" in permission_codes:
         finance_refund_pending_count = count_pending_finance_refund_applications(db, current_user)
 
+    finance_rebate_pending_count = 0
+    if "finance:rebate-application:menu" in permission_codes:
+        finance_rebate_pending_count = count_pending_finance_rebate_applications(db, current_user)
+
     supplier_refund_receivable_pending_count = 0
     if "finance:supplier-refund-receivable:confirm" in permission_codes:
         supplier_refund_receivable_pending_count = count_pending_supplier_refund_receivables(db, current_user)
@@ -27,6 +32,7 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
     return {
         "approvalTodoCount": approval_todo_count,
         "financeRefundPendingCount": finance_refund_pending_count,
+        "financeRebatePendingCount": finance_rebate_pending_count,
         "supplierRefundReceivablePendingCount": supplier_refund_receivable_pending_count,
         "unreadNotificationCount": unread_notification_count(db, current_user),
     }

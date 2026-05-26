@@ -24,6 +24,22 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "refundSourceType",
     "convertToRefundStudent",
   ],
+  finance_rebate: [
+    "applicationNo",
+    "sourceNo",
+    "payeeName",
+    "rebateType",
+    "rebateReason",
+    "rebateAmount",
+    "baseAmount",
+    "rebateRate",
+    "orderCount",
+    "periodMonth",
+    "financeProcessedAt",
+    "financeProcessorName",
+    "financeRemark",
+    "rebateItems",
+  ],
   crm_c_free_service: [
     "orderNo",
     "studentName",
@@ -257,6 +273,38 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   refund_sku_items: "退费SKU",
   refundReason: "退费原因",
   refund_reason: "退费原因",
+  rebateApplicationNo: "返费申请单号",
+  rebate_application_no: "返费申请单号",
+  rebateReason: "返费原因",
+  rebate_reason: "返费原因",
+  payeeName: "收款对象",
+  payee_name: "收款对象",
+  payeeType: "收款对象类型",
+  payee_type: "收款对象类型",
+  rebateType: "返费类型",
+  rebate_type: "返费类型",
+  rebateAmount: "反费金额",
+  rebate_amount: "反费金额",
+  baseAmount: "返费基数",
+  base_amount: "返费基数",
+  rebateRate: "返费比例",
+  rebate_rate: "返费比例",
+  orderCount: "订单数量",
+  order_count: "订单数量",
+  periodMonth: "申请月份",
+  period_month: "申请月份",
+  rebateItems: "返费明细",
+  rebate_items: "返费明细",
+  invoiceFiles: "发票",
+  invoice_files: "发票",
+  transferScreenshotFiles: "转账截图",
+  transfer_screenshot_files: "转账截图",
+  financeProcessedAt: "财务处理时间",
+  finance_processed_at: "财务处理时间",
+  financeProcessorName: "财务处理人",
+  finance_processor_name: "财务处理人",
+  financeRemark: "财务处理备注",
+  finance_remark: "财务处理备注",
   convertToRefundStudent: "转为退费学员",
   convert_to_refund_student: "转为退费学员",
   refundSourceType: "退费处理方式",
@@ -377,6 +425,12 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
   },
+  rebateRate: {
+    "0.1": "10%",
+  },
+  rebate_rate: {
+    "0.1": "10%",
+  },
   refundSourceType: {
     NEW_SYSTEM_PAYMENT: "系统原路退费",
     LEGACY_SYNC: "财务手动退费",
@@ -429,6 +483,16 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
   },
+  payeeType: {
+    CHANNEL: "渠道",
+    PERSONAL: "个人",
+    COMPANY: "企业",
+  },
+  payee_type: {
+    CHANNEL: "渠道",
+    PERSONAL: "个人",
+    COMPANY: "企业",
+  },
 };
 
 function formatRefundSkuItem(value: Record<string, unknown>) {
@@ -444,6 +508,20 @@ function formatProductPriceItem(value: Record<string, unknown>, index: number) {
   const basePrice = typeof value.basePrice === "number" ? formatCurrency(value.basePrice) : value.basePrice || "-";
   const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
   return `${index + 1}. ${productName}${productCode}，产品价格：${productPrice}，底价：${basePrice}，反费金额：${rebateAmount}`;
+}
+
+function formatRebateItem(value: Record<string, unknown>, index: number) {
+  const orderNo = value.orderNo || value.order_no || "订单";
+  const studentName = value.studentName || value.student_name || value.customerName || value.customer_name || "-";
+  const phone = value.phone || "-";
+  const productName = value.productName || value.product_name || "-";
+  const channelName = value.channelName || value.channel_name || "-";
+  const orderAmount = typeof value.orderAmount === "number" ? formatCurrency(value.orderAmount) : value.orderAmount || "-";
+  const baseAmount = typeof value.baseAmount === "number" ? formatCurrency(value.baseAmount) : value.baseAmount || "-";
+  const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
+  const invoiceFiles = Array.isArray(value.invoiceFiles || value.invoice_files) ? (value.invoiceFiles || value.invoice_files) as unknown[] : [];
+  const transferFiles = Array.isArray(value.transferScreenshotFiles || value.transfer_screenshot_files) ? (value.transferScreenshotFiles || value.transfer_screenshot_files) as unknown[] : [];
+  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，发票${invoiceFiles.length}项，转账截图${transferFiles.length}项`;
 }
 
 export function getApprovalSnapshotFieldLabel(
@@ -497,6 +575,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (fieldKey === "productPrices" || fieldKey === "product_prices") {
           return formatProductPriceItem(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {
+          return formatRebateItem(item as Record<string, unknown>, index);
         }
         return JSON.stringify(item);
       })

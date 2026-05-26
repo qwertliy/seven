@@ -765,6 +765,7 @@ def list_finance_refund_applications(
     keyword: str | None,
     approval_status: str | None,
     refund_status: str | None,
+    only_approved: bool = True,
     page: int,
     page_size: int,
 ) -> tuple[list[dict], int]:
@@ -778,6 +779,8 @@ def list_finance_refund_applications(
     if keyword:
         like = f"%{keyword}%"
         query = query.filter(or_(COrderRefundApplication.application_no.ilike(like), COrderRefundApplication.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+    if only_approved:
+        query = query.filter(COrderRefundApplication.approval_status == "APPROVED")
     if approval_status:
         query = query.filter(COrderRefundApplication.approval_status == approval_status)
     if refund_status:

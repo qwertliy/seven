@@ -107,10 +107,10 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "应出账款",
+        label: "应付账款",
         icon: "bi-kanban",
         children: [
-          { label: "退费申请", path: "/finance/payables/refund-applications" },
+          { label: "退费支出", path: "/finance/payables/refund-applications" },
           { label: "返费支出", path: "/finance/payables/rebate-applications" },
           { label: "鉴定费支出", path: "/finance/payables/appraisal-fee-applications" },
           { label: "供应商支出", path: "/finance/payables/supplier-expenses" },

@@ -11,11 +11,13 @@ import {
   type OptionItem,
 } from "@/api/crm";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
-import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
+import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
+import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
+import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
@@ -59,12 +61,13 @@ function CDealListPage() {
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
-  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
+  const [rebateOpen, setRebateOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
 
@@ -140,7 +143,6 @@ function CDealListPage() {
           />
         ),
       },
-      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
       {
         title: "报名项目",
         dataIndex: "productName",
@@ -185,65 +187,25 @@ function CDealListPage() {
         ),
       },
       {
-        title: "免费服务审批",
-        dataIndex: "freeServiceApprovalStatus",
-        width: 150,
-        render: (value: string | undefined, record) => {
-          if (record.paymentStatus !== "FREE_SERVICE" && record.status !== "FREE_SERVICE") return "-";
-          const label = enumLabel({}, "REFUND_APPROVAL_STATUS", value);
-          return record.freeServiceApprovalInstanceId ? (
+        title: "审批",
+        dataIndex: "latestApproval",
+        width: 180,
+        render: (_, record) => {
+          if (!record.latestApproval) return "-";
+          return (
             <Button
               type="link"
               size="small"
-              className="px-0"
-              onClick={() => setApprovalInstanceId(record.freeServiceApprovalInstanceId)}
+              className="h-auto px-0"
+              onClick={() => setApprovalOrder(record)}
             >
-              {label}
+              <span className="flex flex-col items-start gap-1">
+                <ApprovalStatusTag status={record.latestApproval.status} />
+                <span className="text-xs text-slate-500">
+                  {record.latestApproval.bizTypeLabel || "审批"}
+                </span>
+              </span>
             </Button>
-          ) : (
-            label
-          );
-        },
-      },
-      {
-        title: "先服务后收费审批",
-        dataIndex: "serviceFirstApprovalStatus",
-        width: 170,
-        render: (value: string | undefined, record) => {
-          if (!record.serviceFirst) return "-";
-          const label = enumLabel({}, "REFUND_APPROVAL_STATUS", value);
-          return record.serviceFirstApprovalInstanceId ? (
-            <Button
-              type="link"
-              size="small"
-              className="px-0"
-              onClick={() => setApprovalInstanceId(record.serviceFirstApprovalInstanceId)}
-            >
-              {label}
-            </Button>
-          ) : (
-            label
-          );
-        },
-      },
-      {
-        title: "流水确认审批",
-        dataIndex: "fundLedgerApprovalStatus",
-        width: 160,
-        render: (value: string | undefined, record) => {
-          if (!record.fundLedgerId) return "-";
-          const label = enumLabel({}, "REFUND_APPROVAL_STATUS", value);
-          return record.fundLedgerApprovalInstanceId ? (
-            <Button
-              type="link"
-              size="small"
-              className="px-0"
-              onClick={() => setApprovalInstanceId(record.fundLedgerApprovalInstanceId)}
-            >
-              {label}
-            </Button>
-          ) : (
-            label
           );
         },
       },
@@ -362,6 +324,9 @@ function CDealListPage() {
         title="成交列表"
         actions={
           <div className="flex flex-wrap gap-2">
+            <PermissionControl permission="crm:c-deal:rebate-apply">
+              <Button onClick={() => setRebateOpen(true)}>申请反费</Button>
+            </PermissionControl>
             <PermissionControl permission="crm:c-deal:create">
               <Button type="primary" onClick={() => setDealOpen(true)}>
                 添加成交
@@ -405,7 +370,7 @@ function CDealListPage() {
             <label className="prototype-filter-label">关键词</label>
             <Input
               allowClear
-              placeholder="订单号 / 姓名 / 手机号"
+              placeholder="订单号 / 姓名"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
             />
@@ -456,7 +421,7 @@ function CDealListPage() {
               disabled: !canApplyRefund(record),
             }),
           }}
-          scroll={{ x: 2430 }}
+          scroll={{ x: 1990 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -502,10 +467,15 @@ function CDealListPage() {
         order={ledgerOrder}
         onClose={() => setLedgerOrder(null)}
       />
-      <ApprovalDetailDrawer
-        open={Boolean(approvalInstanceId)}
-        instanceId={approvalInstanceId}
-        onClose={() => setApprovalInstanceId(undefined)}
+      <OrderApprovalHistoryDrawer
+        open={Boolean(approvalOrder)}
+        order={approvalOrder}
+        onClose={() => setApprovalOrder(null)}
+      />
+      <RebateApplicationSubmitDrawer
+        open={rebateOpen}
+        onClose={() => setRebateOpen(false)}
+        onSubmitted={loadData}
       />
       <ConfirmDealModal
         open={dealOpen}

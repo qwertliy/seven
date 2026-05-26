@@ -7,7 +7,7 @@ import re
 import secrets
 from urllib.parse import urlencode
 
-from sqlalchemy import String, cast, func, inspect, or_
+from sqlalchemy import String, cast, func, inspect, or_, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -33,6 +33,8 @@ from app.models.business import (
     FollowRecord,
     FinanceFundLedger,
     FinanceFundLedgerAllocation,
+    FinanceRebateApplication,
+    FinanceRebateApplicationItem,
     FinanceReceivable,
     FinanceSupplierExpense,
     Lead,
@@ -84,6 +86,20 @@ CRM_C_SCOPE_MODULES = {
     "deal": "crm:c-deal:list",
     "contract": "crm:c-contract:list",
     "payment": "crm:c-payment:list",
+}
+
+C_ORDER_APPROVAL_BIZ_TYPES = (
+    "crm_c_free_service",
+    "crm_c_service_first",
+    "crm_c_order_fund_ledger",
+)
+C_ORDER_RELATED_APPROVAL_LABELS = {
+    "crm_c_contract": "C端合同审批",
+    "finance_refund": "退费审批",
+    "finance_rebate": "返费审批",
+    "crm_c_free_service": "免费服务审批",
+    "crm_c_service_first": "先服务后收费审批",
+    "crm_c_order_fund_ledger": "订单流水确认审批",
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
@@ -1308,6 +1324,154 @@ def serialize_c_order(
     }
 
 
+def _serialize_c_order_approval_instance(instance: Any) -> dict[str, Any]:
+    """Serialize one order-related approval instance for the order view."""
+    return {
+        "id": instance.id,
+        "instanceNo": instance.instance_no,
+        "bizType": instance.biz_type,
+        "bizTypeLabel": C_ORDER_RELATED_APPROVAL_LABELS.get(instance.biz_type, instance.biz_type),
+        "bizId": instance.biz_id,
+        "bizCode": instance.biz_code,
+        "title": instance.title,
+        "status": instance.status,
+        "currentNodeName": instance.current_node_name,
+        "submittedAt": instance.submitted_at,
+        "finishedAt": instance.finished_at,
+        "createdAt": _serialize_timestamp(instance.created_at),
+        "updatedAt": _serialize_timestamp(instance.updated_at),
+    }
+
+
+def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list[Any]:
+    """Return all approval instances related to C-end orders."""
+    from app.models.approval import ApprovalInstance
+
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return []
+    related_pairs = {(biz_type, order_id) for order_id in normalized_order_ids for biz_type in C_ORDER_APPROVAL_BIZ_TYPES}
+
+    contract_ids = [
+        row[0]
+        for row in db.query(CContract.id)
+        .filter(CContract.order_id.in_(normalized_order_ids), CContract.is_deleted.is_(False))
+        .all()
+    ]
+    related_pairs.update(("crm_c_contract", contract_id) for contract_id in contract_ids)
+
+    refund_application_ids = [
+        row[0]
+        for row in db.query(COrderRefundApplication.id)
+        .filter(
+            COrderRefundApplication.order_id.in_(normalized_order_ids),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .all()
+    ]
+    related_pairs.update(("finance_refund", application_id) for application_id in refund_application_ids)
+
+    rebate_application_ids = [
+        row[0]
+        for row in db.query(FinanceRebateApplication.id)
+        .join(FinanceRebateApplicationItem, FinanceRebateApplicationItem.application_id == FinanceRebateApplication.id)
+        .filter(
+            FinanceRebateApplicationItem.order_id.in_(normalized_order_ids),
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+        )
+        .distinct()
+        .all()
+    ]
+    related_pairs.update(("finance_rebate", application_id) for application_id in rebate_application_ids)
+
+    if not related_pairs:
+        return []
+    return (
+        db.query(ApprovalInstance)
+        .filter(
+            tuple_(ApprovalInstance.biz_type, ApprovalInstance.biz_id).in_(list(related_pairs)),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+
+
+def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict | None]:
+    """Return latest related approval summary keyed by C-end order id."""
+    instances = _order_related_approval_instances(db, order_ids)
+    if not instances:
+        return {}
+    order_lookup: dict[tuple[str, int], set[int]] = {}
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    for order_id in normalized_order_ids:
+        for biz_type in C_ORDER_APPROVAL_BIZ_TYPES:
+            order_lookup.setdefault((biz_type, order_id), set()).add(order_id)
+
+    contract_rows = (
+        db.query(CContract.id, CContract.order_id)
+        .filter(CContract.order_id.in_(normalized_order_ids), CContract.is_deleted.is_(False))
+        .all()
+    )
+    for contract_id, order_id in contract_rows:
+        order_lookup.setdefault(("crm_c_contract", contract_id), set()).add(order_id)
+
+    refund_rows = (
+        db.query(COrderRefundApplication.id, COrderRefundApplication.order_id)
+        .filter(
+            COrderRefundApplication.order_id.in_(normalized_order_ids),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, order_id in refund_rows:
+        order_lookup.setdefault(("finance_refund", application_id), set()).add(order_id)
+
+    rebate_rows = (
+        db.query(FinanceRebateApplicationItem.application_id, FinanceRebateApplicationItem.order_id)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplicationItem.order_id.in_(normalized_order_ids),
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, order_id in rebate_rows:
+        order_lookup.setdefault(("finance_rebate", application_id), set()).add(order_id)
+
+    summary_map: dict[int, dict | None] = {}
+    for instance in instances:
+        for order_id in order_lookup.get((instance.biz_type, instance.biz_id), set()):
+            if order_id not in summary_map:
+                summary_map[order_id] = _serialize_c_order_approval_instance(instance)
+    return summary_map
+
+
+def list_c_order_approval_history(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """List all approval instances related to one C-end order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "latestApproval": None,
+        "items": [],
+    } | _build_c_order_approval_history_payload(db, order)
+
+
+def _build_c_order_approval_history_payload(db: Session, order: COrder) -> dict:
+    """Build the order approval history payload after access has been checked."""
+    items = [_serialize_c_order_approval_instance(instance) for instance in _order_related_approval_instances(db, [order.id])]
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "latestApproval": items[0] if items else None,
+        "items": items,
+    }
+
+
 def serialize_c_contract(
     item: CContract,
     order: COrder | None = None,
@@ -1496,6 +1660,17 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .filter(COrderRefundApplication.order_id == order.id, COrderRefundApplication.is_deleted.is_(False))
         .all()
     )
+    rebate_items = (
+        db.query(FinanceRebateApplicationItem, FinanceRebateApplication)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplicationItem.order_id == order.id,
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc())
+        .all()
+    )
     payment_refund_ids = {row.payment_refund_id for row in refund_applications if row.payment_refund_id}
     payment_refunds = (
         db.query(CPaymentRefund)
@@ -1570,6 +1745,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     )
     suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in supplier_expenses if row.fund_ledger_id)
     suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in refund_applications if row.fund_ledger_id)
+    suppressed_fund_ledger_ids.update(application.fund_ledger_id for _, application in rebate_items if application.fund_ledger_id)
     direct_ledgers = (
         db.query(FinanceFundLedger.id)
         .filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False))
@@ -1620,6 +1796,31 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
                 "occurredAt": row.paid_at.isoformat() if row.paid_at else _serialize_timestamp(row.created_at),
                 "sourceNo": row.order_no,
                 "remark": row.remark,
+            }
+        )
+
+    for item, application in rebate_items:
+        if application.approval_status != "APPROVED":
+            continue
+        items.append(
+            {
+                "id": f"rebate_application_{item.id}",
+                "recordType": "REBATE_APPLICATION",
+                "recordTypeLabel": "反费支出",
+                "recordNo": application.application_no,
+                "direction": "EXPENSE",
+                "amount": _money(item.rebate_amount),
+                "status": application.payment_status,
+                "counterpartyName": application.payee_name,
+                "occurredAt": (
+                    application.paid_at.isoformat()
+                    if application.paid_at
+                    else application.updated_at.isoformat()
+                    if application.updated_at
+                    else _serialize_timestamp(application.created_at)
+                ),
+                "sourceNo": order.order_no,
+                "remark": application.rebate_reason,
             }
         )
 
@@ -3088,8 +3289,10 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
     channel_map = _c_order_channel_map(db, rows)
+    approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     return [
         serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id), channel_map.get(row.channel_id))
+        | {"latestApproval": approval_summary_map.get(row.id)}
         for row in rows
     ]
 
@@ -3205,8 +3408,10 @@ def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> lis
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
     channel_map = _c_order_channel_map(db, rows)
+    approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     return [
         serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id), channel_map.get(row.channel_id))
+        | {"latestApproval": approval_summary_map.get(row.id)}
         for row in rows
     ]
 
@@ -4357,6 +4562,7 @@ def list_c_orders(
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
     channel_map = _c_order_channel_map(db, rows)
+    approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     stats = {
         "total": summary_query.count(),
         "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
@@ -4371,7 +4577,10 @@ def list_c_orders(
             owner_map.get(row.owner_id, {}).get("name"),
             product_map.get(row.product_id),
             channel_map.get(row.channel_id),
-        ) | {"paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at}
+        ) | {
+            "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
+            "latestApproval": approval_summary_map.get(row.id),
+        }
         for row in rows
     ], total, stats
 
