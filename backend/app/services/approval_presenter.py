@@ -48,6 +48,40 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "refund_sku_items": "退费SKU",
     "refundReason": "退费原因",
     "refund_reason": "退费原因",
+    "rebateApplicationNo": "返费申请单号",
+    "rebate_application_no": "返费申请单号",
+    "sourceNo": "来源单号",
+    "source_no": "来源单号",
+    "payeeName": "收款对象",
+    "payee_name": "收款对象",
+    "payeeType": "收款对象类型",
+    "payee_type": "收款对象类型",
+    "rebateType": "返费类型",
+    "rebate_type": "返费类型",
+    "rebateReason": "返费原因",
+    "rebate_reason": "返费原因",
+    "rebateAmount": "反费金额",
+    "rebate_amount": "反费金额",
+    "baseAmount": "返费基数",
+    "base_amount": "返费基数",
+    "rebateRate": "返费比例",
+    "rebate_rate": "返费比例",
+    "orderCount": "订单数量",
+    "order_count": "订单数量",
+    "periodMonth": "申请月份",
+    "period_month": "申请月份",
+    "rebateItems": "返费明细",
+    "rebate_items": "返费明细",
+    "invoiceFiles": "发票",
+    "invoice_files": "发票",
+    "transferScreenshotFiles": "转账截图",
+    "transfer_screenshot_files": "转账截图",
+    "financeProcessedAt": "财务处理时间",
+    "finance_processed_at": "财务处理时间",
+    "financeProcessorName": "财务处理人",
+    "finance_processor_name": "财务处理人",
+    "financeRemark": "财务处理备注",
+    "finance_remark": "财务处理备注",
     "convertToRefundStudent": "转为退费学员",
     "convert_to_refund_student": "转为退费学员",
     "refundSourceType": "退费处理方式",
@@ -158,6 +192,12 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
         "BY_SKU": "按SKU退费",
         "PARTIAL": "部分退费",
     },
+    "rebateRate": {
+        "0.1": "10%",
+    },
+    "rebate_rate": {
+        "0.1": "10%",
+    },
     "refundSourceType": {
         "NEW_SYSTEM_PAYMENT": "系统原路退费",
         "LEGACY_SYNC": "财务手动退费",
@@ -209,6 +249,16 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
         "ONLINE": "在线支付",
         "BANK_TRANSFER": "对公转账",
         "FREE_SERVICE": "免费服务",
+    },
+    "payeeType": {
+        "CHANNEL": "渠道",
+        "PERSONAL": "个人",
+        "COMPANY": "企业",
+    },
+    "payee_type": {
+        "CHANNEL": "渠道",
+        "PERSONAL": "个人",
+        "COMPANY": "企业",
     },
 }
 
@@ -272,6 +322,23 @@ def _format_product_price_item(value: dict[str, Any], index: int) -> str:
     return f"{index + 1}. {name}{code}，产品价格：{product_price}，底价：{base_price}，反费金额：{rebate_amount}"
 
 
+def _format_rebate_item(value: dict[str, Any], index: int) -> str:
+    """Format one rebate approval snapshot item."""
+    order_no = value.get("orderNo") or value.get("order_no") or "订单"
+    student_name = value.get("studentName") or value.get("student_name") or value.get("customerName") or value.get("customer_name") or "-"
+    phone = value.get("phone") or "-"
+    product_name = value.get("productName") or value.get("product_name") or "-"
+    channel_name = value.get("channelName") or value.get("channel_name") or "-"
+    order_amount = _format_money(value.get("orderAmount")) if value.get("orderAmount") not in {None, ""} else "-"
+    base_amount = _format_money(value.get("baseAmount")) if value.get("baseAmount") not in {None, ""} else "-"
+    rebate_amount = _format_money(value.get("rebateAmount")) if value.get("rebateAmount") not in {None, ""} else "-"
+    invoice_files = value.get("invoiceFiles") or value.get("invoice_files") or []
+    transfer_files = value.get("transferScreenshotFiles") or value.get("transfer_screenshot_files") or []
+    invoice_text = f"发票{len(invoice_files)}项" if isinstance(invoice_files, list) and invoice_files else "发票0项"
+    transfer_text = f"转账截图{len(transfer_files)}项" if isinstance(transfer_files, list) and transfer_files else "转账截图0项"
+    return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，渠道：{channel_name}，订单金额：{order_amount}，基数：{base_amount}，反费金额：{rebate_amount}，{invoice_text}，{transfer_text}"
+
+
 def format_snapshot_value(key: Any, value: Any) -> str:
     """Normalize one snapshot field value for display in cards and forms."""
     field_key = str(key or "")
@@ -300,6 +367,12 @@ def format_snapshot_value(key: Any, value: Any) -> str:
         if field_key in {"productPrices", "product_prices"}:
             return "；".join(
                 _format_product_price_item(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
+        if field_key in {"rebateItems", "rebate_items"}:
+            return "；".join(
+                _format_rebate_item(item, index)
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )

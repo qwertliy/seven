@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Descriptions, Drawer, Empty, Tag, message } from "antd";
 import type { COrderItem } from "@/api/crm";
-import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import {
   DELIVERY_TEMPLATE_LABELS,
@@ -14,6 +14,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
+import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
 
 type LabelMap = Record<string, string>;
@@ -42,7 +43,7 @@ function COrderDetailDrawer({
   const [messageApi, contextHolder] = message.useMessage();
   const [paying, setPaying] = useState(false);
   const [refundHistoryOpen, setRefundHistoryOpen] = useState(false);
-  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [approvalHistoryOpen, setApprovalHistoryOpen] = useState(false);
   const product = order?.productDetail;
   const unpaid = order?.status === "PENDING_PAY";
   const isFreeServiceOrder = order?.status === "FREE_SERVICE" || order?.paymentStatus === "FREE_SERVICE";
@@ -74,6 +75,11 @@ function COrderDetailDrawer({
                 退款记录
               </Button>
             </PermissionControl>
+          ) : null}
+          {order?.latestApproval ? (
+            <Button color="default" variant="filled" onClick={() => setApprovalHistoryOpen(true)}>
+              审批记录
+            </Button>
           ) : null}
           {unpaid ? (
             <PermissionControl permission="crm:c-deal:pay">
@@ -128,57 +134,30 @@ function COrderDetailDrawer({
             ) : null}
             {order?.fundLedgerId ? (
               <>
-                <Descriptions.Item label="流水确认审批">
-                  {order?.fundLedgerApprovalInstanceId ? (
-                    <Button
-                      type="link"
-                      size="small"
-                      className="px-0"
-                      onClick={() => setApprovalInstanceId(order.fundLedgerApprovalInstanceId)}
-                    >
-                      {enumLabel({}, "REFUND_APPROVAL_STATUS", order?.fundLedgerApprovalStatus)}
-                    </Button>
-                  ) : (
-                    enumLabel({}, "REFUND_APPROVAL_STATUS", order?.fundLedgerApprovalStatus)
-                  )}
-                </Descriptions.Item>
                 <Descriptions.Item label="关联流水">
                   {String(order.fundLedgerSnapshot?.ledgerNo || order.fundLedgerId || "-")}
                 </Descriptions.Item>
               </>
             ) : null}
-            {isFreeServiceOrder ? (
-              <Descriptions.Item label="免费服务审批">
-                {order?.freeServiceApprovalInstanceId ? (
-                  <Button
-                    type="link"
-                    size="small"
-                    className="px-0"
-                    onClick={() => setApprovalInstanceId(order.freeServiceApprovalInstanceId)}
-                  >
-                    {enumLabel({}, "REFUND_APPROVAL_STATUS", order?.freeServiceApprovalStatus)}
-                  </Button>
-                ) : (
-                  enumLabel({}, "REFUND_APPROVAL_STATUS", order?.freeServiceApprovalStatus)
-                )}
+            {order?.latestApproval ? (
+              <Descriptions.Item label="审批">
+                <Button
+                  type="link"
+                  size="small"
+                  className="h-auto px-0"
+                  onClick={() => setApprovalHistoryOpen(true)}
+                >
+                  <span className="flex items-center gap-2">
+                    <ApprovalStatusTag status={order.latestApproval.status} />
+                    <span className="text-xs text-slate-500">
+                      {order.latestApproval.bizTypeLabel || "审批"}
+                    </span>
+                  </span>
+                </Button>
               </Descriptions.Item>
             ) : null}
             {isServiceFirstOrder ? (
               <>
-                <Descriptions.Item label="先服务后收费审批">
-                  {order?.serviceFirstApprovalInstanceId ? (
-                    <Button
-                      type="link"
-                      size="small"
-                      className="px-0"
-                      onClick={() => setApprovalInstanceId(order.serviceFirstApprovalInstanceId)}
-                    >
-                      {enumLabel({}, "REFUND_APPROVAL_STATUS", order?.serviceFirstApprovalStatus)}
-                    </Button>
-                  ) : (
-                    enumLabel({}, "REFUND_APPROVAL_STATUS", order?.serviceFirstApprovalStatus)
-                  )}
-                </Descriptions.Item>
                 <Descriptions.Item label="审批通过时间">{dateTimeOrDash(order?.serviceFirstApprovedAt)}</Descriptions.Item>
                 <Descriptions.Item label="申请原因" span={2}>{textOrDash(order?.serviceFirstReason)}</Descriptions.Item>
               </>
@@ -270,10 +249,10 @@ function COrderDetailDrawer({
         order={order}
         onClose={() => setRefundHistoryOpen(false)}
       />
-      <ApprovalDetailDrawer
-        open={Boolean(approvalInstanceId)}
-        instanceId={approvalInstanceId}
-        onClose={() => setApprovalInstanceId(undefined)}
+      <OrderApprovalHistoryDrawer
+        open={approvalHistoryOpen}
+        order={order}
+        onClose={() => setApprovalHistoryOpen(false)}
       />
     </Drawer>
   );

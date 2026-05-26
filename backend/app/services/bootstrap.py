@@ -283,10 +283,10 @@ def seed_initial_data(db: Session) -> None:
         ("finance:receivable:confirm-income", "确认应收收入", "BUTTON", None, None, "finance:receivable:menu", 7),
         ("finance:supplier-refund-receivable:confirm", "确认供应商退款", "BUTTON", None, None, "finance:receivable:menu", 8),
         ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
-        ("finance:payable:menu", "应出账款", "MENU", "/finance/payables", None, "finance:menu", 11),
+        ("finance:payable:menu", "应付账款", "MENU", "/finance/payables", None, "finance:menu", 11),
         (
             "finance:refund-application:menu",
-            "退费申请",
+            "退费支出",
             "MENU",
             "/finance/payables/refund-applications",
             "FinanceRefundApplications",

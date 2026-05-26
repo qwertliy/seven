@@ -118,7 +118,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "应收账款",
   },
   "/finance/payables/refund-applications": {
-    title: "退费申请",
+    title: "退费支出",
   },
   "/finance/payables/rebate-applications": {
     title: "返费支出",

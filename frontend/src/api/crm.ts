@@ -157,6 +157,22 @@ export type ApprovalSummary = {
   canEdit?: boolean;
 };
 
+export type COrderApprovalItem = {
+  id: number;
+  instanceNo: string;
+  bizType: string;
+  bizTypeLabel?: string;
+  bizId: number;
+  bizCode?: string;
+  title: string;
+  status: string;
+  currentNodeName?: string;
+  submittedAt?: string;
+  finishedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type COrderItem = {
   id: number;
   orderNo: string;
@@ -219,6 +235,7 @@ export type COrderItem = {
   createdAt?: string;
   updatedAt?: string;
   studentId?: number;
+  latestApproval?: COrderApprovalItem | null;
 };
 
 export type CDealProductSkuItem = {
@@ -632,6 +649,13 @@ export type COrderRefundHistory = {
   orderId: number;
   orderNo: string;
   items: COrderRefundHistoryItem[];
+};
+
+export type COrderApprovalHistory = {
+  orderId: number;
+  orderNo: string;
+  latestApproval?: COrderApprovalItem | null;
+  items: COrderApprovalItem[];
 };
 
 export type COrderLedgerRecordItem = {
@@ -2074,6 +2098,13 @@ export async function fetchCOrderRefundHistory(id: number) {
   return response.data.data;
 }
 
+export async function fetchCOrderApprovalHistory(id: number) {
+  const response = await apiClient.get<ApiResponse<COrderApprovalHistory>>(
+    `/api/admin/crm/c-deals/${id}/approval-history`,
+  );
+  return response.data.data;
+}
+
 export async function fetchCOrderLedgerRecords(id: number) {
   const response = await apiClient.get<ApiResponse<COrderLedgerRecords>>(
     `/api/admin/crm/c-deals/${id}/ledger-records`,
@@ -2306,6 +2337,7 @@ export async function fetchFinanceRefundApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   refundStatus?: string;
+  onlyApproved?: boolean;
   page?: number;
   pageSize?: number;
 }) {
@@ -2322,6 +2354,7 @@ export async function fetchFinanceRefundPendingCount() {
   const response = await apiClient.get<ApiResponse<{
     approvalTodoCount: number;
     financeRefundPendingCount: number;
+    financeRebatePendingCount: number;
     supplierRefundReceivablePendingCount: number;
     unreadNotificationCount: number;
   }>>("/api/admin/badge-counts");
@@ -2504,6 +2537,7 @@ export async function fetchFinanceRebateApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  onlyApproved?: boolean;
   page?: number;
   pageSize?: number;
 }) {

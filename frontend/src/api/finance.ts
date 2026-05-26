@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { notifyBadgeCountsRefresh } from "./badgeCounts";
 import type { FileAsset } from "./storage";
 
 type ApiResponse<T> = {
@@ -26,7 +27,18 @@ export type FinanceRebateApplicationCandidate = {
   channelBasePrice?: number;
   defaultRebateAmount?: number;
   validationMessage?: string;
+  paidAt?: string;
   createdAt?: string;
+};
+
+export type FinanceRebateApplicationSubmitItem = {
+  orderId: number;
+  channelId?: number;
+  rebateAmount?: number;
+  amountModified?: boolean;
+  amountRemark?: string;
+  invoiceFiles: FileAsset[];
+  transferScreenshotFiles: FileAsset[];
 };
 
 export type FinanceRebateApplicationCandidateResponse = {
@@ -115,6 +127,7 @@ export async function fetchFinanceRebateApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  onlyApproved?: boolean;
   page?: number;
   pageSize?: number;
 }) {
@@ -136,21 +149,28 @@ export async function fetchFinanceRebateApplicationDetail(id: number) {
 
 export async function createFinanceRebateApplication(payload: {
   rebateType?: string;
-  sourceNo: string;
+  sourceNo?: string;
   rebateReason: string;
   remark?: string;
-  items: Array<{
-    orderId: number;
-    channelId?: number;
-    rebateAmount?: number;
-    amountModified?: boolean;
-    amountRemark?: string;
-    invoiceFiles: FileAsset[];
-    transferScreenshotFiles: FileAsset[];
-  }>;
+  items: FinanceRebateApplicationSubmitItem[];
 }) {
   const response = await apiClient.post<ApiResponse<FinanceRebateApplication>>(
     "/api/admin/finance/payables/rebate-applications",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function submitFinanceRebateApplicationRequest(payload: {
+  rebateType?: string;
+  sourceNo?: string;
+  rebateReason: string;
+  remark?: string;
+  submit?: boolean;
+  items: FinanceRebateApplicationSubmitItem[];
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceRebateApplication>>(
+    "/api/admin/finance/payables/rebate-applications/submit",
     payload,
   );
   return response.data.data;
@@ -169,6 +189,7 @@ export async function payFinanceRebateApplication(id: number, payload?: { remark
     `/api/admin/finance/payables/rebate-applications/${id}/pay`,
     payload ?? {},
   );
+  notifyBadgeCountsRefresh();
   return response.data.data;
 }
 

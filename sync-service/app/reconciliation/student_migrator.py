@@ -256,6 +256,8 @@ def _certificate_status(exam_status: str, row: dict[str, Any]) -> str:
 
 def _order_status(enrollment_status: str, payment_status: str, refund_status: str) -> str:
     """Derive unified order status for a migrated student order."""
+    if payment_status == "FREE_SERVICE":
+        return "FREE_SERVICE"
     if refund_status in {"REFUNDED", "REFUNDING"}:
         return refund_status
     if enrollment_status == "REJECTED":
@@ -269,6 +271,20 @@ def _order_status(enrollment_status: str, payment_status: str, refund_status: st
     if payment_status == "PARTIAL_PAID":
         return "PARTIAL_PAID"
     return "PENDING_PAY"
+
+
+def _student_order_payment_amounts(row: dict[str, Any]) -> tuple[Decimal, Decimal, Decimal, str]:
+    """Derive student-order amount fields and payment status from one legacy row."""
+    amount_source = row.get("receivable_money")
+    if amount_source is None:
+        amount_source = row.get("training_cost_money")
+    amount = _amount(amount_source)
+    unpaid_amount = _amount(row.get("uncollected_money"))
+    if amount <= Decimal("0"):
+        return Decimal("0"), Decimal("0"), Decimal("0"), "FREE_SERVICE"
+    payment_status = PAYMENT_STATUS_MAP.get(row.get("is_pay"), "UNPAID")
+    paid_amount = max(amount - unpaid_amount, Decimal("0")) if payment_status != "UNPAID" else Decimal("0")
+    return amount, unpaid_amount, paid_amount, payment_status
 
 
 def _student_status(rows: list[dict[str, Any]]) -> str:
@@ -908,14 +924,11 @@ def _upsert_student_order(
     """Create or update one unified order from one legacy student row."""
     enrollment_status = ENROLLMENT_STATUS_MAP.get(row.get("status"), "UNKNOWN")
     student_order_type = STUDENT_ORDER_TYPE_MAP.get(row.get("user_status"), "OTHER")
-    payment_status = PAYMENT_STATUS_MAP.get(row.get("is_pay"), "UNPAID")
     exam_status = EXAM_STATUS_MAP.get(str(row.get("textual_state") or "0"), "UNKNOWN")
     exam_next_action = EXAM_NEXT_ACTION_MAP.get(exam_status, "WAIT_RESULT")
     refund_status = _refund_status(row)
     certificate_status = _certificate_status(exam_status, row)
-    amount = _amount(row.get("receivable_money") or row.get("training_cost_money"))
-    unpaid_amount = _amount(row.get("uncollected_money"))
-    paid_amount = max(amount - unpaid_amount, Decimal("0")) if payment_status != "UNPAID" else Decimal("0")
+    amount, unpaid_amount, paid_amount, payment_status = _student_order_payment_amounts(row)
     payload = {
         "order_no": f"LEGACY_STUDENT_{row['id']}",
         "student_id": student_id,
