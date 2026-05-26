@@ -52,6 +52,7 @@ import {
   type ScheduleCourseType,
   type ScheduleStatus,
 } from "@/api/booking";
+import { fetchCertificateOptions, type CertificateOptionItem } from "@/api/certificates";
 import { formatDate, formatDateTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
@@ -84,7 +85,8 @@ type GenerateFormValues = {
 
 type ScheduleFormValues = Omit<EducationSchedulePayload, "startTime" | "endTime"> & {
   teacherKey?: string;
-  timeRange?: [Dayjs, Dayjs];
+  classDate?: Dayjs;
+  dailyTimeRange?: [Dayjs, Dayjs];
   morningSignRange?: [Dayjs, Dayjs];
   afternoonSignRange?: [Dayjs, Dayjs];
 };
@@ -128,6 +130,8 @@ const SCHEDULE_STATUS_OPTIONS = [
 const CALENDAR_PAGE_SIZE = 100;
 const DEFAULT_MORNING_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("07:30:00", "HH:mm:ss"), dayjs("12:00:00", "HH:mm:ss")];
 const DEFAULT_AFTERNOON_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("12:01:00", "HH:mm:ss"), dayjs("19:00:00", "HH:mm:ss")];
+const DEFAULT_DAILY_TIME_RANGE: [Dayjs, Dayjs] = [dayjs("09:00", "HH:mm"), dayjs("17:00", "HH:mm")];
+const COURSE_DATE_SUFFIX_PATTERN = /-\d{8}$/;
 
 const COURSE_NAME_COLOR_PALETTE = [
   { bg: "#e0f2fe", text: "#075985", border: "#bae6fd", hover: "#bae6fd" },
@@ -183,7 +187,7 @@ function getCourseNameColorStyle(courseName?: string | null): CSSProperties {
 }
 
 function getCalendarCourseTitle(item: EducationScheduleItem) {
-  return `${item.courseName || "未命名课程"}-${item.siteName || "未设置站点"}（${item.teacherName || "未分配"}）`;
+  return `${item.certificateShortName || stripCourseDateSuffix(item.courseName) || "未命名课程"}-${item.siteName || "未设置站点"}-${item.teacherName || "未分配"}`;
 }
 
 function parseClockTime(value?: string) {
@@ -198,6 +202,19 @@ function signRangeFromRecord(start?: string, end?: string, fallback?: [Dayjs, Da
 
 function formatClockText(value?: string | null) {
   return value ? value.slice(0, 5) : "";
+}
+
+function stripCourseDateSuffix(value?: string | null) {
+  return (value || "").replace(COURSE_DATE_SUFFIX_PATTERN, "");
+}
+
+function buildGeneratedCourseName(certificateShortName?: string, siteName?: string, classDate?: Dayjs) {
+  const dateText = classDate?.isValid() ? classDate.format("YYYYMMDD") : "yyyymmdd";
+  return [certificateShortName || "证书简称", siteName || "站点", dateText].join("-");
+}
+
+function mergeDateAndTime(classDate: Dayjs, clockTime: Dayjs) {
+  return classDate.hour(clockTime.hour()).minute(clockTime.minute()).second(0).millisecond(0);
 }
 
 function isPastConfirmedSchedule(record: EducationScheduleItem) {
@@ -215,6 +232,7 @@ function AutoScheduleManagementPage() {
   const [scheduleForm] = Form.useForm<ScheduleFormValues>();
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
   const [teachers, setTeachers] = useState<EducationTeacherItem[]>([]);
+  const [certificateOptions, setCertificateOptions] = useState<CertificateOptionItem[]>([]);
   const [items, setItems] = useState<AutoScheduleRuleItem[]>([]);
   const [previewItems, setPreviewItems] = useState<EducationScheduleItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -237,6 +255,21 @@ function AutoScheduleManagementPage() {
   const siteSelectOptions = useMemo(() => siteOptions.map((item) => ({ label: item.siteName, value: item.id })), [siteOptions]);
   const teacherSelectOptions = useMemo(() => teachers.map((item) => ({ label: item.teacherName, value: item.id })), [teachers]);
   const scheduleTeacherOptions = useMemo(() => teachers.map((item) => ({ label: item.teacherName, value: String(item.id) })), [teachers]);
+  const certificateSelectOptions = useMemo(
+    () => certificateOptions.map((item) => {
+      const shortName = item.certificateShortName || item.certificateName;
+      return { label: `${shortName}（${item.certificateName}）`, value: shortName };
+    }),
+    [certificateOptions],
+  );
+  const watchedScheduleShortName = Form.useWatch("certificateShortName", scheduleForm);
+  const watchedScheduleSiteId = Form.useWatch("siteId", scheduleForm);
+  const watchedScheduleClassDate = Form.useWatch("classDate", scheduleForm);
+  const watchedScheduleSiteName = useMemo(
+    () => siteOptions.find((item) => item.id === watchedScheduleSiteId)?.siteName,
+    [siteOptions, watchedScheduleSiteId],
+  );
+  const generatedScheduleCourseName = buildGeneratedCourseName(watchedScheduleShortName, watchedScheduleSiteName, watchedScheduleClassDate);
 
   const previewItemsByDate = useMemo(() => {
     const grouped = new Map<string, EducationScheduleItem[]>();
@@ -255,12 +288,14 @@ function AutoScheduleManagementPage() {
 
   async function loadOptions() {
     try {
-      const [sites, teacherData] = await Promise.all([
+      const [sites, teacherData, certificates] = await Promise.all([
         fetchEducationSiteOptions(),
         fetchEducationTeachers({ status: "ACTIVE", page: 1, pageSize: 100 }),
+        fetchCertificateOptions(),
       ]);
       setSiteOptions(sites);
       setTeachers(teacherData.items);
+      setCertificateOptions(certificates);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "选项加载失败");
     }
@@ -333,9 +368,11 @@ function AutoScheduleManagementPage() {
     ruleForm.setFieldsValue({
       ruleCode: `AUTO_${dayjs().format("YYYYMMDDHHmm")}`,
       courseType: "OFFLINE",
+      certificateShortName: undefined,
+      courseName: undefined,
       siteIds: [],
       teacherIds: [],
-      scheduleTimeSlots: [{ startTime: dayjs("09:00", "HH:mm"), endTime: dayjs("12:00", "HH:mm") }],
+      scheduleTimeSlots: [{ startTime: dayjs("09:00", "HH:mm"), endTime: dayjs("17:00", "HH:mm") }],
       holidayDates: [],
       excludeDates: [],
       includeWeekends: false,
@@ -351,6 +388,7 @@ function AutoScheduleManagementPage() {
       ruleCode: record.ruleCode,
       ruleName: record.ruleName,
       courseName: record.courseName,
+      certificateShortName: record.certificateShortName || stripCourseDateSuffix(record.courseName),
       courseType: record.courseType,
       siteIds: record.siteIds,
       teacherIds: record.teacherIds,
@@ -383,6 +421,8 @@ function AutoScheduleManagementPage() {
       const values = await ruleForm.validateFields();
       const payload: AutoScheduleRulePayload = {
         ...values,
+        courseName: values.certificateShortName,
+        certificateShortName: values.certificateShortName,
         scheduleTimeSlots: normalizeTimeSlots(values.scheduleTimeSlots),
         holidayDates: (values.holidayDates || []).filter((item) => item.date).map((item) => item.date!.format("YYYY-MM-DD")),
         excludeDates: normalizeExcludeDates(values.excludeDates),
@@ -479,14 +519,17 @@ function AutoScheduleManagementPage() {
     }
     const matchedTeacher = teachers.find((item) => (record.teacherId ? item.userId === record.teacherId : item.teacherName === record.teacherName));
     setEditingSchedule(record);
+    const matchedTeacherKey = matchedTeacher ? String(matchedTeacher.id) : undefined;
     scheduleForm.setFieldsValue({
       courseName: record.courseName,
+      certificateShortName: record.certificateShortName || stripCourseDateSuffix(record.courseName),
       courseType: record.courseType,
-      teacherKey: matchedTeacher ? String(matchedTeacher.id) : undefined,
+      teacherKey: matchedTeacherKey,
       teacherId: record.teacherId,
-      teacherName: record.teacherName,
+      teacherName: matchedTeacherKey ? record.teacherName : undefined,
       siteId: record.siteId,
-      timeRange: [dayjs(record.startTime), dayjs(record.endTime)],
+      classDate: dayjs(record.startTime),
+      dailyTimeRange: [dayjs(record.startTime), dayjs(record.endTime)],
       morningSignRange: signRangeFromRecord(record.morningSignStartTime, record.morningSignEndTime, DEFAULT_MORNING_SIGN_RANGE),
       afternoonSignRange: signRangeFromRecord(record.afternoonSignStartTime, record.afternoonSignEndTime, DEFAULT_AFTERNOON_SIGN_RANGE),
       capacity: record.capacity,
@@ -503,14 +546,18 @@ function AutoScheduleManagementPage() {
     try {
       const values = await scheduleForm.validateFields();
       const teacher = getTeacherByKey(values.teacherKey);
+      const startAt = mergeDateAndTime(values.classDate!, values.dailyTimeRange![0]);
+      const endAt = mergeDateAndTime(values.classDate!, values.dailyTimeRange![1]);
+      const siteName = siteOptions.find((item) => item.id === values.siteId)?.siteName;
       await updateEducationSchedule(editingSchedule.id, {
-        courseName: values.courseName,
+        courseName: buildGeneratedCourseName(values.certificateShortName, siteName, values.classDate),
+        certificateShortName: values.certificateShortName,
         courseType: values.courseType,
         teacherId: teacher?.userId,
         teacherName: teacher?.teacherName ?? values.teacherName,
         siteId: values.siteId,
-        startTime: values.timeRange![0].toISOString(),
-        endTime: values.timeRange![1].toISOString(),
+        startTime: startAt.toISOString(),
+        endTime: endAt.toISOString(),
         morningSignStartTime: values.morningSignRange![0].format("HH:mm:ss"),
         morningSignEndTime: values.morningSignRange![1].format("HH:mm:ss"),
         afternoonSignStartTime: values.afternoonSignRange![0].format("HH:mm:ss"),
@@ -644,7 +691,7 @@ function AutoScheduleManagementPage() {
 
   const columns: TableColumnsType<AutoScheduleRuleItem> = [
     { title: "规则名称", dataIndex: "ruleName", width: 180 },
-    { title: "课程", dataIndex: "courseName", width: 180 },
+    { title: "证书简称", dataIndex: "certificateShortName", width: 130, render: (_, record) => record.certificateShortName || record.courseName },
     { title: "课程类型", dataIndex: "courseType", width: 110, render: (value: ScheduleCourseType) => courseTypeTag(value) },
     {
       title: "站点",
@@ -850,8 +897,18 @@ function AutoScheduleManagementPage() {
             </Form.Item>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Form.Item name="courseName" label="课程名称" rules={[{ required: true, message: "请输入课程名称" }, { max: 128, message: "课程名称不能超过128个字符" }]}>
-              <Input placeholder="请输入课程名称" />
+            <Form.Item name="courseName" hidden>
+              <Input />
+            </Form.Item>
+            <Form.Item name="certificateShortName" label="证书简称" rules={[{ required: true, message: "请选择证书简称" }, { max: 64, message: "证书简称不能超过64个字符" }]}>
+              <Select
+                allowClear
+                options={certificateSelectOptions}
+                placeholder="请选择证书简称"
+                onChange={(value) => {
+                  ruleForm.setFieldValue("courseName", value);
+                }}
+              />
             </Form.Item>
             <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
               <Select options={COURSE_TYPE_OPTIONS} />
@@ -868,7 +925,7 @@ function AutoScheduleManagementPage() {
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-medium text-slate-900">排课时间段</span>
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({ startTime: dayjs("09:00", "HH:mm"), endTime: dayjs("12:00", "HH:mm") })}>
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({ startTime: dayjs("09:00", "HH:mm"), endTime: dayjs("17:00", "HH:mm") })}>
                     新增时间段
                   </Button>
                 </div>
@@ -962,7 +1019,7 @@ function AutoScheduleManagementPage() {
           </Form.Item>
           <Descriptions size="small" column={1} className="mb-4">
             <Descriptions.Item label="规则">{selectedRule?.ruleName || "-"}</Descriptions.Item>
-            <Descriptions.Item label="课程">{selectedRule?.courseName || "-"}</Descriptions.Item>
+            <Descriptions.Item label="证书简称">{selectedRule?.certificateShortName || selectedRule?.courseName || "-"}</Descriptions.Item>
           </Descriptions>
           <Form.Item name="siteIds" label="生成站点" rules={[{ required: true, message: "请选择生成站点" }]}>
             <Select mode="multiple" options={(selectedRule?.sites || []).map((item) => ({ label: item.siteName, value: item.siteId }))} />
@@ -1022,14 +1079,24 @@ function AutoScheduleManagementPage() {
         destroyOnHidden
       >
         <Form form={scheduleForm} layout="vertical" onKeyDown={submitOnEnter(submitSchedule)}>
-          <Form.Item name="courseName" label="课程名称" rules={[{ required: true, message: "请输入课程名称" }]}>
-            <Input />
+          <Form.Item name="certificateShortName" label="证书简称" rules={[{ required: true, message: "请选择证书简称" }]}>
+            <Select
+              allowClear
+              options={certificateSelectOptions}
+              placeholder="请选择证书简称"
+              onChange={(value) => {
+                scheduleForm.setFieldValue("courseName", buildGeneratedCourseName(value as string | undefined, watchedScheduleSiteName, watchedScheduleClassDate));
+              }}
+            />
+          </Form.Item>
+          <Form.Item label="课程名称">
+            <Input value={generatedScheduleCourseName} disabled />
           </Form.Item>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
               <Select options={COURSE_TYPE_OPTIONS} />
             </Form.Item>
-            <Form.Item name="teacherKey" label="讲师">
+            <Form.Item name="teacherKey" label="讲师" rules={[{ required: true, message: "请选择讲师" }]}>
               <Select
                 allowClear
                 options={scheduleTeacherOptions}
@@ -1046,12 +1113,17 @@ function AutoScheduleManagementPage() {
               <Input />
             </Form.Item>
           </div>
-          <Form.Item name="siteId" label="站点">
+          <Form.Item name="siteId" label="站点" rules={[{ required: true, message: "请选择站点" }]}>
             <Select allowClear options={siteSelectOptions} />
           </Form.Item>
-          <Form.Item name="timeRange" label="上课时间" rules={[{ required: true, message: "请选择上课时间" }]}>
-            <DatePicker.RangePicker showTime format="YYYY-MM-DD HH:mm" className="w-full" />
-          </Form.Item>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Form.Item name="classDate" label="上课日期" rules={[{ required: true, message: "请选择上课日期" }]}>
+              <DatePicker className="w-full" />
+            </Form.Item>
+            <Form.Item name="dailyTimeRange" label="每日上课时间" rules={[{ required: true, message: "请选择每日上课时间" }]}>
+              <TimePicker.RangePicker format="HH:mm" className="w-full" />
+            </Form.Item>
+          </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Form.Item name="morningSignRange" label="上午签到时间段" rules={[{ required: true, message: "请选择上午签到时间段" }]}>
               <TimePicker.RangePicker format="HH:mm:ss" className="w-full" />

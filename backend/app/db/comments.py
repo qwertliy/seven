@@ -183,6 +183,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "certificate_code": "证书编码",
     "certificate_id": "证书ID",
     "certificate_name": "证书名称",
+    "certificate_short_name": "证书简称",
     "certificate_number": "证书编号",
     "certificate_receive_file": "证书委托领取文件",
     "certificate_received_at": "证书领取时间",

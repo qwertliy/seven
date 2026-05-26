@@ -34,10 +34,11 @@ class EducationSiteUpdateRequest(EducationSiteBaseRequest):
 
 class EducationScheduleBaseRequest(BaseModel):
     course_name: str = Field(alias="courseName", min_length=1, max_length=128)
+    certificate_short_name: str = Field(alias="certificateShortName", min_length=1, max_length=64)
     course_type: str = Field(alias="courseType", min_length=1, max_length=32)
     teacher_id: int | None = Field(default=None, alias="teacherId")
     teacher_name: str | None = Field(default=None, alias="teacherName", max_length=64)
-    site_id: int | None = Field(default=None, alias="siteId")
+    site_id: int = Field(alias="siteId")
     start_time: datetime = Field(alias="startTime")
     end_time: datetime = Field(alias="endTime")
     morning_sign_start_time: time = Field(default=time(7, 30), alias="morningSignStartTime")
@@ -49,7 +50,7 @@ class EducationScheduleBaseRequest(BaseModel):
     status: str = Field(default="PENDING", max_length=32)
     remark: str | None = Field(default=None, max_length=1000)
 
-    @field_validator("course_name", "course_type")
+    @field_validator("course_name", "certificate_short_name", "course_type")
     @classmethod
     def strip_required_text(cls, value: str) -> str:
         """Strip required schedule text fields."""
@@ -180,6 +181,7 @@ class EducationAutoScheduleRuleBaseRequest(BaseModel):
     rule_code: str = Field(alias="ruleCode", min_length=1, max_length=64)
     rule_name: str = Field(alias="ruleName", min_length=1, max_length=128)
     course_name: str = Field(alias="courseName", min_length=1, max_length=128)
+    certificate_short_name: str = Field(alias="certificateShortName", min_length=1, max_length=64)
     course_type: str = Field(alias="courseType", min_length=1, max_length=32)
     site_ids: list[int] = Field(alias="siteIds", min_length=1, max_length=100)
     teacher_ids: list[int] = Field(alias="teacherIds", min_length=1, max_length=100)
@@ -192,7 +194,7 @@ class EducationAutoScheduleRuleBaseRequest(BaseModel):
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = Field(default=None, max_length=1000)
 
-    @field_validator("rule_code", "rule_name", "course_name", "course_type")
+    @field_validator("rule_code", "rule_name", "course_name", "certificate_short_name", "course_type")
     @classmethod
     def strip_required_rule_text(cls, value: str) -> str:
         """Strip required auto schedule rule text fields."""

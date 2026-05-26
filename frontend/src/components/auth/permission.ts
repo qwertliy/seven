@@ -186,6 +186,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "education:teaching-plan:menu");
   }
 
+  if (normalizedPath.startsWith("/education/checkins")) {
+    return hasPermission(user, "education:checkin:menu");
+  }
+
   if (normalizedPath.startsWith("/education/schedules")) {
     return hasPermission(user, "education:schedule:menu");
   }

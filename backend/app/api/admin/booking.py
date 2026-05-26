@@ -38,6 +38,7 @@ from app.services.booking import (
     get_teacher_sites,
     get_teacher_stats,
     get_teaching_plan_detail,
+    list_checkin_records,
     list_auto_schedule_rules,
     list_schedules,
     list_site_options,
@@ -249,6 +250,36 @@ def get_teaching_plan_detail_route(
 ):
     """Return one teaching plan detail."""
     return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
+
+
+@router.get("/education/checkins")
+def list_checkin_records_route(
+    keyword: str | None = Query(default=None),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    teacher_name: str | None = Query(default=None, alias="teacherName"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    sign_source: str | None = Query(default=None, alias="signSource"),
+    start_date: str | None = Query(default=None, alias="startDate"),
+    end_date: str | None = Query(default=None, alias="endDate"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:checkin:menu")),
+):
+    """List teaching plan check-in records with backend pagination."""
+    rows, total, stats = list_checkin_records(
+        db,
+        keyword=keyword,
+        course_type=course_type,
+        teacher_name=teacher_name,
+        site_id=site_id,
+        sign_source=sign_source,
+        start_date=start_date,
+        end_date=end_date,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
 @router.get("/education/teaching-plans/{schedule_id}/print-preview")

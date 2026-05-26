@@ -49,6 +49,7 @@ export type EducationSiteOption = {
 export type EducationScheduleItem = {
   id: number;
   courseName: string;
+  certificateShortName?: string;
   courseType: ScheduleCourseType;
   teacherId?: number;
   teacherName?: string;
@@ -109,9 +110,35 @@ export type TeachingPlanDetail = TeachingPlanItem & {
   printStudents?: TeachingPlanPrintStudent[];
 };
 
+export type EducationCheckinRecord = TeachingPlanStudent & {
+  recordNo: string;
+  courseName: string;
+  certificateShortName?: string;
+  courseType: ScheduleCourseType;
+  teacherId?: number;
+  teacherName?: string;
+  siteId?: number;
+  siteName?: string;
+  startTime: string;
+  endTime: string;
+  scheduleStatus: ScheduleStatus;
+};
+
+export type EducationCheckinStats = {
+  recordCount: number;
+  attendedCount: number;
+  qrcodeCount: number;
+  manualCount: number;
+};
+
+export type EducationCheckinListResponse = ListResponse<EducationCheckinRecord> & {
+  stats: EducationCheckinStats;
+};
+
 export type PublicScheduleSigning = {
   id: number;
   courseName: string;
+  certificateShortName?: string;
   courseType: ScheduleCourseType;
   teacherName?: string;
   siteName?: string;
@@ -143,10 +170,11 @@ export type TeachingPlanAttendancePayload = {
 
 export type EducationSchedulePayload = {
   courseName: string;
+  certificateShortName: string;
   courseType: ScheduleCourseType;
   teacherId?: number;
   teacherName?: string;
-  siteId?: number;
+  siteId: number;
   startTime: string;
   endTime: string;
   morningSignStartTime: string;
@@ -270,6 +298,7 @@ export type AutoScheduleRuleItem = {
   ruleCode: string;
   ruleName: string;
   courseName: string;
+  certificateShortName?: string;
   courseType: ScheduleCourseType;
   sites: AutoScheduleRuleSite[];
   siteIds: number[];
@@ -291,6 +320,7 @@ export type AutoScheduleRulePayload = {
   ruleCode: string;
   ruleName: string;
   courseName: string;
+  certificateShortName: string;
   courseType: ScheduleCourseType;
   siteIds: number[];
   teacherIds: number[];
@@ -337,6 +367,18 @@ export type ScheduleQuery = {
   startDate?: string;
   endDate?: string;
   planCategory?: TeachingPlanCategory;
+  page?: number;
+  pageSize?: number;
+};
+
+export type CheckinRecordQuery = {
+  keyword?: string;
+  courseType?: ScheduleCourseType;
+  teacherName?: string;
+  siteId?: number;
+  signSource?: string;
+  startDate?: string;
+  endDate?: string;
   page?: number;
   pageSize?: number;
 };
@@ -409,6 +451,14 @@ export async function fetchEducationSchedules(params: ScheduleQuery) {
 export async function fetchTeachingPlans(params: ScheduleQuery) {
   const response = await apiClient.get<ApiResponse<ListResponse<TeachingPlanItem>>>(
     "/api/admin/education/teaching-plans",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationCheckins(params: CheckinRecordQuery) {
+  const response = await apiClient.get<ApiResponse<EducationCheckinListResponse>>(
+    "/api/admin/education/checkins",
     { params },
   );
   return response.data.data;

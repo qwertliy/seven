@@ -46,6 +46,7 @@ import {
   type ScheduleStats,
   type ScheduleStatus,
 } from "@/api/booking";
+import { fetchCertificateOptions, type CertificateOptionItem } from "@/api/certificates";
 import { formatDate, formatDateTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
@@ -62,7 +63,8 @@ type FilterValues = {
 
 type ScheduleFormValues = Omit<EducationSchedulePayload, "startTime" | "endTime"> & {
   teacherKey?: string;
-  timeRange?: [Dayjs, Dayjs];
+  classDate?: Dayjs;
+  dailyTimeRange?: [Dayjs, Dayjs];
   morningSignRange?: [Dayjs, Dayjs];
   afternoonSignRange?: [Dayjs, Dayjs];
 };
@@ -106,6 +108,7 @@ const DEFAULT_STATS: ScheduleStats = {
 const CALENDAR_PAGE_SIZE = 100;
 const DEFAULT_MORNING_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("07:30:00", "HH:mm:ss"), dayjs("12:00:00", "HH:mm:ss")];
 const DEFAULT_AFTERNOON_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("12:01:00", "HH:mm:ss"), dayjs("19:00:00", "HH:mm:ss")];
+const DEFAULT_DAILY_TIME_RANGE: [Dayjs, Dayjs] = [dayjs("09:00", "HH:mm"), dayjs("17:00", "HH:mm")];
 
 const DATE_QUICK_FILTER_OPTIONS = [
   { label: "全部", value: "all" },
@@ -113,6 +116,8 @@ const DATE_QUICK_FILTER_OPTIONS = [
   { label: "周", value: "week" },
   { label: "月", value: "month" },
 ];
+
+const COURSE_DATE_SUFFIX_PATTERN = /-\d{8}$/;
 
 const COURSE_NAME_COLOR_PALETTE = [
   { bg: "#e0f2fe", text: "#075985", border: "#bae6fd", hover: "#bae6fd" },
@@ -161,7 +166,7 @@ function getCourseNameColorStyle(courseName?: string | null): CSSProperties {
 }
 
 function getCalendarCourseTitle(item: EducationScheduleItem) {
-  return `${item.courseName || "未命名课程"}-${item.siteName || "未设置站点"}（${item.teacherName || "未分配"}）`;
+  return `${item.certificateShortName || stripCourseDateSuffix(item.courseName) || "未命名课程"}-${item.siteName || "未设置站点"}-${item.teacherName || "未分配"}`;
 }
 
 function parseClockTime(value?: string) {
@@ -178,6 +183,19 @@ function formatClockText(value?: string | null) {
   return value ? value.slice(0, 5) : "";
 }
 
+function stripCourseDateSuffix(value?: string | null) {
+  return (value || "").replace(COURSE_DATE_SUFFIX_PATTERN, "");
+}
+
+function buildGeneratedCourseName(certificateShortName?: string, siteName?: string, classDate?: Dayjs) {
+  const dateText = classDate?.isValid() ? classDate.format("YYYYMMDD") : "yyyymmdd";
+  return [certificateShortName || "证书简称", siteName || "站点", dateText].join("-");
+}
+
+function mergeDateAndTime(classDate: Dayjs, clockTime: Dayjs) {
+  return classDate.hour(clockTime.hour()).minute(clockTime.minute()).second(0).millisecond(0);
+}
+
 /**
  * Render the education schedule management page based on the P0 schedule prototype.
  */
@@ -188,6 +206,7 @@ function ScheduleManagementPage() {
   const [items, setItems] = useState<EducationScheduleItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
   const [teacherItems, setTeacherItems] = useState<EducationTeacherItem[]>([]);
+  const [certificateOptions, setCertificateOptions] = useState<CertificateOptionItem[]>([]);
   const [stats, setStats] = useState<ScheduleStats>(DEFAULT_STATS);
   const [loading, setLoading] = useState(false);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -211,6 +230,22 @@ function ScheduleManagementPage() {
     () => teacherItems.map((item) => ({ label: item.teacherName, value: String(item.id) })),
     [teacherItems],
   );
+
+  const certificateSelectOptions = useMemo(
+    () => certificateOptions.map((item) => {
+      const shortName = item.certificateShortName || item.certificateName;
+      return { label: `${shortName}（${item.certificateName}）`, value: shortName };
+    }),
+    [certificateOptions],
+  );
+  const watchedCertificateShortName = Form.useWatch("certificateShortName", scheduleForm);
+  const watchedSiteId = Form.useWatch("siteId", scheduleForm);
+  const watchedClassDate = Form.useWatch("classDate", scheduleForm);
+  const watchedSiteName = useMemo(
+    () => siteOptions.find((item) => item.id === watchedSiteId)?.siteName,
+    [siteOptions, watchedSiteId],
+  );
+  const generatedCourseName = buildGeneratedCourseName(watchedCertificateShortName, watchedSiteName, watchedClassDate);
 
   const calendarItemsByDate = useMemo(() => {
     const grouped = new Map<string, EducationScheduleItem[]>();
@@ -264,6 +299,14 @@ function ScheduleManagementPage() {
       setTeacherItems(data.items);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "讲师选项加载失败");
+    }
+  }
+
+  async function loadCertificateOptions() {
+    try {
+      setCertificateOptions(await fetchCertificateOptions());
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "证书选项加载失败");
     }
   }
 
@@ -348,6 +391,7 @@ function ScheduleManagementPage() {
   useEffect(() => {
     void loadSiteOptions();
     void loadTeacherOptions();
+    void loadCertificateOptions();
     void loadStats();
     void loadSchedules(1, pageSize);
     void loadCalendarSchedules(calendarDate);
@@ -375,28 +419,33 @@ function ScheduleManagementPage() {
     scheduleForm.resetFields();
     scheduleForm.setFieldsValue({
       courseType: "OFFLINE",
+      certificateShortName: undefined,
       teacherKey: undefined,
       teacherId: undefined,
       teacherName: undefined,
-      timeRange: defaultRange,
+      classDate: date,
+      dailyTimeRange: defaultRange ? [defaultRange[0], defaultRange[1]] : DEFAULT_DAILY_TIME_RANGE,
       morningSignRange: DEFAULT_MORNING_SIGN_RANGE,
       afternoonSignRange: DEFAULT_AFTERNOON_SIGN_RANGE,
-      status: "PENDING",
+      status: "CONFIRMED",
       bookedCount: 0,
     });
     setModalOpen(true);
   }
 
   function openEditModal(record: EducationScheduleItem) {
+    const matchedTeacherKey = getTeacherKey(record);
     setEditingItem(record);
     scheduleForm.setFieldsValue({
       courseName: record.courseName,
+      certificateShortName: record.certificateShortName || stripCourseDateSuffix(record.courseName),
       courseType: record.courseType,
-      teacherKey: getTeacherKey(record),
+      teacherKey: matchedTeacherKey,
       teacherId: record.teacherId,
-      teacherName: record.teacherName,
+      teacherName: matchedTeacherKey ? record.teacherName : undefined,
       siteId: record.siteId,
-      timeRange: [dayjs(record.startTime), dayjs(record.endTime)],
+      classDate: dayjs(record.startTime),
+      dailyTimeRange: [dayjs(record.startTime), dayjs(record.endTime)],
       morningSignRange: signRangeFromRecord(record.morningSignStartTime, record.morningSignEndTime, DEFAULT_MORNING_SIGN_RANGE),
       afternoonSignRange: signRangeFromRecord(record.afternoonSignStartTime, record.afternoonSignEndTime, DEFAULT_AFTERNOON_SIGN_RANGE),
       capacity: record.capacity,
@@ -412,14 +461,18 @@ function ScheduleManagementPage() {
     try {
       const values = await scheduleForm.validateFields();
       const selectedTeacher = getTeacherByKey(values.teacherKey);
+      const startAt = mergeDateAndTime(values.classDate!, values.dailyTimeRange![0]);
+      const endAt = mergeDateAndTime(values.classDate!, values.dailyTimeRange![1]);
+      const siteName = siteOptions.find((item) => item.id === values.siteId)?.siteName;
       const payload: EducationSchedulePayload = {
-        courseName: values.courseName,
+        courseName: buildGeneratedCourseName(values.certificateShortName, siteName, values.classDate),
+        certificateShortName: values.certificateShortName,
         courseType: values.courseType,
         teacherId: selectedTeacher?.userId,
         teacherName: selectedTeacher?.teacherName ?? values.teacherName,
         siteId: values.siteId,
-        startTime: values.timeRange![0].toISOString(),
-        endTime: values.timeRange![1].toISOString(),
+        startTime: startAt.toISOString(),
+        endTime: endAt.toISOString(),
         morningSignStartTime: values.morningSignRange![0].format("HH:mm:ss"),
         morningSignEndTime: values.morningSignRange![1].format("HH:mm:ss"),
         afternoonSignStartTime: values.afternoonSignRange![0].format("HH:mm:ss"),
@@ -758,19 +811,30 @@ function ScheduleManagementPage() {
             courseType: "OFFLINE",
             morningSignRange: DEFAULT_MORNING_SIGN_RANGE,
             afternoonSignRange: DEFAULT_AFTERNOON_SIGN_RANGE,
-            status: "PENDING",
+            dailyTimeRange: DEFAULT_DAILY_TIME_RANGE,
+            status: "CONFIRMED",
             bookedCount: 0,
           }}
           onKeyDown={submitOnEnter(submitSchedule)}
         >
-          <Form.Item name="courseName" label="课程名称" rules={[{ required: true, message: "请输入课程名称" }, { max: 128, message: "课程名称不能超过128个字符" }]}>
-            <Input placeholder="请输入课程名称" />
+          <Form.Item name="certificateShortName" label="证书简称" rules={[{ required: true, message: "请选择证书简称" }, { max: 64, message: "证书简称不能超过64个字符" }]}>
+            <Select
+              allowClear
+              options={certificateSelectOptions}
+              placeholder="请选择证书简称"
+              onChange={(value) => {
+                scheduleForm.setFieldValue("courseName", buildGeneratedCourseName(value as string | undefined, watchedSiteName, watchedClassDate));
+              }}
+            />
+          </Form.Item>
+          <Form.Item label="课程名称">
+            <Input value={generatedCourseName} disabled />
           </Form.Item>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
               <Select options={COURSE_TYPE_OPTIONS} />
             </Form.Item>
-            <Form.Item name="teacherKey" label="讲师">
+            <Form.Item name="teacherKey" label="讲师" rules={[{ required: true, message: "请选择讲师" }]}>
               <Select
                 allowClear
                 options={teacherSelectOptions}
@@ -791,12 +855,17 @@ function ScheduleManagementPage() {
               <Input />
             </Form.Item>
           </div>
-          <Form.Item name="siteId" label="站点">
+          <Form.Item name="siteId" label="站点" rules={[{ required: true, message: "请选择站点" }]}>
             <Select allowClear options={siteSelectOptions} placeholder="请选择站点" />
           </Form.Item>
-          <Form.Item name="timeRange" label="上课时间" rules={[{ required: true, message: "请选择上课时间" }]}>
-            <DatePicker.RangePicker showTime format="YYYY-MM-DD HH:mm" className="w-full" />
-          </Form.Item>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Form.Item name="classDate" label="上课日期" rules={[{ required: true, message: "请选择上课日期" }]}>
+              <DatePicker className="w-full" />
+            </Form.Item>
+            <Form.Item name="dailyTimeRange" label="每日上课时间" rules={[{ required: true, message: "请选择每日上课时间" }]}>
+              <TimePicker.RangePicker format="HH:mm" className="w-full" />
+            </Form.Item>
+          </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Form.Item name="morningSignRange" label="上午签到时间段" rules={[{ required: true, message: "请选择上午签到时间段" }]}>
               <TimePicker.RangePicker format="HH:mm:ss" className="w-full" />

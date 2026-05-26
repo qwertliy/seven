@@ -49,6 +49,7 @@ DEFAULT_AFTERNOON_SIGN_END_TIME = time(19, 0)
 AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
     ("education:teaching-plan:menu", "教学计划", "MENU", "/education/teaching-plans", "EducationTeachingPlanList", "education:teaching:group", 3),
+    ("education:checkin:menu", "签到记录", "MENU", "/education/checkins", "EducationCheckinList", "education:teaching:group", 4),
     ("education:teaching-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 1),
     ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 2),
     ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 3),
@@ -78,6 +79,46 @@ def _serialize_time(value: datetime | None) -> str | None:
 def _serialize_clock_time(value: time | None) -> str | None:
     """Serialize a clock time value as HH:mm:ss."""
     return value.isoformat() if value else None
+
+
+def _certificate_short_name_from_course(course_name: str | None) -> str | None:
+    """Infer certificate short name from an existing course name."""
+    normalized = _normalize_text(course_name)
+    if normalized is None:
+        return None
+    name_without_date = normalized.rsplit("-", 1)[0] if normalized.rsplit("-", 1)[-1].isdigit() else normalized
+    return _normalize_text(name_without_date.split("-", 1)[0])
+
+
+def _schedule_course_name(certificate_short_name: str, site_name: str, start_time: datetime) -> str:
+    """Return schedule course name as certificate short name-site-yyyyMMdd."""
+    short_name = _normalize_text(certificate_short_name)
+    if short_name is None:
+        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-001", "请选择证书简称", 400)
+    normalized_site_name = _normalize_text(site_name)
+    if normalized_site_name is None:
+        raise AppError("EDU-SCHEDULE-SITE-REQUIRED-001", "请选择站点", 400)
+    return f"{short_name}-{normalized_site_name}-{start_time.strftime('%Y%m%d')}"
+
+
+def _auto_complete_past_confirmed_schedules(db: Session) -> int:
+    """Mark confirmed schedules as completed after their end time has passed."""
+    now = datetime.now()
+    rows = (
+        db.query(EducationSchedule)
+        .filter(
+            EducationSchedule.is_deleted.is_(False),
+            EducationSchedule.status == "CONFIRMED",
+            EducationSchedule.end_time < now,
+        )
+        .all()
+    )
+    for item in rows:
+        item.status = "COMPLETED"
+        db.add(item)
+    if rows:
+        db.commit()
+    return len(rows)
 
 
 def _public_frontend_base_url() -> str:
@@ -128,6 +169,7 @@ def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
     return {
         "id": item.id,
         "courseName": item.course_name,
+        "certificateShortName": item.certificate_short_name or _certificate_short_name_from_course(item.course_name),
         "courseType": item.course_type,
         "teacherId": item.teacher_id,
         "teacherName": item.teacher_name,
@@ -182,6 +224,7 @@ def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]
     return {
         "id": item.id,
         "courseName": item.course_name,
+        "certificateShortName": item.certificate_short_name or _certificate_short_name_from_course(item.course_name),
         "courseType": item.course_type,
         "teacherName": item.teacher_name,
         "siteName": item.site_name,
@@ -211,6 +254,25 @@ def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def serialize_checkin_record(item: EducationScheduleStudent, schedule: EducationSchedule) -> dict[str, Any]:
+    """Serialize one teaching plan check-in record row."""
+    sign_date = (item.afternoon_sign_time or item.morning_sign_time or schedule.start_time).date()
+    return {
+        **serialize_schedule_student(item),
+        "recordNo": f"CK{sign_date.strftime('%Y%m%d')}{item.id:04d}",
+        "courseName": schedule.course_name,
+        "certificateShortName": schedule.certificate_short_name or _certificate_short_name_from_course(schedule.course_name),
+        "courseType": schedule.course_type,
+        "teacherId": schedule.teacher_id,
+        "teacherName": schedule.teacher_name,
+        "siteId": schedule.site_id,
+        "siteName": schedule.site_name,
+        "startTime": _serialize_time(schedule.start_time),
+        "endTime": _serialize_time(schedule.end_time),
+        "scheduleStatus": schedule.status,
     }
 
 
@@ -364,6 +426,7 @@ def serialize_auto_schedule_rule(
         "ruleCode": item.rule_code,
         "ruleName": item.rule_name,
         "courseName": item.course_name,
+        "certificateShortName": item.certificate_short_name or _certificate_short_name_from_course(item.course_name),
         "courseType": item.course_type,
         "sites": [_serialize_auto_schedule_site(row) for row in site_items],
         "siteIds": [row.site_id for row in site_items],
@@ -445,7 +508,7 @@ def _get_user_or_404(db: Session, user_id: int) -> UnifiedUser:
 def _resolve_site_snapshot(db: Session, site_id: int | None) -> tuple[int | None, str | None]:
     """Resolve site ID and name snapshot for a schedule."""
     if site_id is None:
-        return None, None
+        raise AppError("EDU-SCHEDULE-SITE-REQUIRED-002", "请选择站点", 400)
     site = _get_site_or_404(db, site_id)
     if site.status != "ACTIVE":
         raise AppError("EDU-SITE-DISABLED-001", "请选择启用状态的站点", 400)
@@ -854,6 +917,7 @@ def list_schedules(
     page_size: int = 10,
 ) -> tuple[list[EducationSchedule], int]:
     """List education schedules with pagination."""
+    _auto_complete_past_confirmed_schedules(db)
     query = db.query(EducationSchedule).filter(EducationSchedule.is_deleted.is_(False))
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
@@ -918,6 +982,7 @@ def list_teaching_plans(
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int]:
     """List teaching plans based on education schedules."""
+    _auto_complete_past_confirmed_schedules(db)
     query = db.query(EducationSchedule).filter(EducationSchedule.is_deleted.is_(False))
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
@@ -955,6 +1020,83 @@ def list_teaching_plans(
     rows = query.order_by(*order_by).offset((page - 1) * page_size).limit(page_size).all()
     student_map = _schedule_student_map(db, [item.id for item in rows])
     return [serialize_teaching_plan(item, student_map.get(item.id, [])) for item in rows], total
+
+
+def list_checkin_records(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    course_type: str | None = None,
+    teacher_name: str | None = None,
+    site_id: int | None = None,
+    sign_source: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int, dict[str, int | float]]:
+    """List teaching plan check-in records with pagination and page stats."""
+    query = (
+        db.query(EducationScheduleStudent, EducationSchedule)
+        .join(EducationSchedule, EducationSchedule.id == EducationScheduleStudent.schedule_id)
+        .filter(EducationScheduleStudent.is_deleted.is_(False), EducationSchedule.is_deleted.is_(False))
+        .filter(EducationScheduleStudent.attendance_status == "ATTENDED")
+    )
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                EducationScheduleStudent.student_name.ilike(like),
+                EducationScheduleStudent.phone.ilike(like),
+                EducationScheduleStudent.student_no.ilike(like),
+                EducationSchedule.course_name.ilike(like),
+                EducationSchedule.teacher_name.ilike(like),
+                EducationSchedule.site_name.ilike(like),
+            )
+        )
+    if course_type:
+        query = query.filter(EducationSchedule.course_type == course_type)
+    normalized_teacher_name = _normalize_text(teacher_name)
+    if normalized_teacher_name:
+        query = query.filter(EducationSchedule.teacher_name.ilike(f"%{normalized_teacher_name}%"))
+    if site_id is not None:
+        query = query.filter(EducationSchedule.site_id == site_id)
+    if sign_source:
+        query = query.filter(EducationScheduleStudent.sign_source == sign_source)
+    if start_date:
+        query = query.filter(EducationSchedule.start_time >= datetime.combine(datetime.fromisoformat(start_date).date(), time.min))
+    if end_date:
+        query = query.filter(EducationSchedule.start_time <= datetime.combine(datetime.fromisoformat(end_date).date(), time.max))
+
+    total = query.count()
+    source_counts = {
+        source: count
+        for source, count in query.with_entities(EducationScheduleStudent.sign_source, func.count(EducationScheduleStudent.id))
+        .group_by(EducationScheduleStudent.sign_source)
+        .all()
+    }
+    rows = (
+        query.order_by(
+            func.coalesce(
+                EducationScheduleStudent.afternoon_sign_time,
+                EducationScheduleStudent.morning_sign_time,
+                EducationSchedule.start_time,
+                EducationScheduleStudent.created_at,
+            ).desc(),
+            EducationScheduleStudent.id.desc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    items = [serialize_checkin_record(student, schedule) for student, schedule in rows]
+    return items, total, {
+        "recordCount": total,
+        "attendedCount": total,
+        "qrcodeCount": source_counts.get("QRCODE", 0),
+        "manualCount": source_counts.get("MANUAL", 0),
+    }
 
 
 def list_teachers(
@@ -1087,8 +1229,14 @@ def create_schedule(db: Session, payload: EducationScheduleCreateRequest, operat
     sign_windows = _normalize_schedule_sign_windows(payload)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
     teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
+    if teacher_id is None and _normalize_text(teacher_name) is None:
+        raise AppError("EDU-SCHEDULE-TEACHER-REQUIRED-001", "请选择讲师", 400)
+    certificate_short_name = _normalize_text(payload.certificate_short_name or payload.course_name)
+    if certificate_short_name is None:
+        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-002", "请选择证书简称", 400)
     item = EducationSchedule(
-        course_name=payload.course_name,
+        course_name=_schedule_course_name(certificate_short_name, site_name, payload.start_time),
+        certificate_short_name=certificate_short_name,
         course_type=payload.course_type,
         teacher_id=teacher_id,
         teacher_name=teacher_name,
@@ -1099,7 +1247,7 @@ def create_schedule(db: Session, payload: EducationScheduleCreateRequest, operat
         **sign_windows,
         capacity=payload.capacity,
         booked_count=payload.booked_count,
-        status=payload.status,
+        status="CONFIRMED" if payload.status == "PENDING" else payload.status,
         remark=_normalize_text(payload.remark),
         created_by=operator_id,
         updated_by=operator_id,
@@ -1146,10 +1294,14 @@ def create_teacher(db: Session, payload: EducationTeacherCreateRequest, operator
 def create_auto_schedule_rule(db: Session, payload: EducationAutoScheduleRuleCreateRequest, operator_id: int) -> EducationAutoScheduleRule:
     """Create one auto schedule rule."""
     _assert_auto_schedule_rule_code_unique(db, payload.rule_code)
+    certificate_short_name = _normalize_text(payload.certificate_short_name or payload.course_name)
+    if certificate_short_name is None:
+        raise AppError("EDU-AUTO-SCHEDULE-CERTIFICATE-SHORT-NAME-001", "请选择证书简称", 400)
     item = EducationAutoScheduleRule(
         rule_code=payload.rule_code,
         rule_name=payload.rule_name,
-        course_name=payload.course_name,
+        course_name=certificate_short_name,
+        certificate_short_name=certificate_short_name,
         course_type=payload.course_type,
         schedule_time_slots=[slot.model_dump(by_alias=True) for slot in payload.schedule_time_slots],
         include_weekends=payload.include_weekends,
@@ -1182,7 +1334,13 @@ def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpd
     sign_windows = _normalize_schedule_sign_windows(payload)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
     teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
-    item.course_name = payload.course_name
+    if teacher_id is None and _normalize_text(teacher_name) is None:
+        raise AppError("EDU-SCHEDULE-TEACHER-REQUIRED-002", "请选择讲师", 400)
+    certificate_short_name = _normalize_text(payload.certificate_short_name or payload.course_name)
+    if certificate_short_name is None:
+        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-003", "请选择证书简称", 400)
+    item.course_name = _schedule_course_name(certificate_short_name, site_name, payload.start_time)
+    item.certificate_short_name = certificate_short_name
     item.course_type = payload.course_type
     item.teacher_id = teacher_id
     item.teacher_name = teacher_name
@@ -1210,6 +1368,7 @@ def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpd
 
 def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     """Return teaching plan schedule detail and pulled students."""
+    _auto_complete_past_confirmed_schedules(db)
     schedule = _get_schedule_or_404(db, schedule_id)
     rows = _schedule_student_map(db, [schedule_id]).get(schedule_id, [])
     student_ids = [item.student_id for item in rows]
@@ -1364,7 +1523,7 @@ def update_teaching_plan_student_attendance(
     operator_id: int,
 ) -> dict[str, Any]:
     """Update one teaching plan student's attendance status."""
-    _get_schedule_or_404(db, schedule_id)
+    schedule = _get_schedule_or_404(db, schedule_id)
     row = (
         db.query(EducationScheduleStudent)
         .filter(
@@ -1386,9 +1545,10 @@ def update_teaching_plan_student_attendance(
     db.add(row)
     db.commit()
     set_audit_target("education_schedule_student", row.id, row.student_name)
-    set_audit_content(f"登记学员【{row.student_name}】出勤状态")
-    set_audit_diff({"before": before, "after": serialize_schedule_student(row)})
-    return serialize_schedule_student(row)
+    after = serialize_schedule_student(row)
+    set_audit_content(f"手动登记学员【{row.student_name}】课程【{schedule.course_name}】出勤状态为【{payload.attendance_status}】")
+    set_audit_diff({"before": before, "after": after, "scheduleId": schedule.id, "scheduleName": schedule.course_name, "signSource": "MANUAL"})
+    return after
 
 
 def save_teaching_plan_paper_sheet(
@@ -1518,9 +1678,13 @@ def update_auto_schedule_rule(
     site_map, teacher_map, exclude_date_map = _auto_schedule_rule_relation_maps(db, [rule_id])
     before = serialize_auto_schedule_rule(item, site_map.get(rule_id, []), teacher_map.get(rule_id, []), exclude_date_map.get(rule_id, []))
     _assert_auto_schedule_rule_code_unique(db, payload.rule_code, exclude_id=rule_id)
+    certificate_short_name = _normalize_text(payload.certificate_short_name or payload.course_name)
+    if certificate_short_name is None:
+        raise AppError("EDU-AUTO-SCHEDULE-CERTIFICATE-SHORT-NAME-002", "请选择证书简称", 400)
     item.rule_code = payload.rule_code
     item.rule_name = payload.rule_name
-    item.course_name = payload.course_name
+    item.course_name = certificate_short_name
+    item.certificate_short_name = certificate_short_name
     item.course_type = payload.course_type
     item.schedule_time_slots = [slot.model_dump(by_alias=True) for slot in payload.schedule_time_slots]
     item.include_weekends = payload.include_weekends
@@ -1629,6 +1793,9 @@ def generate_auto_schedule_plan(db: Session, payload: EducationAutoScheduleGener
     time_slots = [_parse_time_slot(row) for row in (rule.schedule_time_slots or [])]
     if not time_slots:
         raise AppError("EDU-AUTO-SCHEDULE-TIME-SLOT-EMPTY-001", "自动排课规则未配置排课时间", 400)
+    certificate_short_name = _normalize_text(rule.certificate_short_name or _certificate_short_name_from_course(rule.course_name) or rule.course_name)
+    if certificate_short_name is None:
+        raise AppError("EDU-AUTO-SCHEDULE-CERTIFICATE-SHORT-NAME-003", "自动排课规则未配置证书简称", 400)
 
     created: list[EducationSchedule] = []
     skipped: list[dict[str, Any]] = []
@@ -1666,7 +1833,8 @@ def generate_auto_schedule_plan(db: Session, payload: EducationAutoScheduleGener
                 teacher = rule_teachers[teacher_cursor % len(rule_teachers)]
                 teacher_cursor += 1
                 item = EducationSchedule(
-                    course_name=rule.course_name,
+                    course_name=_schedule_course_name(certificate_short_name, site.site_name, start_at),
+                    certificate_short_name=certificate_short_name,
                     course_type=rule.course_type,
                     teacher_id=teacher.user_id,
                     teacher_name=teacher.teacher_name,

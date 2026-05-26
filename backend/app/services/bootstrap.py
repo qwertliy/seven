@@ -572,8 +572,8 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/checkins",
             "EducationCheckinList",
-            "education:booking:group",
-            3,
+            "education:teaching:group",
+            4,
         ),
         ("education:lifecycle:menu", "工种生命周期", "MENU", "/education/lifecycle", "WorkLifecycle", "education:menu", 20),
         (

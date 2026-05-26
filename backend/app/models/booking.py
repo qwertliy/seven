@@ -28,6 +28,7 @@ class EducationSchedule(AuditMixin, Base):
     __tablename__ = "education_schedules"
 
     course_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    certificate_short_name: Mapped[str | None] = mapped_column(String(64), comment="证书简称")
     course_type: Mapped[str] = mapped_column(String(32), nullable=False)
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"), index=True)
     teacher_name: Mapped[str | None] = mapped_column(String(64))
@@ -103,6 +104,7 @@ class EducationAutoScheduleRule(AuditMixin, Base):
     rule_code: Mapped[str] = mapped_column(String(64), nullable=False)
     rule_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     course_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    certificate_short_name: Mapped[str | None] = mapped_column(String(64), comment="证书简称")
     course_type: Mapped[str] = mapped_column(String(32), nullable=False)
     schedule_time_slots: Mapped[list[dict] | None] = mapped_column(JSON)
     include_weekends: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
