@@ -54,6 +54,7 @@ export async function fetchUnreadNotificationCount() {
   const response = await apiClient.get<ApiResponse<{
     approvalTodoCount: number;
     financeRefundPendingCount: number;
+    supplierRefundReceivablePendingCount: number;
     unreadNotificationCount: number;
   }>>("/api/admin/badge-counts");
   return { count: response.data.data.unreadNotificationCount };

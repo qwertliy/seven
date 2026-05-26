@@ -1,14 +1,18 @@
-import { useEffect } from "react";
-import { Form, Input, InputNumber, Modal, Switch } from "antd";
+import { useEffect, useState } from "react";
+import { Button, Form, Input, InputNumber, Modal, Switch, message } from "antd";
 import type {
   ContractFormPayload,
   ContractItem,
+  CDealProductOption,
+  EnterpriseFormPayload,
   OptionItem,
   ProjectItem,
 } from "@/api/crm";
+import { createEnterprise, fetchCDealProductOptions } from "@/api/crm";
 import FileUploader from "@/components/FileUploader";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
+import EnterpriseFormModal from "../../EnterpriseListPage/EnterpriseFormModal";
 
 type ContractFormModalProps = {
   open: boolean;
@@ -18,6 +22,7 @@ type ContractFormModalProps = {
   projects: ProjectItem[];
   users: OptionItem[];
   loading?: boolean;
+  onEnterpriseCreated?: (enterprise: OptionItem) => void;
   onCancel: () => void;
   onSubmit: (payload: ContractFormPayload) => Promise<void>;
 };
@@ -30,10 +35,22 @@ function ContractFormModal({
   projects,
   users,
   loading = false,
+  onEnterpriseCreated,
   onCancel,
   onSubmit,
 }: ContractFormModalProps) {
   const [form] = Form.useForm<ContractFormPayload>();
+  const [messageApi, contextHolder] = message.useMessage();
+  const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
+  const [enterpriseModalOpen, setEnterpriseModalOpen] = useState(false);
+  const [enterpriseSubmitting, setEnterpriseSubmitting] = useState(false);
+  const watchedProducts = Form.useWatch("products", form) || [];
+
+  useEffect(() => {
+    fetchCDealProductOptions()
+      .then(setProductOptions)
+      .catch(() => setProductOptions([]));
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -42,7 +59,6 @@ function ContractFormModal({
     form.setFieldsValue(
       initialValues
         ? {
-            contractNo: initialValues.contractNo,
             contractName: initialValues.contractName || "",
             contractType: initialValues.contractType || "",
             enterpriseId: initialValues.enterpriseId,
@@ -50,7 +66,6 @@ function ContractFormModal({
             opportunityName: initialValues.opportunityName,
             projectId: initialValues.projectId,
             amount: initialValues.amount,
-            paidAmount: initialValues.paidAmount,
             currency: initialValues.currency || "CNY",
             status: initialValues.status,
             signDate: initialValues.signDate,
@@ -59,6 +74,7 @@ function ContractFormModal({
             autoRenew: initialValues.autoRenew,
             ownerId: initialValues.ownerId,
             attachments: initialValues.attachments,
+            products: initialValues.products || [],
             remark: initialValues.remark,
           }
         : {
@@ -66,6 +82,7 @@ function ContractFormModal({
             status: "DRAFT",
             autoRenew: false,
             attachments: [],
+            products: [],
             ...initialPayload,
           }
     );
@@ -73,7 +90,27 @@ function ContractFormModal({
 
   const submit = async () => {
     const values = await form.validateFields();
-    await onSubmit({ ...values, attachments: values.attachments || [] });
+    await onSubmit({
+      ...values,
+      attachments: values.attachments || [],
+      products: values.products || [],
+    });
+  };
+
+  const createEnterpriseFromContract = async (payload: EnterpriseFormPayload) => {
+    setEnterpriseSubmitting(true);
+    try {
+      const enterprise = await createEnterprise(payload);
+      const option = { id: enterprise.id, name: enterprise.enterpriseName };
+      form.setFieldValue("enterpriseId", enterprise.id);
+      onEnterpriseCreated?.(option);
+      setEnterpriseModalOpen(false);
+      messageApi.success("企业已创建");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "企业创建失败");
+    } finally {
+      setEnterpriseSubmitting(false);
+    }
   };
 
   return (
@@ -86,15 +123,14 @@ function ContractFormModal({
       onCancel={onCancel}
       onOk={submit}
     >
+      {contextHolder}
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Form.Item
-            label="合同编号"
-            name="contractNo"
-            rules={[{ required: true, message: "请输入合同编号" }]}
-          >
-            <Input placeholder="请输入合同编号" />
-          </Form.Item>
+          {initialValues ? (
+            <Form.Item label="合同编号">
+              <Input value={initialValues.contractNo} disabled />
+            </Form.Item>
+          ) : null}
           <Form.Item
             label="合同名称"
             name="contractName"
@@ -118,15 +154,26 @@ function ContractFormModal({
               placeholder="请选择合同类型"
             />
           </Form.Item>
-          <Form.Item label="关联企业" name="enterpriseId">
-            <Select
-              allowClear
-              options={enterprises.map((item) => ({
-                label: item.name,
-                value: item.id,
-              }))}
-              placeholder="请选择企业"
-            />
+          <Form.Item label="关联企业" required>
+            <div className="flex gap-2">
+              <Form.Item
+                className="mb-0 min-w-0 flex-1"
+                name="enterpriseId"
+                rules={[{ required: true, message: "请选择企业" }]}
+              >
+                <Select
+                  allowClear
+                  options={enterprises.map((item) => ({
+                    label: item.name,
+                    value: item.id,
+                  }))}
+                  placeholder="请选择企业"
+                />
+              </Form.Item>
+              <Button onClick={() => setEnterpriseModalOpen(true)}>
+                新增企业
+              </Button>
+            </div>
           </Form.Item>
           <Form.Item name="opportunityId" hidden>
             <Input />
@@ -155,9 +202,6 @@ function ContractFormModal({
             />
           </Form.Item>
           <Form.Item label="合同金额" name="amount">
-            <InputNumber className="w-full" min={0} />
-          </Form.Item>
-          <Form.Item label="已付金额" name="paidAmount">
             <InputNumber className="w-full" min={0} />
           </Form.Item>
           <Form.Item label="合同状态" name="status">
@@ -200,10 +244,114 @@ function ContractFormModal({
             maxCount={20}
           />
         </Form.Item>
+        <Form.Item label="签约产品" required>
+          <Form.List
+            name="products"
+            rules={[
+              {
+                validator: async (_, value) => {
+                  if (!value || value.length === 0) {
+                    throw new Error("请至少添加一个签约产品");
+                  }
+                },
+              },
+            ]}
+          >
+            {(fields, { add, remove }, { errors }) => (
+              <div className="flex flex-col gap-3">
+                {fields.map((field) => {
+                  const selectedProductIds = new Set(
+                    watchedProducts
+                      .map((item: { productId?: number }, index: number) =>
+                        index === field.name ? undefined : item?.productId
+                      )
+                      .filter(Boolean)
+                  );
+                  const options = productOptions.map((item) => ({
+                    label: item.productName,
+                    value: item.id,
+                    disabled: selectedProductIds.has(item.id),
+                  }));
+                  return (
+                    <div
+                      key={field.key}
+                      className="grid grid-cols-1 gap-3 rounded border border-slate-200 p-3 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1fr)_80px]"
+                    >
+                      <Form.Item
+                        label="产品"
+                        name={[field.name, "productId"]}
+                        rules={[{ required: true, message: "请选择产品" }]}
+                      >
+                        <Select
+                          popupMatchSelectWidth={560}
+                          options={options}
+                          placeholder="请选择产品"
+                          onChange={(value) => {
+                            const product = productOptions.find((item) => item.id === value);
+                            if (product?.salePrice !== undefined) {
+                              form.setFieldValue(["products", field.name, "productPrice"], product.salePrice);
+                              form.setFieldValue(["products", field.name, "contractPrice"], product.salePrice);
+                              form.setFieldValue(["products", field.name, "channelBasePrice"], product.salePrice);
+                              form.validateFields([["products", field.name, "contractPrice"]]).catch(() => undefined);
+                            }
+                          }}
+                        />
+                      </Form.Item>
+                      <Form.Item label="产品价格" name={[field.name, "productPrice"]}>
+                        <InputNumber className="w-full" min={0} precision={2} disabled />
+                      </Form.Item>
+                      <Form.Item
+                        label="合同价"
+                        name={[field.name, "contractPrice"]}
+                        rules={[
+                          { required: true, message: "请输入合同价" },
+                          {
+                            validator: async (_, value) => {
+                              const productPrice = form.getFieldValue(["products", field.name, "productPrice"]);
+                              if (value !== undefined && productPrice !== undefined && Number(value) > Number(productPrice)) {
+                                throw new Error("合同价不能高于产品价格");
+                              }
+                            },
+                          },
+                        ]}
+                      >
+                        <InputNumber
+                          className="w-full"
+                          min={0}
+                          precision={2}
+                          onChange={(value) => {
+                            form.setFieldValue(["products", field.name, "channelBasePrice"], value);
+                            form.validateFields([["products", field.name, "contractPrice"]]).catch(() => undefined);
+                          }}
+                        />
+                      </Form.Item>
+                      <div className="flex items-end">
+                        <Button danger onClick={() => remove(field.name)}>
+                          删除
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <Button type="dashed" onClick={() => add()}>
+                  添加产品
+                </Button>
+                <Form.ErrorList errors={errors} />
+              </div>
+            )}
+          </Form.List>
+        </Form.Item>
         <Form.Item label="备注" name="remark">
           <Input.TextArea rows={3} placeholder="请输入备注" />
         </Form.Item>
       </Form>
+      <EnterpriseFormModal
+        open={enterpriseModalOpen}
+        users={users}
+        loading={enterpriseSubmitting}
+        onCancel={() => setEnterpriseModalOpen(false)}
+        onSubmit={createEnterpriseFromContract}
+      />
     </Modal>
   );
 }

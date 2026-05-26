@@ -1,0 +1,255 @@
+import { apiClient } from "./client";
+import type { FileAsset } from "./storage";
+
+type ApiResponse<T> = {
+  code: string;
+  message: string;
+  data: T;
+  requestId: string;
+  timestamp: string;
+};
+
+export type FinanceRebateApplicationCandidate = {
+  orderId: number;
+  orderNo: string;
+  customerName?: string;
+  phone?: string;
+  studentId?: number;
+  productId?: number;
+  productName?: string;
+  orderAmount: number;
+  channelId?: number;
+  channelName?: string;
+  channelType?: string;
+  isSpecialChannel?: boolean;
+  channelMissing?: boolean;
+  channelBasePrice?: number;
+  defaultRebateAmount?: number;
+  validationMessage?: string;
+  createdAt?: string;
+};
+
+export type FinanceRebateApplicationCandidateResponse = {
+  items: FinanceRebateApplicationCandidate[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type FinanceRebateApplicationItem = {
+  id: number;
+  applicationId?: number;
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  customerId?: number;
+  studentNameSnapshot?: string;
+  phoneSnapshot?: string;
+  productId?: number;
+  productNameSnapshot?: string;
+  orderAmount: number;
+  channelId?: number;
+  channelName?: string;
+  channelType?: string;
+  channelBasePriceSnapshot?: number;
+  defaultRebateAmount?: number;
+  rebateAmount: number;
+  amountModified?: boolean;
+  amountRemark?: string;
+  invoiceFiles: FileAsset[];
+  transferScreenshotFiles: FileAsset[];
+  validationStatus?: string;
+  validationMessage?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type FinanceRebateApplication = {
+  id: number;
+  applicationNo: string;
+  rebateType?: string;
+  sourceBizType?: string;
+  sourceTable?: string;
+  sourceId?: number;
+  sourceNo?: string;
+  payeeType?: string;
+  payeeId?: number;
+  payeeName?: string;
+  rebateAmount: number;
+  baseAmount?: number;
+  rebateRate?: number;
+  rebateReason?: string;
+  approvalStatus: string;
+  paymentStatus: string;
+  approvalInstanceId?: number;
+  fundLedgerId?: number;
+  paidAmount?: number;
+  paidAt?: string;
+  failureReason?: string;
+  financeProcessedAt?: string;
+  financeProcessorId?: number;
+  financeProcessorName?: string;
+  financeRemark?: string;
+  ownerId?: number;
+  ownerName?: string;
+  items?: FinanceRebateApplicationItem[];
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export async function fetchFinanceRebateApplicationCandidates(params?: {
+  keyword?: string;
+  month?: string;
+  missingChannel?: boolean;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<FinanceRebateApplicationCandidateResponse>>(
+    "/api/admin/finance/payables/rebate-applications/candidates",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceRebateApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  paymentStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceRebateApplication[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/rebate-applications", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceRebateApplicationDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceRebateApplication>>(
+    `/api/admin/finance/payables/rebate-applications/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createFinanceRebateApplication(payload: {
+  rebateType?: string;
+  sourceNo: string;
+  rebateReason: string;
+  remark?: string;
+  items: Array<{
+    orderId: number;
+    channelId?: number;
+    rebateAmount?: number;
+    amountModified?: boolean;
+    amountRemark?: string;
+    invoiceFiles: FileAsset[];
+    transferScreenshotFiles: FileAsset[];
+  }>;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceRebateApplication>>(
+    "/api/admin/finance/payables/rebate-applications",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function submitFinanceRebateApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceRebateApplication>>(
+    `/api/admin/finance/payables/rebate-applications/${id}/submit`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function payFinanceRebateApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceRebateApplication>>(
+    `/api/admin/finance/payables/rebate-applications/${id}/pay`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export type FinanceSupplierExpense = {
+  id: number;
+  expenseNo: string;
+  sourceTable?: string;
+  sourceId?: number;
+  sourceNo?: string;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  customerId?: number;
+  studentNameSnapshot?: string;
+  phoneSnapshot?: string;
+  productId?: number;
+  productNameSnapshot?: string;
+  supplierId?: number;
+  supplierNameSnapshot?: string;
+  supplierProductPriceId?: number;
+  defaultPayableAmount: number;
+  actualPayableAmount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  paymentStatusLabel?: string;
+  paidAt?: string;
+  processorId?: number;
+  processorName?: string;
+  fundLedgerId?: number;
+  ownerId?: number;
+  ownerName?: string;
+  sourceSnapshot?: Record<string, unknown>;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export async function fetchFinanceSupplierExpenses(params?: {
+  keyword?: string;
+  paymentStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceSupplierExpense[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/supplier-expenses", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceSupplierExpenseDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceSupplierExpense>>(
+    `/api/admin/finance/payables/supplier-expenses/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function payFinanceSupplierExpense(id: number, payload?: {
+  actualPayableAmount?: number;
+  paidAt?: string;
+  paymentMethod?: string;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceSupplierExpense>>(
+    `/api/admin/finance/payables/supplier-expenses/${id}/pay`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function confirmSupplierRefundReceivable(id: number, payload: {
+  actualRefundAmount: number;
+  receivedAt?: string;
+  paymentMethod?: string;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{ applicationId: number; orderId: number; refundStatus: string }>>(
+    `/api/admin/finance/receivables/${id}/confirm-supplier-refund`,
+    payload,
+  );
+  return response.data.data;
+}

@@ -13,6 +13,7 @@ type ApiResponse<T> = {
 export type BadgeCounts = {
   approvalTodoCount: number;
   financeRefundPendingCount: number;
+  supplierRefundReceivablePendingCount: number;
   unreadNotificationCount: number;
 };
 

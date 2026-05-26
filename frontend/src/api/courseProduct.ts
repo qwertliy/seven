@@ -134,6 +134,35 @@ export async function fetchCourseProductCascadeTree() {
   return response.data.data;
 }
 
+export type CourseProductOption = {
+  id: number;
+  productCode: string;
+  productName: string;
+  certificateId: number;
+  certificateName?: string;
+  salePrice?: number;
+  isAgreementPrice: boolean;
+  status: string;
+};
+
+export async function fetchCourseProductOptions(params?: {
+  keyword?: string;
+  certificateId?: number;
+  productType?: string;
+  salesChannel?: string;
+  status?: ProductStatus;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: CourseProductOption[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/course-products", { params });
+  return response.data.data;
+}
+
 export async function fetchCourseProductStats() {
   const response = await apiClient.get<ApiResponse<CourseProductStats>>(
     "/api/admin/course-products/stats",

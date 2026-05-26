@@ -75,6 +75,7 @@ function DefinitionFormModal({
             options={[
               { label: "合同审批", value: "crm_contract" },
               { label: "C端合同审批", value: "crm_c_contract" },
+              { label: "免费服务审批", value: "crm_c_free_service" },
               { label: "费用审批", value: "finance_expense" },
             ]}
           />
@@ -236,6 +237,7 @@ function ApprovalDefinitionListPage() {
               options={[
                 { label: "合同审批", value: "crm_contract" },
                 { label: "C端合同审批", value: "crm_c_contract" },
+                { label: "免费服务审批", value: "crm_c_free_service" },
                 { label: "费用审批", value: "finance_expense" },
               ]}
             />

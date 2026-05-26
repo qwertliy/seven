@@ -19,6 +19,30 @@ class BatchSetDataPermissionsRequest(BaseModel):
     rules: list[SetDataPermissionRequest] = Field(default_factory=list)
 
 
+class FinanceReceivableConfirmIncomeRequest(BaseModel):
+    fund_ledger_id: int = Field(alias="fundLedgerId")
+    settled_amount: float = Field(alias="settledAmount", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceFundLedgerIncomeCreateRequest(BaseModel):
+    receipt_account_id: int = Field(alias="receiptAccountId")
+    channel_id: int | None = Field(default=None, alias="channelId")
+    amount: float = Field(gt=0)
+    occurred_at: str = Field(alias="occurredAt", min_length=1, max_length=64)
+    counterparty_name: str | None = Field(default=None, alias="counterpartyName", max_length=200)
+    transaction_no: str | None = Field(default=None, alias="transactionNo", max_length=128)
+    source_no: str | None = Field(default=None, alias="sourceNo", max_length=64)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceFundLedgerAllocationRequest(BaseModel):
+    target_type: str = Field(alias="targetType", min_length=1, max_length=32)
+    target_id: int = Field(alias="targetId")
+    allocated_amount: float | None = Field(default=None, alias="allocatedAmount", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class CompanyCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     short_name: str | None = Field(default=None, alias="shortName", max_length=64)
@@ -151,3 +175,98 @@ class PermissionUpdateRequest(BaseModel):
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
+
+
+class SystemOrderChannelPriceRequest(BaseModel):
+    product_id: int = Field(alias="productId")
+    base_price: float = Field(alias="basePrice", ge=0)
+
+
+class SystemOrderChannelCreateRequest(BaseModel):
+    channel_name: str = Field(alias="channelName", min_length=1, max_length=128)
+    channel_type: str = Field(default="PRIVATE_ENTERPRISE", alias="channelType", max_length=32)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+    product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemOrderChannelUpdateRequest(BaseModel):
+    channel_name: str = Field(alias="channelName", min_length=1, max_length=128)
+    channel_type: str = Field(default="PRIVATE_ENTERPRISE", alias="channelType", max_length=32)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+    product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemOrderChannelPriceSaveRequest(BaseModel):
+    product_prices: list[SystemOrderChannelPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemSupplierProductPriceRequest(BaseModel):
+    product_id: int = Field(alias="productId")
+    supply_price: float = Field(alias="supplyPrice", ge=0)
+    price_unit: str | None = Field(default=None, alias="priceUnit", max_length=32)
+    effective_start_at: str | None = Field(default=None, alias="effectiveStartAt", max_length=64)
+    effective_end_at: str | None = Field(default=None, alias="effectiveEndAt", max_length=64)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemSupplierCreateRequest(BaseModel):
+    supplier_name: str = Field(alias="supplierName", min_length=1, max_length=200)
+    supplier_type: str = Field(default="OUTSOURCED_TRAINING", alias="supplierType", max_length=32)
+    unified_social_credit_code: str | None = Field(default=None, alias="unifiedSocialCreditCode", max_length=64)
+    contact_name: str | None = Field(default=None, alias="contactName", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
+    address: str | None = Field(default=None, max_length=500)
+    settlement_cycle: str | None = Field(default=None, alias="settlementCycle", max_length=32)
+    payment_account_snapshot: dict | None = Field(default=None, alias="paymentAccountSnapshot")
+    qualification_files: list[dict] = Field(default_factory=list, alias="qualificationFiles")
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+    product_prices: list[SystemSupplierProductPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class SystemSupplierUpdateRequest(SystemSupplierCreateRequest):
+    pass
+
+
+class SystemSupplierProductPriceSaveRequest(BaseModel):
+    product_prices: list[SystemSupplierProductPriceRequest] = Field(default_factory=list, alias="productPrices")
+
+
+class FinanceSupplierExpensePayRequest(BaseModel):
+    actual_payable_amount: float | None = Field(default=None, alias="actualPayableAmount", ge=0)
+    paid_at: str | None = Field(default=None, alias="paidAt", max_length=64)
+    payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceSupplierRefundConfirmRequest(BaseModel):
+    actual_refund_amount: float = Field(alias="actualRefundAmount", ge=0)
+    received_at: str | None = Field(default=None, alias="receivedAt", max_length=64)
+    payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceRebateApplicationItemCreateRequest(BaseModel):
+    order_id: int = Field(alias="orderId")
+    channel_id: int | None = Field(default=None, alias="channelId")
+    rebate_amount: float | None = Field(default=None, alias="rebateAmount", ge=0)
+    amount_modified: bool = Field(default=False, alias="amountModified")
+    amount_remark: str | None = Field(default=None, alias="amountRemark")
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
+    transfer_screenshot_files: list[dict] = Field(default_factory=list, alias="transferScreenshotFiles")
+
+
+class FinanceRebateApplicationCreateRequest(BaseModel):
+    rebate_type: str = Field(default="CHANNEL", alias="rebateType", max_length=32)
+    source_no: str = Field(alias="sourceNo", min_length=1, max_length=64)
+    rebate_reason: str = Field(alias="rebateReason", min_length=1, max_length=1000)
+    remark: str | None = None
+    items: list[FinanceRebateApplicationItemCreateRequest] = Field(default_factory=list)
+
+
+class FinanceProcessRequest(BaseModel):
+    remark: str | None = Field(default=None, max_length=1000)

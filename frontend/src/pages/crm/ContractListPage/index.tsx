@@ -134,21 +134,13 @@ function ContractListPage() {
     if (!enterpriseParam && !opportunityParam && !nameParam) {
       return;
     }
-    const now = new Date();
-    const contractNo = `HT${now.getFullYear()}${String(
-      now.getMonth() + 1
-    ).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}${String(
-      now.getHours()
-    ).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     setPrefillPayload({
-      contractNo,
       contractName: nameParam ? `${nameParam}合同` : "",
       contractType: "培训合同",
       enterpriseId: enterpriseParam ? Number(enterpriseParam) : undefined,
       opportunityId: opportunityParam ? Number(opportunityParam) : undefined,
       opportunityName: nameParam || undefined,
       amount: amountParam ? Number(amountParam) : undefined,
-      paidAmount: 0,
       currency: "CNY",
       status: "DRAFT",
       ownerId: searchParams.get("ownerId")
@@ -230,12 +222,23 @@ function ContractListPage() {
       title: "审批状态",
       key: "approvalStatus",
       width: 160,
-      render: (_, record) =>
-        record.approvalSummary?.instance ? (
-          <ApprovalStatusTag status={record.approvalSummary.instance.status} />
+      render: (_, record) => {
+        const instance = record.approvalSummary?.instance;
+        return instance ? (
+          <button
+            type="button"
+            className="inline-flex cursor-pointer border-0 bg-transparent p-0"
+            onClick={() => {
+              setDetailInstanceId(instance.id);
+              setDetailOpen(true);
+            }}
+          >
+            <ApprovalStatusTag status={instance.status} />
+          </button>
         ) : (
           <span className="text-slate-400">未提交</span>
-        ),
+        );
+      },
     },
     {
       title: "当前审批",
@@ -287,19 +290,6 @@ function ContractListPage() {
               查看
             </Button>
           </Link>
-          {record.approvalSummary?.instance?.id ? (
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => {
-                setDetailInstanceId(record.approvalSummary!.instance!.id);
-                setDetailOpen(true);
-              }}
-            >
-              审批详情
-            </Button>
-          ) : null}
           <PermissionControl permission="crm:contract:submit-approval">
             {record.approvalSummary?.canSubmit !== false ? (
               <Button
@@ -569,6 +559,14 @@ function ContractListPage() {
         projects={projects}
         users={users}
         loading={submitting}
+        onEnterpriseCreated={(enterprise) => {
+          setEnterprises((previous) => {
+            if (previous.some((item) => item.id === enterprise.id)) {
+              return previous;
+            }
+            return [enterprise, ...previous];
+          });
+        }}
         onCancel={() => {
           setModalOpen(false);
           setEditingItem(null);

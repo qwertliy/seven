@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, Customer, Contract, EnterpriseCustomer, Notification, Project
+from app.models.business import CContract, COrder, Contract, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -53,9 +53,22 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_contract": "合同审批",
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
+    "finance_rebate": "返费审批",
+    "system_order_channel": "渠道审核",
+    "crm_c_free_service": "免费服务审批",
+    "crm_c_service_first": "先服务后收费审批",
+    "crm_c_order_fund_ledger": "订单流水确认审批",
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
+CHANNEL_TYPE_LABELS = {
+    "PRIVATE_ENTERPRISE": "私企",
+    "STATE_OWNED_ENTERPRISE": "国企",
+    "SOCIAL_ORGANIZATION": "社会组织",
+    "INDIVIDUAL": "个人",
+    "B_CONTRACT": "B端合同",
+    "SPECIAL": "特殊渠道",
+}
 
 
 def _now_iso() -> str:
@@ -1176,7 +1189,8 @@ def publish_approval_definition_version(
             sync_log.status = "SUCCESS"
             db.add(sync_log)
         except Exception as exc:
-            sync_log.response_payload = {"message": str(exc)}
+            details = exc.details if isinstance(exc, AppError) else None
+            sync_log.response_payload = {"message": str(exc), "details": details}
             sync_log.status = "FAILED"
             db.add(sync_log)
             db.commit()
@@ -1468,6 +1482,148 @@ def _build_c_contract_title(item: CContract) -> str:
     return f"C端合同审批 - {item.contract_no} - {item.contract_name}"
 
 
+def _build_c_free_service_snapshot(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end free service approval snapshot."""
+    owner_name = None
+    if item.owner_id is not None:
+        owner = db.query(UnifiedUser.real_name).filter(UnifiedUser.id == item.owner_id, UnifiedUser.is_deleted.is_(False)).first()
+        owner_name = owner[0] if owner else None
+    student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
+    student_name = item.customer_name
+    if item.student_id:
+        student = db.query(Student).filter(Student.id == item.student_id, Student.is_deleted.is_(False)).first()
+        if student is not None:
+            student_name = student.student_name
+    return {
+        "orderNo": item.order_no,
+        "studentName": student_name,
+        "phone": item.phone,
+        "idCardNo": student_snapshot.get("idCardNo"),
+        "sex": student_snapshot.get("sexLabel") or student_snapshot.get("sex"),
+        "studentRegionType": student_snapshot.get("studentRegionTypeLabel") or student_snapshot.get("studentRegionType"),
+        "isEmployed": student_snapshot.get("isEmployedLabel") or ("是" if student_snapshot.get("isEmployed") else "否"),
+        "productName": item.product_name,
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "dealPayMethod": "免费服务",
+        "channelName": db.query(SystemOrderChannel.channel_name).filter(SystemOrderChannel.id == item.channel_id).scalar() if item.channel_id else None,
+        "applicationReason": item.remark,
+        "ownerName": owner_name,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _build_c_free_service_variables(item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end free service approval variable payload."""
+    return {
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "ownerId": item.owner_id,
+        "customerId": item.customer_id,
+        "orderId": item.id,
+        "channelId": item.channel_id,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+    }
+
+
+def _build_c_free_service_title(item: COrder) -> str:
+    """Build one C-end free service approval title."""
+    return f"免费服务审批 - {item.order_no} - {item.customer_name}"
+
+
+def _deal_pay_method_label(value: str | None) -> str | None:
+    """Return the Chinese label for one deal payment method."""
+    return {"ONLINE": "在线支付", "BANK_TRANSFER": "对公转账", "FREE_SERVICE": "免费服务"}.get(value or "", value)
+
+
+def _build_c_service_first_snapshot(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end service-first approval snapshot."""
+    owner_name = None
+    if item.owner_id is not None:
+        owner = db.query(UnifiedUser.real_name).filter(UnifiedUser.id == item.owner_id, UnifiedUser.is_deleted.is_(False)).first()
+        owner_name = owner[0] if owner else None
+    student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
+    return {
+        "orderNo": item.order_no,
+        "studentName": item.customer_name,
+        "phone": item.phone,
+        "idCardNo": student_snapshot.get("idCardNo"),
+        "productName": item.product_name,
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "dealPayMethod": item.deal_pay_method,
+        "channelName": db.query(SystemOrderChannel.channel_name).filter(SystemOrderChannel.id == item.channel_id).scalar() if item.channel_id else None,
+        "serviceFirstReason": item.service_first_reason,
+        "ownerName": owner_name,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _build_c_service_first_variables(item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end service-first approval variable payload."""
+    return {
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "ownerId": item.owner_id,
+        "customerId": item.customer_id,
+        "orderId": item.id,
+        "channelId": item.channel_id,
+        "dealPayMethod": item.deal_pay_method,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+    }
+
+
+def _build_c_service_first_title(item: COrder) -> str:
+    """Build one C-end service-first approval title."""
+    return f"先服务后收费审批 - {item.order_no} - {item.customer_name}"
+
+
+def _build_c_order_fund_ledger_snapshot(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end order fund-ledger confirmation approval snapshot."""
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == item.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == item.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if item.channel_id else None
+    student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
+    ledger_snapshot = item.fund_ledger_snapshot if isinstance(item.fund_ledger_snapshot, dict) else {}
+    return {
+        "orderNo": item.order_no,
+        "studentName": item.customer_name,
+        "phone": item.phone,
+        "idCardNo": student_snapshot.get("idCardNo"),
+        "productName": item.product_name,
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "dealPayMethod": _deal_pay_method_label(item.deal_pay_method),
+        "channelName": channel.channel_name if channel else None,
+        "channelCode": channel.channel_code if channel else None,
+        "channelTypeLabel": CHANNEL_TYPE_LABELS.get(channel.channel_type, channel.channel_type) if channel else None,
+        "ledgerNo": ledger.ledger_no if ledger else ledger_snapshot.get("ledgerNo"),
+        "ledgerAmount": float(ledger.amount) if ledger and ledger.amount is not None else ledger_snapshot.get("amount"),
+        "ledgerUnsettledAmount": float(ledger.unsettled_amount) if ledger and ledger.unsettled_amount is not None else ledger_snapshot.get("unsettledAmount"),
+        "ledgerCounterpartyName": ledger.counterparty_name if ledger else ledger_snapshot.get("counterpartyName"),
+        "ledgerAccountName": ledger.account_name if ledger else ledger_snapshot.get("accountName"),
+        "ledgerAccountNoMasked": ledger.account_no_masked if ledger else ledger_snapshot.get("accountNoMasked"),
+        "ledgerTransactionNo": ledger.transaction_no if ledger else ledger_snapshot.get("transactionNo"),
+        "receiptAccountName": (item.receipt_account_snapshot or {}).get("accountName") if isinstance(item.receipt_account_snapshot, dict) else None,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _build_c_order_fund_ledger_variables(item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+    """Build one C-end order fund-ledger confirmation approval variable payload."""
+    return {
+        "amount": float(item.amount) if item.amount is not None else 0,
+        "ownerId": item.owner_id,
+        "customerId": item.customer_id,
+        "orderId": item.id,
+        "channelId": item.channel_id,
+        "fundLedgerId": item.fund_ledger_id,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+    }
+
+
+def _build_c_order_fund_ledger_title(item: COrder) -> str:
+    """Build one C-end order fund-ledger confirmation approval title."""
+    return f"订单流水确认审批 - {item.order_no} - {item.customer_name}"
+
+
 def _sync_contract_approval_state(
     db: Session,
     contract: Contract,
@@ -1504,6 +1660,94 @@ def _sync_c_contract_approval_state(
         contract.status = "DRAFT"
         contract.approved_at = None
     db.add(contract)
+
+
+def _sync_c_free_service_approval_state(
+    db: Session,
+    order: COrder,
+    *,
+    approval_status: str,
+    operator_id: int | None,
+) -> None:
+    """Persist C-end free service approval state on the order."""
+    order.updated_by = operator_id
+    if approval_status == "PENDING_REVIEW":
+        order.free_service_approval_status = "APPROVING"
+    elif approval_status == "APPROVED":
+        order.free_service_approval_status = "APPROVED"
+        if order.student_id is None:
+            from app.services.crm_c import create_or_bind_student_from_free_service_order
+
+            operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
+            create_or_bind_student_from_free_service_order(db, order, operator)
+    elif approval_status == "REJECTED":
+        order.free_service_approval_status = "APPROVAL_REJECTED"
+    elif approval_status == "CANCELED":
+        order.free_service_approval_status = "CANCELED"
+    db.add(order)
+
+
+def _sync_c_service_first_approval_state(
+    db: Session,
+    order: COrder,
+    *,
+    approval_status: str,
+    operator_id: int | None,
+) -> None:
+    """Persist C-end service-first approval state and apply approved effects."""
+    order.updated_by = operator_id
+    if approval_status == "PENDING_REVIEW":
+        order.service_first_approval_status = "APPROVING"
+    elif approval_status == "APPROVED":
+        from app.services.finance import activate_service_first_order
+
+        order.service_first_approval_status = "APPROVED"
+        order.service_first_approved_at = datetime.now(UTC)
+        operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
+        activate_service_first_order(db, order, operator)
+    elif approval_status == "REJECTED":
+        order.service_first_approval_status = "APPROVAL_REJECTED"
+    elif approval_status == "CANCELED":
+        order.service_first_approval_status = "CANCELED"
+    db.add(order)
+
+
+def _sync_c_order_fund_ledger_approval_state(
+    db: Session,
+    order: COrder,
+    *,
+    approval_status: str,
+    operator_id: int | None,
+) -> None:
+    """Persist C-end order fund-ledger approval state and apply approved payment effects."""
+    order.updated_by = operator_id
+    if approval_status == "PENDING_REVIEW":
+        order.fund_ledger_approval_status = "APPROVING"
+    elif approval_status == "APPROVED":
+        from app.services.finance import allocate_order_bank_transfer_ledger
+
+        operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
+        if operator is None:
+            raise AppError("APPROVAL-C-ORDER-FUND-LEDGER-OPERATOR-001", "审批操作人不存在，无法确认订单流水", 400)
+        if order.fund_ledger_id is None:
+            raise AppError("APPROVAL-C-ORDER-FUND-LEDGER-LEDGER-001", "订单未关联待确认流水", 400)
+        channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
+        allocate_order_bank_transfer_ledger(
+            db,
+            order,
+            channel,
+            fund_ledger_id=order.fund_ledger_id,
+            allocated_amount=order.amount,
+            current_user=operator,
+            remark=f"订单流水确认审批通过【{order.order_no}】",
+            commit=False,
+        )
+        order.fund_ledger_approval_status = "APPROVED"
+    elif approval_status == "REJECTED":
+        order.fund_ledger_approval_status = "APPROVAL_REJECTED"
+    elif approval_status == "CANCELED":
+        order.fund_ledger_approval_status = "CANCELED"
+    db.add(order)
 
 
 def _create_cc_records(
@@ -1747,6 +1991,13 @@ def submit_contract_for_approval(
         raise AppError("APPROVAL-CONTRACT-001", "该合同已有审批进行中", 409)
     if latest_instance is not None and latest_instance.status == "APPROVED":
         raise AppError("APPROVAL-CONTRACT-003", "该合同审批已通过，不允许再次发起审批", 409)
+    product_count = (
+        db.query(ContractProduct.id)
+        .filter(ContractProduct.contract_id == contract.id, ContractProduct.is_deleted.is_(False))
+        .count()
+    )
+    if product_count == 0:
+        raise AppError("APPROVAL-CONTRACT-PRODUCT-001", "请先配置合同签约产品和渠道底价", 400)
 
     definition = (
         db.query(ApprovalDefinition)
@@ -1993,6 +2244,354 @@ def submit_c_contract_for_approval(
     return instance
 
 
+def submit_c_free_service_for_approval(
+    db: Session,
+    *,
+    order_id: int,
+    operator: UnifiedUser,
+    submit_source: str,
+    comment: str | None = None,
+    trigger_type: str | None = None,
+) -> ApprovalInstance:
+    """Create a C-end free service approval instance and first task."""
+    order = (
+        db.query(COrder)
+        .filter(COrder.id == order_id, COrder.is_deleted.is_(False))
+        .first()
+    )
+    if order is None:
+        raise AppError("APPROVAL-C-FREE-SERVICE-404", "免费服务订单不存在", 404)
+    latest_instance = _get_latest_biz_approval_instance(db, biz_type="crm_c_free_service", biz_id=order.id)
+    if latest_instance is not None and latest_instance.status == "RUNNING":
+        raise AppError("APPROVAL-C-FREE-SERVICE-001", "该免费服务订单已有审批进行中", 409)
+    if latest_instance is not None and latest_instance.status == "APPROVED":
+        raise AppError("APPROVAL-C-FREE-SERVICE-003", "该免费服务订单审批已通过，不允许再次发起审批", 409)
+
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "crm_c_free_service",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("APPROVAL-C-FREE-SERVICE-002", "未找到启用中的免费服务审批定义", 400)
+    version = _get_version_or_404(db, definition.current_version_id)
+    validate_approval_dsl(version.dsl_json)
+    applicant = operator
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type="crm_c_free_service",
+        biz_id=order.id,
+        biz_code=order.order_no,
+        title=_build_c_free_service_title(order),
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source=submit_source,
+        snapshot_json=_build_c_free_service_snapshot(db, order, applicant),
+        variables_json=_build_c_free_service_variables(order, applicant),
+        latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(instance)
+    db.flush()
+
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=operator,
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        operator.id,
+        operator.real_name,
+        None,
+        "RUNNING",
+        comment,
+        extra_json={"triggerType": trigger_type, "submitSource": submit_source},
+    )
+    _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+    _notify_pending_approval_tasks(
+        db,
+        instance=instance,
+        applicant=applicant,
+        operator_id=operator.id,
+    )
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            instance.id,
+            direction="OUTBOUND",
+            event_type="FEISHU_INSTANCE_CREATE",
+            request_payload={"instanceId": instance.id, "runtimeFinished": runtime["finished"]},
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            pending_tasks = _get_instance_pending_tasks(db, instance.id)
+            feishu_result = sync_feishu_approval_instance(
+                db,
+                instance=instance,
+                applicant=applicant,
+                tasks=pending_tasks,
+            )
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+            db.commit()
+            db.refresh(instance)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            instance.status = "SYNC_FAILED"
+            instance.updated_by = operator.id
+            db.add(sync_log)
+            db.add(instance)
+            db.commit()
+            raise
+    return instance
+
+
+def submit_c_service_first_for_approval(
+    db: Session,
+    *,
+    order_id: int,
+    operator: UnifiedUser,
+    submit_source: str,
+    comment: str | None = None,
+    trigger_type: str | None = None,
+) -> ApprovalInstance:
+    """Create a C-end service-first approval instance and first task."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("APPROVAL-C-SERVICE-FIRST-404", "先服务后收费订单不存在", 404)
+    latest_instance = _get_latest_biz_approval_instance(db, biz_type="crm_c_service_first", biz_id=order.id)
+    if latest_instance is not None and latest_instance.status == "RUNNING":
+        raise AppError("APPROVAL-C-SERVICE-FIRST-001", "该订单已有先服务后收费审批进行中", 409)
+    if latest_instance is not None and latest_instance.status == "APPROVED":
+        raise AppError("APPROVAL-C-SERVICE-FIRST-003", "该订单先服务后收费审批已通过，不允许再次发起审批", 409)
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "crm_c_service_first",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("APPROVAL-C-SERVICE-FIRST-002", "未找到启用中的先服务后收费审批定义", 400)
+    version = _get_version_or_404(db, definition.current_version_id)
+    validate_approval_dsl(version.dsl_json)
+    applicant = operator
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type="crm_c_service_first",
+        biz_id=order.id,
+        biz_code=order.order_no,
+        title=_build_c_service_first_title(order),
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source=submit_source,
+        snapshot_json=_build_c_service_first_snapshot(db, order, applicant),
+        variables_json=_build_c_service_first_variables(order, applicant),
+        latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(instance)
+    db.flush()
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=operator,
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        operator.id,
+        operator.real_name,
+        None,
+        "RUNNING",
+        comment,
+        extra_json={"triggerType": trigger_type, "submitSource": submit_source},
+    )
+    _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            instance.id,
+            direction="OUTBOUND",
+            event_type="FEISHU_INSTANCE_CREATE",
+            request_payload={"instanceId": instance.id, "runtimeFinished": runtime["finished"]},
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            pending_tasks = _get_instance_pending_tasks(db, instance.id)
+            feishu_result = sync_feishu_approval_instance(db, instance=instance, applicant=applicant, tasks=pending_tasks)
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+            db.commit()
+            db.refresh(instance)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            instance.status = "SYNC_FAILED"
+            instance.updated_by = operator.id
+            db.add(sync_log)
+            db.add(instance)
+            db.commit()
+            raise
+    return instance
+
+
+def submit_c_order_fund_ledger_for_approval(
+    db: Session,
+    *,
+    order_id: int,
+    operator: UnifiedUser,
+    submit_source: str,
+    comment: str | None = None,
+    trigger_type: str | None = None,
+) -> ApprovalInstance:
+    """Create a C-end order fund-ledger confirmation approval instance and first task."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("APPROVAL-C-ORDER-FUND-LEDGER-404", "订单不存在", 404)
+    latest_instance = _get_latest_biz_approval_instance(db, biz_type="crm_c_order_fund_ledger", biz_id=order.id)
+    if latest_instance is not None and latest_instance.status == "RUNNING":
+        raise AppError("APPROVAL-C-ORDER-FUND-LEDGER-001", "该订单已有流水确认审批进行中", 409)
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == "crm_c_order_fund_ledger",
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("APPROVAL-C-ORDER-FUND-LEDGER-002", "未找到启用中的订单流水确认审批定义", 400)
+    version = _get_version_or_404(db, definition.current_version_id)
+    validate_approval_dsl(version.dsl_json)
+    applicant = operator
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type="crm_c_order_fund_ledger",
+        biz_id=order.id,
+        biz_code=order.order_no,
+        title=_build_c_order_fund_ledger_title(order),
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source=submit_source,
+        snapshot_json=_build_c_order_fund_ledger_snapshot(db, order, applicant),
+        variables_json=_build_c_order_fund_ledger_variables(order, applicant),
+        latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(instance)
+    db.flush()
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=operator,
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        operator.id,
+        operator.real_name,
+        None,
+        "RUNNING",
+        comment,
+        extra_json={"triggerType": trigger_type, "submitSource": submit_source},
+    )
+    _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            instance.id,
+            direction="OUTBOUND",
+            event_type="FEISHU_INSTANCE_CREATE",
+            request_payload={"instanceId": instance.id, "runtimeFinished": runtime["finished"]},
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            pending_tasks = _get_instance_pending_tasks(db, instance.id)
+            feishu_result = sync_feishu_approval_instance(db, instance=instance, applicant=applicant, tasks=pending_tasks)
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+            db.commit()
+            db.refresh(instance)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            instance.status = "SYNC_FAILED"
+            instance.updated_by = operator.id
+            db.add(sync_log)
+            db.add(instance)
+            db.commit()
+            raise
+    return instance
+
+
 def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
     """Apply final business state after contract approval finishes."""
     if instance.biz_type == "finance_refund":
@@ -2000,7 +2599,51 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
 
         handle_refund_approval_finished(db, instance, target_status, operator)
         return
-    if instance.biz_type == "crm_c_contract":
+    if instance.biz_type == "finance_rebate":
+        from app.services.finance import handle_rebate_approval_finished
+
+        handle_rebate_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type == "system_order_channel":
+        from app.services.system_order_channel_approval import handle_channel_approval_finished
+
+        handle_channel_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type == "crm_c_free_service":
+        order = (
+            db.query(COrder)
+            .filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False))
+            .first()
+        )
+        if order is not None:
+            _sync_c_free_service_approval_state(
+                db,
+                order,
+                approval_status=target_status,
+                operator_id=operator.id,
+            )
+        return
+    if instance.biz_type == "crm_c_service_first":
+        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            _sync_c_service_first_approval_state(
+                db,
+                order,
+                approval_status=target_status,
+                operator_id=operator.id,
+            )
+        return
+    if instance.biz_type == "crm_c_order_fund_ledger":
+        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            _sync_c_order_fund_ledger_approval_state(
+                db,
+                order,
+                approval_status=target_status,
+                operator_id=operator.id,
+            )
+        return
+    elif instance.biz_type == "crm_c_contract":
         contract = (
             db.query(CContract)
             .filter(CContract.id == instance.biz_id, CContract.is_deleted.is_(False))
@@ -2029,6 +2672,9 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
     )
     if target_status == "APPROVED":
         contract.status = "APPROVED"
+        from app.services.crm import sync_b_contract_channel
+
+        sync_b_contract_channel(db, contract, operator.id)
     db.add(contract)
 
 
@@ -2787,7 +3433,38 @@ def cancel_approval_instance(
         "CANCELED",
         comment,
     )
-    if instance.biz_type == "crm_c_contract":
+    if instance.biz_type == "crm_c_free_service":
+        order = (
+            db.query(COrder)
+            .filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False))
+            .first()
+        )
+        if order is not None:
+            _sync_c_free_service_approval_state(
+                db,
+                order,
+                approval_status="CANCELED",
+                operator_id=operator.id,
+            )
+    elif instance.biz_type == "crm_c_service_first":
+        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            _sync_c_service_first_approval_state(
+                db,
+                order,
+                approval_status="CANCELED",
+                operator_id=operator.id,
+            )
+    elif instance.biz_type == "crm_c_order_fund_ledger":
+        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            _sync_c_order_fund_ledger_approval_state(
+                db,
+                order,
+                approval_status="CANCELED",
+                operator_id=operator.id,
+            )
+    elif instance.biz_type == "crm_c_contract":
         contract = (
             db.query(CContract)
             .filter(CContract.id == instance.biz_id, CContract.is_deleted.is_(False))

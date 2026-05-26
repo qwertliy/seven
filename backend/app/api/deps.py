@@ -85,4 +85,27 @@ class _RequirePermission:
 
 
 def require_permission(permission_code: str) -> _RequirePermission:
+    """Build a dependency that requires one permission code."""
     return _RequirePermission(permission_code)
+
+
+class _RequireAnyPermission:
+    """Dependency callable that accepts any one of several permission codes."""
+
+    def __init__(self, permission_codes: tuple[str, ...]) -> None:
+        self._permission_codes = permission_codes
+
+    def __call__(
+        self,
+        current_user: UnifiedUser = Depends(get_current_user),
+        db: Session = Depends(db_dependency),
+    ) -> UnifiedUser:
+        codes = _get_user_permission_codes(db, current_user)
+        if not any(permission_code in codes for permission_code in self._permission_codes):
+            raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{' / '.join(self._permission_codes)}", 403)
+        return current_user
+
+
+def require_any_permission(*permission_codes: str) -> _RequireAnyPermission:
+    """Build a dependency that requires at least one permission code."""
+    return _RequireAnyPermission(tuple(permission_codes))

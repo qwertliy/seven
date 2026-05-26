@@ -17,6 +17,7 @@ from app.models.auth import (
     UnifiedUserRole,
 )
 from app.models.scheduled_job import ScheduledJob
+from app.models.business import SystemOrderChannel
 
 
 LEGACY_PERMISSION_CODE_MAPPING = {
@@ -256,16 +257,66 @@ def seed_initial_data(db: Session) -> None:
             21,
         ),
         ("finance:menu", "财务管理", "MENU", "/finance", None, None, 32),
-        ("finance:special:menu", "专项处理", "MENU", "/finance/special", None, "finance:menu", 10),
+        ("finance:fund:menu", "资金管理", "MENU", "/finance/funds", None, "finance:menu", 10),
+        (
+            "finance:fund-ledger:menu",
+            "资金流水",
+            "MENU",
+            "/finance/funds/ledgers",
+            "FinanceFundLedgers",
+            "finance:fund:menu",
+            1,
+        ),
+        ("finance:fund-ledger:detail", "查看资金流水详情", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
+        ("finance:fund-ledger:create-income", "添加收款流水", "BUTTON", None, None, "finance:fund-ledger:menu", 2),
+        ("finance:fund-ledger:allocate", "分配资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 3),
+        (
+            "finance:receivable:menu",
+            "应收账款",
+            "MENU",
+            "/finance/funds/receivables",
+            "FinanceReceivables",
+            "finance:fund:menu",
+            2,
+        ),
+        ("finance:receivable:detail", "查看应收详情", "BUTTON", None, None, "finance:receivable:menu", 1),
+        ("finance:receivable:confirm-income", "确认应收收入", "BUTTON", None, None, "finance:receivable:menu", 7),
+        ("finance:supplier-refund-receivable:confirm", "确认供应商退款", "BUTTON", None, None, "finance:receivable:menu", 8),
+        ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
+        ("finance:payable:menu", "应出账款", "MENU", "/finance/payables", None, "finance:menu", 11),
         (
             "finance:refund-application:menu",
             "退费申请",
             "MENU",
-            "/finance/special/refund-applications",
+            "/finance/payables/refund-applications",
             "FinanceRefundApplications",
-            "finance:special:menu",
+            "finance:payable:menu",
             1,
         ),
+        ("finance:rebate-application:menu", "返费支出", "MENU", "/finance/payables/rebate-applications", None, "finance:payable:menu", 2),
+        ("finance:appraisal-fee-application:menu", "鉴定费支出", "MENU", "/finance/payables/appraisal-fee-applications", None, "finance:payable:menu", 3),
+        ("finance:supplier-expense:menu", "供应商支出", "MENU", "/finance/payables/supplier-expenses", "FinanceSupplierExpenses", "finance:payable:menu", 4),
+        ("finance:supplier-expense:detail", "查看供应商支出详情", "BUTTON", None, None, "finance:supplier-expense:menu", 1),
+        ("finance:supplier-expense:pay", "确认供应商付款", "BUTTON", None, None, "finance:supplier-expense:menu", 2),
+        ("finance:supplier-expense:export", "导出供应商支出", "BUTTON", None, None, "finance:supplier-expense:menu", 3),
+        ("system:order-channel:menu", "渠道管理", "MENU", "/system/order-channels", "SystemOrderChannels", None, 91),
+        ("system:order-channel:create", "新增渠道", "BUTTON", None, None, "system:order-channel:menu", 1),
+        ("system:order-channel:update", "编辑渠道", "BUTTON", None, None, "system:order-channel:menu", 2),
+        ("system:order-channel:price", "配置渠道底价", "BUTTON", None, None, "system:order-channel:menu", 3),
+        ("system:order-channel:disable", "删除渠道", "BUTTON", None, None, "system:order-channel:menu", 4),
+        ("system:order-channel:submit-approval", "提交渠道审核", "BUTTON", None, None, "system:order-channel:menu", 5),
+        ("system:order-channel:price-approval", "提交底价审核", "BUTTON", None, None, "system:order-channel:menu", 6),
+        ("system:order-channel:request-history", "查看渠道审核记录", "BUTTON", None, None, "system:order-channel:menu", 7),
+        ("system:order-channel:orders", "查看渠道订单", "BUTTON", None, None, "system:order-channel:menu", 8),
+        ("system:supplier:menu", "供应商管理", "MENU", "/system/suppliers", "SystemSuppliers", None, 92),
+        ("system:supplier:detail", "查看供应商详情", "BUTTON", None, None, "system:supplier:menu", 1),
+        ("system:supplier:create", "新增供应商", "BUTTON", None, None, "system:supplier:menu", 2),
+        ("system:supplier:update", "编辑供应商", "BUTTON", None, None, "system:supplier:menu", 3),
+        ("system:supplier:enable", "启用供应商", "BUTTON", None, None, "system:supplier:menu", 4),
+        ("system:supplier:disable", "停用供应商", "BUTTON", None, None, "system:supplier:menu", 5),
+        ("system:supplier-product:manage", "管理供应产品价格", "BUTTON", None, None, "system:supplier:menu", 6),
+        ("finance:rebate-application:detail", "查看返费支出详情", "BUTTON", None, None, "finance:rebate-application:menu", 1),
+        ("finance:appraisal-fee-application:detail", "查看鉴定费支出详情", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("approval:center",     "审批中心",   "MENU",   None,                  None,          None,              35),
         (
             "approval:definition",
@@ -351,6 +402,15 @@ def seed_initial_data(db: Session) -> None:
             "EducationSiteManagement",
             "settings:crm-lead-rule",
             54,
+        ),
+        (
+            "settings:receipt-account",
+            "收款账户",
+            "MENU",
+            "/settings?tab=receipt-account",
+            "SystemReceiptAccount",
+            "settings:crm-lead-rule",
+            55,
         ),
         ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
         (
@@ -669,6 +729,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-deal:refund-apply", "申请退款", "BUTTON", None, None, "crm:c-deal:list", 5),
         ("crm:c-deal:refund-apply-batch", "批量申请退款", "BUTTON", None, None, "crm:c-deal:list", 6),
         ("crm:c-deal:refund-history", "查看退款记录", "BUTTON", None, None, "crm:c-deal:list", 7),
+        ("crm:c-deal:ledger-records", "查看订单流水", "BUTTON", None, None, "crm:c-deal:list", 8),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),
@@ -690,6 +751,9 @@ def seed_initial_data(db: Session) -> None:
         ("settings:site:create", "新增站点", "BUTTON", None, None, "settings:site:menu", 1),
         ("settings:site:update", "编辑站点", "BUTTON", None, None, "settings:site:menu", 2),
         ("settings:site:delete", "删除站点", "BUTTON", None, None, "settings:site:menu", 3),
+        ("settings:receipt-account:create", "新增收款账户", "BUTTON", None, None, "settings:receipt-account", 1),
+        ("settings:receipt-account:update", "编辑收款账户", "BUTTON", None, None, "settings:receipt-account", 2),
+        ("settings:receipt-account:status", "启停收款账户", "BUTTON", None, None, "settings:receipt-account", 3),
         ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "dashboard:view", 20),
         ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "dashboard:view", 21),
         ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "dashboard:view", 22),
@@ -988,6 +1052,31 @@ def seed_initial_data(db: Session) -> None:
         )
 
     seed_builtin_approval_definitions(db)
+
+    special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
+    if special_channel is None:
+        special_channel = SystemOrderChannel(
+            channel_code="SPECIAL",
+            channel_name="特殊渠道",
+            channel_type="SPECIAL",
+            source_type="SYSTEM",
+            is_system=True,
+            approval_status="APPROVED",
+            status="ACTIVE",
+            remark="系统内置特殊渠道",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(special_channel)
+    else:
+        special_channel.channel_name = "特殊渠道"
+        special_channel.channel_type = "SPECIAL"
+        special_channel.source_type = "SYSTEM"
+        special_channel.is_system = True
+        special_channel.approval_status = "APPROVED"
+        special_channel.status = "ACTIVE"
+        special_channel.updated_by = 1
+        db.add(special_channel)
 
     default_jobs = [
         {
