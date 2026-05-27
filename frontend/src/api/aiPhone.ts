@@ -18,6 +18,8 @@ export type AiPhoneEmployeeItem = {
   position?: string;
   status?: number | string;
   statusText?: string;
+  bindStatus?: string;
+  bindReason?: string;
   localUser?: {
     id: number;
     username: string;
@@ -54,9 +56,11 @@ export type AiPhoneDeviceItem = {
   deviceId?: string;
   deviceSn?: string;
   deviceName?: string;
-  employeeName?: string;
-  employeeId?: string;
-  departmentName?: string;
+    employeeName?: string;
+    employeeId?: string;
+    departmentName?: string;
+    bindStatus?: string;
+    bindReason?: string;
   areaName?: string;
   status?: number | string | boolean;
   statusText?: string;
@@ -300,11 +304,13 @@ export type AiPhoneDepartmentItem = {
 export type AiPhoneCallRecordItem = {
   id?: number;
   externalId?: string;
+  employeeExternalId?: string | null;
   employeeName?: string | null;
   departmentName?: string | null;
   customerName?: string | null;
   selfNumber?: string | null;
   peerNumber?: string | null;
+  peerNormalizedPhone?: string | null;
   callType?: string | null;
   durationSeconds?: number;
   startedAt?: string | null;
@@ -312,6 +318,22 @@ export type AiPhoneCallRecordItem = {
   detailSynced?: boolean;
   transcriptStatus?: string | null;
   insightStatus?: string | null;
+  bindStatus?: string | null;
+  bindStatusLabel?: string | null;
+  bindReason?: string | null;
+  matchedCustomerCount?: number;
+  matchedLeadCount?: number;
+  autoCreatedLeadId?: number | null;
+  matches?: Array<{
+    id?: number;
+    targetType?: string;
+    targetId?: number;
+    targetName?: string | null;
+    targetPhone?: string | null;
+    ownerId?: number | null;
+    matchType?: string;
+    isSelected?: boolean;
+  }>;
   detail?: {
     transcriptSegments?: Array<Record<string, unknown>>;
     transcriptText?: string | null;

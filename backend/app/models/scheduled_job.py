@@ -76,3 +76,6 @@ class ScheduledJobRunLog(AuditMixin, Base):
     level: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     message: Mapped[str] = mapped_column(String(500), nullable=False)
     detail: Mapped[dict | list | str | None] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)

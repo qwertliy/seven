@@ -72,6 +72,12 @@
   padding-left: 24px;
 }
 
+.crm-follow-scroll {
+  max-height: 520px;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
 .crm-follow-timeline::before {
   position: absolute;
   top: 0;
@@ -126,18 +132,91 @@
   color: var(--text-color);
   font-size: 13px;
   line-height: 1.7;
-  white-space: pre-wrap;
+}
+
+.crm-follow-scroll .crm-follow-text {
+  display: -webkit-box;
+  max-height: 116px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.crm-follow-markdown-heading {
+  color: var(--text-color);
+  font-weight: 700;
+}
+
+.crm-follow-markdown-heading-1,
+.crm-follow-markdown-heading-2 {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+.crm-follow-markdown-heading-3,
+.crm-follow-markdown-heading-4 {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.crm-follow-markdown-heading:first-child {
+  margin-top: 0;
+}
+
+.crm-follow-markdown-list {
+  display: flex;
+  gap: 8px;
+  color: var(--text-color);
+  line-height: 1.8;
+}
+
+.crm-follow-markdown-bullet {
+  color: var(--text-secondary);
+  flex: 0 0 auto;
+}
+
+.crm-follow-markdown-paragraph {
+  margin: 0;
+  color: var(--text-color);
+  line-height: 1.8;
+}
+
+.crm-follow-markdown-space {
+  height: 8px;
 }
 
 .crm-follow-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 12px 16px;
   margin-top: 8px;
   border-top: 1px solid #e5e7eb;
   padding-top: 8px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.crm-follow-detail-button {
+  height: auto;
+  margin-left: auto;
+  padding: 0;
+  font-size: 12px;
+}
+
+.crm-follow-detail-modal .crm-info-grid {
+  gap: 12px 16px;
+}
+
+.crm-follow-detail-content {
+  max-height: 56vh;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 12px;
+  color: var(--text-color);
+  font-size: 13px;
+  line-height: 1.8;
 }
 
 .crm-customer-header {

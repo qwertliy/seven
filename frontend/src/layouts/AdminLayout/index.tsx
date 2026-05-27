@@ -66,6 +66,7 @@ function AdminLayout() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [todoBadgeCount, setTodoBadgeCount] = useState(0);
   const [financeRefundBadgeCount, setFinanceRefundBadgeCount] = useState(0);
+  const [aiPhoneEmployeeUnboundCount, setAiPhoneEmployeeUnboundCount] = useState(0);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     createInitialExpandedMenus(pathname),
   );
@@ -79,12 +80,14 @@ function AdminLayout() {
           if (active) {
             setTodoBadgeCount(response.approvalTodoCount || 0);
             setFinanceRefundBadgeCount(response.financeRefundPendingCount || 0);
+            setAiPhoneEmployeeUnboundCount(response.aiPhoneEmployeeUnboundCount || 0);
           }
         })
         .catch(() => {
           if (active) {
             setFinanceRefundBadgeCount(0);
             setTodoBadgeCount(0);
+            setAiPhoneEmployeeUnboundCount(0);
           }
         });
     };
@@ -165,6 +168,7 @@ function AdminLayout() {
         todoBadgeCount={todoBadgeCount}
         badgeCountsByPath={{
           "/finance/special/refund-applications": financeRefundBadgeCount,
+          "/ai-phone/employees": aiPhoneEmployeeUnboundCount,
         }}
         onToggleMenu={toggleMenu}
         onToggleSidebar={toggleSidebar}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import case, func, or_
@@ -11,13 +11,17 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCallRecordDetail,
+    AiPhoneCallRecordMatch,
     AiPhoneDepartment,
+    AiPhoneEmployee,
     AiPhoneSmsRecord,
     AiPhoneVisitRecord,
     AiPhoneWechatCallRecord,
 )
 from app.models.auth import UnifiedUser
+from app.models.business import Customer, FollowRecord, Lead
 from app.models.scheduled_job import ScheduledJob
+from app.services.ai_phone import AiPhoneClient
 from app.services.scheduled_job_scheduler import dispatch_due_scheduled_jobs, run_scheduled_job
 from app.services.scheduled_jobs import (
     create_scheduled_job,
@@ -42,6 +46,15 @@ SYNC_TYPE_LABELS = {
     "VERIFY": "AI消息完整性校验",
 }
 
+CALL_BIND_STATUS_LABELS = {
+    "UNMATCHED": "未匹配",
+    "CUSTOMER_MATCHED": "已绑定客户",
+    "LEAD_MATCHED": "已绑定线索",
+    "MULTI_MATCH": "多匹配待确认",
+    "AUTO_CREATED_LEAD": "已自动创建线索",
+    "EMPLOYEE_UNBOUND": "员工未绑定无法建线索",
+}
+
 
 def _to_iso(value: datetime | None) -> str | None:
     """Serialize datetime into ISO string."""
@@ -55,6 +68,72 @@ def _parse_dt(value: str | None) -> datetime | None:
     normalized = value.replace("Z", "+00:00")
     parsed = datetime.fromisoformat(normalized)
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _now() -> datetime:
+    """Return current UTC datetime."""
+    return datetime.now(UTC)
+
+
+def _normalize_phone(value: Any) -> str:
+    """Normalize a phone number into digits."""
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+def _first_dict(value: Any) -> dict[str, Any] | None:
+    """Return the first dictionary from a list-like value."""
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                return item
+    return value if isinstance(value, dict) else None
+
+
+def _first_value(item: dict[str, Any], *keys: str) -> Any:
+    """Return the first non-empty value by common third-party keys."""
+    for key in keys:
+        value = item.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def _to_datetime(value: Any) -> datetime | None:
+    """Parse a third-party timestamp into datetime."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        if seconds > 10_000_000_000:
+            seconds = seconds / 1000
+        return datetime.fromtimestamp(seconds, tz=UTC)
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return _to_datetime(int(text))
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        for pattern in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
+            try:
+                parsed = datetime.strptime(text, pattern)
+                break
+            except ValueError:
+                parsed = None
+        if parsed is None:
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _to_int(value: Any, default: int = 0) -> int:
+    """Convert a value into int with fallback."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
 
 
 def _normalize_handler_key(value: Any | None) -> str:
@@ -201,15 +280,123 @@ def get_call_record_detail(db: Session, call_record_id: int) -> dict[str, Any]:
     detail = db.query(AiPhoneCallRecordDetail).filter(AiPhoneCallRecordDetail.call_record_id == row.id).first()
     result = serialize_call_record(row)
     result["detail"] = serialize_call_record_detail(detail)
+    result["matches"] = _serialize_call_matches(db, row.id)
     return result
 
 
 def sync_call_record_detail(db: Session, call_record_id: int) -> AiPhoneCallRecordDetail:
-    """Return existing call detail for compatibility."""
-    detail = db.query(AiPhoneCallRecordDetail).filter(AiPhoneCallRecordDetail.call_record_id == call_record_id).first()
-    if detail is None:
-        raise AppError("AI-PHONE-CALL-DETAIL-404", "通话详情不存在，请通过全局定时任务同步", 404)
+    """Synchronize one call detail from AI phone and persist it locally."""
+    row = db.query(AiPhoneCallRecord).filter(AiPhoneCallRecord.id == call_record_id).first()
+    if row is None:
+        raise AppError("AI-PHONE-CALL-404", "通话记录不存在", 404)
+    detail = _sync_call_record_detail(db, row, AiPhoneClient())
+    db.commit()
+    db.refresh(detail)
     return detail
+
+
+def sync_ai_phone_call_records(
+    db: Session,
+    *,
+    lookback_minutes: int = 35,
+    page_size: int = 100,
+    max_pages: int = 200,
+) -> dict[str, Any]:
+    """Synchronize AI phone call records and bind them to local CRM data."""
+    normalized_page_size = min(max(1, page_size), 200)
+    normalized_max_pages = max(1, max_pages)
+    window_end = _now()
+    window_start = window_end - timedelta(minutes=max(1, lookback_minutes))
+    client = AiPhoneClient()
+    fetched_items: list[dict[str, Any]] = []
+    total = 0
+    for page in range(1, normalized_max_pages + 1):
+        result = client.list_call_records(page=page, page_size=normalized_page_size)
+        page_items = result["items"]
+        fetched_items.extend(page_items)
+        total = max(total, int(result.get("total") or 0))
+        if len(page_items) < normalized_page_size or (total and len(fetched_items) >= total):
+            break
+
+    payload_items = [_build_call_sync_payload(item) for item in fetched_items]
+    window_items = [
+        (raw_item, payload)
+        for raw_item, payload in zip(fetched_items, payload_items, strict=False)
+        if payload["startedAt"] is None or window_start <= payload["startedAt"] <= window_end
+    ]
+    external_ids = [_call_external_id(payload) for _, payload in window_items]
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(AiPhoneCallRecord).filter(AiPhoneCallRecord.external_id.in_(external_ids)).all()
+    } if external_ids else {}
+    employees_by_external_id = _ai_employee_map_by_external_id(db, [payload["employeeExternalId"] for _, payload in window_items])
+    employees_by_name = _ai_employee_map_by_name(db, [payload["employeeName"] for _, payload in window_items])
+
+    created_count = 0
+    updated_count = 0
+    auto_created_count = 0
+    follow_record_count = 0
+    detail_synced_count = 0
+    failed_items: list[dict[str, Any]] = []
+    for raw_item, payload in window_items:
+        external_id = _call_external_id(payload)
+        row = existing_rows.get(external_id)
+        if row is None:
+            row = AiPhoneCallRecord(external_id=external_id)
+            db.add(row)
+            created_count += 1
+        else:
+            updated_count += 1
+
+        employee = _resolve_ai_employee(payload, employees_by_external_id, employees_by_name)
+        row.employee_external_id = payload["employeeExternalId"]
+        row.employee_name = payload["employeeName"]
+        row.department_external_id = payload["departmentExternalId"]
+        row.department_name = payload["departmentName"]
+        row.local_user_id = employee.local_user_id if employee and employee.local_user_id else None
+        row.customer_name = payload["customerName"]
+        row.self_number = payload["selfNumber"]
+        row.peer_number = payload["peerNumber"]
+        row.peer_normalized_phone = payload["peerNormalizedPhone"] or None
+        row.call_type = payload["callType"]
+        row.duration_seconds = payload["durationSeconds"]
+        row.started_at = payload["startedAt"]
+        row.recording_url = payload["recordingUrl"]
+        row.raw_payload = raw_item
+        row.last_synced_at = window_end
+        db.flush()
+
+        try:
+            binding_result = _refresh_call_record_binding(db, row, client)
+            auto_created_count += int(binding_result.get("autoCreatedLeadCount") or 0)
+            follow_record_count += int(binding_result.get("followRecordCount") or 0)
+            detail_synced_count += int(binding_result.get("detailSyncedCount") or 0)
+        except Exception as exc:
+            row.bind_status = "UNMATCHED"
+            row.bind_reason = f"绑定客户线索失败：{exc}"
+            failed_items.append({"externalId": external_id, "message": str(exc)})
+    db.flush()
+    return {
+        "syncType": "CALL",
+        "scannedCount": len(fetched_items),
+        "queuedCount": len(window_items),
+        "successCount": len(window_items) - len(failed_items),
+        "failedCount": len(failed_items),
+        "fetchedCount": len(fetched_items),
+        "createdCount": created_count,
+        "updatedCount": updated_count,
+        "autoCreatedLeadCount": auto_created_count,
+        "followRecordCount": follow_record_count,
+        "detailSyncedCount": detail_synced_count,
+        "snapshot": {
+            "total": total,
+            "windowStart": _to_iso(window_start),
+            "windowEnd": _to_iso(window_end),
+            "pageSize": normalized_page_size,
+            "maxPages": normalized_max_pages,
+            "failedItems": failed_items[:100],
+        },
+    }
 
 
 def list_sms_records(
@@ -398,6 +585,523 @@ def dispatch_due_ai_phone_sync_jobs(db: Session, batch_size: int = 5) -> dict[st
     return dispatch_due_scheduled_jobs(db, batch_size=batch_size)
 
 
+def _build_call_sync_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one third-party call record for local persistence."""
+    user = _first_dict(_first_value(item, "user", "employee", "adminUser", "bindUser")) or {}
+    department = _first_dict(_first_value(item, "department", "dept")) or {}
+    peer_number = _first_value(
+        item,
+        "peerNumber",
+        "peer_number",
+        "customerPhone",
+        "customer_phone",
+        "otherMobile",
+        "other_mobile",
+        "otherPhoneNumber",
+        "other_phone_number",
+        "phone",
+        "mobile",
+    )
+    started_at = _to_datetime(_first_value(item, "startedAt", "started_at", "callTime", "call_time", "startAt", "start_at", "startTime", "start_time", "createTime", "created_at"))
+    duration = _to_int(_first_value(item, "durationSeconds", "duration_seconds", "duration", "callDuration"))
+    if duration > 10_000:
+        duration = round(duration / 1000)
+    return {
+        "externalId": str(_first_value(item, "externalId", "callRecordAutoId", "autoId", "id", "callRecordId") or "").strip(),
+        "employeeExternalId": str(_first_value(item, "employeeExternalId", "employeeId", "userId", "user_id") or user.get("userId") or user.get("id") or "").strip() or None,
+        "employeeName": _first_value(item, "employeeName", "userName", "staffName") or user.get("name") or user.get("userName"),
+        "departmentExternalId": str(_first_value(item, "departmentExternalId", "departmentId", "deptId") or department.get("id") or "").strip() or None,
+        "departmentName": _first_value(item, "departmentName", "deptName") or department.get("departmentName") or department.get("name"),
+        "customerName": _first_value(item, "customerName", "customer_name", "peerName", "name"),
+        "selfNumber": _first_value(item, "selfNumber", "self_number", "myPhoneNumber", "my_phone_number", "mobile", "caller", "callerNumber"),
+        "peerNumber": str(peer_number or "").strip() or None,
+        "peerNormalizedPhone": _normalize_phone(peer_number),
+        "callType": str(_first_value(item, "callType", "call_type", "type", "direction") or "").strip() or None,
+        "durationSeconds": duration,
+        "startedAt": started_at,
+        "recordingUrl": _first_value(item, "recordingUrl", "recording_url", "recordUrl", "record_url", "voiceUrl", "mp3VoiceUrl", "audioUrl"),
+    }
+
+
+def _call_external_id(payload: dict[str, Any]) -> str:
+    """Return a stable external id for one call payload."""
+    external_id = str(payload.get("externalId") or "").strip()
+    if not external_id:
+        raise AppError("AI-PHONE-CALL-001", "AI手机通话记录缺少第三方ID", 502)
+    return external_id
+
+
+def _ai_employee_map_by_external_id(db: Session, external_ids: list[str | None]) -> dict[str, AiPhoneEmployee]:
+    """Return AI employees keyed by external id."""
+    normalized_ids = sorted({str(item).strip() for item in external_ids if str(item or "").strip()})
+    if not normalized_ids:
+        return {}
+    rows = (
+        db.query(AiPhoneEmployee)
+        .filter(AiPhoneEmployee.external_id.in_(normalized_ids), AiPhoneEmployee.is_deleted.is_(False))
+        .all()
+    )
+    return {row.external_id: row for row in rows}
+
+
+def _ai_employee_map_by_name(db: Session, names: list[str | None]) -> dict[str, AiPhoneEmployee | None]:
+    """Return unique AI employees keyed by employee name."""
+    normalized_names = sorted({str(item).strip() for item in names if str(item or "").strip()})
+    if not normalized_names:
+        return {}
+    rows = (
+        db.query(AiPhoneEmployee)
+        .filter(AiPhoneEmployee.employee_name.in_(normalized_names), AiPhoneEmployee.is_deleted.is_(False))
+        .all()
+    )
+    result: dict[str, AiPhoneEmployee | None] = {}
+    for row in rows:
+        if row.employee_name in result:
+            result[row.employee_name] = None
+        else:
+            result[row.employee_name] = row
+    return result
+
+
+def _resolve_ai_employee(
+    payload: dict[str, Any],
+    employees_by_external_id: dict[str, AiPhoneEmployee],
+    employees_by_name: dict[str, AiPhoneEmployee | None],
+) -> AiPhoneEmployee | None:
+    """Resolve the AI employee for one call payload."""
+    employee_external_id = str(payload.get("employeeExternalId") or "").strip()
+    if employee_external_id:
+        return employees_by_external_id.get(employee_external_id)
+    employee_name = str(payload.get("employeeName") or "").strip()
+    if not employee_name:
+        return None
+    return employees_by_name.get(employee_name)
+
+
+def _refresh_call_record_binding(db: Session, row: AiPhoneCallRecord, client: AiPhoneClient | None = None) -> dict[str, int]:
+    """Refresh CRM matches for one call record and auto-create a lead if needed."""
+    db.query(AiPhoneCallRecordMatch).filter(AiPhoneCallRecordMatch.call_record_id == row.id).delete()
+    phone = row.peer_normalized_phone or _normalize_phone(row.peer_number)
+    row.peer_normalized_phone = phone or None
+    if not phone:
+        row.bind_status = "UNMATCHED"
+        row.bind_reason = "通话记录缺少客户电话"
+        row.matched_customer_count = 0
+        row.matched_lead_count = 0
+        row.auto_created_lead_id = None
+        return {"autoCreatedLeadCount": 0, "followRecordCount": 0, "detailSyncedCount": 0}
+
+    customers = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).all()
+    leads = db.query(Lead).filter(Lead.phone == phone, Lead.is_deleted.is_(False)).all()
+    row.matched_customer_count = len(customers)
+    row.matched_lead_count = len(leads)
+    for customer in customers:
+        db.add(_build_call_match(row, "CUSTOMER", customer.id, customer.customer_name, customer.phone, customer.owner_id, len(customers) + len(leads) == 1))
+    for lead in leads:
+        db.add(_build_call_match(row, "LEAD", lead.id, lead.lead_name, lead.phone, lead.owner_id, len(customers) + len(leads) == 1))
+
+    total_matches = len(customers) + len(leads)
+    if total_matches > 1:
+        row.bind_status = "MULTI_MATCH"
+        row.bind_reason = "客户或线索存在多个手机号匹配项，待人工确认"
+        row.auto_created_lead_id = None
+        return {"autoCreatedLeadCount": 0, "followRecordCount": 0, "detailSyncedCount": 0}
+    if customers:
+        row.bind_status = "CUSTOMER_MATCHED"
+        row.bind_reason = "手机号匹配本地客户"
+        row.auto_created_lead_id = None
+        follow_result = _create_call_follow_record(db, row, "customer", customers[0], client)
+        return {"autoCreatedLeadCount": 0, **follow_result}
+    if leads:
+        row.bind_status = "LEAD_MATCHED"
+        row.bind_reason = "手机号匹配本地线索"
+        row.auto_created_lead_id = None
+        follow_result = _create_call_follow_record(db, row, "lead", leads[0], client)
+        return {"autoCreatedLeadCount": 0, **follow_result}
+    if not row.local_user_id:
+        row.bind_status = "EMPLOYEE_UNBOUND"
+        row.bind_reason = "AI手机员工未绑定本地用户，无法自动创建线索"
+        row.auto_created_lead_id = None
+        return {"autoCreatedLeadCount": 0, "followRecordCount": 0, "detailSyncedCount": 0}
+
+    lead = _create_lead_from_call(db, row, phone)
+    row.bind_status = "AUTO_CREATED_LEAD"
+    row.bind_reason = "手机号未匹配客户或线索，已自动创建线索"
+    row.auto_created_lead_id = lead.id
+    row.matched_lead_count = 1
+    db.add(_build_call_match(row, "LEAD", lead.id, lead.lead_name, lead.phone, lead.owner_id, True))
+    follow_result = _create_call_follow_record(db, row, "lead", lead, client)
+    return {"autoCreatedLeadCount": 1, **follow_result}
+
+
+def _build_call_match(
+    row: AiPhoneCallRecord,
+    target_type: str,
+    target_id: int,
+    target_name: str | None,
+    target_phone: str | None,
+    owner_id: int | None,
+    is_selected: bool,
+) -> AiPhoneCallRecordMatch:
+    """Build one call record match row."""
+    return AiPhoneCallRecordMatch(
+        call_record_id=row.id,
+        target_type=target_type,
+        target_id=target_id,
+        target_name=target_name,
+        target_phone=target_phone,
+        owner_id=owner_id,
+        match_type="PHONE",
+        is_selected=is_selected,
+        raw_snapshot={
+            "callRecordId": row.id,
+            "externalId": row.external_id,
+            "peerNumber": row.peer_number,
+            "peerNormalizedPhone": row.peer_normalized_phone,
+        },
+    )
+
+
+def _create_lead_from_call(db: Session, row: AiPhoneCallRecord, phone: str) -> Lead:
+    """Create one C-end lead from an unmatched AI phone call."""
+    lead_name = str(row.customer_name or "").strip() or phone
+    now_text = _now().isoformat()
+    lead = Lead(
+        lead_name=lead_name[:128],
+        phone=phone,
+        source_code="ai_phone",
+        channel="ai_phone_call",
+        channel_detail="AI手机通话自动创建",
+        stage="new_clue",
+        owner_id=row.local_user_id,
+        assign_status="assigned",
+        in_public_pool=False,
+        follow_status="pending",
+        status="ACTIVE",
+        created_by=row.local_user_id,
+        updated_by=row.local_user_id,
+        last_follow_time=None,
+        next_follow_time=None,
+        remark=f"AI手机通话自动创建，通话记录ID：{row.id}，第三方ID：{row.external_id}",
+    )
+    db.add(lead)
+    db.flush()
+    lead.assign_time = now_text
+    return lead
+
+
+def _create_call_follow_record(
+    db: Session,
+    row: AiPhoneCallRecord,
+    biz_type: str,
+    target: Lead | Customer,
+    client: AiPhoneClient | None = None,
+) -> dict[str, int]:
+    """Create one idempotent follow record for a bound AI phone call."""
+    marker = _call_follow_marker(row)
+    existing = (
+        db.query(FollowRecord)
+        .filter(
+            FollowRecord.biz_type == biz_type,
+            FollowRecord.biz_id == target.id,
+            FollowRecord.content.ilike(f"%{marker}%"),
+        )
+        .first()
+    )
+    if existing:
+        return {"followRecordCount": 0, "detailSyncedCount": 0}
+
+    detail = _get_or_sync_call_record_detail(db, row, client)
+    content = _build_call_follow_content(row, detail)
+    operator_id = row.local_user_id or getattr(target, "owner_id", None) or getattr(target, "created_by", None)
+    if not operator_id:
+        return {"followRecordCount": 0, "detailSyncedCount": 0}
+
+    record = FollowRecord(
+        biz_type=biz_type,
+        biz_id=target.id,
+        stage_code=getattr(target, "stage", None) if biz_type == "lead" else None,
+        record_type="normal",
+        follow_way="phone",
+        content=content,
+        attachments=[],
+        created_by=operator_id,
+    )
+    now_text = _now().isoformat()
+    target.last_follow_time = now_text
+    target.updated_by = operator_id
+    if isinstance(target, Lead):
+        target.follow_count = (target.follow_count or 0) + 1
+        target.follow_status = "in_progress"
+    db.add(record)
+    db.add(target)
+    return {"followRecordCount": 1, "detailSyncedCount": 1 if detail and row.detail_synced else 0}
+
+
+def _get_or_sync_call_record_detail(
+    db: Session,
+    row: AiPhoneCallRecord,
+    client: AiPhoneClient | None = None,
+) -> AiPhoneCallRecordDetail | None:
+    """Return local call detail and best-effort fetch it from AI phone when missing."""
+    detail = db.query(AiPhoneCallRecordDetail).filter(AiPhoneCallRecordDetail.call_record_id == row.id).first()
+    if detail and (detail.ai_insight or detail.transcript_text or detail.transcript_segments):
+        return detail
+    if client is None:
+        return detail
+    try:
+        return _sync_call_record_detail(db, row, client)
+    except Exception as exc:
+        row.insight_status = "FAILED"
+        row.transcript_status = "FAILED"
+        row.bind_reason = f"{row.bind_reason or '已绑定'}；同步通话详情失败：{exc}"
+        return detail
+
+
+def _sync_call_record_detail(
+    db: Session,
+    row: AiPhoneCallRecord,
+    client: AiPhoneClient,
+) -> AiPhoneCallRecordDetail:
+    """Fetch and upsert one AI phone call detail."""
+    response = client.get_call_record_detail(row.external_id)
+    detail_payload = _extract_call_detail_payload(response)
+    detail = db.query(AiPhoneCallRecordDetail).filter(AiPhoneCallRecordDetail.call_record_id == row.id).first()
+    if detail is None:
+        detail = AiPhoneCallRecordDetail(call_record_id=row.id, external_id=row.external_id)
+        db.add(detail)
+    transcript_segments = _extract_transcript_segments(detail_payload)
+    transcript_text = _extract_transcript_text(detail_payload, transcript_segments)
+    ai_insight = _extract_ai_insight(detail_payload)
+    detail.external_id = row.external_id
+    detail.transcript_segments = transcript_segments
+    detail.transcript_text = transcript_text
+    detail.ai_insight = ai_insight
+    detail.ai_insight_json = _extract_ai_insight_json(detail_payload)
+    detail.generated_at = _to_datetime(_first_value(detail_payload, "generatedAt", "generated_at", "analysisAt", "updatedAt", "updateTime", "createdAt", "createTime"))
+    detail.raw_payload = response
+    detail.last_synced_at = _now()
+    row.detail_synced = True
+    row.transcript_status = "SYNCED" if transcript_text or transcript_segments else "EMPTY"
+    row.insight_status = "SYNCED" if ai_insight or detail.ai_insight_json else "EMPTY"
+    return detail
+
+
+def _extract_call_detail_payload(response: dict[str, Any]) -> dict[str, Any]:
+    """Return the nested detail dictionary from a third-party detail response."""
+    data = response.get("data")
+    if isinstance(data, dict):
+        for key in ("detail", "record", "item", "callRecord", "callRecordDetail"):
+            value = data.get(key)
+            if isinstance(value, dict):
+                return value
+        return data
+    return {}
+
+
+def _extract_transcript_segments(payload: dict[str, Any]) -> list[dict]:
+    """Extract normalized transcript segments from a call detail payload."""
+    value = _first_value(payload, "transcriptSegments", "sentenceList", "segments", "dialogue", "dialogues", "records")
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
+def _extract_transcript_text(payload: dict[str, Any], segments: list[dict]) -> str | None:
+    """Extract transcript plain text from detail fields or segment text."""
+    direct = _first_value(payload, "transcriptText", "transcript", "asrText", "text", "content")
+    if direct:
+        return str(direct)
+    lines = []
+    for segment in segments:
+        speaker = _first_value(segment, "speaker", "role", "userName", "name")
+        text = _first_value(segment, "text", "content", "sentence", "speakText")
+        if text:
+            lines.append(f"{speaker}：{text}" if speaker else str(text))
+    return "\n".join(lines) if lines else None
+
+
+def _extract_ai_insight(payload: dict[str, Any]) -> str | None:
+    """Extract AI analysis text from common third-party detail fields."""
+    structured = _extract_ai_insight_json(payload)
+    markdown = _ai_insight_markdown(structured)
+    if markdown:
+        return markdown
+    value = _first_value(
+        payload,
+        "aiInsight",
+        "aiAnalysis",
+        "analysis",
+        "summary",
+        "callSummary",
+        "llmMarkdownContent",
+        "llmContent",
+        "insight",
+    )
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, (dict, list)):
+        return _ai_insight_markdown(value)
+    return str(value).strip() if value not in (None, "") else None
+
+
+def _extract_ai_insight_json(payload: dict[str, Any]) -> dict | list | None:
+    """Extract structured AI analysis payload when present."""
+    value = _first_value(payload, "aiInsightJson", "aiAnalysisJson", "aiInsight", "analysisResult", "analysis", "insight")
+    return value if isinstance(value, (dict, list)) else None
+
+
+def _ai_insight_markdown(value: Any) -> str | None:
+    """Build display markdown from the concrete AI analysis content only."""
+    concrete = _extract_concrete_ai_content(value)
+    if concrete in (None, "", [], {}):
+        return None
+    return _markdown_from_value(concrete).strip() or None
+
+
+def _extract_concrete_ai_content(value: Any) -> Any:
+    """Return only useful AI analysis fields, dropping task and timing metadata."""
+    if isinstance(value, dict):
+        if isinstance(value.get("llmContent"), (dict, list, str)):
+            return _extract_concrete_ai_content(value["llmContent"])
+        if isinstance(value.get("result"), dict):
+            result = value["result"]
+            if isinstance(result.get("llmContent"), (dict, list, str)):
+                return _extract_concrete_ai_content(result["llmContent"])
+            if isinstance(result.get("llmMarkdownContent"), str) and result["llmMarkdownContent"].strip():
+                return result["llmMarkdownContent"].strip()
+        if isinstance(value.get("aiInsight"), dict):
+            return _extract_concrete_ai_content(value["aiInsight"])
+
+        metadata_keys = {
+            "task",
+            "autoId",
+            "enterpriseId",
+            "userId",
+            "callRecordId",
+            "otherPhoneNumber",
+            "llmMarkdownContent",
+            "totalTokens",
+            "startTime",
+            "endTime",
+            "createdAt",
+            "updatedAt",
+            "deletedAt",
+        }
+        cleaned: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in metadata_keys:
+                continue
+            next_item = _extract_concrete_ai_content(item)
+            if next_item not in (None, "", [], {}):
+                cleaned[key] = next_item
+        return cleaned
+    if isinstance(value, list):
+        return [
+            item
+            for item in (_extract_concrete_ai_content(item) for item in value)
+            if item not in (None, "", [], {})
+        ]
+    return value
+
+
+def _markdown_from_value(value: Any, level: int = 0) -> str:
+    """Render nested analysis JSON as compact markdown."""
+    if value in (None, ""):
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (int, float, bool)):
+        return str(value)
+    if isinstance(value, list):
+        lines = []
+        for item in value:
+            text = _markdown_from_value(item, level + 1).strip()
+            if text:
+                lines.append(f"- {text.replace(chr(10), chr(10) + '  ')}")
+        return "\n".join(lines)
+    if isinstance(value, dict):
+        blocks = []
+        for key, item in value.items():
+            text = _markdown_from_value(item, level + 1).strip()
+            if not text:
+                continue
+            if isinstance(item, (dict, list)):
+                heading_level = min(level + 2, 4)
+                blocks.append(f"{'#' * heading_level} {key}\n\n{text}")
+            else:
+                blocks.append(f"- {key}：{text}")
+        return "\n\n".join(blocks)
+    return str(value)
+
+
+def _compact_json_text(value: dict | list) -> str:
+    """Serialize a JSON-like value into readable compact text."""
+    import json
+
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _build_call_follow_content(row: AiPhoneCallRecord, detail: AiPhoneCallRecordDetail | None) -> str:
+    """Build follow content from AI call detail analysis."""
+    ai_content = _ai_insight_markdown(detail.ai_insight_json if detail else None)
+    if not ai_content and detail and detail.ai_insight:
+        parsed_insight = _try_parse_json(detail.ai_insight)
+        ai_content = _ai_insight_markdown(parsed_insight)
+        if not ai_content and isinstance(parsed_insight, str):
+            ai_content = parsed_insight.strip() or None
+    ai_content = ai_content or "通话详情暂未返回AI分析内容"
+    parts = [
+        "## AI手机通话分析",
+        _call_follow_marker(row),
+        ai_content,
+    ]
+    return "\n".join(parts)
+
+
+def _try_parse_json(value: Any) -> Any:
+    """Parse JSON text when possible, otherwise return the original value."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text or text[0] not in "[{":
+        return value
+    try:
+        import json
+
+        return json.loads(text)
+    except Exception:
+        return value
+
+
+def _call_follow_marker(row: AiPhoneCallRecord) -> str:
+    """Return the stable marker used to prevent duplicate follow records."""
+    return f"AI手机通话第三方ID：{row.external_id}"
+
+
+def _serialize_call_matches(db: Session, call_record_id: int) -> list[dict[str, Any]]:
+    """Serialize all CRM matches for one call record."""
+    rows = (
+        db.query(AiPhoneCallRecordMatch)
+        .filter(AiPhoneCallRecordMatch.call_record_id == call_record_id)
+        .order_by(AiPhoneCallRecordMatch.is_selected.desc(), AiPhoneCallRecordMatch.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": item.id,
+            "targetType": item.target_type,
+            "targetId": item.target_id,
+            "targetName": item.target_name,
+            "targetPhone": item.target_phone,
+            "ownerId": item.owner_id,
+            "matchType": item.match_type,
+            "isSelected": item.is_selected,
+        }
+        for item in rows
+    ]
+
+
 def serialize_call_record(row: AiPhoneCallRecord) -> dict[str, Any]:
     """Serialize one call record."""
     return {
@@ -411,6 +1115,7 @@ def serialize_call_record(row: AiPhoneCallRecord) -> dict[str, Any]:
         "customerName": row.customer_name,
         "selfNumber": row.self_number,
         "peerNumber": row.peer_number,
+        "peerNormalizedPhone": row.peer_normalized_phone,
         "callType": row.call_type,
         "durationSeconds": row.duration_seconds,
         "startedAt": _to_iso(row.started_at),
@@ -418,6 +1123,12 @@ def serialize_call_record(row: AiPhoneCallRecord) -> dict[str, Any]:
         "detailSynced": row.detail_synced,
         "transcriptStatus": row.transcript_status,
         "insightStatus": row.insight_status,
+        "bindStatus": row.bind_status,
+        "bindStatusLabel": CALL_BIND_STATUS_LABELS.get(row.bind_status or "", row.bind_status),
+        "bindReason": row.bind_reason,
+        "matchedCustomerCount": row.matched_customer_count,
+        "matchedLeadCount": row.matched_lead_count,
+        "autoCreatedLeadId": row.auto_created_lead_id,
         "lastSyncedAt": _to_iso(row.last_synced_at),
     }
 

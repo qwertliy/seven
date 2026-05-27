@@ -7,7 +7,7 @@ import re
 import secrets
 from urllib.parse import urlencode
 
-from sqlalchemy import String, cast, func, inspect, or_
+from sqlalchemy import String, and_, cast, func, inspect, or_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -566,7 +566,7 @@ def _latest_follow_map(db: Session, lead_ids: list[int]) -> dict[int, FollowReco
     subquery = (
         db.query(
             FollowRecord.biz_id.label("biz_id"),
-            func.max(FollowRecord.id).label("record_id"),
+            func.max(FollowRecord.created_at).label("latest_created_at"),
         )
         .filter(FollowRecord.biz_type == "lead", FollowRecord.biz_id.in_(lead_ids))
         .group_by(FollowRecord.biz_id)
@@ -574,10 +574,21 @@ def _latest_follow_map(db: Session, lead_ids: list[int]) -> dict[int, FollowReco
     )
     rows = (
         db.query(FollowRecord)
-        .join(subquery, FollowRecord.id == subquery.c.record_id)
+        .join(
+            subquery,
+            and_(
+                FollowRecord.biz_id == subquery.c.biz_id,
+                FollowRecord.created_at == subquery.c.latest_created_at,
+            ),
+        )
+        .filter(FollowRecord.biz_type == "lead")
+        .order_by(FollowRecord.biz_id.asc(), FollowRecord.created_at.desc(), FollowRecord.id.desc())
         .all()
     )
-    return {row.biz_id: row for row in rows}
+    latest: dict[int, FollowRecord] = {}
+    for row in rows:
+        latest.setdefault(row.biz_id, row)
+    return latest
 
 
 def _resolve_certificate_name(db: Session, certificate_id: int | None) -> str | None:
@@ -1288,7 +1299,12 @@ def list_c_leads(
         created_to,
     )
     total = query.count()
-    rows = query.order_by(Lead.created_at.desc(), Lead.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    rows = (
+        query.order_by(Lead.last_follow_time.desc().nullslast(), Lead.created_at.desc(), Lead.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
     labels = _option_label_map(db)
     owner_map = _get_user_profile_map(db, {item.owner_id for item in rows if item.owner_id})
     certificate_map = _certificate_map(db, {item.certificate_id for item in rows})

@@ -12,6 +12,7 @@ from app.models.auth import SystemLog
 from app.models.scheduled_job import ScheduledJob
 from app.services.scheduled_jobs import (
     append_scheduled_job_run_log,
+    _daily_next_run_at,
     create_scheduled_job_run,
     finalize_scheduled_job_run,
     update_scheduled_job_runtime,
@@ -110,7 +111,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             job.id,
             last_run_at=now,
             last_success_at=now,
-            next_run_at=next_run_at,
+            next_run_at=_daily_next_run_at(job.settings) if job.schedule_type == "DAILY" else next_run_at,
             last_error=None,
             last_run_status="SUCCESS",
             last_run_summary={
@@ -164,7 +165,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             job.id,
             last_run_at=now,
             last_success_at=None,
-            next_run_at=next_run_at,
+            next_run_at=_daily_next_run_at(job.settings) if job.schedule_type == "DAILY" else next_run_at,
             last_error=str(exc),
             last_run_status="FAILED",
             last_run_summary={

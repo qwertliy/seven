@@ -16,6 +16,7 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
+from app.models.business import FieldDefinition, FieldOption
 from app.models.scheduled_job import ScheduledJob
 
 
@@ -1017,6 +1018,7 @@ def seed_initial_data(db: Session) -> None:
         )
 
     seed_builtin_approval_definitions(db)
+    seed_ai_phone_field_options(db)
 
     default_jobs = [
         {
@@ -1028,6 +1030,17 @@ def seed_initial_data(db: Session) -> None:
             "lookback_minutes": 35,
             "enabled": True,
             "settings": {"syncType": "ALL"},
+        },
+        {
+            "job_code": "AI_PHONE_EMPLOYEE_SYNC_DAILY",
+            "job_name": "AI手机员工同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_employee_sync",
+            "schedule_type": "DAILY",
+            "interval_minutes": 1440,
+            "lookback_minutes": 1440,
+            "enabled": True,
+            "settings": {"runAt": "00:00", "pageSize": 100, "maxPages": 200},
         },
         {
             "job_code": "AI_PHONE_MESSAGE_VERIFY_DAILY",
@@ -1134,5 +1147,59 @@ def seed_initial_data(db: Session) -> None:
                 updated_by=1,
             )
         )
+    legacy_ai_phone_job = db.query(ScheduledJob).filter(ScheduledJob.job_code == "AI_PHONE_MESSAGE_INCREMENTAL").first()
+    if legacy_ai_phone_job is not None:
+        legacy_ai_phone_job.enabled = False
+        legacy_ai_phone_job.updated_by = 1
+        legacy_ai_phone_job.remark = "历史兼容任务，已由AI_PHONE_MESSAGE_SYNC_DEFAULT接管"
+        db.add(legacy_ai_phone_job)
 
     db.commit()
+
+
+def seed_ai_phone_field_options(db: Session) -> None:
+    """Seed AI phone CRM field options for lead source and channel filters."""
+    definitions = {
+        item.field_code: item
+        for item in db.query(FieldDefinition).filter(
+            FieldDefinition.field_code.in_(["CLUE_SOURCE", "CLUE_CHANNEL", "CLUE_CHANNEL_DETAIL"]),
+            FieldDefinition.is_deleted.is_(False),
+        )
+    }
+    option_specs = [
+        ("CLUE_SOURCE", "ai_phone", "AI手机", "#1677ff", 80),
+        ("CLUE_CHANNEL", "ai_phone_call", "AI手机通话", "#1677ff", 80),
+        ("CLUE_CHANNEL_DETAIL", "AI手机通话自动创建", "AI手机通话自动创建", "#1677ff", 80),
+    ]
+    for field_code, value, label, color, sort in option_specs:
+        definition = definitions.get(field_code)
+        if definition is None:
+            continue
+        option = (
+            db.query(FieldOption)
+            .filter(
+                FieldOption.field_definition_id == definition.id,
+                FieldOption.option_value == value,
+                FieldOption.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if option is None:
+            db.add(
+                FieldOption(
+                    field_definition_id=definition.id,
+                    option_value=value,
+                    option_label=label,
+                    color=color,
+                    sort=sort,
+                    status="ACTIVE",
+                    created_by=1,
+                    updated_by=1,
+                )
+            )
+        else:
+            option.option_label = label
+            option.color = option.color or color
+            option.status = "ACTIVE"
+            option.updated_by = 1
+            db.add(option)
