@@ -161,9 +161,17 @@ export const navigationSections: NavigationSection[] = [
         label: "约课管理",
         icon: "bi-calendar-check",
         children: [
-          { label: "排课管理", path: "/education/schedules" },
           { label: "预约记录", disabled: true },
-          { label: "签到记录", disabled: true },
+        ],
+      },
+      {
+        label: "教学管理",
+        icon: "bi-easel2",
+        children: [
+          { label: "排课管理", path: "/education/schedules" },
+          { label: "教学计划", path: "/education/teaching-plans" },
+          { label: "签到记录", path: "/education/checkins" },
+          { label: "自动排课管理", path: "/education/auto-schedules" },
         ],
       },
       {

@@ -43,6 +43,7 @@ type ModalState =
 
 type CertificateFormValues = {
   certificateName: string;
+  certificateShortName?: string;
   certificateCategory?: string;
   workTypeId?: string;
   workLevelId?: string;
@@ -84,6 +85,12 @@ function formatDate(raw?: string) {
   }
 }
 
+function getDefaultCertificateShortName(certificateName?: string) {
+  const normalized = certificateName?.trim() || "";
+  const knownTokens = ["消防设施操作员", "注册消防工程师", "消防工程师", "安全工程师", "应急救援员"];
+  return knownTokens.find((token) => normalized.includes(token)) || normalized.slice(0, 12);
+}
+
 function CertificateFormModal({
   mode,
   record,
@@ -99,9 +106,11 @@ function CertificateFormModal({
 }) {
   const [form] = Form.useForm<CertificateFormValues>();
   const [saving, setSaving] = useState(false);
+  const [autoShortName, setAutoShortName] = useState(() => getDefaultCertificateShortName(record?.certificateName));
   const workTypeId = Form.useWatch("workTypeId", form);
   const workLevelId = Form.useWatch("workLevelId", form);
   const renewalRequired = Form.useWatch("renewalRequired", form);
+  const certificateName = Form.useWatch("certificateName", form);
 
   const currentType = useMemo(
     () => tree.find((item) => String(item.id) === workTypeId),
@@ -156,12 +165,21 @@ function CertificateFormModal({
     }
   }, [directionOptions, form, levelOptions, workLevelId, workTypeId]);
 
+  useEffect(() => {
+    const currentShortName = form.getFieldValue("certificateShortName")?.trim();
+    if (currentShortName && currentShortName !== autoShortName) return;
+    const nextShortName = getDefaultCertificateShortName(certificateName);
+    form.setFieldValue("certificateShortName", nextShortName);
+    setAutoShortName(nextShortName);
+  }, [autoShortName, certificateName, form]);
+
   async function handleSubmit() {
     const values = await form.validateFields();
     setSaving(true);
     try {
       const payload: CertificateFormPayload = {
         certificateName: values.certificateName.trim(),
+        certificateShortName: values.certificateShortName?.trim() || getDefaultCertificateShortName(values.certificateName),
         certificateCategory: values.certificateCategory?.trim() || undefined,
         workTypeId: Number(values.workTypeId),
         workLevelId: values.workLevelId
@@ -218,6 +236,7 @@ function CertificateFormModal({
         layout="vertical"
         initialValues={{
           certificateName: record?.certificateName ?? "",
+          certificateShortName: record?.certificateShortName ?? getDefaultCertificateShortName(record?.certificateName),
           certificateCategory: record?.certificateCategory ?? "",
           workTypeId: record?.workTypeId
             ? String(record.workTypeId)
@@ -243,6 +262,13 @@ function CertificateFormModal({
           rules={[{ required: true, message: "证书名称不能为空" }]}
         >
           <Input placeholder="请输入证书名称" />
+        </Form.Item>
+        <Form.Item
+          name="certificateShortName"
+          label="证书简称"
+          rules={[{ required: true, message: "证书简称不能为空" }, { max: 64, message: "证书简称不能超过64个字符" }]}
+        >
+          <Input placeholder="默认根据证书名称自动生成，可手动调整" onChange={() => setAutoShortName("")} />
         </Form.Item>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div>
@@ -463,6 +489,7 @@ function CertificatePage() {
 
   const columns: TableColumnsType<CertificateItem> = [
     { title: "证书名称", dataIndex: "certificateName", width: 180 },
+    { title: "证书简称", dataIndex: "certificateShortName", width: 130, render: (value?: string) => value || "-" },
     { title: "证书编码", dataIndex: "certificateCode", width: 150 },
     {
       title: "工种",

@@ -17,6 +17,7 @@ const AiPhoneMessagePage = lazy(
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
+const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
 const PermissionPage = lazy(() => import("@/pages/auth/PermissionPage"));
@@ -85,8 +86,17 @@ const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
 );
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
+const AutoScheduleManagementPage = lazy(
+  () => import("@/pages/education/AutoScheduleManagementPage")
+);
 const ScheduleManagementPage = lazy(
   () => import("@/pages/education/ScheduleManagementPage")
+);
+const TeachingPlanPage = lazy(
+  () => import("@/pages/education/TeachingPlanPage")
+);
+const CheckinRecordPage = lazy(
+  () => import("@/pages/education/CheckinRecordPage")
 );
 const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
@@ -142,6 +152,10 @@ function AppRouter() {
     {
       path: "/public/contracts/sign",
       element: renderPage(<ContractSignPage />),
+    },
+    {
+      path: "/public/education/schedules/:id/sign",
+      element: renderPage(<ScheduleSignPage />),
     },
     {
       element: <RouteGuard />,
@@ -377,6 +391,18 @@ function AppRouter() {
             {
               path: "education/schedules",
               element: renderPage(<ScheduleManagementPage />),
+            },
+            {
+              path: "education/teaching-plans",
+              element: renderPage(<TeachingPlanPage />),
+            },
+            {
+              path: "education/checkins",
+              element: renderPage(<CheckinRecordPage />),
+            },
+            {
+              path: "education/auto-schedules",
+              element: renderPage(<AutoScheduleManagementPage />),
             },
             {
               path: "education/teachers",

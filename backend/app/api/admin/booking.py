@@ -7,30 +7,54 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedDepartment, UnifiedPost, UnifiedUser
 from app.schemas.booking import (
+    EducationAutoScheduleGenerateRequest,
+    EducationAutoScheduleRuleCreateRequest,
+    EducationAutoScheduleRuleUpdateRequest,
+    EducationScheduleConfirmRequest,
     EducationScheduleCreateRequest,
+    EducationScheduleResetPendingRequest,
     EducationScheduleUpdateRequest,
     EducationSiteCreateRequest,
     EducationSiteUpdateRequest,
     EducationTeacherCreateRequest,
     EducationTeacherUpdateRequest,
+    EducationTeachingPlanAttendanceRequest,
+    EducationTeachingPlanPaperSheetRequest,
+    EducationTeachingPlanPullStudentsRequest,
 )
 from app.services.booking import (
+    confirm_schedules,
+    create_auto_schedule_rule,
     create_schedule,
     create_site,
     create_teacher,
+    delete_auto_schedule_rule,
     delete_schedule,
     delete_site,
     delete_teacher,
+    generate_auto_schedule_plan,
+    get_auto_schedule_rule_detail,
     get_schedule_stats,
     get_teacher_sites,
     get_teacher_stats,
+    get_teaching_plan_detail,
+    list_teaching_plan_operation_logs,
+    list_checkin_records,
+    list_auto_schedule_rules,
     list_schedules,
     list_site_options,
     list_sites,
     list_teachers,
+    list_teaching_plans,
+    pull_teaching_plan_students,
+    reset_auto_generated_pending_schedules,
+    serialize_auto_schedule_rule,
     serialize_schedule,
     serialize_site,
     serialize_teacher,
+    save_teaching_plan_paper_sheet,
+    update_teaching_plan_student_attendance,
+    update_auto_schedule_rule,
     update_schedule,
     update_site,
     update_teacher,
@@ -187,6 +211,102 @@ def get_schedule_stats_route(
     return success_response(get_schedule_stats(db), get_request_id())
 
 
+@router.get("/education/teaching-plans")
+def list_teaching_plans_route(
+    keyword: str | None = Query(default=None),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    teacher_name: str | None = Query(default=None, alias="teacherName"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    status: str | None = Query(default=None),
+    start_date: str | None = Query(default=None, alias="startDate"),
+    end_date: str | None = Query(default=None, alias="endDate"),
+    plan_category: str | None = Query(default=None, alias="planCategory"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+):
+    """List teaching plans with schedule and attendance counters."""
+    rows, total = list_teaching_plans(
+        db,
+        keyword=keyword,
+        course_type=course_type,
+        teacher_name=teacher_name,
+        site_id=site_id,
+        status=status,
+        start_date=start_date,
+        end_date=end_date,
+        plan_category=plan_category,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/teaching-plans/{schedule_id}")
+def get_teaching_plan_detail_route(
+    schedule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+):
+    """Return one teaching plan detail."""
+    return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
+
+
+@router.get("/education/teaching-plans/{schedule_id}/operation-logs")
+def list_teaching_plan_operation_logs_route(
+    schedule_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+):
+    """Return operation logs for one teaching plan course and all pulled students."""
+    rows, total = list_teaching_plan_operation_logs(db, schedule_id, page=page, page_size=page_size)
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/checkins")
+def list_checkin_records_route(
+    keyword: str | None = Query(default=None),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    teacher_name: str | None = Query(default=None, alias="teacherName"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    sign_source: str | None = Query(default=None, alias="signSource"),
+    start_date: str | None = Query(default=None, alias="startDate"),
+    end_date: str | None = Query(default=None, alias="endDate"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:checkin:menu")),
+):
+    """List teaching plan check-in records with backend pagination."""
+    rows, total, stats = list_checkin_records(
+        db,
+        keyword=keyword,
+        course_type=course_type,
+        teacher_name=teacher_name,
+        site_id=site_id,
+        sign_source=sign_source,
+        start_date=start_date,
+        end_date=end_date,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/education/teaching-plans/{schedule_id}/print-preview")
+@audit_log(module="education", module_name="教务管理", operation_type="PRINT", action="education:teaching-plan:print", default_content="打印预览学员签到表")
+def get_teaching_plan_print_preview_route(
+    schedule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:print")),
+):
+    """Return one teaching plan print preview payload and record print preview audit log."""
+    return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
+
+
 @router.get("/education/teachers/stats")
 def get_teacher_stats_route(
     db: Session = Depends(db_dependency),
@@ -235,6 +355,54 @@ def list_teacher_system_users_route(
     )
 
 
+@router.get("/education/auto-schedule-rules")
+def list_auto_schedule_rules_route(
+    keyword: str | None = Query(default=None),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:menu")),
+):
+    """List auto schedule rules with backend pagination."""
+    rows, total, site_map, teacher_map, exclude_date_map = list_auto_schedule_rules(
+        db,
+        keyword=keyword,
+        site_id=site_id,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response(
+        {
+            "items": [
+                serialize_auto_schedule_rule(
+                    item,
+                    site_map.get(item.id, []),
+                    teacher_map.get(item.id, []),
+                    exclude_date_map.get(item.id, []),
+                )
+                for item in rows
+            ],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
+
+
+@router.get("/education/auto-schedule-rules/{rule_id}")
+def get_auto_schedule_rule_route(
+    rule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:menu")),
+):
+    """Return one auto schedule rule detail."""
+    return success_response(get_auto_schedule_rule_detail(db, rule_id), get_request_id())
+
+
 @router.post("/education/schedules")
 @audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:schedule:create", default_content="新增排课")
 def create_schedule_route(
@@ -244,6 +412,21 @@ def create_schedule_route(
 ):
     """Create one education schedule."""
     return success_response(serialize_schedule(create_schedule(db, payload, current_user.id)), get_request_id(), status_code=201)
+
+
+@router.post("/education/auto-schedule-rules")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:auto-schedule:create", default_content="新增自动排课规则")
+def create_auto_schedule_rule_route(
+    payload: EducationAutoScheduleRuleCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:create")),
+):
+    """Create one auto schedule rule."""
+    return success_response(
+        get_auto_schedule_rule_detail(db, create_auto_schedule_rule(db, payload, current_user.id).id),
+        get_request_id(),
+        status_code=201,
+    )
 
 
 @router.post("/education/teachers")
@@ -258,6 +441,76 @@ def create_teacher_route(
     return success_response(serialize_teacher(item, get_teacher_sites(db, item.id)), get_request_id(), status_code=201)
 
 
+@router.post("/education/auto-schedule-rules/generate")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:auto-schedule:generate", default_content="生成自动排课计划")
+def generate_auto_schedule_plan_route(
+    payload: EducationAutoScheduleGenerateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:generate")),
+):
+    """Generate pending schedules from an auto schedule rule."""
+    return success_response(generate_auto_schedule_plan(db, payload, current_user.id), get_request_id(), status_code=201)
+
+
+@router.post("/education/schedules/confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:auto-schedule:confirm", default_content="确认排班")
+def confirm_schedules_route(
+    payload: EducationScheduleConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:confirm")),
+):
+    """Confirm pending schedules as formal schedules."""
+    return success_response(confirm_schedules(db, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/schedules/reset-auto-pending")
+@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:auto-schedule:reset", default_content="重置待确认排课")
+def reset_auto_generated_pending_schedules_route(
+    payload: EducationScheduleResetPendingRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:reset")),
+):
+    """Clear auto-generated pending schedules."""
+    return success_response(reset_auto_generated_pending_schedules(db, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/teaching-plans/{schedule_id}/students")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:teaching-plan:pull-students", default_content="拉取上课学员")
+def pull_teaching_plan_students_route(
+    schedule_id: int,
+    payload: EducationTeachingPlanPullStudentsRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:pull-students")),
+):
+    """Pull students into one teaching plan."""
+    return success_response(pull_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
+
+
+@router.put("/education/teaching-plans/{schedule_id}/students/{schedule_student_id}/attendance")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:teaching-plan:attendance", default_content="登记出勤")
+def update_teaching_plan_student_attendance_route(
+    schedule_id: int,
+    schedule_student_id: int,
+    payload: EducationTeachingPlanAttendanceRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:attendance")),
+):
+    """Update one teaching plan student's attendance."""
+    return success_response(update_teaching_plan_student_attendance(db, schedule_id, schedule_student_id, payload, current_user.id), get_request_id())
+
+
+@router.put("/education/teaching-plans/{schedule_id}/paper-sign-sheet")
+@audit_log(module="education", module_name="教务管理", operation_type="UPLOAD", action="education:teaching-plan:upload-sheet", default_content="上传纸质签到表")
+def save_teaching_plan_paper_sheet_route(
+    schedule_id: int,
+    payload: EducationTeachingPlanPaperSheetRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:upload-sheet")),
+):
+    """Save paper sign sheet attachments."""
+    return success_response(save_teaching_plan_paper_sheet(db, schedule_id, payload, current_user.id), get_request_id())
+
+
 @router.put("/education/schedules/{schedule_id}")
 @audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:schedule:update", default_content="修改排课")
 def update_schedule_route(
@@ -268,6 +521,21 @@ def update_schedule_route(
 ):
     """Update one education schedule."""
     return success_response(serialize_schedule(update_schedule(db, schedule_id, payload, current_user.id)), get_request_id())
+
+
+@router.put("/education/auto-schedule-rules/{rule_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:auto-schedule:update", default_content="修改自动排课规则")
+def update_auto_schedule_rule_route(
+    rule_id: int,
+    payload: EducationAutoScheduleRuleUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:update")),
+):
+    """Update one auto schedule rule."""
+    return success_response(
+        get_auto_schedule_rule_detail(db, update_auto_schedule_rule(db, rule_id, payload, current_user.id).id),
+        get_request_id(),
+    )
 
 
 @router.put("/education/teachers/{teacher_id}")
@@ -292,6 +560,18 @@ def delete_schedule_route(
 ):
     """Delete one education schedule."""
     delete_schedule(db, schedule_id, current_user.id)
+    return success_response({"deleted": True}, get_request_id())
+
+
+@router.delete("/education/auto-schedule-rules/{rule_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:auto-schedule:delete", default_content="删除自动排课规则")
+def delete_auto_schedule_rule_route(
+    rule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:delete")),
+):
+    """Delete one auto schedule rule."""
+    delete_auto_schedule_rule(db, rule_id, current_user.id)
     return success_response({"deleted": True}, get_request_id())
 
 

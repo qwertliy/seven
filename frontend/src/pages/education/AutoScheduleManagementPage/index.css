@@ -1,0 +1,67 @@
+.schedule-calendar {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.schedule-calendar .ant-picker-calendar-header {
+  display: none;
+}
+
+.schedule-calendar .ant-picker-calendar-date {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.schedule-calendar .ant-picker-cell {
+  padding: 0;
+  border-right: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.schedule-calendar .ant-picker-cell:last-child {
+  border-right: 0;
+}
+
+.schedule-calendar .ant-picker-content thead th {
+  height: 44px;
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 600;
+  text-align: center;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.schedule-calendar .ant-picker-content tbody tr:last-child .ant-picker-cell {
+  border-bottom: 0;
+}
+
+.schedule-calendar .ant-picker-calendar-date-content {
+  height: auto;
+}
+
+.schedule-calendar .ant-picker-cell-selected .ant-picker-calendar-date,
+.schedule-calendar .ant-picker-cell-selected:hover .ant-picker-calendar-date {
+  background: transparent;
+}
+
+.schedule-calendar .ant-picker-cell-today .ant-picker-calendar-date {
+  border-color: transparent;
+}
+
+.schedule-calendar .ant-picker-cell-today .ant-picker-calendar-date::before {
+  border: 0;
+}
+
+.schedule-calendar-course {
+  border-color: var(--schedule-course-border);
+  background: var(--schedule-course-bg);
+  color: var(--schedule-course-text);
+}
+
+.schedule-calendar-course:hover,
+.schedule-calendar-course:focus-visible {
+  background: var(--schedule-course-hover);
+  color: var(--schedule-course-text);
+}

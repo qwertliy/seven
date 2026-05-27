@@ -83,6 +83,21 @@ def _normalize_status(value: str) -> str:
     return normalized
 
 
+def _default_certificate_short_name(certificate_name: str) -> str:
+    """Return a stable default short name from one certificate name."""
+    normalized = certificate_name.strip()
+    for token in ["消防设施操作员", "注册消防工程师", "消防工程师", "安全工程师", "应急救援员"]:
+        if token in normalized:
+            return token
+    return normalized[:12]
+
+
+def _normalize_certificate_short_name(certificate_name: str, value: str | None) -> str:
+    """Normalize certificate short name or derive it from certificate name."""
+    normalized = _normalize_text(value)
+    return normalized or _default_certificate_short_name(certificate_name)
+
+
 def _status_from_legacy(raw_status: int | None) -> str:
     return "ACTIVE" if raw_status == 1 else "DISABLED"
 
@@ -348,6 +363,7 @@ def _certificate_snapshot(item: Certificate) -> dict[str, object | None]:
     """Return auditable certificate fields."""
     return {
         "certificate_name": item.certificate_name,
+        "certificate_short_name": item.certificate_short_name,
         "certificate_code": item.certificate_code,
         "certificate_category": item.certificate_category,
         "work_type_id": item.work_type_id,
@@ -421,6 +437,7 @@ def serialize_certificate(
     return {
         "id": certificate.id,
         "certificateName": certificate.certificate_name,
+        "certificateShortName": certificate.certificate_short_name,
         "certificateCode": certificate.certificate_code,
         "certificateCategory": certificate.certificate_category,
         "workTypeId": certificate.work_type_id,
@@ -445,6 +462,7 @@ def serialize_certificate_option(row: tuple[Certificate, str | None, str | None,
     return {
         "id": certificate.id,
         "certificateName": certificate.certificate_name,
+        "certificateShortName": certificate.certificate_short_name,
         "certificateCode": certificate.certificate_code,
         "workTypeId": certificate.work_type_id,
         "workLevelId": certificate.work_level_id,
@@ -940,6 +958,7 @@ def update_work_direction_status(
 def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certificate:
     """Create a new certificate."""
     certificate_name = payload.certificate_name.strip()
+    certificate_short_name = _normalize_certificate_short_name(certificate_name, payload.certificate_short_name)
     work_type = _get_work_type_or_404(db, payload.work_type_id)
     work_level = _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
     work_direction = _validate_work_direction_scope(
@@ -958,6 +977,7 @@ def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certif
 
     certificate = Certificate(
         certificate_name=certificate_name,
+        certificate_short_name=certificate_short_name,
         certificate_code=pending_code(),
         certificate_category=_normalize_text(payload.certificate_category),
         work_type_id=payload.work_type_id,
@@ -986,6 +1006,7 @@ def create_certificate(db: Session, payload: CertificateCreateRequest) -> Certif
         _certificate_snapshot(certificate),
         [
             ("certificate_name", "证书名称", None),
+            ("certificate_short_name", "证书简称", None),
             ("certificate_code", "证书编码", None),
             ("certificate_category", "证书类别", None),
             ("work_type_id", "所属工种", None),
@@ -1019,6 +1040,7 @@ def update_certificate(
     certificate = _get_certificate_or_404(db, certificate_id)
     before = _certificate_snapshot(certificate)
     certificate_name = payload.certificate_name.strip()
+    certificate_short_name = _normalize_certificate_short_name(certificate_name, payload.certificate_short_name)
     work_type = _get_work_type_or_404(db, payload.work_type_id)
     work_level = _validate_work_level_scope(db, payload.work_type_id, payload.work_level_id)
     work_direction = _validate_work_direction_scope(
@@ -1037,6 +1059,7 @@ def update_certificate(
     )
 
     certificate.certificate_name = certificate_name
+    certificate.certificate_short_name = certificate_short_name
     certificate.certificate_category = _normalize_text(payload.certificate_category)
     certificate.work_type_id = payload.work_type_id
     certificate.work_level_id = payload.work_level_id
@@ -1061,6 +1084,7 @@ def update_certificate(
         _certificate_snapshot(certificate),
         [
             ("certificate_name", "证书名称", None),
+            ("certificate_short_name", "证书简称", None),
             ("certificate_code", "证书编码", None),
             ("certificate_category", "证书类别", None),
             ("work_type_id", "所属工种", None),
