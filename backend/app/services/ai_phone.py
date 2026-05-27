@@ -4,6 +4,7 @@ import json
 import os
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -11,11 +12,13 @@ from urllib.request import Request, urlopen
 import redis
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.ai_phone import AiPhoneEmployee
 from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser
 
 SCRM_PREFIX = "/api-scrm/scrm"
@@ -33,6 +36,11 @@ UNLOCK_SCREEN_PATH = "/device/unlockScreen"
 MDM_OPERATION_LOG_PATH = "/AiPhone/loadOperationLogList"
 MDM_GEO_POSITION_PATH = "/AiPhone/loadDeviceGeoPositionList"
 APP_ICON_BASE_URL = "https://mdm.qiaoxuesi.com"
+
+
+def datetime_from_timestamp(value: int) -> datetime:
+    """Return UTC datetime from unix timestamp seconds."""
+    return datetime.fromtimestamp(value, tz=UTC)
 
 
 @dataclass(frozen=True)
@@ -106,14 +114,149 @@ def list_bound_enterprise_users(
     page_size: int,
     keyword: str | None = None,
 ) -> dict[str, Any]:
-    """Return AI phone employees with matched local users by mobile."""
-    result = list_enterprise_users(page=page, page_size=page_size, keyword=keyword)
-    mobiles = [_normalize_mobile(item.get("mobile")) for item in result["items"]]
+    """Return locally cached AI phone employees with matched local users."""
+    return list_local_enterprise_users(db, page=page, page_size=page_size, keyword=keyword)
+
+
+def list_local_enterprise_users(
+    db: Session,
+    page: int,
+    page_size: int,
+    keyword: str | None = None,
+) -> dict[str, Any]:
+    """Return locally cached AI phone employees."""
+    normalized_page = max(1, page)
+    normalized_page_size = min(max(1, page_size), 100)
+    search_keyword = (keyword or "").strip()
+    query = db.query(AiPhoneEmployee).filter(AiPhoneEmployee.is_deleted.is_(False))
+    if search_keyword:
+        pattern = f"%{search_keyword}%"
+        query = query.filter(
+            or_(
+                AiPhoneEmployee.employee_name.ilike(pattern),
+                AiPhoneEmployee.mobile.ilike(pattern),
+                AiPhoneEmployee.app_account.ilike(pattern),
+                AiPhoneEmployee.app_nick_name.ilike(pattern),
+                AiPhoneEmployee.department.ilike(pattern),
+            )
+        )
+    total = query.count()
+    rows = (
+        query.order_by(AiPhoneEmployee.created_at.desc(), AiPhoneEmployee.id.desc())
+        .offset((normalized_page - 1) * normalized_page_size)
+        .limit(normalized_page_size)
+        .all()
+    )
+    user_ids = sorted({row.local_user_id for row in rows if row.local_user_id})
+    users = _local_user_map_by_id(db, user_ids)
+    return {
+        "items": [_build_local_ai_employee_payload(row, users.get(row.local_user_id)) for row in rows],
+        "page": normalized_page,
+        "pageSize": normalized_page_size,
+        "total": total,
+    }
+
+
+def count_unbound_ai_phone_employees(db: Session) -> int:
+    """Return unbound locally cached AI phone employee count."""
+    return (
+        db.query(AiPhoneEmployee)
+        .filter(AiPhoneEmployee.is_deleted.is_(False), AiPhoneEmployee.bind_status == "UNBOUND")
+        .count()
+    )
+
+
+def sync_ai_phone_employees(db: Session, *, page_size: int = 100, max_pages: int = 200) -> dict[str, Any]:
+    """Synchronize all AI phone employees from Gankao SCRM into local cache."""
+    normalized_page_size = min(max(1, page_size), 100)
+    normalized_max_pages = max(1, max_pages)
+    client = AiPhoneClient()
+    fetched_items: list[dict[str, Any]] = []
+    total = 0
+    for page in range(1, normalized_max_pages + 1):
+        result = client.list_users(page=page, page_size=normalized_page_size)
+        page_items = result["items"]
+        fetched_items.extend(page_items)
+        total = max(total, int(result.get("total") or 0))
+        if len(fetched_items) >= total or len(page_items) < normalized_page_size:
+            break
+
+    now = int(time.time())
+    synced_at = datetime_from_timestamp(now)
+    payload_items = [_build_ai_user_payload(item) for item in fetched_items]
+    mobiles = [_normalize_mobile(item.get("mobile")) for item in payload_items]
     mobile_user_map = _local_user_map_by_mobile(db, mobiles)
-    for item in result["items"]:
-        local_user = mobile_user_map.get(_normalize_mobile(item.get("mobile")))
-        item["localUser"] = _build_local_user_payload(local_user) if local_user else None
-    return result
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(AiPhoneEmployee)
+        .filter(AiPhoneEmployee.external_id.in_([_employee_external_id(item) for item in payload_items]))
+        .all()
+    }
+    seen_external_ids: set[str] = set()
+    created_count = 0
+    updated_count = 0
+    bound_count = 0
+    unbound_count = 0
+    mismatch_items: list[dict[str, Any]] = []
+    for raw_item, payload in zip(fetched_items, payload_items, strict=False):
+        external_id = _employee_external_id(payload)
+        seen_external_ids.add(external_id)
+        normalized_mobile = _normalize_mobile(payload.get("mobile"))
+        local_user = mobile_user_map.get(normalized_mobile)
+        bind_status = "BOUND" if local_user else "UNBOUND"
+        bind_reason = "手机号匹配本地用户" if local_user else _ai_employee_unbound_reason(payload, normalized_mobile)
+        row = existing_rows.get(external_id)
+        if row is None:
+            row = AiPhoneEmployee(external_id=external_id, created_by=1)
+            db.add(row)
+            created_count += 1
+        else:
+            updated_count += 1
+        row.employee_name = payload.get("employeeName")
+        row.app_account = payload.get("appAccount")
+        row.app_nick_name = payload.get("appNickName")
+        row.mobile = payload.get("mobile")
+        row.normalized_mobile = normalized_mobile or None
+        row.department = payload.get("department")
+        row.position = payload.get("position")
+        row.employee_status = str(payload.get("status")) if payload.get("status") is not None else None
+        row.employee_status_text = payload.get("statusText")
+        row.local_user_id = local_user.id if local_user else None
+        row.bind_status = bind_status
+        row.bind_reason = bind_reason
+        row.raw_payload = raw_item
+        row.last_synced_at = synced_at
+        row.updated_by = 1
+        if local_user:
+            bound_count += 1
+        else:
+            unbound_count += 1
+            mismatch_items.append(
+                {
+                    "employeeName": payload.get("employeeName"),
+                    "employeeId": payload.get("employeeId"),
+                    "mobile": payload.get("mobile"),
+                    "department": payload.get("department"),
+                    "reason": bind_reason,
+                }
+            )
+    db.flush()
+    return {
+        "scannedCount": len(fetched_items),
+        "queuedCount": len(fetched_items),
+        "successCount": bound_count,
+        "failedCount": unbound_count,
+        "createdCount": created_count,
+        "updatedCount": updated_count,
+        "boundCount": bound_count,
+        "unboundCount": unbound_count,
+        "snapshot": {
+            "total": total,
+            "pageSize": normalized_page_size,
+            "maxPages": normalized_max_pages,
+            "mismatchItems": mismatch_items[:100],
+        },
+    }
 
 
 def list_enterprise_devices(
@@ -748,6 +891,7 @@ def _build_ai_user_payload(item: dict[str, Any]) -> dict[str, Any]:
     app_user = _first_dict(item.get("appUsers")) or {}
     position_names = _extract_position_names(item)
     return {
+        "externalId": str(item.get("userId") or item.get("id") or "").strip(),
         "employeeName": item.get("name"),
         "employeeId": item.get("userId"),
         "appAccount": app_user.get("userName"),
@@ -1065,6 +1209,53 @@ def _local_user_map_by_mobile(db: Session, mobiles: list[str]) -> dict[str, Unif
             company_map.get(department.company_id) if department else None,
         )
     return {_normalize_mobile(user.phone): user for user in users if _normalize_mobile(user.phone)}
+
+
+def _local_user_map_by_id(db: Session, user_ids: list[int]) -> dict[int, UnifiedUser]:
+    normalized_ids = sorted({int(user_id) for user_id in user_ids if user_id})
+    if not normalized_ids:
+        return {}
+    users = (
+        db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_(normalized_ids), UnifiedUser.is_deleted.is_(False))
+        .all()
+    )
+    return {user.id: user for user in users}
+
+
+def _employee_external_id(item: dict[str, Any]) -> str:
+    """Return a stable external id for one AI phone employee."""
+    external_id = str(item.get("externalId") or item.get("employeeId") or item.get("userId") or item.get("id") or "").strip()
+    if not external_id:
+        raise AppError("AI-PHONE-EMPLOYEE-001", "AI手机员工缺少第三方ID", 502)
+    return external_id
+
+
+def _ai_employee_unbound_reason(item: dict[str, Any], normalized_mobile: str) -> str:
+    """Return a readable reason why an AI phone employee was not bound locally."""
+    if not normalized_mobile:
+        return "AI手机员工未配置手机号"
+    return "本地未找到手机号一致的用户"
+
+
+def _build_local_ai_employee_payload(row: AiPhoneEmployee, local_user: UnifiedUser | None) -> dict[str, Any]:
+    """Return the local AI phone employee payload for frontend pages."""
+    return {
+        "externalId": row.external_id,
+        "employeeName": row.employee_name,
+        "employeeId": row.external_id,
+        "appAccount": row.app_account,
+        "appNickName": row.app_nick_name,
+        "mobile": row.mobile,
+        "department": row.department,
+        "position": row.position,
+        "status": row.employee_status,
+        "statusText": row.employee_status_text,
+        "localUser": _build_local_user_payload(local_user) if local_user else None,
+        "bindStatus": row.bind_status,
+        "bindReason": row.bind_reason,
+        "lastSyncedAt": row.last_synced_at,
+    }
 
 
 def _build_local_user_payload(user: UnifiedUser) -> dict[str, Any]:

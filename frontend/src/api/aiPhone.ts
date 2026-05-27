@@ -18,6 +18,8 @@ export type AiPhoneEmployeeItem = {
   position?: string;
   status?: number | string;
   statusText?: string;
+  bindStatus?: string;
+  bindReason?: string;
   localUser?: {
     id: number;
     username: string;
@@ -54,9 +56,11 @@ export type AiPhoneDeviceItem = {
   deviceId?: string;
   deviceSn?: string;
   deviceName?: string;
-  employeeName?: string;
-  employeeId?: string;
-  departmentName?: string;
+    employeeName?: string;
+    employeeId?: string;
+    departmentName?: string;
+    bindStatus?: string;
+    bindReason?: string;
   areaName?: string;
   status?: number | string | boolean;
   statusText?: string;

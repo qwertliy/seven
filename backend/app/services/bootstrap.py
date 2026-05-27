@@ -1001,6 +1001,17 @@ def seed_initial_data(db: Session) -> None:
             "settings": {"syncType": "ALL"},
         },
         {
+            "job_code": "AI_PHONE_EMPLOYEE_SYNC_DAILY",
+            "job_name": "AI手机员工同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_employee_sync",
+            "schedule_type": "DAILY",
+            "interval_minutes": 1440,
+            "lookback_minutes": 1440,
+            "enabled": True,
+            "settings": {"runAt": "00:00", "pageSize": 100, "maxPages": 200},
+        },
+        {
             "job_code": "AI_PHONE_MESSAGE_VERIFY_DAILY",
             "job_name": "AI消息同步完整性校验",
             "category": "AI_PHONE",

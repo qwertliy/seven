@@ -1,7 +1,32 @@
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AuditMixin, Base
+
+
+class AiPhoneEmployee(AuditMixin, Base):
+    __tablename__ = "ai_phone_employees"
+    __table_args__ = (UniqueConstraint("external_id", name="uq_ai_phone_employees_external_id"),)
+
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    employee_name: Mapped[str | None] = mapped_column(String(128), index=True)
+    app_account: Mapped[str | None] = mapped_column(String(128), index=True)
+    app_nick_name: Mapped[str | None] = mapped_column(String(128))
+    mobile: Mapped[str | None] = mapped_column(String(32), index=True)
+    normalized_mobile: Mapped[str | None] = mapped_column(String(32), index=True)
+    department: Mapped[str | None] = mapped_column(String(500))
+    position: Mapped[str | None] = mapped_column(String(500))
+    employee_status: Mapped[str | None] = mapped_column(String(32), index=True)
+    employee_status_text: Mapped[str | None] = mapped_column(String(64))
+    local_user_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    bind_status: Mapped[str] = mapped_column(String(32), default="UNBOUND", nullable=False, index=True)
+    bind_reason: Mapped[str | None] = mapped_column(String(255))
+    raw_payload: Mapped[dict | None] = mapped_column(JSON)
+    last_synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False, index=True)
 
 
 class AiPhoneDepartment(AuditMixin, Base):

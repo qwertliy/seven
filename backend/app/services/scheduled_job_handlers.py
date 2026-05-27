@@ -11,6 +11,7 @@ from app.models.auth import UnifiedUser
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.education_lifecycle import create_sync_task
+from app.services.ai_phone import sync_ai_phone_employees
 from app.services.scheduled_jobs import DEFAULT_STATION_PASSWORD, append_scheduled_job_run_log
 
 
@@ -280,6 +281,32 @@ class AiPhoneMessageSyncHandler:
 
 
 @dataclass
+class AiPhoneEmployeeSyncHandler:
+    """AI phone employee sync handler."""
+
+    key: str
+    label: str
+    category: str
+
+    def run(self, db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None = None) -> dict[str, Any]:
+        """Run the AI phone employee sync handler."""
+        settings = job.settings if isinstance(job.settings, dict) else {}
+        page_size = int(settings.get("pageSize") or 100)
+        max_pages = int(settings.get("maxPages") or 200)
+        snapshot = sync_ai_phone_employees(db, page_size=page_size, max_pages=max_pages)
+        append_scheduled_job_run_log(
+            db,
+            run=run,
+            job=job,
+            stage="SYNC",
+            level="INFO",
+            message=f"同步AI手机员工信息，新增{snapshot.get('createdCount', 0)}条，更新{snapshot.get('updatedCount', 0)}条，未绑定{snapshot.get('unboundCount', 0)}条",
+            detail=snapshot,
+        )
+        return snapshot
+
+
+@dataclass
 class FireOperatorStationSyncHandler:
     """Station sync handler."""
 
@@ -296,6 +323,11 @@ _HANDLERS: dict[str, ScheduledJobHandler] = {
     "ai_phone_message_sync": AiPhoneMessageSyncHandler(
         key="ai_phone_message_sync",
         label="AI消息同步",
+        category="AI_PHONE",
+    ),
+    "ai_phone_employee_sync": AiPhoneEmployeeSyncHandler(
+        key="ai_phone_employee_sync",
+        label="AI手机员工同步",
         category="AI_PHONE",
     ),
     "fire_operator_station_sync": FireOperatorStationSyncHandler(

@@ -14,6 +14,7 @@ export type BadgeCounts = {
   approvalTodoCount: number;
   financeRefundPendingCount: number;
   unreadNotificationCount: number;
+  aiPhoneEmployeeUnboundCount: number;
 };
 
 const BADGE_COUNTS_CACHE_TTL_MS = 2000;
