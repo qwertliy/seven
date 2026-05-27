@@ -3,6 +3,8 @@ from sqlalchemy.engine import Connection
 
 from app.config import get_settings
 
+CODE_DIGITS = 6
+
 
 LEGACY_WORK_TYPES = [
     {"legacy_id": 29, "name": "消防设施操作员", "status": 1},
@@ -107,6 +109,26 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _business_code(prefix: str, item_id: int) -> str:
+    """Build a readable fixed-width business code from one primary key."""
+    return f"{prefix}{int(item_id) % (10**CODE_DIGITS):0{CODE_DIGITS}d}"
+
+
+def _work_type_code(item_id: int) -> str:
+    """Build the readable work type code."""
+    return _business_code("GZ", item_id)
+
+
+def _work_level_code(item_id: int) -> str:
+    """Build the readable work level code."""
+    return _business_code("DJ", item_id)
+
+
+def _work_direction_code(item_id: int) -> str:
+    """Build the readable work direction code."""
+    return _business_code("FX", item_id)
+
+
 def sync_certificate_dimensions() -> None:
     settings = get_settings()
     target_engine = create_engine(settings.target_postgres_url, future=True)
@@ -117,28 +139,30 @@ def sync_certificate_dimensions() -> None:
             existing_id = _find_existing_id(target, "work_types", raw_item["legacy_id"])
             payload = {
                 "legacy_id": raw_item["legacy_id"],
-                "code": f"LEGACY_TYPE_{raw_item['legacy_id']}",
+                "legacy_code": f"LEGACY_TYPE_{raw_item['legacy_id']}",
                 "name": raw_item["name"],
                 "sort": index,
                 "status": _status_from_int(raw_item["status"]),
             }
             if existing_id is None:
-                work_type_id = target.execute(
+                work_type_id = int(target.execute(text("SELECT nextval('work_types_id_seq')")).scalar_one())
+                payload["id"] = work_type_id
+                payload["code"] = _work_type_code(work_type_id)
+                target.execute(
                     text(
                         """
                         INSERT INTO work_types (
-                            legacy_id, code, name, sort, status, is_deleted, created_by, updated_by
+                            id, legacy_id, code, name, sort, status, is_deleted, created_by, updated_by
                         )
                         VALUES (
-                            :legacy_id, :code, :name, :sort, :status, FALSE, 1, 1
-                        )
-                        RETURNING id
+                            :id, :legacy_id, :code, :name, :sort, :status, FALSE, 1, 1
                         """
                     ),
                     payload,
-                ).scalar_one()
+                )
             else:
-                payload["id"] = existing_id
+                payload["id"] = int(existing_id)
+                payload["code"] = _work_type_code(int(existing_id))
                 target.execute(
                     text(
                         """
@@ -166,28 +190,30 @@ def sync_certificate_dimensions() -> None:
             payload = {
                 "legacy_id": raw_item["legacy_id"],
                 "work_type_id": work_type_id,
-                "code": f"LEGACY_LEVEL_{raw_item['legacy_id']}",
+                "legacy_code": f"LEGACY_LEVEL_{raw_item['legacy_id']}",
                 "name": raw_item["name"],
                 "sort": raw_item["sort"],
                 "status": _status_from_int(raw_item["status"]),
             }
             if existing_id is None:
-                work_level_id = target.execute(
+                work_level_id = int(target.execute(text("SELECT nextval('work_levels_id_seq')")).scalar_one())
+                payload["id"] = work_level_id
+                payload["code"] = _work_level_code(work_level_id)
+                target.execute(
                     text(
                         """
                         INSERT INTO work_levels (
-                            legacy_id, work_type_id, code, name, sort, status, is_deleted, created_by, updated_by
+                            id, legacy_id, work_type_id, code, name, sort, status, is_deleted, created_by, updated_by
                         )
                         VALUES (
-                            :legacy_id, :work_type_id, :code, :name, :sort, :status, FALSE, 1, 1
-                        )
-                        RETURNING id
+                            :id, :legacy_id, :work_type_id, :code, :name, :sort, :status, FALSE, 1, 1
                         """
                     ),
                     payload,
-                ).scalar_one()
+                )
             else:
-                payload["id"] = existing_id
+                payload["id"] = int(existing_id)
+                payload["code"] = _work_level_code(int(existing_id))
                 target.execute(
                     text(
                         """
@@ -216,28 +242,32 @@ def sync_certificate_dimensions() -> None:
                 "legacy_id": raw_item["legacy_id"],
                 "work_type_id": work_type_id,
                 "work_level_id": work_level_map.get(raw_item["work_level_legacy_id"]),
-                "code": f"LEGACY_DIRECTION_{raw_item['legacy_id']}",
+                "legacy_code": f"LEGACY_DIRECTION_{raw_item['legacy_id']}",
                 "name": raw_item["name"],
                 "short_name": _normalize_text(raw_item["short_name"]),
                 "sort": index,
                 "status": _status_from_int(raw_item["status"]),
             }
             if existing_id is None:
+                direction_id = int(target.execute(text("SELECT nextval('work_directions_id_seq')")).scalar_one())
+                payload["id"] = direction_id
+                payload["code"] = _work_direction_code(direction_id)
                 target.execute(
                     text(
                         """
                         INSERT INTO work_directions (
-                            legacy_id, work_type_id, work_level_id, code, name, short_name, sort, status, is_deleted, created_by, updated_by
+                            id, legacy_id, work_type_id, work_level_id, code, name, short_name, sort, status, is_deleted, created_by, updated_by
                         )
                         VALUES (
-                            :legacy_id, :work_type_id, :work_level_id, :code, :name, :short_name, :sort, :status, FALSE, 1, 1
+                            :id, :legacy_id, :work_type_id, :work_level_id, :code, :name, :short_name, :sort, :status, FALSE, 1, 1
                         )
                         """
                     ),
                     payload,
                 )
             else:
-                payload["id"] = existing_id
+                payload["id"] = int(existing_id)
+                payload["code"] = _work_direction_code(int(existing_id))
                 target.execute(
                     text(
                         """

@@ -10,6 +10,7 @@ from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection
 
 from app.config import get_settings
+from app.reconciliation.class_product_migrator import legacy_class_product_map
 
 
 ENROLLMENT_STATUS_MAP = {
@@ -424,22 +425,8 @@ def _legacy_education_level(row: dict[str, Any], standard_class_map: dict[int, s
 
 
 def _product_map(target: Connection) -> dict[int, dict[str, Any]]:
-    """Return course products keyed by old class id parsed from product code."""
-    rows = _fetchall(
-        target,
-        """
-        SELECT cp.id, cp.product_code, cp.product_name, cp.certificate_id, c.certificate_name
-        FROM course_products cp
-        LEFT JOIN certificates c ON c.id = cp.certificate_id AND c.is_deleted = FALSE
-        WHERE cp.product_code LIKE 'LEGACY_CLASS_%' AND cp.is_deleted = FALSE
-        """,
-    )
-    result: dict[int, dict[str, Any]] = {}
-    for row in rows:
-        class_id_text = str(row["product_code"]).removeprefix("LEGACY_CLASS_")
-        if class_id_text.isdigit():
-            result[int(class_id_text)] = row
-    return result
+    """Return course products keyed by old class id from the class-product migration plan."""
+    return legacy_class_product_map(target)
 
 
 def _customer_map(target: Connection) -> dict[str, int]:
@@ -1142,7 +1129,7 @@ def _link_legacy_orders_to_students(target: Connection) -> int:
             FROM students s
             WHERE co.is_deleted = FALSE
               AND s.is_deleted = FALSE
-              AND co.source_type IN ('legacy_student', 'legacy_course_order')
+              AND co.source_type = 'legacy_student'
               AND co.phone IS NOT NULL
               AND co.phone <> ''
               AND regexp_replace(co.phone, '\\D', '', 'g') = s.phone

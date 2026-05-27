@@ -142,7 +142,7 @@ def list_finance_supplier_expenses(
     page_size: int,
 ) -> tuple[list[dict[str, Any]], int]:
     """List supplier expenses using related order data scope."""
-    visible_order_ids = _apply_c_order_scope(db.query(COrder.id), current_user, db).subquery()
+    visible_order_ids = _apply_c_order_scope(db.query(COrder.id), current_user, db).statement
     query = db.query(FinanceSupplierExpense).filter(
         FinanceSupplierExpense.order_id.in_(visible_order_ids),
         FinanceSupplierExpense.is_deleted.is_(False),
@@ -384,7 +384,7 @@ def confirm_supplier_refund_receivable(
 
 def count_pending_supplier_refund_receivables(db: Session, current_user: UnifiedUser) -> int:
     """Count supplier refund receivables waiting for finance confirmation."""
-    visible_order_ids = _apply_c_order_scope(db.query(COrder.id), current_user, db).subquery()
+    visible_order_ids = _apply_c_order_scope(db.query(COrder.id), current_user, db).statement
     return (
         db.query(FinanceReceivable.id)
         .join(FinanceRefundApplication, FinanceRefundApplication.supplier_refund_receivable_id == FinanceReceivable.id)
