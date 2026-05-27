@@ -19,12 +19,10 @@ from app.reconciliation.runner import (
     run_c_crm_fields_sync,
     run_c_crm_follow_sync,
     run_c_crm_lead_sync,
-    run_c_crm_order_sync,
     run_certificate_dimension_sync,
     run_class_product_sync,
     run_channel_sync,
     run_student_order_channel_sync,
-    run_legacy_course_order_cleanup,
     run_legacy_exam_sync,
     run_order_student_link_sync,
     run_student_sync,
@@ -87,12 +85,8 @@ if __name__ == "__main__":
         run_c_crm_lead_sync()
     elif command == "sync-c-crm-follow":
         run_c_crm_follow_sync()
-    elif command == "sync-c-crm-orders":
-        run_c_crm_order_sync()
     elif command == "sync-order-student-links":
         run_order_student_link_sync()
-    elif command == "cleanup-legacy-course-orders":
-        run_legacy_course_order_cleanup()
     elif command == "verify-c-crm":
         print_c_crm_verify()
     else:

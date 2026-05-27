@@ -43,7 +43,11 @@ def align_postgres_sequences(db: Session) -> None:
 
     db.execute(text("SET LOCAL statement_timeout = '3000ms'"))
     db.execute(text("SET LOCAL lock_timeout = '1000ms'"))
-    for table in Base.metadata.sorted_tables:
+    tables = sorted(
+        Base.metadata.tables.values(),
+        key=lambda table: (table.schema or "", table.name),
+    )
+    for table in tables:
         id_column = table.columns.get("id")
         if id_column is None:
             continue
@@ -58,10 +62,25 @@ def align_postgres_sequences(db: Session) -> None:
             continue
 
         max_id = db.execute(select(func.max(id_column))).scalar_one_or_none() or 0
-        db.execute(
-            text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, false)"),
-            {"sequence_name": sequence_name, "next_value": max_id + 1},
-        )
+        sequence_state = db.execute(
+            text(
+                """
+                SELECT last_value
+                FROM pg_sequences
+                WHERE schemaname = split_part(:sequence_name, '.', 1)
+                  AND sequencename = split_part(:sequence_name, '.', 2)
+                """
+            ),
+            {"sequence_name": sequence_name},
+        ).mappings().first()
+        if sequence_state is None:
+            continue
+        last_value = int(sequence_state["last_value"] or 0)
+        if last_value < max_id:
+            db.execute(
+                text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, true)"),
+                {"sequence_name": sequence_name, "next_value": max_id},
+            )
 
 
 def seed_initial_data(db: Session) -> None:

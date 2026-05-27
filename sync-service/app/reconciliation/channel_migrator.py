@@ -8,6 +8,7 @@ from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection
 
 from app.config import get_settings
+from app.reconciliation.class_product_migrator import legacy_class_product_map
 from app.reconciliation.student_migrator import _student_source_url
 
 
@@ -122,21 +123,8 @@ def _ensure_channel_columns(connection: Connection) -> None:
 
 
 def _product_map(target: Connection) -> dict[int, dict[str, Any]]:
-    """Return course products keyed by old class id parsed from product code."""
-    rows = _fetchall(
-        target,
-        """
-        SELECT id, product_code, product_name
-        FROM course_products
-        WHERE product_code LIKE 'LEGACY_CLASS_%' AND is_deleted = FALSE
-        """,
-    )
-    result: dict[int, dict[str, Any]] = {}
-    for row in rows:
-        class_id_text = str(row["product_code"]).removeprefix("LEGACY_CLASS_")
-        if class_id_text.isdigit():
-            result[int(class_id_text)] = row
-    return result
+    """Return course products keyed by old class id from the class-product migration plan."""
+    return legacy_class_product_map(target)
 
 
 def _channel_map(target: Connection) -> dict[int, int]:

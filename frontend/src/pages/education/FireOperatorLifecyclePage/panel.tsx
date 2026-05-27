@@ -155,11 +155,6 @@ function examStatusTag(record: LifecycleStudent) {
   return <StatusTag variant="info" label={record.examStatusName} />;
 }
 
-/** Return the final exam time according to the admission-ticket-first business rule. */
-function finalExamTime(record: LifecycleStudent) {
-  return record.admissionExamTime || record.preselectedExamTime || record.latestExamTime || null;
-}
-
 /** Render one exam time value with unified datetime formatting. */
 function examTimeText(value?: string | null) {
   return value ? formatDateTime(value) : "-";
@@ -644,7 +639,6 @@ function FireOperatorLifecyclePanel() {
             </Space>
           ),
         },
-        { title: "最终考试时间", key: "finalExamTime", width: 170, render: (_, record) => examTimeText(finalExamTime(record)) },
         {
           title: "考试时间状态",
           dataIndex: "examTimeStageName",

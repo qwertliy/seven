@@ -773,7 +773,7 @@ def list_finance_refund_applications(
 ) -> tuple[list[dict], int]:
     """List refund applications using C-order related data scope."""
     order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
-    visible_order_ids = order_query.subquery()
+    visible_order_ids = order_query.statement
     query = db.query(COrderRefundApplication, COrder).join(COrder, COrderRefundApplication.order_id == COrder.id).filter(
         COrderRefundApplication.order_id.in_(visible_order_ids),
         COrderRefundApplication.is_deleted.is_(False),
@@ -819,7 +819,7 @@ def list_finance_refund_applications(
 def count_pending_finance_refund_applications(db: Session, current_user: UnifiedUser) -> int:
     """Count approved refund applications that still need finance confirmation."""
     order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
-    visible_order_ids = order_query.subquery()
+    visible_order_ids = order_query.statement
     sync_candidates = (
         db.query(COrderRefundApplication)
         .join(COrder, COrderRefundApplication.order_id == COrder.id)
