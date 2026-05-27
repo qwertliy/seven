@@ -12,6 +12,7 @@ from app.models.approval import (
 from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCallRecordDetail,
+    AiPhoneCallRecordMatch,
     AiPhoneDepartment,
     AiPhoneEmployee,
     AiPhoneSmsRecord,
@@ -111,6 +112,7 @@ __all__ = [
     "ApprovalTrigger",
     "AiPhoneCallRecord",
     "AiPhoneCallRecordDetail",
+    "AiPhoneCallRecordMatch",
     "AiPhoneDepartment",
     "AiPhoneEmployee",
     "AiPhoneSmsRecord",

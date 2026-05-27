@@ -25,6 +25,8 @@ SCRM_PREFIX = "/api-scrm/scrm"
 LOGIN_PATH = "/enterprise/adminUnifiedLogin"
 USER_LIST_PATH = "/enterprise/getEnterpriseUserList"
 LEGACY_USER_LIST_PATH = "/scrm/enterprise/getEnterpriseUserList"
+CALL_RECORD_LIST_PATH = "/user/getCallRecordList"
+CALL_RECORD_DETAIL_PATH = "/user/getCallRecordDetailForAdmin"
 DEVICE_SN_LIST_PATH = "/device/getEnterpriseBoundSnList"
 DEVICE_DETAIL_PATH = "/device/loadDeviceDetail"
 DEVICE_APP_LIST_PATH = "/device/loadDeviceAppList"
@@ -485,6 +487,24 @@ class AiPhoneClient:
             "items": [item for item in items if isinstance(item, dict)],
             "total": _extract_total(response, len(items)),
         }
+
+    def list_call_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone call records."""
+        response = self._post_with_auth_refresh(CALL_RECORD_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CALL-LIST-001", "AI 手机通话记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def get_call_record_detail(self, external_id: str) -> dict[str, Any]:
+        """Fetch one AI phone call detail by third-party call record id."""
+        external_id = str(external_id or "").strip()
+        if not external_id:
+            raise AppError("AI-PHONE-CALL-DETAIL-001", "AI 手机通话详情缺少第三方通话ID", 400)
+        return self._post_with_auth_refresh(CALL_RECORD_DETAIL_PATH, {"callRecordAutoId": external_id})
 
     def list_devices(
         self,

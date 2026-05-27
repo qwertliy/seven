@@ -208,6 +208,48 @@ function LeadListPage() {
         render: textOrDash,
       },
       {
+        title: "最新跟进",
+        width: 260,
+        render: (_, record) => {
+          const followContent =
+            record.latestFollowRecord?.content || "暂无跟进记录";
+          const followTime = dateTimeOrDash(
+            record.latestFollowRecord?.createdAt || record.lastFollowTime
+          );
+          return (
+            <div className="flex items-start gap-2">
+              <Tooltip
+                title={
+                  <div>
+                    <div>{followContent}</div>
+                    <div className="mt-1 opacity-75">{followTime}</div>
+                  </div>
+                }
+              >
+                <div className="min-w-0 flex-1 cursor-default">
+                  <div className="truncate text-xs text-slate-700">
+                    {followContent}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">
+                    {followTime}
+                  </div>
+                </div>
+              </Tooltip>
+              <PermissionControl permission="crm:c-lead:follow">
+                <Tooltip title="新增跟进">
+                  <Button
+                    size="small"
+                    shape="circle"
+                    icon={<i className="bi bi-plus" />}
+                    onClick={() => setFollowLead(record)}
+                  />
+                </Tooltip>
+              </PermissionControl>
+            </div>
+          );
+        },
+      },
+      {
         title: "意向证书",
         dataIndex: "certificateName",
         width: 180,
@@ -324,48 +366,6 @@ function LeadListPage() {
         dataIndex: "assignTime",
         width: 180,
         render: dateTimeOrDash,
-      },
-      {
-        title: "最新跟进",
-        width: 260,
-        render: (_, record) => {
-          const followContent =
-            record.latestFollowRecord?.content || "暂无跟进记录";
-          const followTime = dateTimeOrDash(
-            record.latestFollowRecord?.createdAt || record.lastFollowTime
-          );
-          return (
-            <div className="flex items-start gap-2">
-              <Tooltip
-                title={
-                  <div>
-                    <div>{followContent}</div>
-                    <div className="mt-1 opacity-75">{followTime}</div>
-                  </div>
-                }
-              >
-                <div className="min-w-0 flex-1 cursor-default">
-                  <div className="truncate text-xs text-slate-700">
-                    {followContent}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">
-                    {followTime}
-                  </div>
-                </div>
-              </Tooltip>
-              <PermissionControl permission="crm:c-lead:follow">
-                <Tooltip title="新增跟进">
-                  <Button
-                    size="small"
-                    shape="circle"
-                    icon={<i className="bi bi-plus" />}
-                    onClick={() => setFollowLead(record)}
-                  />
-                </Tooltip>
-              </PermissionControl>
-            </div>
-          );
-        },
       },
       {
         title: "下次跟进",

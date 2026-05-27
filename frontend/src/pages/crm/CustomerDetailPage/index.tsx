@@ -18,6 +18,7 @@ import {
   type OptionItem,
 } from "@/api/crm";
 import { formatCurrency } from "@/components/crm/crmShared";
+import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
 import "../detail.css";
 import {
@@ -101,7 +102,7 @@ function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
                 {record.creatorName || "系统"}
               </span>
             </div>
-            <div className="crm-follow-text">{record.content}</div>
+            <div className="crm-follow-text">{renderFollowMarkdown(record.content)}</div>
             <div className="crm-follow-meta">
               {record.nextAction ? (
                 <span>下一步：{record.nextAction}</span>

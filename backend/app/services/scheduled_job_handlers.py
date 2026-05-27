@@ -12,6 +12,7 @@ from app.models.education_lifecycle import EducationExamArrangement, EducationEx
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.education_lifecycle import create_sync_task
 from app.services.ai_phone import sync_ai_phone_employees
+from app.services.ai_phone_messages import sync_ai_phone_call_records
 from app.services.scheduled_jobs import DEFAULT_STATION_PASSWORD, append_scheduled_job_run_log
 
 
@@ -161,26 +162,72 @@ def _write_station_log(
 
 
 def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:
-    """Run compatibility sync for legacy AI phone job."""
+    """Run AI phone message synchronization."""
     settings = job.settings if isinstance(job.settings, dict) else {}
-    snapshot = {
+    sync_type = str(settings.get("syncType") or "ALL").strip().upper()
+    page_size = int(settings.get("pageSize") or 100)
+    max_pages = int(settings.get("maxPages") or 200)
+    results: list[dict[str, Any]] = []
+    if sync_type in {"ALL", "CALL"}:
+        call_result = sync_ai_phone_call_records(
+            db,
+            lookback_minutes=job.lookback_minutes,
+            page_size=page_size,
+            max_pages=max_pages,
+        )
+        results.append(call_result)
+        append_scheduled_job_run_log(
+            db,
+            run=run,
+            job=job,
+            stage="CALL",
+            level="ERROR" if call_result.get("failedCount") else "INFO",
+            message=(
+                f"同步AI手机通话记录，拉取{call_result.get('fetchedCount', 0)}条，"
+                f"新增{call_result.get('createdCount', 0)}条，更新{call_result.get('updatedCount', 0)}条，"
+                f"自动创建线索{call_result.get('autoCreatedLeadCount', 0)}条"
+            ),
+            detail=call_result,
+        )
+    unsupported_types = {"SMS", "WECHAT_CALL", "VISIT", "DEPARTMENT", "VERIFY"} if sync_type != "ALL" else set()
+    if sync_type in unsupported_types:
+        append_scheduled_job_run_log(
+            db,
+            run=run,
+            job=job,
+            stage=sync_type,
+            level="WARN",
+            message=f"当前处理器暂未执行{sync_type}同步，本次仅支持通话记录同步",
+            detail={"syncType": sync_type, "settings": _jsonable(settings)},
+        )
+    scanned_count = sum(int(item.get("scannedCount") or 0) for item in results)
+    queued_count = sum(int(item.get("queuedCount") or 0) for item in results)
+    success_count = sum(int(item.get("successCount") or 0) for item in results)
+    failed_count = sum(int(item.get("failedCount") or 0) for item in results)
+    summary = {
         "jobCode": job.job_code,
-        "stationPassword": _station_password(job),
-        "syncTaskTypes": _sync_task_types(job),
-        "source": "LEGACY_AI_PHONE_SYNC",
-        "settings": _jsonable(settings),
+        "syncType": sync_type,
+        "scannedCount": scanned_count,
+        "queuedCount": queued_count,
+        "successCount": success_count,
+        "failedCount": failed_count,
+        "fetchedCount": scanned_count,
+        "createdCount": sum(int(item.get("createdCount") or 0) for item in results),
+        "updatedCount": sum(int(item.get("updatedCount") or 0) for item in results),
+        "autoCreatedLeadCount": sum(int(item.get("autoCreatedLeadCount") or 0) for item in results),
+        "snapshot": {"settings": _jsonable(settings), "results": results},
     }
     _write_station_log(
         db,
         job=job,
         run=run,
         operator_id=operator_id,
-        stage="LEGACY",
+        stage="SUMMARY",
         level="INFO",
-        content=f"兼容执行AI消息同步任务【{job.job_name}】",
-        snapshot=snapshot,
+        content=f"执行AI消息同步任务【{job.job_name}】",
+        snapshot=summary,
     )
-    return {"scannedCount": 0, "queuedCount": 0, "successCount": 0, "failedCount": 0, "snapshot": snapshot}
+    return summary
 
 
 def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:
