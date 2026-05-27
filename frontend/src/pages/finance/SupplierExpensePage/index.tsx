@@ -182,8 +182,13 @@ function SupplierExpensePage() {
         {detail ? (
           <div className="grid grid-cols-2 gap-4 text-sm">
             <Info label="支出单号" value={detail.expenseNo} />
+            <Info label="来源申请ID" value={detail.applicationId} />
             <Info label="订单号" value={detail.orderNo} />
             <Info label="供应商" value={detail.supplierNameSnapshot} />
+            <Info label="收款户名" value={String(detail.payeeAccountSnapshot?.accountName || "-")} />
+            <Info label="开户行" value={String(detail.payeeAccountSnapshot?.bankName || "-")} />
+            <Info label="收款账户" value={String(detail.payeeAccountSnapshot?.accountNo || "-")} />
+            <Info label="纳税人识别号" value={String(detail.payeeAccountSnapshot?.taxpayerNo || "-")} />
             <Info label="产品" value={detail.productNameSnapshot} />
             <Info label="默认应付" value={formatCurrency(detail.defaultPayableAmount)} />
             <Info label="实际应付" value={formatCurrency(detail.actualPayableAmount)} />

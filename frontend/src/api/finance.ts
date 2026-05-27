@@ -210,6 +210,10 @@ export type FinanceSupplierExpense = {
   supplierId?: number;
   supplierNameSnapshot?: string;
   supplierProductPriceId?: number;
+  applicationId?: number;
+  applicationItemId?: number;
+  payeeAccountId?: number;
+  payeeAccountSnapshot?: Record<string, unknown>;
   defaultPayableAmount: number;
   actualPayableAmount: number;
   paidAmount: number;
@@ -226,6 +230,113 @@ export type FinanceSupplierExpense = {
   createdAt?: string;
   updatedAt?: string;
 };
+
+export type FinanceSupplierExpenseApplicationCandidate = {
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  customerId?: number;
+  customerName?: string;
+  phone?: string;
+  productId?: number;
+  productName?: string;
+  orderAmount: number;
+  paidAmount: number;
+  supplierId: number;
+  supplierName?: string;
+  supplierProductPriceId?: number;
+  supplierProductName?: string;
+  defaultPayableAmount: number;
+  defaultAccountId?: number;
+  defaultAccountName?: string;
+  paidAt?: string;
+  createdAt?: string;
+};
+
+export type FinanceSupplierExpenseApplication = {
+  id: number;
+  applicationNo: string;
+  supplierId: number;
+  supplierNameSnapshot: string;
+  payeeAccountId?: number;
+  payeeAccountSnapshot?: Record<string, unknown>;
+  orderCount: number;
+  totalAmount: number;
+  approvalStatus: string;
+  approvalStatusLabel?: string;
+  approvalInstanceId?: number;
+  paymentStatus: string;
+  paymentStatusLabel?: string;
+  ownerId?: number;
+  ownerName?: string;
+  sourceSnapshot?: Record<string, unknown>;
+  items?: Array<{
+    id: number;
+    orderId: number;
+    orderNo: string;
+    studentId?: number;
+    customerId?: number;
+    studentNameSnapshot?: string;
+    phoneSnapshot?: string;
+    productId?: number;
+    productNameSnapshot?: string;
+    defaultPayableAmount: number;
+    actualPayableAmount: number;
+    expenseId?: number;
+  }>;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export async function fetchFinanceSupplierExpenseApplicationCandidates(params?: {
+  keyword?: string;
+  supplierId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceSupplierExpenseApplicationCandidate[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/supplier-expense-applications/candidates", { params });
+  return response.data.data;
+}
+
+export async function submitFinanceSupplierExpenseApplicationRequest(payload: {
+  orderIds: number[];
+  payeeAccountId: number;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceSupplierExpenseApplication>>(
+    "/api/admin/finance/payables/supplier-expense-applications/submit",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceSupplierExpenseApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceSupplierExpenseApplication[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/payables/supplier-expense-applications", { params });
+  return response.data.data;
+}
+
+export async function fetchFinanceSupplierExpenseApplicationDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceSupplierExpenseApplication>>(
+    `/api/admin/finance/payables/supplier-expense-applications/${id}`,
+  );
+  return response.data.data;
+}
 
 export async function fetchFinanceSupplierExpenses(params?: {
   keyword?: string;

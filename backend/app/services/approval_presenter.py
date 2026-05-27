@@ -72,6 +72,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "period_month": "申请月份",
     "rebateItems": "返费明细",
     "rebate_items": "返费明细",
+    "supplierExpenseItems": "供应商支出明细",
+    "supplier_expense_items": "供应商支出明细",
     "invoiceFiles": "发票",
     "invoice_files": "发票",
     "transferScreenshotFiles": "转账截图",
@@ -88,6 +90,16 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "refund_source_type": "退费处理方式",
     "supplierName": "供应商",
     "supplier_name": "供应商",
+    "payeeAccount": "收款账户",
+    "payee_account": "收款账户",
+    "accountName": "户名",
+    "account_name": "户名",
+    "taxpayerNo": "纳税人识别号",
+    "taxpayer_no": "纳税人识别号",
+    "accountNo": "账户",
+    "account_no": "账户",
+    "bankName": "开户行",
+    "bank_name": "开户行",
     "supplierProductName": "供应产品",
     "supplier_product_name": "供应产品",
     "supplierReceivableType": "供应商应收类型",
@@ -280,6 +292,12 @@ CURRENCY_FIELD_KEYS = {
     "base_price",
     "rebateAmount",
     "rebate_amount",
+    "totalAmount",
+    "total_amount",
+    "defaultPayableAmount",
+    "default_payable_amount",
+    "actualPayableAmount",
+    "actual_payable_amount",
     "ledgerAmount",
     "ledger_amount",
     "ledgerUnsettledAmount",
@@ -339,6 +357,26 @@ def _format_rebate_item(value: dict[str, Any], index: int) -> str:
     return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，渠道：{channel_name}，订单金额：{order_amount}，基数：{base_amount}，反费金额：{rebate_amount}，{invoice_text}，{transfer_text}"
 
 
+def _format_supplier_expense_item(value: dict[str, Any], index: int) -> str:
+    """Format one supplier expense approval snapshot item."""
+    order_no = value.get("orderNo") or value.get("order_no") or "订单"
+    student_name = value.get("studentName") or value.get("student_name") or "-"
+    phone = value.get("phone") or "-"
+    product_name = value.get("productName") or value.get("product_name") or "-"
+    default_amount = _format_money(value.get("defaultPayableAmount")) if value.get("defaultPayableAmount") not in {None, ""} else "-"
+    actual_amount = _format_money(value.get("actualPayableAmount")) if value.get("actualPayableAmount") not in {None, ""} else "-"
+    return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，供应价格：{default_amount}，申请金额：{actual_amount}"
+
+
+def _format_payee_account(value: dict[str, Any]) -> str:
+    """Format one payee account snapshot."""
+    account_name = value.get("accountName") or value.get("account_name") or "-"
+    taxpayer_no = value.get("taxpayerNo") or value.get("taxpayer_no") or "-"
+    account_no = value.get("accountNo") or value.get("account_no") or "-"
+    bank_name = value.get("bankName") or value.get("bank_name") or "-"
+    return f"户名：{account_name}，纳税人识别号：{taxpayer_no}，账户：{account_no}，开户行：{bank_name}"
+
+
 def format_snapshot_value(key: Any, value: Any) -> str:
     """Normalize one snapshot field value for display in cards and forms."""
     field_key = str(key or "")
@@ -376,10 +414,18 @@ def format_snapshot_value(key: Any, value: Any) -> str:
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )
+        if field_key in {"supplierExpenseItems", "supplier_expense_items"}:
+            return "；".join(
+                _format_supplier_expense_item(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
         return f"{len(value)} 项"
     if isinstance(value, dict):
         if not value:
             return ""
+        if field_key in {"payeeAccount", "payee_account"}:
+            return _format_payee_account(value)
         return json.dumps(value, ensure_ascii=False)
     return str(value)
 

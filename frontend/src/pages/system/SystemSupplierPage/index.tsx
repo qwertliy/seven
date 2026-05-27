@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button, Drawer, Form, Input, InputNumber, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
@@ -11,10 +12,8 @@ import { dateTimeOrDash, textOrDash } from "@/pages/crm/cCrmShared";
 import { fetchCourseProductOptions, type CourseProductOption } from "@/api/courseProduct";
 import {
   createSystemSupplier,
-  fetchSystemSupplierDetail,
   fetchSystemSuppliers,
   setSystemSupplierEnabled,
-  updateSystemSupplier,
   type SystemSupplier,
   type SystemSupplierPayload,
 } from "@/api/system";
@@ -44,6 +43,7 @@ function statusVariant(value?: string) {
 
 function SystemSupplierPage() {
   const [messageApi, contextHolder] = message.useMessage();
+  const navigate = useNavigate();
   const [items, setItems] = useState<SystemSupplier[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
@@ -53,8 +53,6 @@ function SystemSupplierPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
-  const [editing, setEditing] = useState<SystemSupplier | null>(null);
-  const [detail, setDetail] = useState<SystemSupplier | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [products, setProducts] = useState<CourseProductOption[]>([]);
   const [form] = Form.useForm<SupplierFormValues>();
@@ -119,7 +117,6 @@ function SystemSupplierPage() {
   };
 
   const openCreate = () => {
-    setEditing(null);
     form.resetFields();
     form.setFieldsValue({
       supplierType: "OUTSOURCED_TRAINING",
@@ -129,55 +126,14 @@ function SystemSupplierPage() {
     setDrawerOpen(true);
   };
 
-  const openEdit = async (record: SystemSupplier) => {
-    try {
-      const next = await fetchSystemSupplierDetail(record.id);
-      setEditing(next);
-      form.setFieldsValue({
-        supplierName: next.supplierName,
-        supplierType: next.supplierType,
-        unifiedSocialCreditCode: next.unifiedSocialCreditCode,
-        contactName: next.contactName,
-        contactPhone: next.contactPhone,
-        address: next.address,
-        settlementCycle: next.settlementCycle,
-        status: next.status,
-        remark: next.remark,
-        productPrices: next.productPrices.map((price) => ({
-          productId: price.productId,
-          supplyPrice: Number(price.supplyPrice || 0),
-          priceUnit: price.priceUnit || "人",
-          status: price.status || "ACTIVE",
-          remark: price.remark,
-        })),
-      } as SupplierFormValues);
-      setDrawerOpen(true);
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载供应商详情失败");
-    }
-  };
-
-  const openDetail = async (record: SystemSupplier) => {
-    setDetail(record);
-    try {
-      setDetail(await fetchSystemSupplierDetail(record.id));
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载供应商详情失败");
-    }
-  };
-
   const submitForm = async () => {
     const values = await form.validateFields();
     try {
-      if (editing) {
-        await updateSystemSupplier(editing.id, values);
-        messageApi.success("供应商已更新");
-      } else {
-        await createSystemSupplier(values);
-        messageApi.success("供应商已创建");
-      }
+      const created = await createSystemSupplier(values);
+      messageApi.success("供应商已创建");
       setDrawerOpen(false);
       await loadData();
+      navigate(`/system/suppliers/${created.id}`);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "保存供应商失败");
     }
@@ -213,14 +169,11 @@ function SystemSupplierPage() {
       {
         title: "操作",
         key: "actions",
-        width: 220,
+        width: 150,
         fixed: "right",
         render: (_: unknown, record) => (
           <div className="prototype-table-actions">
-            <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>详情</Button>
-            <PermissionControl permission="system:supplier:update">
-              <Button size="small" color="default" variant="filled" onClick={() => void openEdit(record)}>编辑</Button>
-            </PermissionControl>
+            <Button size="small" color="default" variant="filled" onClick={() => navigate(`/system/suppliers/${record.id}`)}>详情</Button>
             <PermissionControl permission={record.status === "ACTIVE" ? "system:supplier:disable" : "system:supplier:enable"}>
               <Button size="small" color={record.status === "ACTIVE" ? "danger" : "default"} variant="filled" onClick={() => void toggleStatus(record)}>
                 {record.status === "ACTIVE" ? "停用" : "启用"}
@@ -230,7 +183,7 @@ function SystemSupplierPage() {
         ),
       },
     ],
-    [],
+    [navigate],
   );
 
   return (
@@ -281,7 +234,7 @@ function SystemSupplierPage() {
       <Drawer
         open={drawerOpen}
         width={760}
-        title={editing ? "编辑供应商" : "新增供应商"}
+        title="新增供应商"
         onClose={() => setDrawerOpen(false)}
         extra={<Button type="primary" onClick={() => void submitForm()}>保存</Button>}
       >
@@ -382,45 +335,6 @@ function SystemSupplierPage() {
           </Form.List>
         </Form>
       </Drawer>
-      <Drawer open={Boolean(detail)} width={760} title="供应商详情" onClose={() => setDetail(null)}>
-        {detail ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid grid-cols-2 gap-4">
-              <Info label="供应商编号" value={detail.supplierCode} />
-              <Info label="供应商名称" value={detail.supplierName} />
-              <Info label="供应商类型" value={detail.supplierTypeLabel || detail.supplierType} />
-              <Info label="状态" value={detail.statusLabel || detail.status} />
-              <Info label="联系人" value={detail.contactName} />
-              <Info label="联系电话" value={detail.contactPhone} />
-              <Info label="结算周期" value={detail.settlementCycle} />
-              <Info label="负责人" value={detail.ownerName} />
-              <Info label="地址" value={detail.address} />
-              <Info label="创建时间" value={dateTimeOrDash(detail.createdAt)} />
-            </div>
-            <DataTable
-              rowKey="id"
-              size="small"
-              pagination={false}
-              columns={[
-                { title: "产品", dataIndex: "productNameSnapshot" },
-                { title: "供应价格", dataIndex: "supplyPrice", render: (value?: number) => formatCurrency(value) },
-                { title: "单位", dataIndex: "priceUnit" },
-                { title: "状态", dataIndex: "statusLabel" },
-              ]}
-              dataSource={detail.productPrices}
-            />
-          </div>
-        ) : null}
-      </Drawer>
-    </div>
-  );
-}
-
-function Info({ label, value }: { label: string; value?: string | number | null }) {
-  return (
-    <div>
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-medium text-slate-800">{value ?? "-"}</div>
     </div>
   );
 }

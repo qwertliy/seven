@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button, Descriptions, Drawer, Empty, Tag, message } from "antd";
 import type { COrderItem } from "@/api/crm";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import {
   DELIVERY_TEMPLATE_LABELS,
   PRODUCT_TYPE_LABELS,
@@ -40,6 +42,7 @@ function COrderDetailDrawer({
   onClose: () => void;
   onPay?: (order: COrderItem) => void;
 }) {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const [paying, setPaying] = useState(false);
   const [refundHistoryOpen, setRefundHistoryOpen] = useState(false);
@@ -49,6 +52,7 @@ function COrderDetailDrawer({
   const isFreeServiceOrder = order?.status === "FREE_SERVICE" || order?.paymentStatus === "FREE_SERVICE";
   const isServiceFirstOrder = Boolean(order?.serviceFirst);
   const hasRefundHistory = Number(order?.refundedAmount || 0) > 0 || order?.refundStatus === "REFUNDED" || order?.refundStatus === "PARTIAL_REFUNDED";
+  const hasSupplier = Boolean(order?.supplierId);
 
   async function handlePay() {
     if (!order) return;
@@ -197,6 +201,40 @@ function COrderDetailDrawer({
             <Descriptions.Item label="交付摘要" span={2}>{textOrDash(product?.deliverySummary)}</Descriptions.Item>
           </Descriptions>
         </section>
+
+        {hasSupplier ? (
+          <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-sm font-semibold text-slate-900">供应商信息</div>
+              <PermissionControl permission="system:supplier:detail">
+                <Button
+                  type="link"
+                  size="small"
+                  className="h-auto px-0"
+                  onClick={() => {
+                    onClose();
+                    navigate(`/system/suppliers/${order?.supplierId}`);
+                  }}
+                >
+                  查看供应商
+                </Button>
+              </PermissionControl>
+            </div>
+            <Descriptions column={2} size="small">
+              <Descriptions.Item label="供应商">{textOrDash(order?.supplierNameSnapshot)}</Descriptions.Item>
+              <Descriptions.Item label="供应产品">{textOrDash(order?.supplierProductNameSnapshot)}</Descriptions.Item>
+              <Descriptions.Item label="供应价格">
+                {order?.supplierPriceSnapshot !== undefined && order?.supplierPriceSnapshot !== null
+                  ? `${formatCurrency(order.supplierPriceSnapshot)}${order.supplierPriceUnitSnapshot ? `/${order.supplierPriceUnitSnapshot}` : ""}`
+                  : "-"}
+              </Descriptions.Item>
+              <Descriptions.Item label="绑定时间">{dateTimeOrDash(order?.supplierBoundAt)}</Descriptions.Item>
+              <Descriptions.Item label="绑定人" span={2}>
+                {order?.supplierBoundBy ? <UserProfilePopover userId={order.supplierBoundBy} /> : "-"}
+              </Descriptions.Item>
+            </Descriptions>
+          </section>
+        ) : null}
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">合同信息</div>

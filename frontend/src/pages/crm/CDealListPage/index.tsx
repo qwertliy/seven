@@ -16,6 +16,7 @@ import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModa
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
+import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -68,6 +69,7 @@ function CDealListPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
+  const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
 
@@ -327,6 +329,9 @@ function CDealListPage() {
             <PermissionControl permission="crm:c-deal:rebate-apply">
               <Button onClick={() => setRebateOpen(true)}>申请反费</Button>
             </PermissionControl>
+            <PermissionControl permission="crm:c-deal:supplier-expense-apply">
+              <Button onClick={() => setSupplierExpenseOpen(true)}>申请供应商支出</Button>
+            </PermissionControl>
             <PermissionControl permission="crm:c-deal:create">
               <Button type="primary" onClick={() => setDealOpen(true)}>
                 添加成交
@@ -475,6 +480,11 @@ function CDealListPage() {
       <RebateApplicationSubmitDrawer
         open={rebateOpen}
         onClose={() => setRebateOpen(false)}
+        onSubmitted={loadData}
+      />
+      <SupplierExpenseApplicationSubmitDrawer
+        open={supplierExpenseOpen}
+        onClose={() => setSupplierExpenseOpen(false)}
         onSubmitted={loadData}
       />
       <ConfirmDealModal

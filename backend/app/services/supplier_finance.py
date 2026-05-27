@@ -60,6 +60,10 @@ def _serialize_supplier_expense(row: FinanceSupplierExpense, owner_name: str | N
         "supplierId": row.supplier_id,
         "supplierNameSnapshot": row.supplier_name_snapshot,
         "supplierProductPriceId": row.supplier_product_price_id,
+        "applicationId": getattr(row, "application_id", None),
+        "applicationItemId": getattr(row, "application_item_id", None),
+        "payeeAccountId": getattr(row, "payee_account_id", None),
+        "payeeAccountSnapshot": getattr(row, "payee_account_snapshot", None) or {},
         "defaultPayableAmount": _money(row.default_payable_amount),
         "actualPayableAmount": _money(row.actual_payable_amount),
         "paidAmount": _money(row.paid_amount),
@@ -79,57 +83,9 @@ def _serialize_supplier_expense(row: FinanceSupplierExpense, owner_name: str | N
 
 
 def create_supplier_expense_for_order(db: Session, order: COrder, operator: UnifiedUser | None = None) -> FinanceSupplierExpense | None:
-    """Create a supplier expense for an effective supplier-bound order."""
-    if not order.supplier_id or not order.supplier_price_snapshot:
-        return None
-    existing = (
-        db.query(FinanceSupplierExpense)
-        .filter(FinanceSupplierExpense.source_table == "c_orders", FinanceSupplierExpense.source_id == order.id, FinanceSupplierExpense.is_deleted.is_(False))
-        .first()
-    )
-    if existing is not None:
-        return existing
-    operator_id = operator.id if operator else (order.updated_by or order.created_by or 1)
-    amount = _to_decimal(order.supplier_price_snapshot)
-    expense = FinanceSupplierExpense(
-        expense_no=_generate_biz_no(db, FinanceSupplierExpense, "expense_no", "GYSCB"),
-        source_table="c_orders",
-        source_id=order.id,
-        source_no=order.order_no,
-        order_id=order.id,
-        order_no=order.order_no,
-        student_id=order.student_id,
-        customer_id=order.customer_id,
-        student_name_snapshot=order.customer_name,
-        phone_snapshot=order.phone,
-        product_id=order.product_id,
-        product_name_snapshot=order.product_name,
-        supplier_id=order.supplier_id,
-        supplier_name_snapshot=order.supplier_name_snapshot,
-        supplier_product_price_id=order.supplier_product_price_id,
-        default_payable_amount=float(amount),
-        actual_payable_amount=float(amount),
-        paid_amount=0,
-        payment_status="PENDING_PAYMENT",
-        owner_id=order.owner_id,
-        source_snapshot={
-            "orderNo": order.order_no,
-            "studentName": order.customer_name,
-            "phone": order.phone,
-            "productName": order.product_name,
-            "supplierName": order.supplier_name_snapshot,
-            "supplierPrice": float(amount),
-        },
-        created_by=operator_id,
-        updated_by=operator_id,
-        remark="订单生效后自动创建供应商支出",
-    )
-    db.add(expense)
-    db.flush()
-    set_audit_target("finance_supplier_expense", expense.id, expense.expense_no)
-    set_audit_content(f"订单【{order.order_no}】生效后创建供应商支出【{expense.expense_no}】，应付金额：¥{_money(expense.actual_payable_amount)}")
-    set_audit_diff({"orderNo": order.order_no, "expenseNo": expense.expense_no, "supplierName": expense.supplier_name_snapshot, "amount": _money(expense.actual_payable_amount)})
-    return expense
+    """Keep the legacy hook inert because supplier expenses now require approval."""
+    _ = db, order, operator
+    return None
 
 
 def list_finance_supplier_expenses(
