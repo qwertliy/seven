@@ -1056,17 +1056,18 @@ def _serialize_candidate_order(
     channel_missing: bool,
 ) -> dict[str, Any]:
     """Serialize one candidate rebate order."""
+    commission_base_amount = _money(getattr(order, "commission_base_amount", None)) if getattr(order, "commission_base_amount", None) is not None else _money(order.amount)
     if channel is None:
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
     elif _is_special_rebate_channel(channel):
-        default_rebate_amount = _money(order.amount)
+        default_rebate_amount = commission_base_amount
         validation_message = None
     elif price is None:
         default_rebate_amount = None
         validation_message = "未设置底价无法反费，请联系管理员"
     else:
-        default_rebate_amount = max(0.0, _money(order.amount) - _money(price.base_price))
+        default_rebate_amount = max(0.0, commission_base_amount - _money(price.base_price))
         validation_message = None
     return {
         "orderId": order.id,
@@ -1395,7 +1396,8 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
         )
         if channel_price is None:
             raise AppError("FINANCE-REBATE-PRICE-001", "未设置底价无法反费，请联系管理员", 400)
-    default_amount = _money(order.amount) if is_special_channel else _money(order.amount) - (_money(channel_price.base_price) if channel_price else 0.0)
+    commission_base_amount = _money(order.commission_base_amount) if order.commission_base_amount is not None else _money(order.amount)
+    default_amount = commission_base_amount if is_special_channel else commission_base_amount - (_money(channel_price.base_price) if channel_price else 0.0)
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
         if payload_item.get("rebate_amount") is not None
@@ -1405,7 +1407,7 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
         raise AppError("FINANCE-REBATE-AMOUNT-001", "返费金额不能小于0", 400)
     if not is_special_channel and rebate_amount > _to_decimal(default_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
-    if is_special_channel and rebate_amount > _to_decimal(order.amount):
+    if is_special_channel and rebate_amount > _to_decimal(commission_base_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
     invoice_files = payload_item.get("invoice_files") or []
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []

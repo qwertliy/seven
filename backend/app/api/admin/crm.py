@@ -89,6 +89,7 @@ from app.services.crm_c import (
     list_c_leads,
     list_c_crm_meta_options,
     list_c_orders,
+    get_c_order_detail,
     list_c_order_approval_history,
     list_c_order_ledger_records,
     list_c_order_refund_history,
@@ -610,6 +611,16 @@ def get_c_order_refundable_route(
 ):
     """Get refundable amount and SKU options for one C-end order."""
     return success_response(get_c_order_refundable(db, order_id, current_user), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}")
+def get_c_order_detail_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+):
+    """Get one C-end deal order detail."""
+    return success_response(get_c_order_detail(db, current_user, order_id), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/refund-history")

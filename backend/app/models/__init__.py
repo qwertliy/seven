@@ -92,7 +92,7 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplateField,
 )
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
-from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.question_bank import (
     ExamPaper,
     ExamPaperQuestion,
@@ -147,6 +147,7 @@ __all__ = [
     "FinanceRebateApplicationItem",
     "FinanceRefundApplication",
     "FinanceSupplierExpense",
+    "CourseProductFeeComponent",
     "ExamPaper",
     "ExamPaperQuestion",
     "ExamPaperRule",

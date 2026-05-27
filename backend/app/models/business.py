@@ -284,6 +284,8 @@ class COrder(AuditMixin, Base):
     certificate_name: Mapped[str | None] = mapped_column(String(200))
     amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
     paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    revenue_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    commission_base_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
     payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="PENDING_PAY", nullable=False)
     deal_pay_method: Mapped[str | None] = mapped_column(String(32))
@@ -397,6 +399,39 @@ class SystemOrderChannelProductPrice(AuditMixin, Base):
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class COrderFeeItem(AuditMixin, Base):
+    __tablename__ = "c_order_fee_items"
+    __table_args__ = (UniqueConstraint("order_id", "source_component_id", name="uq_c_order_fee_items_order_component"),)
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    source_component_id: Mapped[int | None] = mapped_column(ForeignKey("course_product_fee_components.id"), index=True)
+    component_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    component_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    component_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    refunded_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    revenue_included: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    commission_included: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    refundable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    payable_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    payable_type: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
+    payable_status: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
+    payable_biz_type: Mapped[str | None] = mapped_column(String(64))
+    payable_biz_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    payee_type: Mapped[str | None] = mapped_column(String(32))
+    payee_id: Mapped[int | None] = mapped_column(Integer)
+    payee_name: Mapped[str | None] = mapped_column(String(200))
+    payee_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    snapshot_json: Mapped[dict | None] = mapped_column(JSON)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
 
 
 class SystemOrderChannelChangeRequest(AuditMixin, Base):

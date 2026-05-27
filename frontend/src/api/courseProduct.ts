@@ -28,6 +28,30 @@ export type CourseProductSkuItem = {
   status?: string;
 };
 
+export type CourseProductFeeComponent = {
+  id?: number;
+  productId?: number;
+  componentCode?: string;
+  componentName: string;
+  componentType: string;
+  amount?: string;
+  pricingMode: string;
+  revenueIncluded: boolean;
+  commissionIncluded: boolean;
+  refundable: boolean;
+  payableRequired: boolean;
+  payableType: string;
+  payeeType?: string;
+  payeeId?: number;
+  payeeName?: string;
+  payeeSnapshot?: Record<string, unknown>;
+  sort: number;
+  status: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type CourseProductItem = {
   id: number;
   productCode: string;
@@ -48,6 +72,7 @@ export type CourseProductItem = {
   ownerId?: number;
   remark?: string;
   skuItems: CourseProductSkuItem[];
+  feeComponents: CourseProductFeeComponent[];
   createdAt?: string;
   updatedAt?: string;
 };
@@ -85,6 +110,7 @@ export type CourseProductPayload = {
 
 export type CourseProductCreatePayload = CourseProductPayload & {
   skuItems?: CourseProductSkuItem[];
+  feeComponents?: CourseProductFeeComponent[];
 };
 
 export type CourseProductQuery = {
@@ -200,6 +226,27 @@ export async function replaceCourseProductSkus(
   const response = await apiClient.put<ApiResponse<CourseProductItem>>(
     `/api/admin/course-products/${id}/skus`,
     { skuItems },
+  );
+  return response.data.data;
+}
+
+export async function fetchCourseProductFeeComponents(id: number) {
+  const response = await apiClient.get<ApiResponse<CourseProductFeeComponent[]>>(
+    `/api/admin/course-products/${id}/fee-components`,
+  );
+  return response.data.data;
+}
+
+export async function replaceCourseProductFeeComponents(
+  id: number,
+  feeComponents: CourseProductFeeComponent[],
+) {
+  const response = await apiClient.put<ApiResponse<{
+    items: CourseProductFeeComponent[];
+    salePrice?: string;
+  }>>(
+    `/api/admin/course-products/${id}/fee-components`,
+    { feeComponents },
   );
   return response.data.data;
 }

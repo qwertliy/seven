@@ -30,7 +30,7 @@ def list_skus(
     sale_mode: str | None = Query(default=None, alias="saleMode"),
     status: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("product:sku:menu")),
 ):

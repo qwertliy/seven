@@ -22,6 +22,7 @@ from app.models.business import (
     CContractTemplate,
     CContractTemplateVersion,
     COrder,
+    COrderFeeItem,
     COrderRefundApplication,
     CPaymentOrder,
     CPaymentRecord,
@@ -47,7 +48,13 @@ from app.models.business import (
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
-from app.services.course_products import product_sku_map, serialize_product
+from app.services.course_products import (
+    ensure_product_fee_snapshot,
+    fee_component_map,
+    order_fee_item_map,
+    product_sku_map,
+    serialize_product,
+)
 from app.schemas.crm import (
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
@@ -315,6 +322,11 @@ def _as_float(value: object | None) -> float | None:
 
 def _money(value: object | None) -> float:
     """Convert a nullable amount into a float with zero fallback."""
+    return float(value or 0)
+
+
+def _safe_float(value: object | None) -> float:
+    """Convert a nullable amount into float while preserving zero defaults."""
     return float(value or 0)
 
 
@@ -1256,6 +1268,7 @@ def serialize_c_order(
     contract: CContract | None = None,
     owner_name: str | None = None,
     product_detail: dict | None = None,
+    fee_items: list[dict] | None = None,
     channel: SystemOrderChannel | None = None,
 ) -> dict:
     """Serialize one C-end deal order."""
@@ -1289,8 +1302,11 @@ def serialize_c_order(
         "certificateId": item.certificate_id,
         "certificateName": item.certificate_name,
         "productDetail": product_detail,
+        "feeItems": fee_items or [],
         "amount": _money(item.amount),
         "paidAmount": _money(item.paid_amount),
+        "revenueAmount": _money(item.revenue_amount) if getattr(item, "revenue_amount", None) is not None else None,
+        "commissionBaseAmount": _money(item.commission_base_amount) if getattr(item, "commission_base_amount", None) is not None else None,
         "refundedAmount": _money(item.__dict__.get("refunded_amount", 0)),
         "paymentStatus": item.payment_status,
         "status": item.status,
@@ -3288,10 +3304,18 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
+    fee_item_map = order_fee_item_map(db, [row.id for row in rows])
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     return [
-        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id), channel_map.get(row.channel_id))
+        serialize_c_order(
+            row,
+            contract_map.get(row.id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            product_map.get(row.product_id),
+            fee_item_map.get(row.id),
+            channel_map.get(row.channel_id),
+        )
         | {"latestApproval": approval_summary_map.get(row.id)}
         for row in rows
     ]
@@ -3407,10 +3431,18 @@ def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> lis
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
+    fee_item_map = order_fee_item_map(db, [row.id for row in rows])
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     return [
-        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id), channel_map.get(row.channel_id))
+        serialize_c_order(
+            row,
+            contract_map.get(row.id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            product_map.get(row.product_id),
+            fee_item_map.get(row.id),
+            channel_map.get(row.channel_id),
+        )
         | {"latestApproval": approval_summary_map.get(row.id)}
         for row in rows
     ]
@@ -4360,6 +4392,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     db.add(order)
     db.flush()
+    ensure_product_fee_snapshot(db, order, current_user.id)
 
     template = (
         _get_c_contract_template_or_404(db, payload.contract_template_id)
@@ -4512,7 +4545,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     channel_map = _c_order_channel_map(db, [order])
     return {
-        "order": serialize_c_order(order, contract, current_user.real_name, channel=channel_map.get(order.channel_id)),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=current_user.real_name,
+            channel=channel_map.get(order.channel_id),
+        ),
         "contract": serialize_c_contract(contract, order, customer, current_user.real_name),
         "requiresApproval": requires_approval,
     }
@@ -4561,6 +4599,7 @@ def list_c_orders(
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
+    fee_item_map = order_fee_item_map(db, [row.id for row in rows])
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     stats = {
@@ -4576,6 +4615,7 @@ def list_c_orders(
             contract_map.get(row.id),
             owner_map.get(row.owner_id, {}).get("name"),
             product_map.get(row.product_id),
+            fee_item_map.get(row.id),
             channel_map.get(row.channel_id),
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
@@ -4923,10 +4963,38 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
     return {
-        "order": serialize_c_order(order, contract, current_user.real_name, channel=channel_map.get(order.channel_id)),
+        "order": serialize_c_order(
+            order,
+            contract,
+            current_user.real_name,
+            fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+            channel=channel_map.get(order.channel_id),
+        ),
         "studentId": result["studentId"],
         "paymentId": result["paymentId"],
         "customer": serialize_c_customer(customer) if customer else None,
+    }
+
+
+def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """Return one C-end order detail with fee snapshots."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    channel_map = _c_order_channel_map(db, [order])
+    product_map = _c_order_product_detail_map(db, [order])
+    fee_item_map = order_fee_item_map(db, [order.id])
+    return {
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=current_user.real_name,
+            product_detail=product_map.get(order.product_id),
+            fee_items=fee_item_map.get(order.id),
+            channel=channel_map.get(order.channel_id),
+        ),
+        "feeItems": fee_item_map.get(order.id, []),
+        "productDetail": product_map.get(order.product_id),
     }
 
 

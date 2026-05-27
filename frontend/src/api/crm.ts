@@ -216,8 +216,11 @@ export type COrderItem = {
   certificateId?: number;
   certificateName?: string;
   productDetail?: CDealProductDetail;
+  feeItems?: COrderFeeItem[];
   amount: number;
   paidAmount: number;
+  revenueAmount?: number;
+  commissionBaseAmount?: number;
   refundedAmount?: number;
   paymentStatus: string;
   status: string;
@@ -272,6 +275,36 @@ export type CDealProductDetail = {
   deliverySummary?: string;
   status?: string;
   skuItems: CDealProductSkuItem[];
+};
+
+export type COrderFeeItem = {
+  id: number;
+  orderId: number;
+  productId?: number;
+  sourceComponentId?: number;
+  componentCode: string;
+  componentName: string;
+  componentType: string;
+  amount: number;
+  paidAmount: number;
+  refundedAmount: number;
+  revenueIncluded: boolean;
+  commissionIncluded: boolean;
+  refundable: boolean;
+  payableRequired: boolean;
+  payableType: string;
+  payableStatus?: string;
+  payableBizType?: string;
+  payableBizId?: number;
+  payeeType?: string;
+  payeeId?: number;
+  payeeName?: string;
+  payeeSnapshot?: Record<string, unknown>;
+  snapshotJson?: Record<string, unknown>;
+  ownerId?: number;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type CContractItem = {
@@ -2054,6 +2087,15 @@ export async function fetchCDeals(params?: {
     "/api/admin/crm/c-deals",
     { params },
   );
+  return response.data.data;
+}
+
+export async function fetchCDealDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<{
+    order: COrderItem;
+    feeItems: COrderFeeItem[];
+    productDetail?: CDealProductDetail;
+  }>>(`/api/admin/crm/c-deals/${id}`);
   return response.data.data;
 }
 
