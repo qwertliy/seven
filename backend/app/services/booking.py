@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -9,7 +10,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.config import get_settings
-from app.models.auth import UnifiedUser
+from app.models.auth import SystemLog, UnifiedUser
 from app.models.booking import (
     EducationAutoScheduleExcludeDate,
     EducationAutoScheduleRule,
@@ -23,6 +24,7 @@ from app.models.booking import (
 )
 from app.models.business import COrder, Student
 from app.models.education_lifecycle import EducationExamScore
+from app.services.operation_logs import serialize_operation_log
 from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
@@ -1396,6 +1398,90 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         "students": [serialize_schedule_student(item) for item in rows],
         "printStudents": print_rows,
     }
+
+
+def _parse_system_log_diff(log: SystemLog) -> dict[str, Any]:
+    """Parse a system log diff payload as a dict."""
+    if not log.diff_data:
+        return {}
+    if isinstance(log.diff_data, dict):
+        return log.diff_data
+    try:
+        parsed = json.loads(log.diff_data)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _diff_contains_schedule_id(diff_data: dict[str, Any], schedule_id: int) -> bool:
+    """Return whether a log diff explicitly references the schedule ID."""
+    schedule_id_text = str(schedule_id)
+    direct_value = diff_data.get("scheduleId")
+    if direct_value is not None and str(direct_value) == schedule_id_text:
+        return True
+    for key in ("scheduleIds", "createdScheduleIds"):
+        values = diff_data.get(key)
+        if isinstance(values, list) and any(str(value) == schedule_id_text for value in values):
+            return True
+    request_data = diff_data.get("request")
+    if isinstance(request_data, dict):
+        return _diff_contains_schedule_id(request_data, schedule_id)
+    return False
+
+
+def list_teaching_plan_operation_logs(db: Session, schedule_id: int, page: int = 1, page_size: int = 50) -> tuple[list[dict], int]:
+    """Return operation logs for one teaching plan course and its related students."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    student_row_ids = [
+        row_id
+        for row_id, in db.query(EducationScheduleStudent.id)
+        .filter(EducationScheduleStudent.schedule_id == schedule.id)
+        .all()
+    ]
+    schedule_actions = [
+        "education:schedule:create",
+        "education:schedule:update",
+        "education:teaching-plan:pull-students",
+        "education:teaching-plan:upload-sheet",
+        "education:teaching-plan:print",
+    ]
+    schedule_filter = (
+        (SystemLog.target_type == "education_schedule")
+        & (SystemLog.target_id == str(schedule.id))
+        & (SystemLog.action.in_(schedule_actions))
+    )
+    student_filter = (
+        (SystemLog.target_type == "education_schedule_student")
+        & (SystemLog.target_id.in_([str(row_id) for row_id in student_row_ids]))
+    ) if student_row_ids else None
+    query_filter = or_(schedule_filter, student_filter) if student_filter is not None else schedule_filter
+    exact_rows = db.query(SystemLog).filter(query_filter).all()
+
+    batch_actions = [
+        "education:auto-schedule:generate",
+        "education:auto-schedule:confirm",
+        "education:auto-schedule:reset",
+    ]
+    batch_rows = (
+        db.query(SystemLog)
+        .filter(
+            SystemLog.action.in_(batch_actions),
+            SystemLog.diff_data.isnot(None),
+            SystemLog.diff_data.ilike(f"%{schedule.id}%"),
+        )
+        .order_by(SystemLog.created_at.desc(), SystemLog.id.desc())
+        .all()
+    )
+    merged_rows: dict[int, SystemLog] = {row.id: row for row in exact_rows}
+    for row in batch_rows:
+        if _diff_contains_schedule_id(_parse_system_log_diff(row), schedule.id):
+            merged_rows[row.id] = row
+
+    sorted_rows = sorted(merged_rows.values(), key=lambda row: (row.created_at, row.id), reverse=True)
+    total = len(sorted_rows)
+    start = (page - 1) * page_size
+    rows = sorted_rows[start:start + page_size]
+    return [serialize_operation_log(row) for row in rows], total
 
 
 def get_public_schedule_signing(db: Session, schedule_id: int) -> dict[str, Any]:

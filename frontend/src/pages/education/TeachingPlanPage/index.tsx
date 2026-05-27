@@ -30,6 +30,7 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import {
   fetchEducationSiteOptions,
   fetchTeachingPlanDetail,
+  fetchTeachingPlanOperationLogs,
   fetchTeachingPlanPrintPreview,
   fetchTeachingPlans,
   pullTeachingPlanStudents,
@@ -45,6 +46,7 @@ import {
   type TeachingPlanStudent,
   type TeachingPlanStudentAttendanceStatus,
 } from "@/api/booking";
+import type { OperationLogItem } from "@/api/operationLogs";
 import { fetchStudents, type StudentListItem, type StudentStatus } from "@/api/students";
 import type { FileAsset } from "@/api/storage";
 import { formatDate, formatDateTime, formatDateTimeSecond, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
@@ -141,6 +143,33 @@ const STUDENT_STATUS_OPTIONS = [
   { label: "已退费", value: "REFUNDED" },
 ];
 
+function OperationLogList({ loading, records }: { loading: boolean; records: OperationLogItem[] }) {
+  if (loading) {
+    return <div className="py-8 text-center text-slate-500">操作日志加载中</div>;
+  }
+  if (!records.length) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无操作日志" />;
+  }
+  return (
+    <div className="space-y-3">
+      {records.map((record) => (
+        <div key={record.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium text-slate-900">{record.content || "操作记录"}</div>
+            <Tag color={record.success === false ? "red" : "green"}>{record.success === false ? "失败" : "成功"}</Tag>
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-2">
+            <span>操作人：{record.operatorName || "系统"}</span>
+            <span>操作时间：{formatDateTimeSecond(record.createdAt, "")}</span>
+            <span>对象：{record.targetDisplay || record.targetName || record.targetId || ""}</span>
+            <span>请求：{record.requestMethod || ""} {record.requestPath || ""}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function courseTypeTag(value: ScheduleCourseType) {
   const color = value === "LIVE" ? "gold" : value === "ONE_TO_ONE" ? "cyan" : "green";
   return <Tag color={color}>{COURSE_TYPE_LABELS[value]}</Tag>;
@@ -203,6 +232,10 @@ function TeachingPlanPage() {
   const [attendanceSaving, setAttendanceSaving] = useState(false);
   const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
   const [printLoadingId, setPrintLoadingId] = useState<number | null>(null);
+  const [operationLogOpen, setOperationLogOpen] = useState(false);
+  const [operationLogLoading, setOperationLogLoading] = useState(false);
+  const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
+  const [operationLogTotal, setOperationLogTotal] = useState(0);
 
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
@@ -465,6 +498,22 @@ function TeachingPlanPage() {
     }
   }
 
+  async function openOperationLogs(record: TeachingPlanItem | TeachingPlanDetail) {
+    setOperationLogOpen(true);
+    setOperationLogLoading(true);
+    try {
+      const data = await fetchTeachingPlanOperationLogs(record.id, { page: 1, pageSize: 100 });
+      setOperationLogs(data.items);
+      setOperationLogTotal(data.total);
+    } catch (error) {
+      setOperationLogs([]);
+      setOperationLogTotal(0);
+      messageApi.error(error instanceof Error ? error.message : "操作日志加载失败");
+    } finally {
+      setOperationLogLoading(false);
+    }
+  }
+
   function printSignSheet() {
     window.print();
   }
@@ -705,6 +754,9 @@ function TeachingPlanPage() {
               <Button icon={<QrcodeOutlined />} onClick={() => setQrPlan(activePlan)}>
                 签到二维码
               </Button>
+              <Button onClick={() => openOperationLogs(activePlan)}>
+                操作日志
+              </Button>
               <PermissionControl permission="education:teaching-plan:upload-sheet">
                 <Button icon={<UploadOutlined />} onClick={() => openPaperSheetModal(activePlan)}>
                   上传纸质签到表
@@ -824,6 +876,20 @@ function TeachingPlanPage() {
             <Input readOnly value={getSignUrl(qrPlan)} />
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        title="操作日志"
+        open={operationLogOpen}
+        footer={null}
+        width={860}
+        destroyOnHidden
+        onCancel={() => setOperationLogOpen(false)}
+      >
+        <div className="mb-3 text-sm text-slate-500">
+          共 {operationLogTotal} 条，包含该堂课程新增、修改、自动排课、教学计划和学员签到登记等操作日志
+        </div>
+        <OperationLogList loading={operationLogLoading} records={operationLogs} />
       </Modal>
 
       <Modal

@@ -38,6 +38,7 @@ from app.services.booking import (
     get_teacher_sites,
     get_teacher_stats,
     get_teaching_plan_detail,
+    list_teaching_plan_operation_logs,
     list_checkin_records,
     list_auto_schedule_rules,
     list_schedules,
@@ -250,6 +251,19 @@ def get_teaching_plan_detail_route(
 ):
     """Return one teaching plan detail."""
     return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
+
+
+@router.get("/education/teaching-plans/{schedule_id}/operation-logs")
+def list_teaching_plan_operation_logs_route(
+    schedule_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+):
+    """Return operation logs for one teaching plan course and all pulled students."""
+    rows, total = list_teaching_plan_operation_logs(db, schedule_id, page=page, page_size=page_size)
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
 @router.get("/education/checkins")

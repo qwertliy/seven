@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { OperationLogListResponse } from "./operationLogs";
 import type { FileAsset } from "./storage";
 
 type ApiResponse<T> = {
@@ -474,6 +475,14 @@ export async function fetchTeachingPlanDetail(id: number) {
 export async function fetchTeachingPlanPrintPreview(id: number) {
   const response = await apiClient.get<ApiResponse<TeachingPlanDetail>>(
     `/api/admin/education/teaching-plans/${id}/print-preview`,
+  );
+  return response.data.data;
+}
+
+export async function fetchTeachingPlanOperationLogs(id: number, params?: { page?: number; pageSize?: number }) {
+  const response = await apiClient.get<ApiResponse<OperationLogListResponse>>(
+    `/api/admin/education/teaching-plans/${id}/operation-logs`,
+    { params },
   );
   return response.data.data;
 }

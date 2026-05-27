@@ -73,6 +73,8 @@ def list_target_operation_logs_route(
     """List operation logs for one target object."""
     if target_type == "crm_c_lead":
         get_c_lead_detail(db, int(target_id), current_user)
+    elif target_type == "education_schedule_student":
+        require_permission("education:checkin:menu")(current_user=current_user, db=db)
     else:
         require_permission("system:operation-log")(current_user=current_user, db=db)
     items, total = list_operation_logs(

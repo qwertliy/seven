@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, DatePicker, Descriptions, Drawer, Form, Input, Segmented, Space, Statistic, Tag, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Descriptions, Drawer, Empty, Form, Input, Segmented, Space, Spin, Statistic, Tag, message, type TableColumnsType } from "antd";
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
@@ -17,6 +17,7 @@ import {
   type ScheduleStatus,
   type TeachingPlanStudentAttendanceStatus,
 } from "@/api/booking";
+import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import { formatDateTimeSecond, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
@@ -114,6 +115,37 @@ function buildQuery(values: FilterValues, nextPage: number, nextPageSize: number
   };
 }
 
+function OperationLogList({ loading, records }: { loading: boolean; records: OperationLogItem[] }) {
+  if (loading) {
+    return (
+      <div className="flex justify-center py-6">
+        <Spin />
+      </div>
+    );
+  }
+  if (!records.length) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无操作日志" />;
+  }
+  return (
+    <div className="space-y-3">
+      {records.map((record) => (
+        <div key={record.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium text-slate-900">{record.content || "操作记录"}</div>
+            <Tag color={record.success === false ? "red" : "green"}>{record.success === false ? "失败" : "成功"}</Tag>
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-2">
+            <span>操作人：{record.operatorName || "系统"}</span>
+            <span>操作时间：{formatDateTimeSecond(record.createdAt, "")}</span>
+            <span>操作类型：{record.operationType || ""}</span>
+            <span>请求：{record.requestMethod || ""} {record.requestPath || ""}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CheckinRecordPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [filterForm] = Form.useForm<FilterValues>();
@@ -126,6 +158,8 @@ function CheckinRecordPage() {
   const [total, setTotal] = useState(0);
   const [dateQuickFilter, setDateQuickFilter] = useState<DateQuickFilter>("all");
   const [detailRecord, setDetailRecord] = useState<EducationCheckinRecord | null>(null);
+  const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
+  const [operationLogsLoading, setOperationLogsLoading] = useState(false);
 
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
@@ -186,6 +220,26 @@ function CheckinRecordPage() {
     void loadSiteOptions();
     void loadItems(1, 10);
   }, []);
+
+  useEffect(() => {
+    if (!detailRecord) {
+      setOperationLogs([]);
+      return;
+    }
+    setOperationLogsLoading(true);
+    fetchTargetOperationLogs({
+      targetType: "education_schedule_student",
+      targetId: detailRecord.id,
+      page: 1,
+      pageSize: 20,
+    })
+      .then((data) => setOperationLogs(data.items))
+      .catch((error) => {
+        setOperationLogs([]);
+        messageApi.warning(error instanceof Error ? error.message : "操作日志加载失败");
+      })
+      .finally(() => setOperationLogsLoading(false));
+  }, [detailRecord, messageApi]);
 
   const columns: TableColumnsType<EducationCheckinRecord> = [
     { title: "签到ID", dataIndex: "recordNo", width: 150 },
@@ -296,23 +350,29 @@ function CheckinRecordPage() {
 
       <Drawer title="签到详情" width={720} open={!!detailRecord} destroyOnClose onClose={() => setDetailRecord(null)}>
         {detailRecord ? (
-          <Descriptions column={2} bordered size="small">
-            <Descriptions.Item label="签到ID">{detailRecord.recordNo}</Descriptions.Item>
-            <Descriptions.Item label="签到状态">{statusTag(detailRecord.attendanceStatus)}</Descriptions.Item>
-            <Descriptions.Item label="学员姓名">{detailRecord.studentName}</Descriptions.Item>
-            <Descriptions.Item label="联系电话">{textOrEmpty(detailRecord.phone)}</Descriptions.Item>
-            <Descriptions.Item label="学员编号">{textOrEmpty(detailRecord.studentNo)}</Descriptions.Item>
-            <Descriptions.Item label="课程名称">{detailRecord.courseName}</Descriptions.Item>
-            <Descriptions.Item label="站点">{textOrEmpty(detailRecord.siteName)}</Descriptions.Item>
-            <Descriptions.Item label="授课老师">{textOrEmpty(detailRecord.teacherName)}</Descriptions.Item>
-            <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[detailRecord.courseType] || detailRecord.courseType}</Descriptions.Item>
-            <Descriptions.Item label="课程状态">{SCHEDULE_STATUS_LABELS[detailRecord.scheduleStatus] || detailRecord.scheduleStatus}</Descriptions.Item>
-            <Descriptions.Item label="上课时间" span={2}>{buildClassTime(detailRecord)}</Descriptions.Item>
-            <Descriptions.Item label="上午签到时间">{formatDateTimeSecond(detailRecord.morningSignTime, "")}</Descriptions.Item>
-            <Descriptions.Item label="下午签到时间">{formatDateTimeSecond(detailRecord.afternoonSignTime, "")}</Descriptions.Item>
-            <Descriptions.Item label="签到方式">{detailRecord.signSource ? SIGN_SOURCE_LABELS[detailRecord.signSource] || detailRecord.signSource : ""}</Descriptions.Item>
-            <Descriptions.Item label="备注">{textOrEmpty(detailRecord.remark)}</Descriptions.Item>
-          </Descriptions>
+          <div className="space-y-5">
+            <Descriptions column={2} bordered size="small">
+              <Descriptions.Item label="签到ID">{detailRecord.recordNo}</Descriptions.Item>
+              <Descriptions.Item label="签到状态">{statusTag(detailRecord.attendanceStatus)}</Descriptions.Item>
+              <Descriptions.Item label="学员姓名">{detailRecord.studentName}</Descriptions.Item>
+              <Descriptions.Item label="联系电话">{textOrEmpty(detailRecord.phone)}</Descriptions.Item>
+              <Descriptions.Item label="学员编号">{textOrEmpty(detailRecord.studentNo)}</Descriptions.Item>
+              <Descriptions.Item label="课程名称">{detailRecord.courseName}</Descriptions.Item>
+              <Descriptions.Item label="站点">{textOrEmpty(detailRecord.siteName)}</Descriptions.Item>
+              <Descriptions.Item label="授课老师">{textOrEmpty(detailRecord.teacherName)}</Descriptions.Item>
+              <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[detailRecord.courseType] || detailRecord.courseType}</Descriptions.Item>
+              <Descriptions.Item label="课程状态">{SCHEDULE_STATUS_LABELS[detailRecord.scheduleStatus] || detailRecord.scheduleStatus}</Descriptions.Item>
+              <Descriptions.Item label="上课时间" span={2}>{buildClassTime(detailRecord)}</Descriptions.Item>
+              <Descriptions.Item label="上午签到时间">{formatDateTimeSecond(detailRecord.morningSignTime, "")}</Descriptions.Item>
+              <Descriptions.Item label="下午签到时间">{formatDateTimeSecond(detailRecord.afternoonSignTime, "")}</Descriptions.Item>
+              <Descriptions.Item label="签到方式">{detailRecord.signSource ? SIGN_SOURCE_LABELS[detailRecord.signSource] || detailRecord.signSource : ""}</Descriptions.Item>
+              <Descriptions.Item label="备注">{textOrEmpty(detailRecord.remark)}</Descriptions.Item>
+            </Descriptions>
+            <div>
+              <div className="mb-3 text-base font-semibold text-slate-900">操作日志</div>
+              <OperationLogList loading={operationLogsLoading} records={operationLogs} />
+            </div>
+          </div>
         ) : null}
       </Drawer>
     </div>
