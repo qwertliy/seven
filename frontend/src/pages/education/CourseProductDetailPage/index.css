@@ -68,3 +68,25 @@
   font-size: 12px;
   font-weight: 600;
 }
+
+.fee-components-table .ant-table-tbody > tr > td {
+  vertical-align: middle;
+}
+
+.fee-components-table .ant-table-cell {
+  height: 64px;
+}
+
+.fee-editor-control {
+  width: 100%;
+}
+
+.fee-editor-control.ant-input,
+.fee-editor-control.ant-input-number,
+.fee-editor-control .ant-select-selector {
+  min-height: 40px;
+}
+
+.fee-editor-switch {
+  min-width: 58px;
+}

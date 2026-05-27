@@ -1,7 +1,7 @@
 """add booking schedule and sites
 
-Revision ID: 20260522_0047
-Revises: 20260521_0046
+Revision ID: 20260522_0047b
+Revises: 20260522_0047
 Create Date: 2026-05-22
 """
 
@@ -13,8 +13,8 @@ from app.db.comments import apply_model_comments
 from app.models import *  # noqa: F401,F403
 
 
-revision = "20260522_0047"
-down_revision = "20260521_0046"
+revision = "20260522_0047b"
+down_revision = "20260522_0047"
 branch_labels = None
 depends_on = None
 

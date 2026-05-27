@@ -39,6 +39,10 @@ from lark_oapi.core.model.base_response import BaseResponse
 from lark_oapi.core.token.manager import TokenManager
 
 
+FEISHU_APPROVAL_GROUP_CODE = "system_custom_approval"
+FEISHU_APPROVAL_GROUP_NAME = "系统自定义审批"
+
+
 def is_feishu_approval_enabled() -> bool:
     """Return whether Feishu approval integration is configured."""
     settings = get_settings()
@@ -104,6 +108,11 @@ def _serialize_lark_response(response: BaseResponse) -> dict[str, Any]:
     }
 
 
+def resolve_feishu_approval_group(_definition: ApprovalDefinition) -> tuple[str, str]:
+    """Resolve the shared Feishu approval group code and Chinese name."""
+    return FEISHU_APPROVAL_GROUP_CODE, FEISHU_APPROVAL_GROUP_NAME
+
+
 def ensure_feishu_response_success(
     response: BaseResponse,
     *,
@@ -126,6 +135,8 @@ def _looks_like_feishu_not_found(response: BaseResponse) -> bool:
     """Best-effort detect whether one Feishu response means the remote object is missing."""
     status_code = getattr(response.raw, "status_code", None)
     if status_code == 404:
+        return True
+    if response.code == 65001:
         return True
     message_parts = [
         str(getattr(response, "msg", "") or ""),
@@ -667,6 +678,7 @@ def sync_feishu_approval_definition(
     if not external_definition_code:
         raise AppError("FEISHU-APPROVAL-010", "审批定义缺少稳定业务编码，无法同步到飞书", 400)
     remote_approval_code = external_definition_code
+    group_code, group_name = resolve_feishu_approval_group(definition)
     current_remote_code = (definition.feishu_approval_code or "").strip()
     if current_remote_code:
         if _check_feishu_external_approval_exists(current_remote_code):
@@ -705,7 +717,7 @@ def sync_feishu_approval_definition(
             FeishuExternalApproval.builder()
             .approval_name("@i18n@approval_name")
             .approval_code(remote_approval_code)
-            .group_code(definition.biz_type)
+            .group_code(group_code)
             .group_name("@i18n@group_name")
             .external(external_builder.build())
             .viewers([ApprovalCreateViewers.builder().viewer_type("TENANT").build()])
@@ -713,7 +725,7 @@ def sync_feishu_approval_definition(
                 _build_i18n_resources(
                     [
                         ("@i18n@approval_name", process_name),
-                        ("@i18n@group_name", definition.category or definition.biz_type),
+                        ("@i18n@group_name", group_name),
                     ]
                 )
             )

@@ -1,7 +1,7 @@
 """add fire operator sync history permission
 
 Revision ID: 20260522_0048
-Revises: 20260521_0047
+Revises: 20260522_0047b
 Create Date: 2026-05-22
 """
 
@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20260522_0048"
-down_revision = "20260521_0047"
+down_revision = "20260522_0047b"
 branch_labels = None
 depends_on = None
 

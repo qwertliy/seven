@@ -27,6 +27,7 @@ from app.services.crm_c import (
     serialize_c_order,
     serialize_c_payment_record,
 )
+from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
 
 
 def _to_cent(value: object | None) -> int:
@@ -169,7 +170,12 @@ def _serialize_payment_status(
         "status": payment_order.status,
         "billStatus": bill_status,
         "billPayment": bill_payment or {},
-        "order": serialize_c_order(order, contract, current_user.real_name),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=current_user.real_name,
+            fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+        ),
         "customer": None if customer is None else {"id": customer.id, "customerName": customer.customer_name},
     }
 
@@ -247,13 +253,26 @@ def finalize_paid_order(
         payment_order.paid_at = paid_at
         payment_order.pay_seq_id = transaction_no
         payment_order.updated_by = current_user.id if current_user else (payment_order.updated_by or 1)
+    if order.service_first:
+        from app.services.finance import sync_order_receivable_after_payment
+
+        sync_order_receivable_after_payment(db, order, current_user)
+    sync_order_fee_item_payments(db, order)
+    from app.services.supplier_finance import create_supplier_expense_for_order
+
+    create_supplier_expense_for_order(db, order, current_user)
 
     db.add(order)
     db.commit()
     db.refresh(order)
     customer = _order_customer(db, order)
     return {
-        "order": serialize_c_order(order, contract, current_user.real_name if current_user else None),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=current_user.real_name if current_user else None,
+            fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+        ),
         "studentId": student.id,
         "paymentId": payment_record.id,
         "paymentRecord": serialize_c_payment_record(payment_record, order, customer, current_user.real_name if current_user else None),
@@ -266,6 +285,8 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         raise AppError("CHINAUMS-PAY-PARAM-001", "订单ID不能为空", 400)
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_c_order_access(db, current_user, order)
+    if order.payment_status == "FREE_SERVICE":
+        raise AppError("CHINAUMS-PAY-003", "免费服务订单无需生成支付码", 409)
     if order.payment_status == "PAID":
         raise AppError("CHINAUMS-PAY-001", "订单已支付，无需重复生成支付码", 409)
 
@@ -642,6 +663,7 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
         order.status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
         order.payment_status = "REFUNDED" if is_full_refund else "PAID"
         order.refund_status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
+        sync_order_fee_item_refunds(db, order)
     elif refund_status in {"FAIL", "FAILED"}:
         refund.refund_status = "FAIL"
         payment_order.status = "PAID"

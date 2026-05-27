@@ -80,3 +80,30 @@ class CourseProductSku(AuditMixin, Base):
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class CourseProductFeeComponent(AuditMixin, Base):
+    __tablename__ = "course_product_fee_components"
+    __table_args__ = (UniqueConstraint("component_code", name="uq_course_product_fee_components_code"),)
+
+    product_id: Mapped[int] = mapped_column(ForeignKey("course_products.id"), nullable=False, index=True)
+    component_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    component_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    component_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    pricing_mode: Mapped[str] = mapped_column(String(32), default="MANUAL", nullable=False)
+    revenue_included: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    commission_included: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    refundable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    payable_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    payable_type: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
+    payee_type: Mapped[str | None] = mapped_column(String(32))
+    payee_id: Mapped[int | None] = mapped_column(Integer)
+    payee_name: Mapped[str | None] = mapped_column(String(200))
+    payee_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    remark: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)

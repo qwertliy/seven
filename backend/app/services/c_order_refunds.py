@@ -10,18 +10,20 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedUser
-from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, Student
+from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceFundLedger, Student
 from app.models.product import CourseProductSku, CourseSku
 from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
 from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
 from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
+from app.services.course_products import sync_order_fee_item_refunds
 
 
 REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
-ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"}
+ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
 FINAL_APPROVAL_STATUSES = {"APPROVED", "REJECTED", "CANCELED", "TERMINATED"}
+SUPPLIER_REFUND_WAITING_MESSAGE = "绑定供应商的订单需先确认供应商实际退款金额后才能完成学员退费"
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -201,6 +203,15 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "financeProcessorId": item.finance_processor_id,
         "financeRemark": item.finance_remark,
         "failureReason": item.failure_reason,
+        "supplierId": item.supplier_id or (order.supplier_id if order else None),
+        "supplierNameSnapshot": item.supplier_name_snapshot or (order.supplier_name_snapshot if order else None),
+        "supplierExpenseId": item.supplier_expense_id,
+        "supplierRefundReceivableId": item.supplier_refund_receivable_id,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot if item.supplier_price_snapshot is not None else (order.supplier_price_snapshot if order else None)),
+        "supplierRefundDefaultAmount": _money(item.supplier_refund_default_amount),
+        "supplierRefundActualAmount": _money(item.supplier_refund_actual_amount) if item.supplier_refund_actual_amount is not None else None,
+        "supplierRefundConfirmedAt": item.supplier_refund_confirmed_at.isoformat() if item.supplier_refund_confirmed_at else None,
+        "supplierRefundProcessorId": item.supplier_refund_processor_id,
         "applicantName": applicant_name,
         "createdBy": item.created_by,
         "createdAt": item.created_at.isoformat() if item.created_at else None,
@@ -224,7 +235,12 @@ def _sync_refund_application_approval_instance(
             item.approval_status = "APPROVED"
             changed = True
         if item.refund_status in {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND"}:
-            item.refund_status = "FINANCE_PENDING" if item.refund_source_type == "LEGACY_SYNC" else "PENDING_REFUND"
+            order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first() if item.order_id else None
+            if order is not None and order.supplier_id and order.supplier_price_snapshot and not item.supplier_refund_receivable_id:
+                from app.services.supplier_finance import create_supplier_refund_receivable_for_application
+
+                create_supplier_refund_receivable_for_application(db, item, order, operator_id or 1)
+            item.refund_status = "FINANCE_PENDING" if item.refund_source_type == "LEGACY_SYNC" or item.supplier_refund_receivable_id else "PENDING_REFUND"
             changed = True
     elif instance.status == "REJECTED":
         if item.approval_status != "APPROVAL_REJECTED":
@@ -310,7 +326,7 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
 def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant: UnifiedUser) -> dict[str, Any]:
     """Build an approval snapshot for a refund application."""
     order = db.query(COrder).filter(COrder.id == item.order_id).first()
-    return {
+    snapshot = {
         "applicationNo": item.application_no,
         "orderNo": item.order_no,
         "studentName": order.customer_name if order else None,
@@ -326,6 +342,17 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "refundSourceType": item.refund_source_type,
         "applicantName": applicant.real_name,
     }
+    if order is not None and order.supplier_id and order.supplier_price_snapshot:
+        snapshot.update(
+            {
+                "supplierName": order.supplier_name_snapshot,
+                "supplierProductName": order.supplier_product_name_snapshot,
+                "supplierReceivableType": "供应商退款应收",
+                "supplierReceivableAmount": _money(order.supplier_price_snapshot),
+                "supplierReceivableStatus": "退费审批通过后自动创建",
+            }
+        )
+    return snapshot
 
 
 def _build_refund_variables(item: COrderRefundApplication, applicant: UnifiedUser) -> dict[str, Any]:
@@ -579,9 +606,21 @@ def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, tar
         return
     item.approval_status = "APPROVED"
     item.updated_by = operator.id
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is not None and order.supplier_id and order.supplier_price_snapshot and not item.supplier_refund_receivable_id:
+        from app.services.supplier_finance import create_supplier_refund_receivable_for_application
+
+        create_supplier_refund_receivable_for_application(db, item, order, operator)
+    if item.supplier_refund_receivable_id:
+        item.refund_status = "FINANCE_PENDING"
+        if order is not None:
+            order.refund_status = "FINANCE_PENDING"
+            order.updated_by = operator.id
+            db.add(order)
+        db.add(item)
+        return
     if item.refund_source_type == "LEGACY_SYNC":
         item.refund_status = "FINANCE_PENDING"
-        order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
         if order is not None:
             order.refund_status = "FINANCE_PENDING"
             order.updated_by = operator.id
@@ -589,7 +628,6 @@ def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, tar
         db.add(item)
         return
     item.refund_status = "REFUNDING"
-    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
     if order is not None:
         order.refund_status = "REFUNDING"
         order.updated_by = operator.id
@@ -606,6 +644,15 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
         item.refund_status = "REFUND_FAILED"
         item.failure_reason = "订单不存在"
         db.add(item)
+        return
+    if item.supplier_refund_receivable_id and item.supplier_refund_actual_amount is None:
+        item.refund_status = "FINANCE_PENDING"
+        item.failure_reason = SUPPLIER_REFUND_WAITING_MESSAGE
+        item.updated_by = operator.id
+        order.refund_status = "FINANCE_PENDING"
+        order.updated_by = operator.id
+        db.add(item)
+        db.add(order)
         return
     payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.id == item.payment_order_id).first() if item.payment_order_id else _latest_paid_payment_order(db, order.id)
     payment_record = _latest_payment_record(db, order, payment_order)
@@ -673,6 +720,44 @@ def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundAppli
                 student.updated_by = operator_id
                 db.add(student)
     _sync_order_refund_state(db, order, operator_id=operator_id)
+    sync_order_fee_item_refunds(db, order)
+
+
+def _create_refund_fund_ledger(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> FinanceFundLedger:
+    """Create one finance fund ledger row for a successful refund."""
+    ledger = FinanceFundLedger(
+        ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+        direction="EXPENSE",
+        amount=item.refund_amount,
+        occurred_at=_now_iso(),
+        biz_type="C_ORDER_REFUND",
+        source_table="c_order_refund_applications",
+        source_id=item.id,
+        source_no=item.application_no,
+        counterparty_type="CUSTOMER",
+        counterparty_id=order.customer_id,
+        counterparty_name=order.customer_name,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        order_id=order.id,
+        channel_id=order.channel_id,
+        pay_method=item.refund_method,
+        pay_channel="CHINAUMS",
+        account_name=order.customer_name,
+        account_no_masked=None,
+        transaction_no=item.payment_refund_id and str(item.payment_refund_id) or None,
+        match_status="CONFIRMED",
+        confirm_status="CONFIRMED",
+        settled_amount=item.refund_amount,
+        unsettled_amount=0,
+        owner_id=item.owner_id or order.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=f"退费成功，来源单号：{item.application_no}",
+    )
+    db.add(ledger)
+    db.flush()
+    return ledger
 
 
 def list_finance_refund_applications(
@@ -682,12 +767,13 @@ def list_finance_refund_applications(
     keyword: str | None,
     approval_status: str | None,
     refund_status: str | None,
+    only_approved: bool = True,
     page: int,
     page_size: int,
 ) -> tuple[list[dict], int]:
     """List refund applications using C-order related data scope."""
     order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
-    visible_order_ids = order_query.subquery()
+    visible_order_ids = order_query.statement
     query = db.query(COrderRefundApplication, COrder).join(COrder, COrderRefundApplication.order_id == COrder.id).filter(
         COrderRefundApplication.order_id.in_(visible_order_ids),
         COrderRefundApplication.is_deleted.is_(False),
@@ -695,6 +781,8 @@ def list_finance_refund_applications(
     if keyword:
         like = f"%{keyword}%"
         query = query.filter(or_(COrderRefundApplication.application_no.ilike(like), COrderRefundApplication.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+    if only_approved:
+        query = query.filter(COrderRefundApplication.approval_status == "APPROVED")
     if approval_status:
         query = query.filter(COrderRefundApplication.approval_status == approval_status)
     if refund_status:
@@ -731,7 +819,7 @@ def list_finance_refund_applications(
 def count_pending_finance_refund_applications(db: Session, current_user: UnifiedUser) -> int:
     """Count approved refund applications that still need finance confirmation."""
     order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
-    visible_order_ids = order_query.subquery()
+    visible_order_ids = order_query.statement
     sync_candidates = (
         db.query(COrderRefundApplication)
         .join(COrder, COrderRefundApplication.order_id == COrder.id)
@@ -801,6 +889,8 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
         db.flush()
     if item.refund_status not in {"FINANCE_PENDING", "REFUND_FAILED"}:
         raise AppError("FINANCE-REFUND-STATUS-001", "当前退费申请不可确认", 400)
+    if item.supplier_refund_receivable_id and item.supplier_refund_actual_amount is None:
+        raise AppError("FINANCE-REFUND-SUPPLIER-PENDING-001", SUPPLIER_REFUND_WAITING_MESSAGE, 400)
     current_refundable_amount = _current_refundable_amount(db, order)
     if _to_decimal(item.refund_amount) > current_refundable_amount:
         raise AppError("FINANCE-REFUND-AMOUNT-001", "退费金额超过订单当前可退金额，请重新核对后处理", 400)
@@ -812,11 +902,14 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     db.add(item)
     db.flush()
     _mark_order_after_refund(db, order, item, current_user.id)
+    ledger = _create_refund_fund_ledger(db, order, item, current_user.id)
+    item.fund_ledger_id = ledger.id
+    db.add(item)
     db.commit()
     db.refresh(item)
     set_audit_target("c_order_refund_application", item.id, item.application_no)
     set_audit_content(f"财务确认订单【{order.order_no}】已完成手动退费，退费金额：¥{_money(item.refund_amount)}")
-    set_audit_diff({"orderNo": order.order_no, "applicationNo": item.application_no, "refundAmount": _money(item.refund_amount)})
+    set_audit_diff({"orderNo": order.order_no, "applicationNo": item.application_no, "refundAmount": _money(item.refund_amount), "fundLedgerNo": ledger.ledger_no})
     return _serialize_refund_application(item, order, current_user.real_name)
 
 

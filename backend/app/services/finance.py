@@ -1,0 +1,1992 @@
+from __future__ import annotations
+
+from calendar import monthrange
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
+from app.models.auth import UnifiedUser
+from app.models.business import (
+    COrder,
+    Contract,
+    FinanceAppraisalFeeApplication,
+    FinanceFundLedgerAllocation,
+    FinanceFundLedger,
+    FinanceReceivable,
+    FinanceRebateApplication,
+    FinanceRebateApplicationItem,
+    SystemReceiptAccount,
+    SystemOrderChannel,
+    SystemOrderChannelProductPrice,
+)
+from app.models.product import CourseProduct
+from app.services.approval_engine import (
+    _create_action_log,
+    _generate_instance_no,
+    _get_start_node,
+    _next_runtime_steps,
+    _notify_pending_approval_tasks,
+    validate_approval_dsl,
+)
+from app.services.crm import _get_scope_user_ids, _get_user_profile_map
+from app.services.crm_c import _apply_related_scope, _create_or_update_student_from_paid_order, _generate_biz_no, _money, _normalize_text
+from app.services.c_order_refunds import (
+    confirm_finance_refund_application,
+    count_pending_finance_refund_applications,
+    fail_finance_refund_application,
+    get_finance_refund_application_detail,
+    handle_refund_approval_finished,
+    list_finance_refund_applications,
+)
+
+FUND_DIRECTION_LABELS = {
+    "INCOME": "收入",
+    "EXPENSE": "支出",
+}
+
+FUND_BIZ_TYPE_LABELS = {
+    "C_ORDER_PAYMENT": "C端订单收款",
+    "B_CONTRACT_PAYMENT": "B端合同收款",
+    "MANUAL_INCOME": "人工收款",
+    "BANK_IMPORT": "银行流水导入",
+    "C_ORDER_REFUND": "C端订单退费",
+    "REBATE_PAYMENT": "返费支出",
+    "APPRAISAL_FEE_PAYMENT": "鉴定费支出",
+    "SUPPLIER_EXPENSE": "供应商支出",
+    "MANUAL_EXPENSE": "人工付款",
+}
+
+FUND_MATCH_STATUS_LABELS = {
+    "UNMATCHED": "未匹配",
+    "PARTIAL_MATCHED": "部分匹配",
+    "MATCHED": "已匹配",
+    "ABNORMAL": "异常",
+}
+
+FUND_CONFIRM_STATUS_LABELS = {
+    "PENDING": "待确认",
+    "CONFIRMED": "已确认",
+    "VOIDED": "已作废",
+}
+
+
+def _is_special_rebate_channel(channel: SystemOrderChannel | None) -> bool:
+    """Return whether one channel is the built-in special rebate channel."""
+    return bool(channel and (channel.channel_code == "SPECIAL" or channel.channel_type == "SPECIAL"))
+
+RECEIVABLE_TYPE_LABELS = {
+    "B_CONTRACT": "B端合同应收",
+    "C_ORDER": "C端订单应收",
+    "APPRAISAL_ADVANCE": "鉴定费预收",
+    "SUPPLIER_REFUND": "供应商退款应收",
+    "OTHER": "其他应收",
+}
+
+RECEIVABLE_STATUS_LABELS = {
+    "PENDING": "待收",
+    "PARTIAL_RECEIVED": "部分收款",
+    "OVERDUE": "已逾期",
+    "SETTLED": "已结清",
+    "CLOSED": "已关闭",
+}
+
+DEAL_PAY_METHOD_LABELS = {
+    "ONLINE": "在线支付",
+    "BANK_TRANSFER": "对公转账",
+    "FREE_SERVICE": "免费服务",
+}
+
+REBATE_APPROVAL_STATUS_LABELS = {
+    "PENDING_APPROVAL": "待审批",
+    "APPROVING": "审批中",
+    "APPROVED": "审批通过",
+    "APPROVAL_REJECTED": "审批驳回",
+    "CANCELLED": "已取消",
+}
+
+REBATE_PAYMENT_STATUS_LABELS = {
+    "PENDING_PAYMENT": "待付款",
+    "PAYING": "付款中",
+    "PAID": "已付款",
+    "PAY_FAILED": "付款失败",
+    "CANCELLED": "已取消",
+}
+
+APPRAISAL_APPROVAL_STATUS_LABELS = REBATE_APPROVAL_STATUS_LABELS
+APPRAISAL_PAYMENT_STATUS_LABELS = REBATE_PAYMENT_STATUS_LABELS
+
+REBATE_BIZ_TYPE = "finance_rebate"
+REBATE_APPROVAL_CODE = "FINANCE_REBATE_APPROVAL"
+
+
+def _mask_account_no(value: str | None) -> str | None:
+    """Mask one bank account number for finance ledger display."""
+    normalized = "".join((value or "").split())
+    if not normalized:
+        return None
+    if len(normalized) <= 8:
+        return normalized[:1] + "*" * max(len(normalized) - 2, 0) + normalized[-1:]
+    return f"{normalized[:4]}{'*' * (len(normalized) - 8)}{normalized[-4:]}"
+
+
+def _to_float(value: object | None) -> float:
+    """Convert one numeric value to float safely."""
+    if value is None:
+        return 0.0
+    return float(value)
+
+
+def _to_decimal(value: object | None) -> Decimal:
+    """Convert a numeric value into two-decimal Decimal."""
+    return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _now_iso() -> datetime:
+    """Return current UTC datetime."""
+    return datetime.now(UTC)
+
+
+def _previous_month_range(reference: datetime | None = None) -> tuple[datetime, datetime]:
+    """Return previous calendar month's UTC datetime range."""
+    current = reference or _now_iso()
+    year = current.year
+    month = current.month - 1
+    if month <= 0:
+        month = 12
+        year -= 1
+    start = datetime(year, month, 1, tzinfo=UTC)
+    end_day = monthrange(year, month)[1]
+    end = datetime(year, month, end_day, 23, 59, 59, tzinfo=UTC)
+    return start, end
+
+
+def _parse_month_range(month: str | None) -> tuple[datetime, datetime]:
+    """Return one month range by YYYY-MM text or fallback to previous month."""
+    if not month:
+        return _previous_month_range()
+    text = month.strip()
+    if not text:
+        return _previous_month_range()
+    try:
+        year_text, month_text = text.split("-", 1)
+        year = int(year_text)
+        month_num = int(month_text)
+        if month_num < 1 or month_num > 12:
+            raise ValueError
+    except ValueError as exc:
+        raise AppError("FINANCE-REBATE-MONTH-001", "月份格式不正确，请使用YYYY-MM", 400) from exc
+    start = datetime(year, month_num, 1, tzinfo=UTC)
+    end_day = monthrange(year, month_num)[1]
+    end = datetime(year, month_num, end_day, 23, 59, 59, tzinfo=UTC)
+    return start, end
+
+
+def _serialize_fund_ledger(row: FinanceFundLedger, owner_name: str | None) -> dict:
+    """Serialize one fund ledger row."""
+    return {
+        "id": row.id,
+        "ledgerNo": row.ledger_no,
+        "direction": row.direction,
+        "directionLabel": FUND_DIRECTION_LABELS.get(row.direction, row.direction),
+        "amount": _to_float(row.amount),
+        "occurredAt": row.occurred_at.isoformat() if row.occurred_at else None,
+        "bizType": row.biz_type,
+        "bizTypeLabel": FUND_BIZ_TYPE_LABELS.get(row.biz_type or "", row.biz_type),
+        "sourceTable": row.source_table,
+        "sourceId": row.source_id,
+        "sourceNo": row.source_no,
+        "counterpartyType": row.counterparty_type,
+        "counterpartyName": row.counterparty_name,
+        "matchStatus": row.match_status,
+        "matchStatusLabel": FUND_MATCH_STATUS_LABELS.get(row.match_status, row.match_status),
+        "confirmStatus": row.confirm_status,
+        "confirmStatusLabel": FUND_CONFIRM_STATUS_LABELS.get(row.confirm_status, row.confirm_status),
+        "settledAmount": _to_float(row.settled_amount),
+        "unsettledAmount": _to_float(row.unsettled_amount),
+        "payMethod": row.pay_method,
+        "payChannel": row.pay_channel,
+        "accountName": row.account_name,
+        "accountNoMasked": row.account_no_masked,
+        "transactionNo": row.transaction_no,
+        "ownerId": row.owner_id,
+        "ownerName": owner_name,
+        "channelId": row.channel_id,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "rawPayload": row.raw_payload or {},
+    }
+
+
+def _serialize_receivable(row: FinanceReceivable, owner_name: str | None) -> dict:
+    """Serialize one receivable row."""
+    return {
+        "id": row.id,
+        "receivableNo": row.receivable_no,
+        "receivableType": row.receivable_type,
+        "receivableTypeLabel": RECEIVABLE_TYPE_LABELS.get(row.receivable_type, row.receivable_type),
+        "sourceTable": row.source_table,
+        "sourceId": row.source_id,
+        "sourceNo": row.source_no,
+        "payerType": row.payer_type,
+        "payerName": row.payer_name,
+        "totalAmount": _to_float(row.total_amount),
+        "receivedAmount": _to_float(row.received_amount),
+        "outstandingAmount": _to_float(row.outstanding_amount),
+        "dueDate": row.due_date,
+        "status": row.status,
+        "statusLabel": RECEIVABLE_STATUS_LABELS.get(row.status, row.status),
+        "lastReceivedAt": row.last_received_at.isoformat() if row.last_received_at else None,
+        "ownerId": row.owner_id,
+        "ownerName": owner_name,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "sourceSnapshot": row.source_snapshot or {},
+        "paymentMethod": row.payment_method,
+        "paymentMethodLabel": DEAL_PAY_METHOD_LABELS.get(row.payment_method or "", row.payment_method),
+        "approvalInstanceId": row.approval_instance_id,
+        "fundLedgerId": row.fund_ledger_id,
+    }
+
+
+def _receivable_status(received_amount: object | None, outstanding_amount: object | None) -> str:
+    """Return receivable status from received and outstanding amounts."""
+    received = _to_decimal(received_amount)
+    outstanding = _to_decimal(outstanding_amount)
+    if outstanding <= Decimal("0"):
+        return "SETTLED"
+    if received > Decimal("0"):
+        return "PARTIAL_RECEIVED"
+    return "PENDING"
+
+
+def create_or_update_service_first_receivable(db: Session, order: COrder, operator: UnifiedUser | None) -> FinanceReceivable:
+    """Create or update the receivable generated by a service-first C-end order."""
+    existing = (
+        db.query(FinanceReceivable)
+        .filter(
+            FinanceReceivable.source_table == "c_orders",
+            FinanceReceivable.source_id == order.id,
+            FinanceReceivable.is_deleted.is_(False),
+        )
+        .first()
+    )
+    total_amount = _to_decimal(order.amount)
+    received_amount = _to_decimal(order.paid_amount)
+    outstanding_amount = max(total_amount - received_amount, Decimal("0"))
+    snapshot = {
+        "orderNo": order.order_no,
+        "studentName": order.customer_name,
+        "phone": order.phone,
+        "productName": order.product_name,
+        "amount": float(total_amount),
+        "paidAmount": float(received_amount),
+        "dealPayMethod": DEAL_PAY_METHOD_LABELS.get(order.deal_pay_method or "", order.deal_pay_method),
+        "serviceFirstApprovalInstanceId": order.service_first_approval_instance_id,
+        "serviceFirstReason": order.service_first_reason,
+    }
+    operator_id = operator.id if operator else (order.updated_by or order.created_by or 1)
+    if existing is None:
+        existing = FinanceReceivable(
+            receivable_no=_generate_biz_no(db, FinanceReceivable, "receivable_no", "FR"),
+            receivable_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            payer_type="STUDENT" if order.student_id else "CUSTOMER",
+            payer_id=order.student_id or order.customer_id,
+            payer_name=order.customer_name,
+            student_id=order.student_id,
+            customer_id=order.customer_id,
+            order_id=order.id,
+            contract_id=None,
+            total_amount=float(total_amount),
+            received_amount=float(received_amount),
+            outstanding_amount=float(outstanding_amount),
+            status=_receivable_status(received_amount, outstanding_amount),
+            owner_id=order.owner_id,
+            source_snapshot=snapshot,
+            payment_method=order.deal_pay_method,
+            approval_instance_id=order.service_first_approval_instance_id,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=order.service_first_reason,
+        )
+    else:
+        existing.payer_type = "STUDENT" if order.student_id else "CUSTOMER"
+        existing.payer_id = order.student_id or order.customer_id
+        existing.payer_name = order.customer_name
+        existing.student_id = order.student_id
+        existing.customer_id = order.customer_id
+        existing.order_id = order.id
+        existing.total_amount = float(total_amount)
+        existing.received_amount = float(received_amount)
+        existing.outstanding_amount = float(outstanding_amount)
+        existing.status = _receivable_status(received_amount, outstanding_amount)
+        existing.owner_id = order.owner_id
+        existing.source_snapshot = snapshot
+        existing.payment_method = order.deal_pay_method
+        existing.approval_instance_id = order.service_first_approval_instance_id
+        existing.updated_by = operator_id
+    db.add(existing)
+    db.flush()
+    return existing
+
+
+def activate_service_first_order(db: Session, order: COrder, operator: UnifiedUser | None) -> FinanceReceivable:
+    """Activate a service-first order, bind/create student, and create receivable."""
+    student = _create_or_update_student_from_paid_order(db, order, operator)
+    order.student_id = student.id
+    order.status = "EFFECTIVE_PENDING_PAYMENT" if _money(order.paid_amount) < _money(order.amount) else "PAID"
+    order.unpaid_amount = max(_money(order.amount) - _money(order.paid_amount), 0)
+    order.payment_status = "PAID" if order.unpaid_amount <= 0 else "PARTIAL" if _money(order.paid_amount) > 0 else "UNPAID"
+    order.updated_by = operator.id if operator else (order.updated_by or order.created_by or 1)
+    db.add(order)
+    db.flush()
+    from app.services.supplier_finance import create_supplier_expense_for_order
+
+    create_supplier_expense_for_order(db, order, operator)
+    return create_or_update_service_first_receivable(db, order, operator)
+
+
+def sync_order_receivable_after_payment(db: Session, order: COrder, operator: UnifiedUser | None = None, fund_ledger: FinanceFundLedger | None = None) -> FinanceReceivable | None:
+    """Synchronize the service-first receivable after an order payment changes."""
+    if not order.service_first:
+        return None
+    receivable = (
+        db.query(FinanceReceivable)
+        .filter(FinanceReceivable.source_table == "c_orders", FinanceReceivable.source_id == order.id, FinanceReceivable.is_deleted.is_(False))
+        .first()
+    )
+    if receivable is None:
+        receivable = create_or_update_service_first_receivable(db, order, operator)
+    else:
+        total_amount = _to_decimal(order.amount)
+        received_amount = _to_decimal(order.paid_amount)
+        outstanding_amount = max(total_amount - received_amount, Decimal("0"))
+        receivable.total_amount = float(total_amount)
+        receivable.received_amount = float(received_amount)
+        receivable.outstanding_amount = float(outstanding_amount)
+        receivable.status = _receivable_status(received_amount, outstanding_amount)
+        receivable.last_received_at = _now_iso() if received_amount > Decimal("0") else receivable.last_received_at
+        receivable.fund_ledger_id = fund_ledger.id if fund_ledger else receivable.fund_ledger_id
+        receivable.updated_by = operator.id if operator else (order.updated_by or order.created_by or 1)
+        db.add(receivable)
+        db.flush()
+    return receivable
+
+
+def _serialize_fund_allocation(row: FinanceFundLedgerAllocation, ledger: FinanceFundLedger | None = None, operator_name: str | None = None) -> dict:
+    """Serialize one fund ledger allocation row."""
+    return {
+        "id": row.id,
+        "fundLedgerId": row.fund_ledger_id,
+        "ledgerNo": ledger.ledger_no if ledger else None,
+        "targetType": row.target_type,
+        "targetId": row.target_id,
+        "targetNo": row.target_no,
+        "allocatedAmount": _to_float(row.allocated_amount),
+        "allocatedAt": row.allocated_at.isoformat() if row.allocated_at else None,
+        "allocatedBy": row.allocated_by,
+        "allocatedByName": operator_name,
+        "allocationSourceType": row.allocation_source_type,
+        "allocationSourceId": row.allocation_source_id,
+        "ledgerAmountSnapshot": _to_float(row.ledger_amount_snapshot),
+        "ledgerUnsettledBefore": _to_float(row.ledger_unsettled_before),
+        "ledgerUnsettledAfter": _to_float(row.ledger_unsettled_after),
+        "targetOutstandingBefore": _to_float(row.target_outstanding_before),
+        "targetOutstandingAfter": _to_float(row.target_outstanding_after),
+        "sourceSnapshot": row.source_snapshot or {},
+        "ownerId": row.owner_id,
+        "remark": row.remark,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _serialize_contract_channel_ledger(row: FinanceFundLedger) -> dict:
+    """Serialize one fund ledger shown in a contract's channel payment records."""
+    return {
+        "id": row.id,
+        "fundLedgerId": row.id,
+        "ledgerNo": row.ledger_no,
+        "targetType": "CHANNEL",
+        "targetId": row.channel_id,
+        "targetNo": row.source_no,
+        "allocatedAmount": _to_float(row.settled_amount),
+        "allocatedAt": row.updated_at.isoformat() if row.updated_at else None,
+        "ledgerAmount": _to_float(row.amount),
+        "ledgerUnsettledAmount": _to_float(row.unsettled_amount),
+        "accountName": row.account_name,
+        "accountNoMasked": row.account_no_masked,
+        "counterpartyName": row.counterparty_name,
+        "transactionNo": row.transaction_no,
+        "occurredAt": row.occurred_at.isoformat() if row.occurred_at else None,
+        "sourceSnapshot": row.raw_payload or {},
+        "ownerId": row.owner_id,
+        "remark": row.remark,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _assert_related_visible(owner_id: int | None, created_by: int | None, visible_user_ids: set[int] | None, message: str = "当前数据无权限访问") -> None:
+    """Raise if one related object is outside the current user's scope."""
+    if visible_user_ids is None:
+        return
+    candidates = {candidate for candidate in [owner_id, created_by] if candidate is not None}
+    if candidates.isdisjoint(visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", message, 403)
+
+
+def _parse_occurred_at(value: str) -> datetime:
+    """Parse one frontend datetime string into timezone-aware datetime."""
+    text = (value or "").strip()
+    if not text:
+        raise AppError("FINANCE-LEDGER-OCCURRED-001", "到账时间不能为空", 400)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AppError("FINANCE-LEDGER-OCCURRED-002", "到账时间格式不正确", 400) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _receipt_account_or_404(db: Session, receipt_account_id: int) -> SystemReceiptAccount:
+    """Fetch one active receipt account or raise."""
+    account = (
+        db.query(SystemReceiptAccount)
+        .filter(SystemReceiptAccount.id == receipt_account_id, SystemReceiptAccount.is_deleted.is_(False), SystemReceiptAccount.status == "ACTIVE")
+        .first()
+    )
+    if account is None:
+        raise AppError("FINANCE-LEDGER-RECEIPT-ACCOUNT-001", "请选择启用中的到账账户", 400)
+    return account
+
+
+def create_income_fund_ledger(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    receipt_account_id: int,
+    channel_id: int | None = None,
+    amount: float,
+    occurred_at: str,
+    counterparty_name: str | None = None,
+    transaction_no: str | None = None,
+    source_no: str | None = None,
+    remark: str | None = None,
+) -> dict:
+    """Create one manually entered income fund ledger."""
+    account = _receipt_account_or_404(db, receipt_account_id)
+    channel = None
+    if channel_id is not None:
+        channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == channel_id, SystemOrderChannel.is_deleted.is_(False)).first()
+        if channel is None:
+            raise AppError("FINANCE-LEDGER-CHANNEL-001", "关联渠道不存在", 404)
+    amount_decimal = _to_decimal(amount)
+    if amount_decimal <= Decimal("0"):
+        raise AppError("FINANCE-LEDGER-AMOUNT-001", "流水金额必须大于0", 400)
+    ledger = FinanceFundLedger(
+        ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+        direction="INCOME",
+        amount=float(amount_decimal),
+        occurred_at=_parse_occurred_at(occurred_at),
+        biz_type="MANUAL_INCOME",
+        source_table="manual_income",
+        source_no=_normalize_text(source_no),
+        counterparty_name=_normalize_text(counterparty_name),
+        enterprise_id=channel.source_id if channel and channel.source_type == "B_CONTRACT" else None,
+        channel_id=channel.id if channel else None,
+        pay_method="BANK_TRANSFER",
+        pay_channel="BANK_TRANSFER",
+        account_name=account.account_name,
+        account_no_masked=account.account_no_masked or _mask_account_no(account.account_no),
+        transaction_no=_normalize_text(transaction_no),
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=float(amount_decimal),
+        raw_payload={
+            "receiptAccountId": account.id,
+            "bankName": account.bank_name,
+            "channelId": channel.id if channel else None,
+            "channelName": channel.channel_name if channel else None,
+        },
+        owner_id=current_user.id,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(remark),
+    )
+    db.add(ledger)
+    db.flush()
+    set_audit_target("finance_fund_ledger", ledger.id, ledger.ledger_no)
+    set_audit_content(f"添加收款流水【{ledger.ledger_no}】，金额 {float(amount_decimal):.2f} 元")
+    set_audit_diff(
+        {
+            "ledgerNo": ledger.ledger_no,
+            "receiptAccountId": account.id,
+            "channelId": channel.id if channel else None,
+            "channelName": channel.channel_name if channel else None,
+            "amount": float(amount_decimal),
+            "counterpartyName": ledger.counterparty_name,
+            "transactionNo": ledger.transaction_no,
+        }
+    )
+    db.commit()
+    db.refresh(ledger)
+    return _serialize_fund_ledger(ledger, current_user.real_name)
+
+
+def _matchable_fund_ledgers_query(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    receipt_account_id: int | None = None,
+    channel_id: int | None = None,
+    keyword: str | None = None,
+):
+    """Build a scoped query for income ledgers that still have available amount."""
+    query = db.query(FinanceFundLedger).filter(
+        FinanceFundLedger.is_deleted.is_(False),
+        FinanceFundLedger.direction == "INCOME",
+        FinanceFundLedger.confirm_status != "VOIDED",
+        FinanceFundLedger.match_status.in_(["UNMATCHED", "PARTIAL_MATCHED"]),
+        FinanceFundLedger.unsettled_amount > 0,
+    )
+    query = _apply_related_scope(
+        query,
+        FinanceFundLedger.owner_id,
+        FinanceFundLedger.created_by,
+        _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1],
+    )
+    if receipt_account_id is not None:
+        account = _receipt_account_or_404(db, receipt_account_id)
+        account_no_masked = account.account_no_masked or _mask_account_no(account.account_no)
+        query = query.filter(FinanceFundLedger.account_name == account.account_name)
+        if account_no_masked:
+            query = query.filter(FinanceFundLedger.account_no_masked == account_no_masked)
+    if channel_id is not None:
+        query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == channel_id))
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                FinanceFundLedger.ledger_no.ilike(pattern),
+                FinanceFundLedger.source_no.ilike(pattern),
+                FinanceFundLedger.counterparty_name.ilike(pattern),
+                FinanceFundLedger.transaction_no.ilike(pattern),
+            )
+        )
+    return query
+
+
+def list_matchable_fund_ledgers(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    receipt_account_id: int | None = None,
+    channel_id: int | None = None,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List income fund ledgers that can still be allocated."""
+    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=receipt_account_id, channel_id=channel_id, keyword=keyword)
+    total = query.count()
+    rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+
+
+def list_channel_matchable_fund_ledgers(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    channel_id: int,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List matchable income ledgers available for one channel."""
+    query = _matchable_fund_ledgers_query(db, current_user, channel_id=channel_id, keyword=keyword)
+    total = query.count()
+    rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+
+
+def _get_target_for_allocation(db: Session, target_type: str, target_id: int):
+    """Return target object, target number, owner and outstanding amount for allocation."""
+    normalized = target_type.strip().upper()
+    if normalized == "C_ORDER":
+        order = db.query(COrder).filter(COrder.id == target_id, COrder.is_deleted.is_(False)).first()
+        if order is None:
+            raise AppError("FINANCE-ALLOC-TARGET-001", "订单不存在", 404)
+        outstanding = max(_to_decimal(order.amount) - _to_decimal(order.paid_amount), Decimal("0"))
+        return normalized, order, order.order_no, order.owner_id, order.created_by, outstanding
+    if normalized == "FINANCE_RECEIVABLE":
+        receivable = db.query(FinanceReceivable).filter(FinanceReceivable.id == target_id, FinanceReceivable.is_deleted.is_(False)).first()
+        if receivable is None:
+            raise AppError("FINANCE-ALLOC-TARGET-002", "应收账款不存在", 404)
+        return normalized, receivable, receivable.receivable_no, receivable.owner_id, receivable.created_by, _to_decimal(receivable.outstanding_amount)
+    if normalized == "CHANNEL":
+        channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == target_id, SystemOrderChannel.is_deleted.is_(False)).first()
+        if channel is None:
+            raise AppError("FINANCE-ALLOC-TARGET-003", "渠道不存在", 404)
+        return normalized, channel, channel.channel_code, channel.created_by, channel.created_by, Decimal("999999999999.99")
+    raise AppError("FINANCE-ALLOC-TARGET-004", "流水关联对象类型不支持", 400)
+
+
+def _sync_target_after_allocation(db: Session, target_type: str, target: object, amount: Decimal, ledger: FinanceFundLedger, operator: UnifiedUser) -> None:
+    """Apply allocated amount to target object's payment fields."""
+    now = _now_iso()
+    if target_type == "C_ORDER":
+        order = target
+        order.paid_amount = float(_to_decimal(order.paid_amount) + amount)
+        order.unpaid_amount = float(max(_to_decimal(order.amount) - _to_decimal(order.paid_amount), Decimal("0")))
+        order.payment_status = "PAID" if _to_decimal(order.unpaid_amount) <= Decimal("0") else "PARTIAL"
+        order.status = "PAID" if order.payment_status == "PAID" else "EFFECTIVE_PENDING_PAYMENT" if order.service_first else "PENDING_PAY"
+        order.paid_at = now.isoformat()
+        if order.payment_status == "PAID":
+            student = _create_or_update_student_from_paid_order(db, order, operator)
+            order.student_id = student.id
+            from app.services.supplier_finance import create_supplier_expense_for_order
+
+            create_supplier_expense_for_order(db, order, operator)
+        order.updated_by = operator.id
+        db.add(order)
+        sync_order_receivable_after_payment(db, order, fund_ledger=ledger)
+    elif target_type == "FINANCE_RECEIVABLE":
+        receivable = target
+        receivable.received_amount = float(_to_decimal(receivable.received_amount) + amount)
+        receivable.outstanding_amount = float(max(_to_decimal(receivable.total_amount) - _to_decimal(receivable.received_amount), Decimal("0")))
+        receivable.status = _receivable_status(receivable.received_amount, receivable.outstanding_amount)
+        receivable.last_received_at = now
+        receivable.fund_ledger_id = ledger.id
+        receivable.updated_by = operator.id
+        db.add(receivable)
+        if receivable.order_id:
+            order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first()
+            if order is not None:
+                _sync_target_after_allocation(db, "C_ORDER", order, amount, ledger, operator)
+
+
+def allocate_fund_ledger(
+    db: Session,
+    ledger_id: int,
+    *,
+    target_type: str,
+    target_id: int,
+    allocated_amount: float,
+    current_user: UnifiedUser,
+    remark: str | None = None,
+    allocation_source_type: str = "DIRECT",
+    allocation_source_id: int | None = None,
+    commit: bool = True,
+) -> FinanceFundLedgerAllocation:
+    """Allocate part of one fund ledger to a business target."""
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1]
+    _assert_related_visible(ledger.owner_id, ledger.created_by, visible_user_ids, "当前流水无权限访问")
+    if ledger.direction != "INCOME" or ledger.confirm_status == "VOIDED":
+        raise AppError("FINANCE-ALLOC-LEDGER-001", "请选择有效的收入流水", 400)
+    amount = _to_decimal(allocated_amount)
+    if amount <= Decimal("0"):
+        raise AppError("FINANCE-ALLOC-AMOUNT-001", "分配金额必须大于0", 400)
+    if amount > _to_decimal(ledger.unsettled_amount):
+        raise AppError("FINANCE-ALLOC-AMOUNT-002", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
+
+    normalized_target_type, target, target_no, owner_id, created_by, target_outstanding = _get_target_for_allocation(db, target_type, target_id)
+    if amount > target_outstanding:
+        raise AppError("FINANCE-ALLOC-AMOUNT-003", "分配金额不能超过目标对象未收金额", 400)
+    if normalized_target_type == "FINANCE_RECEIVABLE":
+        _assert_related_visible(owner_id, created_by, _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1])
+
+    ledger_unsettled_before = _to_decimal(ledger.unsettled_amount)
+    target_outstanding_before = target_outstanding
+    ledger.settled_amount = float(_to_decimal(ledger.settled_amount) + amount)
+    ledger.unsettled_amount = float(max(_to_decimal(ledger.amount) - _to_decimal(ledger.settled_amount), Decimal("0")))
+    ledger.match_status = "MATCHED" if _to_decimal(ledger.unsettled_amount) <= Decimal("0") else "PARTIAL_MATCHED"
+    ledger.updated_by = current_user.id
+    db.add(ledger)
+    _sync_target_after_allocation(db, normalized_target_type, target, amount, ledger, current_user)
+    allocation = FinanceFundLedgerAllocation(
+        fund_ledger_id=ledger.id,
+        target_type=normalized_target_type,
+        target_id=target_id,
+        target_no=target_no,
+        allocated_amount=float(amount),
+        allocated_at=_now_iso(),
+        allocated_by=current_user.id,
+        allocation_source_type=allocation_source_type,
+        allocation_source_id=allocation_source_id,
+        ledger_amount_snapshot=float(_to_decimal(ledger.amount)),
+        ledger_unsettled_before=float(ledger_unsettled_before),
+        ledger_unsettled_after=float(_to_decimal(ledger.unsettled_amount)),
+        target_outstanding_before=float(target_outstanding_before),
+        target_outstanding_after=float(max(target_outstanding_before - amount, Decimal("0"))),
+        source_snapshot={"ledgerNo": ledger.ledger_no, "targetNo": target_no},
+        owner_id=owner_id,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(remark),
+    )
+    db.add(allocation)
+    db.flush()
+    set_audit_target("finance_fund_ledger", ledger.id, ledger.ledger_no)
+    set_audit_content(f"分配资金流水【{ledger.ledger_no}】到【{target_no}】，金额 {float(amount):.2f} 元")
+    set_audit_diff(
+        {
+            "ledgerNo": ledger.ledger_no,
+            "targetType": normalized_target_type,
+            "targetNo": target_no,
+            "allocatedAmount": float(amount),
+            "ledgerUnsettledBefore": float(ledger_unsettled_before),
+            "ledgerUnsettledAfter": float(_to_decimal(ledger.unsettled_amount)),
+        }
+    )
+    if commit:
+        db.commit()
+        db.refresh(allocation)
+    return allocation
+
+
+def _contract_channel_id(db: Session, contract_id: int) -> int | None:
+    """Return the channel id generated by one B-end contract."""
+    return (
+        db.query(SystemOrderChannel.id)
+        .filter(
+            SystemOrderChannel.source_type == "B_CONTRACT",
+            SystemOrderChannel.source_id == contract_id,
+            SystemOrderChannel.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+
+
+def _assert_ledger_available_for_channel(ledger: FinanceFundLedger, channel: SystemOrderChannel | None) -> None:
+    """Validate that one ledger is unbound or belongs to the selected channel."""
+    if channel is None:
+        return
+    if ledger.channel_id is not None and ledger.channel_id != channel.id:
+        raise AppError("FINANCE-ALLOC-LEDGER-CHANNEL-001", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
+
+
+def allocate_order_bank_transfer_ledger(
+    db: Session,
+    order: COrder,
+    channel: SystemOrderChannel | None,
+    *,
+    fund_ledger_id: int,
+    allocated_amount: float,
+    current_user: UnifiedUser,
+    remark: str | None = None,
+    commit: bool = True,
+) -> FinanceFundLedgerAllocation:
+    """Allocate one bank-transfer ledger to an order and bind the ledger to its channel."""
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
+    _assert_ledger_available_for_channel(ledger, channel)
+    snapshot = order.receipt_account_snapshot or {}
+    if snapshot:
+        if snapshot.get("accountName") and ledger.account_name != snapshot.get("accountName"):
+            raise AppError("FINANCE-ALLOC-LEDGER-ACCOUNT-001", "请选择当前到账账户下的收款流水", 400)
+        if snapshot.get("accountNoMasked") and ledger.account_no_masked != snapshot.get("accountNoMasked"):
+            raise AppError("FINANCE-ALLOC-LEDGER-ACCOUNT-002", "请选择当前到账账户下的收款流水", 400)
+    allocation = allocate_fund_ledger(
+        db,
+        fund_ledger_id,
+        target_type="C_ORDER",
+        target_id=order.id,
+        allocated_amount=allocated_amount,
+        current_user=current_user,
+        remark=remark,
+        allocation_source_type="C_ORDER_CONFIRM",
+        commit=False,
+    )
+    if channel is not None and ledger.channel_id is None:
+        ledger.channel_id = channel.id
+        ledger.updated_by = current_user.id
+        db.add(ledger)
+    if commit:
+        db.commit()
+        db.refresh(allocation)
+    return allocation
+
+
+def list_fund_ledger_allocations(db: Session, ledger_id: int, current_user: UnifiedUser) -> list[dict]:
+    """List allocation records for one fund ledger."""
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
+    _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
+    rows = (
+        db.query(FinanceFundLedgerAllocation)
+        .filter(FinanceFundLedgerAllocation.fund_ledger_id == ledger_id, FinanceFundLedgerAllocation.is_deleted.is_(False))
+        .order_by(FinanceFundLedgerAllocation.allocated_at.desc(), FinanceFundLedgerAllocation.id.desc())
+        .all()
+    )
+    user_map = _get_user_profile_map(db, {row.allocated_by for row in rows if row.allocated_by})
+    return [_serialize_fund_allocation(row, ledger, user_map.get(row.allocated_by, {}).get("name")) for row in rows]
+
+
+def list_contract_fund_allocations(db: Session, contract_id: int, current_user: UnifiedUser) -> list[dict]:
+    """List fund ledger allocations linked to a B-end contract through its channel."""
+    contract = db.query(Contract).filter(Contract.id == contract_id, Contract.is_deleted.is_(False)).first()
+    if contract is None:
+        raise AppError("CRM-CONTRACT-NOT_FOUND-001", "合同不存在", 404)
+    _assert_related_visible(contract.owner_id, contract.created_by, _get_scope_user_ids(db, current_user, "crm:contract")[1])
+    channel_id = _contract_channel_id(db, contract_id)
+    if channel_id is None:
+        return []
+    rows = (
+        db.query(FinanceFundLedger)
+        .filter(FinanceFundLedger.channel_id == channel_id, FinanceFundLedger.is_deleted.is_(False))
+        .order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc())
+        .all()
+    )
+    return [_serialize_contract_channel_ledger(row) for row in rows]
+
+
+def bind_fund_ledger_to_channel(
+    db: Session,
+    *,
+    ledger_id: int,
+    channel_id: int,
+    current_user: UnifiedUser,
+    remark: str | None = None,
+) -> FinanceFundLedger:
+    """Bind an unbound or same-channel fund ledger to one order channel without consuming amount."""
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
+    channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == channel_id, SystemOrderChannel.is_deleted.is_(False)).first()
+    if channel is None:
+        raise AppError("FINANCE-LEDGER-CHANNEL-001", "关联渠道不存在", 404)
+    _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
+    _assert_ledger_available_for_channel(ledger, channel)
+    ledger.channel_id = channel.id
+    raw_payload = ledger.raw_payload if isinstance(ledger.raw_payload, dict) else {}
+    ledger.raw_payload = {**raw_payload, "channelId": channel.id, "channelName": channel.channel_name}
+    if remark:
+        ledger.remark = _normalize_text(remark)
+    ledger.updated_by = current_user.id
+    db.add(ledger)
+    db.flush()
+    set_audit_target("finance_fund_ledger", ledger.id, ledger.ledger_no)
+    set_audit_content(f"关联收款流水【{ledger.ledger_no}】到渠道【{channel.channel_name}】")
+    set_audit_diff({"ledgerNo": ledger.ledger_no, "channelId": channel.id, "channelName": channel.channel_name})
+    db.commit()
+    db.refresh(ledger)
+    return ledger
+
+
+def _channel_map_by_ids(db: Session, channel_ids: set[int]) -> dict[int, SystemOrderChannel]:
+    """Return order channels keyed by id."""
+    if not channel_ids:
+        return {}
+    return {
+        row.id: row
+        for row in db.query(SystemOrderChannel)
+        .filter(SystemOrderChannel.id.in_(list(channel_ids)), SystemOrderChannel.is_deleted.is_(False))
+        .all()
+    }
+
+
+def _serialize_rebate_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict:
+    """Serialize one rebate application item."""
+    return {
+        "id": item.id,
+        "applicationId": item.application_id,
+        "orderId": item.order_id,
+        "orderNo": item.order_no,
+        "studentId": item.student_id,
+        "customerId": item.customer_id,
+        "studentNameSnapshot": item.student_name_snapshot,
+        "phoneSnapshot": item.phone_snapshot,
+        "productId": item.product_id,
+        "productNameSnapshot": item.product_name_snapshot,
+        "orderAmount": _to_float(item.order_amount),
+        "channelId": item.channel_id,
+        "channelName": channel.channel_name if channel else None,
+        "channelType": channel.channel_type if channel else None,
+        "channelBasePriceSnapshot": _to_float(item.channel_base_price_snapshot) if item.channel_base_price_snapshot is not None else None,
+        "defaultRebateAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
+        "rebateAmount": _to_float(item.rebate_amount),
+        "amountModified": item.amount_modified,
+        "amountRemark": item.amount_remark,
+        "invoiceFiles": item.invoice_files or [],
+        "transferScreenshotFiles": item.transfer_screenshot_files or [],
+        "validationStatus": item.validation_status,
+        "validationMessage": item.validation_message,
+        "sourceSnapshot": item.source_snapshot or {},
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
+    """Serialize one rebate item for approval snapshot display."""
+    return {
+        "orderNo": item.order_no,
+        "studentName": item.student_name_snapshot,
+        "phone": item.phone_snapshot,
+        "productName": item.product_name_snapshot,
+        "channelName": channel.channel_name if channel else None,
+        "channelType": channel.channel_type if channel else None,
+        "orderAmount": _to_float(item.order_amount),
+        "baseAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
+        "rebateAmount": _to_float(item.rebate_amount),
+        "amountModified": item.amount_modified,
+        "amountRemark": item.amount_remark,
+        "invoiceFiles": item.invoice_files or [],
+        "transferScreenshotFiles": item.transfer_screenshot_files or [],
+    }
+
+
+def assert_rebate_file_access(db: Session, application_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one rebate attachment key."""
+    application = (
+        db.query(FinanceRebateApplication)
+        .filter(FinanceRebateApplication.id == application_id, FinanceRebateApplication.is_deleted.is_(False))
+        .first()
+    )
+    if application is None:
+        raise AppError("FINANCE-REBATE-NOT_FOUND-001", "返费支出不存在", 404)
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1]
+    if visible_user_ids is not None and {candidate for candidate in [application.owner_id, application.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    item_rows = _get_rebate_items(db, application.id)
+    document_keys = {
+        str(document.get("key") or "")
+        for row in item_rows
+        for document in (row.invoice_files or []) + (row.transfer_screenshot_files or [])
+        if isinstance(document, dict)
+    }
+    if key not in document_keys:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
+def _serialize_rebate_application(
+    row: FinanceRebateApplication,
+    owner_name: str | None,
+    finance_processor_name: str | None = None,
+    *,
+    items: list[FinanceRebateApplicationItem] | None = None,
+    channel_map: dict[int, SystemOrderChannel] | None = None,
+) -> dict:
+    """Serialize one rebate application."""
+    return {
+        "id": row.id,
+        "applicationNo": row.application_no,
+        "rebateType": row.rebate_type,
+        "sourceBizType": row.source_biz_type,
+        "sourceTable": row.source_table,
+        "sourceId": row.source_id,
+        "sourceNo": row.source_no,
+        "studentId": row.student_id,
+        "customerId": row.customer_id,
+        "enterpriseId": row.enterprise_id,
+        "orderId": row.order_id,
+        "contractId": row.contract_id,
+        "payeeType": row.payee_type,
+        "payeeId": row.payee_id,
+        "payeeName": row.payee_name,
+        "rebateAmount": _to_float(row.rebate_amount),
+        "baseAmount": _to_float(row.base_amount) if row.base_amount is not None else None,
+        "rebateRate": _to_float(row.rebate_rate) if row.rebate_rate is not None else None,
+        "rebateReason": row.rebate_reason,
+        "approvalStatus": row.approval_status,
+        "approvalStatusLabel": REBATE_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
+        "paymentStatus": row.payment_status,
+        "paymentStatusLabel": REBATE_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
+        "approvalInstanceId": row.approval_instance_id,
+        "fundLedgerId": row.fund_ledger_id,
+        "paidAmount": _to_float(row.paid_amount),
+        "paidAt": row.paid_at.isoformat() if row.paid_at else None,
+        "processorId": row.processor_id,
+        "failureReason": row.failure_reason,
+        "financeProcessedAt": row.finance_processed_at.isoformat() if row.finance_processed_at else None,
+        "financeProcessorId": row.finance_processor_id,
+        "financeProcessorName": finance_processor_name,
+        "financeRemark": row.finance_remark,
+        "ownerId": row.owner_id,
+        "ownerName": owner_name,
+        "sourceSnapshot": row.source_snapshot or {},
+        "items": [_serialize_rebate_item(item, (channel_map or {}).get(item.channel_id)) for item in (items or [])],
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _filter_visible_orders(db: Session, current_user: UnifiedUser):
+    """Return a query limited by related order permissions."""
+    query = db.query(COrder).filter(COrder.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
+
+
+def _channel_prices_for_orders(db: Session, channel_ids: list[int]) -> dict[tuple[int, int], SystemOrderChannelProductPrice]:
+    """Return channel price rows keyed by channel id and product id."""
+    if not channel_ids:
+        return {}
+    query = (
+        db.query(SystemOrderChannelProductPrice)
+        .filter(SystemOrderChannelProductPrice.channel_id.in_(channel_ids), SystemOrderChannelProductPrice.is_deleted.is_(False))
+    )
+    rows = query.all()
+    return {
+        (row.channel_id, row.product_id): row
+        for row in rows
+        if row.channel_id is not None and row.product_id is not None
+    }
+
+
+def _serialize_candidate_order(
+    order: COrder,
+    channel: SystemOrderChannel | None,
+    price: SystemOrderChannelProductPrice | None,
+    *,
+    channel_missing: bool,
+) -> dict[str, Any]:
+    """Serialize one candidate rebate order."""
+    commission_base_amount = _money(getattr(order, "commission_base_amount", None)) if getattr(order, "commission_base_amount", None) is not None else _money(order.amount)
+    if channel is None:
+        default_rebate_amount = None
+        validation_message = "请选择渠道后再计算返费"
+    elif _is_special_rebate_channel(channel):
+        default_rebate_amount = commission_base_amount
+        validation_message = None
+    elif price is None:
+        default_rebate_amount = None
+        validation_message = "未设置底价无法反费，请联系管理员"
+    else:
+        default_rebate_amount = max(0.0, commission_base_amount - _money(price.base_price))
+        validation_message = None
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "customerName": order.customer_name,
+        "phone": order.phone,
+        "studentId": order.student_id,
+        "productId": order.product_id,
+        "productName": order.product_name,
+        "orderAmount": _money(order.amount),
+        "channelId": order.channel_id if order.channel_id else channel.id if channel else None,
+        "channelName": channel.channel_name if channel else None,
+        "channelType": channel.channel_type if channel else None,
+        "isSpecialChannel": _is_special_rebate_channel(channel),
+        "channelMissing": channel_missing,
+        "channelBasePrice": _money(price.base_price) if price else None,
+        "defaultRebateAmount": default_rebate_amount,
+        "validationMessage": validation_message,
+        "paidAt": order.paid_at,
+        "createdAt": order.created_at.isoformat() if order.created_at else None,
+    }
+
+
+def _rebate_application_active_order_ids(db: Session) -> set[int]:
+    """Return order ids that already have active rebate applications."""
+    rows = (
+        db.query(FinanceRebateApplicationItem.order_id)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplication.is_deleted.is_(False),
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceRebateApplication.payment_status != "CANCELLED",
+        )
+        .distinct()
+        .all()
+    )
+    return {row[0] for row in rows if row[0]}
+
+
+def list_finance_fund_ledgers(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    direction: str | None = None,
+    biz_type: str | None = None,
+    match_status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List finance fund ledgers with related-data scope."""
+    query = db.query(FinanceFundLedger).filter(FinanceFundLedger.is_deleted.is_(False))
+    query = _apply_related_scope(
+        query,
+        FinanceFundLedger.owner_id,
+        FinanceFundLedger.created_by,
+        _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1],
+    )
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                FinanceFundLedger.ledger_no.ilike(pattern),
+                FinanceFundLedger.source_no.ilike(pattern),
+                FinanceFundLedger.counterparty_name.ilike(pattern),
+            )
+        )
+    if direction:
+        query = query.filter(FinanceFundLedger.direction == direction)
+    if biz_type:
+        query = query.filter(FinanceFundLedger.biz_type == biz_type)
+    if match_status:
+        query = query.filter(FinanceFundLedger.match_status == match_status)
+    total = query.count()
+    rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+
+
+def get_finance_fund_ledger_detail(db: Session, ledger_id: int, current_user: UnifiedUser):
+    """Get one finance fund ledger detail."""
+    row = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
+    _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
+    user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
+    return _serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name"))
+
+
+def list_finance_receivables(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    receivable_type: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List finance receivables with related-data scope."""
+    query = db.query(FinanceReceivable).filter(FinanceReceivable.is_deleted.is_(False))
+    query = _apply_related_scope(
+        query,
+        FinanceReceivable.owner_id,
+        FinanceReceivable.created_by,
+        _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1],
+    )
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                FinanceReceivable.receivable_no.ilike(pattern),
+                FinanceReceivable.source_no.ilike(pattern),
+                FinanceReceivable.payer_name.ilike(pattern),
+            )
+        )
+    if receivable_type:
+        query = query.filter(FinanceReceivable.receivable_type == receivable_type)
+    if status:
+        query = query.filter(FinanceReceivable.status == status)
+    total = query.count()
+    rows = query.order_by(FinanceReceivable.created_at.desc(), FinanceReceivable.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_receivable(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+
+
+def get_finance_receivable_detail(db: Session, receivable_id: int, current_user: UnifiedUser):
+    """Get one finance receivable detail."""
+    row = db.query(FinanceReceivable).filter(FinanceReceivable.id == receivable_id, FinanceReceivable.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("FINANCE-RECEIVABLE-NOT_FOUND-001", "应收账款不存在", 404)
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1]
+    if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
+    return _serialize_receivable(row, user_map.get(row.owner_id, {}).get("name"))
+
+
+def list_receivable_match_ledgers(
+    db: Session,
+    receivable_id: int,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List income fund ledgers that can be matched to one receivable."""
+    receivable = db.query(FinanceReceivable).filter(FinanceReceivable.id == receivable_id, FinanceReceivable.is_deleted.is_(False)).first()
+    if receivable is None:
+        raise AppError("FINANCE-RECEIVABLE-NOT_FOUND-001", "应收账款不存在", 404)
+    receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1]
+    if receivable_visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(receivable_visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=None, keyword=keyword)
+    if receivable.order_id:
+        order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first()
+        if order and order.channel_id:
+            query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == order.channel_id))
+    total = query.count()
+    rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+
+
+def confirm_receivable_income(
+    db: Session,
+    receivable_id: int,
+    *,
+    fund_ledger_id: int,
+    settled_amount: float,
+    remark: str | None,
+    current_user: UnifiedUser,
+) -> dict:
+    """Confirm income for one bank-transfer receivable."""
+    receivable = db.query(FinanceReceivable).filter(FinanceReceivable.id == receivable_id, FinanceReceivable.is_deleted.is_(False)).first()
+    if receivable is None:
+        raise AppError("FINANCE-RECEIVABLE-NOT_FOUND-001", "应收账款不存在", 404)
+    receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1]
+    if receivable_visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(receivable_visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    if receivable.status == "SETTLED" or _to_decimal(receivable.outstanding_amount) <= Decimal("0"):
+        raise AppError("FINANCE-RECEIVABLE-INCOME-001", "该应收已结清", 409)
+    if receivable.payment_method != "BANK_TRANSFER":
+        raise AppError("FINANCE-RECEIVABLE-INCOME-002", "只有对公转账应收可以手动确认收入", 400)
+    order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first() if receivable.order_id else None
+    if receivable.receivable_type == "C_ORDER" and order is None:
+        raise AppError("FINANCE-RECEIVABLE-INCOME-003", "应收账款未关联有效订单", 400)
+    if order and order.channel_id:
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+        if ledger is not None and ledger.channel_id is not None and ledger.channel_id != order.channel_id:
+            raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-CHANNEL-001", "请选择未关联渠道或当前订单渠道下的收款流水", 400)
+        if ledger is not None and ledger.channel_id is None:
+            ledger.channel_id = order.channel_id
+            ledger.updated_by = current_user.id
+            db.add(ledger)
+    allocation = allocate_fund_ledger(
+        db,
+        fund_ledger_id,
+        target_type="FINANCE_RECEIVABLE",
+        target_id=receivable.id,
+        allocated_amount=settled_amount,
+        current_user=current_user,
+        remark=remark,
+        allocation_source_type="RECEIVABLE_CONFIRM_INCOME",
+        commit=False,
+    )
+    set_audit_target("finance_receivable", receivable.id, receivable.receivable_no)
+    set_audit_content(f"确认应收收入【{receivable.receivable_no}】，匹配资金流水【{allocation.source_snapshot.get('ledgerNo')}】，金额 {float(settled_amount):.2f} 元")
+    set_audit_diff(
+        {
+            "receivableNo": receivable.receivable_no,
+            "ledgerNo": allocation.source_snapshot.get("ledgerNo"),
+            "settledAmount": float(settled_amount),
+            "remark": _normalize_text(remark),
+        }
+    )
+    db.commit()
+    db.refresh(receivable)
+    user_map = _get_user_profile_map(db, {receivable.owner_id} if receivable.owner_id else set())
+    return _serialize_receivable(receivable, user_map.get(receivable.owner_id, {}).get("name"))
+
+
+def list_finance_rebate_application_candidates(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    month: str | None = None,
+    missing_channel: bool | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List rebate candidate orders."""
+    query = _filter_visible_orders(db, current_user)
+    start, end = _parse_month_range(month)
+    query = query.filter(COrder.paid_at.isnot(None))
+    query = query.filter(COrder.paid_at >= start.isoformat()[:10], COrder.paid_at <= end.isoformat()[:10] + "T23:59:59")
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(or_(COrder.order_no.ilike(pattern), COrder.customer_name.ilike(pattern), COrder.phone.ilike(pattern)))
+    if missing_channel is True:
+        query = query.filter(COrder.channel_id.is_(None))
+    if missing_channel is False:
+        query = query.filter(COrder.channel_id.isnot(None))
+        query = (
+            query.join(SystemOrderChannel, SystemOrderChannel.id == COrder.channel_id)
+            .outerjoin(
+                SystemOrderChannelProductPrice,
+                and_(
+                    SystemOrderChannelProductPrice.channel_id == COrder.channel_id,
+                    SystemOrderChannelProductPrice.product_id == COrder.product_id,
+                    SystemOrderChannelProductPrice.is_deleted.is_(False),
+                ),
+            )
+            .filter(
+                SystemOrderChannel.is_deleted.is_(False),
+                or_(
+                    and_(
+                        or_(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.channel_type == "SPECIAL"),
+                        COrder.amount > 0,
+                    ),
+                    and_(
+                        SystemOrderChannel.channel_code != "SPECIAL",
+                        SystemOrderChannel.channel_type != "SPECIAL",
+                        SystemOrderChannelProductPrice.id.isnot(None),
+                        COrder.amount > SystemOrderChannelProductPrice.base_price,
+                    ),
+                ),
+            )
+        )
+    active_order_ids = _rebate_application_active_order_ids(db)
+    if active_order_ids:
+        query = query.filter(~COrder.id.in_(active_order_ids))
+    total = query.count()
+    rows = query.order_by(COrder.paid_at.desc().nullslast(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    channel_ids = [row.channel_id for row in rows if row.channel_id]
+    channel_map = {row.id: row for row in db.query(SystemOrderChannel).filter(SystemOrderChannel.id.in_(channel_ids or [-1])).all()}
+    price_map = _channel_prices_for_orders(db, channel_ids)
+    return [
+        _serialize_candidate_order(
+            row,
+            channel_map.get(row.channel_id) if row.channel_id else None,
+            price_map.get((row.channel_id, row.product_id)) if row.channel_id and row.product_id else None,
+            channel_missing=row.channel_id is None,
+        )
+        for row in rows
+    ], total
+
+
+def _get_rebate_application_or_404(db: Session, application_id: int) -> FinanceRebateApplication:
+    """Fetch one rebate application or raise 404."""
+    row = db.query(FinanceRebateApplication).filter(FinanceRebateApplication.id == application_id, FinanceRebateApplication.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("FINANCE-REBATE-NOT_FOUND-001", "返费支出不存在", 404)
+    return row
+
+
+def _get_rebate_items(db: Session, application_id: int) -> list[FinanceRebateApplicationItem]:
+    """List items for one rebate application."""
+    return (
+        db.query(FinanceRebateApplicationItem)
+        .filter(FinanceRebateApplicationItem.application_id == application_id, FinanceRebateApplicationItem.is_deleted.is_(False))
+        .order_by(FinanceRebateApplicationItem.id.asc())
+        .all()
+    )
+
+
+def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrderChannel | None, payload_item) -> FinanceRebateApplicationItem:
+    """Build one rebate item from order and chosen channel."""
+    if channel is None:
+        raise AppError("FINANCE-REBATE-CHANNEL-001", f"订单【{order.order_no}】请选择渠道后再提交返费", 400)
+    product_id = order.product_id
+    channel_price = None
+    is_special_channel = _is_special_rebate_channel(channel)
+    if channel and not is_special_channel:
+        channel_price = (
+            db.query(SystemOrderChannelProductPrice)
+            .filter(
+                SystemOrderChannelProductPrice.channel_id == channel.id,
+                SystemOrderChannelProductPrice.product_id == product_id,
+                SystemOrderChannelProductPrice.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if channel_price is None:
+            raise AppError("FINANCE-REBATE-PRICE-001", "未设置底价无法反费，请联系管理员", 400)
+    commission_base_amount = _money(order.commission_base_amount) if order.commission_base_amount is not None else _money(order.amount)
+    default_amount = commission_base_amount if is_special_channel else commission_base_amount - (_money(channel_price.base_price) if channel_price else 0.0)
+    rebate_amount = (
+        _to_decimal(payload_item.get("rebate_amount"))
+        if payload_item.get("rebate_amount") is not None
+        else _to_decimal(default_amount)
+    )
+    if rebate_amount < 0:
+        raise AppError("FINANCE-REBATE-AMOUNT-001", "返费金额不能小于0", 400)
+    if not is_special_channel and rebate_amount > _to_decimal(default_amount):
+        raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
+    if is_special_channel and rebate_amount > _to_decimal(commission_base_amount):
+        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
+    invoice_files = payload_item.get("invoice_files") or []
+    transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
+    if not invoice_files:
+        raise AppError("FINANCE-REBATE-INVOICE-001", f"订单【{order.order_no}】必须上传发票", 400)
+    if is_special_channel and not transfer_screenshot_files:
+        raise AppError("FINANCE-REBATE-TRANSFER-001", f"特殊渠道订单【{order.order_no}】必须上传转账截图", 400)
+    return FinanceRebateApplicationItem(
+        order_id=order.id,
+        order_no=order.order_no,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        student_name_snapshot=order.customer_name,
+        phone_snapshot=order.phone,
+        product_id=order.product_id,
+        product_name_snapshot=order.product_name,
+        order_amount=order.amount,
+        channel_id=channel.id if channel else None,
+        channel_base_price_snapshot=_money(channel_price.base_price) if channel_price else None,
+        default_rebate_amount=_money(default_amount),
+        rebate_amount=rebate_amount,
+        amount_modified=bool(payload_item.get("amount_modified", False)),
+        amount_remark=_normalize_text(payload_item.get("amount_remark")),
+        invoice_files=invoice_files,
+        transfer_screenshot_files=transfer_screenshot_files,
+        validation_status="PENDING",
+        validation_message=None,
+        source_snapshot={"order": {"orderNo": order.order_no, "paidAt": order.paid_at, "channelId": order.channel_id}},
+        created_by=order.created_by,
+        updated_by=order.updated_by,
+    )
+
+
+def create_finance_rebate_application(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one rebate application draft."""
+    application, item_rows = _create_rebate_application_rows(db, payload, current_user)
+    db.commit()
+    db.refresh(application)
+    item_rows = _get_rebate_items(db, application.id)
+    channel_map = _channel_map_by_ids(db, {item.channel_id for item in item_rows if item.channel_id})
+    set_audit_target("finance_rebate_application", application.id, application.application_no)
+    set_audit_content(f"新增返费支出【{application.application_no}】")
+    set_audit_diff({"applicationNo": application.application_no, "rebateAmount": _money(application.rebate_amount), "orderCount": len(item_rows)})
+    return _serialize_rebate_application(application, current_user.real_name, items=item_rows, channel_map=channel_map)
+
+
+def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedUser) -> tuple[FinanceRebateApplication, list[FinanceRebateApplicationItem]]:
+    """Build and flush one rebate application and its item rows without committing."""
+    if not payload.items:
+        raise AppError("FINANCE-REBATE-ITEMS-001", "请至少选择一个返费订单", 400)
+    order_ids = [int(item.order_id) for item in payload.items]
+    orders = (
+        _filter_visible_orders(db, current_user)
+        .filter(COrder.id.in_(order_ids))
+        .all()
+    )
+    order_map = {order.id: order for order in orders}
+    if len(order_map) != len(set(order_ids)):
+        raise AppError("FINANCE-REBATE-ORDER-404", "存在不可访问或不存在的订单", 404)
+    channel_ids = {int(item.channel_id) for item in payload.items if item.channel_id is not None}
+    channels = {
+        item.id: item
+        for item in db.query(SystemOrderChannel)
+        .filter(SystemOrderChannel.id.in_(list(channel_ids) or [-1]), SystemOrderChannel.is_deleted.is_(False))
+        .all()
+    }
+    item_rows: list[FinanceRebateApplicationItem] = []
+    for payload_item in payload.items:
+        order = order_map[int(payload_item.order_id)]
+        channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
+        item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
+    rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
+    base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
+    rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
+    period_month = None
+    for item in item_rows:
+        order_snapshot = item.source_snapshot.get("order") if isinstance(item.source_snapshot, dict) else None
+        if isinstance(order_snapshot, dict):
+            paid_at = order_snapshot.get("paidAt")
+            if paid_at:
+                paid_at_text = str(paid_at)
+                if len(paid_at_text) >= 7:
+                    period_month = paid_at_text[:7]
+                    break
+    application_no = _generate_biz_no(db, FinanceRebateApplication, "application_no", "RB")
+    source_no = (payload.source_no or "").strip() or application_no
+    application = FinanceRebateApplication(
+        application_no=application_no,
+        rebate_type=payload.rebate_type.upper(),
+        source_biz_type="CHANNEL",
+        source_table="c_orders",
+        source_id=item_rows[0].order_id if item_rows else None,
+        source_no=source_no,
+        payee_type="CHANNEL",
+        payee_id=item_rows[0].channel_id if item_rows and item_rows[0].channel_id else None,
+        payee_name=channels.get(item_rows[0].channel_id).channel_name if item_rows and item_rows[0].channel_id and channels.get(item_rows[0].channel_id) else None,
+        rebate_amount=rebate_amount,
+        base_amount=base_amount if base_amount > Decimal("0") else None,
+        rebate_rate=rebate_rate,
+        rebate_reason=_normalize_text(payload.rebate_reason),
+        approval_status="PENDING_APPROVAL",
+        payment_status="PENDING_PAYMENT",
+        owner_id=current_user.id,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+        source_snapshot={"sourceNo": source_no, "itemCount": len(item_rows), "periodMonth": period_month},
+    )
+    db.add(application)
+    db.flush()
+    for item in item_rows:
+        item.application_id = application.id
+        item.updated_by = current_user.id
+        db.add(item)
+    db.flush()
+    return application, item_rows
+
+
+def submit_finance_rebate_application_request(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one rebate application and submit it to approval in one step."""
+    try:
+        application, item_rows = _create_rebate_application_rows(db, payload, current_user)
+        instance = _submit_rebate_approval(db, application, current_user, item_rows=item_rows)
+        db.add(application)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(application)
+    set_audit_target("finance_rebate_application", application.id, application.application_no)
+    set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
+    set_audit_diff({"applicationNo": application.application_no, "approvalInstanceId": instance.id, "orderCount": len(item_rows)})
+    return get_finance_rebate_application_detail(db, application.id, current_user)
+
+
+def _submit_rebate_approval(
+    db: Session,
+    item: FinanceRebateApplication,
+    applicant: UnifiedUser,
+    *,
+    item_rows: list[FinanceRebateApplicationItem] | None = None,
+) -> ApprovalInstance:
+    """Create an approval instance for one rebate application."""
+    item_rows = item_rows if item_rows is not None else _get_rebate_items(db, item.id)
+    channel_map = _channel_map_by_ids(db, {row.channel_id for row in item_rows if row.channel_id})
+    rebate_items_snapshot = [_serialize_rebate_snapshot_item(row, channel_map.get(row.channel_id)) for row in item_rows]
+    period_month = None
+    for row in item_rows:
+        order_snapshot = row.source_snapshot.get("order") if isinstance(row.source_snapshot, dict) else None
+        if isinstance(order_snapshot, dict):
+            paid_at = order_snapshot.get("paidAt")
+            if paid_at:
+                paid_at_text = str(paid_at)
+                if len(paid_at_text) >= 7:
+                    period_month = paid_at_text[:7]
+                    break
+    order_count = len(item_rows)
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == REBATE_BIZ_TYPE,
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("FINANCE-REBATE-APPROVAL-001", "未找到启用中的返费审批定义", 400)
+    version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
+    if version is None:
+        raise AppError("FINANCE-REBATE-APPROVAL-002", "返费审批版本不存在", 400)
+    validate_approval_dsl(version.dsl_json)
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type=REBATE_BIZ_TYPE,
+        biz_id=item.id,
+        biz_code=item.application_no,
+        title=f"返费审批 - {item.source_no} - {item.payee_name}",
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source="MANUAL",
+        snapshot_json={
+            "applicationNo": item.application_no,
+            "sourceNo": item.source_no,
+            "payeeName": item.payee_name,
+            "rebateAmount": _money(item.rebate_amount),
+            "baseAmount": _money(item.base_amount) if item.base_amount is not None else None,
+            "rebateRate": _money(item.rebate_rate) if item.rebate_rate is not None else None,
+            "orderCount": order_count,
+            "periodMonth": period_month,
+            "rebateItems": rebate_items_snapshot,
+        },
+        variables_json={
+            "applicationNo": item.application_no,
+            "sourceNo": item.source_no,
+            "rebateAmount": _money(item.rebate_amount),
+            "baseAmount": _money(item.base_amount) if item.base_amount is not None else None,
+            "rebateRate": _money(item.rebate_rate) if item.rebate_rate is not None else None,
+            "orderCount": order_count,
+            "periodMonth": period_month,
+            "applicantDepartmentId": applicant.department_id,
+        },
+        latest_action="SUBMIT",
+        latest_action_at=_now_iso().isoformat(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso().isoformat(),
+        created_by=applicant.id,
+        updated_by=applicant.id,
+    )
+    db.add(instance)
+    db.flush()
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=applicant,
+    )
+    _create_action_log(db, instance.id, "SUBMIT", applicant.id, applicant.real_name, None, "RUNNING", item.rebate_reason)
+    item.approval_instance_id = instance.id
+    item.approval_status = "APPROVING" if not runtime["finished"] else "APPROVED"
+    item.payment_status = "PENDING_PAYMENT"
+    item.updated_by = applicant.id
+    db.add(item)
+    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=applicant.id)
+    return instance
+
+
+def submit_finance_rebate_application(db: Session, application_id: int, current_user: UnifiedUser, remark: str | None = None) -> dict[str, Any]:
+    """Submit one rebate application to approval."""
+    application = _get_rebate_application_or_404(db, application_id)
+    if application.approval_status == "APPROVING":
+        raise AppError("FINANCE-REBATE-SUBMIT-001", "该返费申请已在审批中", 409)
+    items = _get_rebate_items(db, application.id)
+    if not items:
+        raise AppError("FINANCE-REBATE-SUBMIT-002", "请先添加返费订单明细", 400)
+    instance = _submit_rebate_approval(db, application, current_user)
+    db.add(application)
+    db.commit()
+    db.refresh(application)
+    set_audit_target("finance_rebate_application", application.id, application.application_no)
+    set_audit_content(f"提交返费审批【{application.application_no}】")
+    set_audit_diff({"applicationNo": application.application_no, "approvalInstanceId": instance.id, "remark": _normalize_text(remark)})
+    return get_finance_rebate_application_detail(db, application.id, current_user)
+
+
+def _create_or_update_rebate_fund_ledger(
+    db: Session,
+    application: FinanceRebateApplication,
+    operator_id: int,
+    *,
+    confirmed: bool,
+) -> FinanceFundLedger:
+    """Create or update one finance fund ledger row for a rebate application."""
+    ledger = None
+    if application.fund_ledger_id:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(FinanceFundLedger.id == application.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False))
+            .first()
+        )
+    if ledger is None:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(
+                FinanceFundLedger.source_table == "finance_rebate_applications",
+                FinanceFundLedger.source_id == application.id,
+                FinanceFundLedger.is_deleted.is_(False),
+            )
+            .first()
+        )
+    confirm_status = "CONFIRMED" if confirmed else "PENDING"
+    match_status = "MATCHED" if confirmed else "UNMATCHED"
+    settled_amount = application.rebate_amount if confirmed else 0
+    unsettled_amount = 0 if confirmed else application.rebate_amount
+    if ledger is not None:
+        ledger.amount = application.rebate_amount
+        ledger.occurred_at = _now_iso() if confirmed else (ledger.occurred_at or application.updated_at or _now_iso())
+        ledger.counterparty_type = application.payee_type or "CHANNEL"
+        ledger.counterparty_id = application.payee_id
+        ledger.counterparty_name = application.payee_name
+        ledger.channel_id = application.payee_id if application.payee_type == "CHANNEL" else None
+        ledger.account_name = application.payee_name
+        ledger.match_status = match_status
+        ledger.confirm_status = confirm_status
+        ledger.settled_amount = settled_amount
+        ledger.unsettled_amount = unsettled_amount
+        ledger.owner_id = application.owner_id
+        ledger.updated_by = operator_id
+        ledger.remark = "返费待付款" if not confirmed else f"返费付款，申请单号：{application.application_no}"
+        db.add(ledger)
+        db.flush()
+        return ledger
+    ledger = FinanceFundLedger(
+        ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+        direction="EXPENSE",
+        amount=application.rebate_amount,
+        occurred_at=_now_iso(),
+        biz_type="REBATE_PAYMENT",
+        source_table="finance_rebate_applications",
+        source_id=application.id,
+        source_no=application.application_no,
+        counterparty_type=application.payee_type or "CHANNEL",
+        counterparty_id=application.payee_id,
+        counterparty_name=application.payee_name,
+        channel_id=application.payee_id if application.payee_type == "CHANNEL" else None,
+        pay_method="BANK_TRANSFER",
+        pay_channel="MANUAL",
+        account_name=application.payee_name,
+        account_no_masked=None,
+        transaction_no=None,
+        match_status=match_status,
+        confirm_status=confirm_status,
+        settled_amount=settled_amount,
+        unsettled_amount=unsettled_amount,
+        owner_id=application.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark="返费待付款" if not confirmed else f"返费付款，申请单号：{application.application_no}",
+    )
+    db.add(ledger)
+    db.flush()
+    return ledger
+
+
+def pay_finance_rebate_application(db: Session, application_id: int, current_user: UnifiedUser, remark: str | None = None) -> dict[str, Any]:
+    """Confirm rebate payment."""
+    application = _get_rebate_application_or_404(db, application_id)
+    if application.approval_status != "APPROVED":
+        raise AppError("FINANCE-REBATE-PAY-001", "返费申请未审批通过，不能付款", 400)
+    if application.payment_status == "PAID":
+        raise AppError("FINANCE-REBATE-PAY-002", "返费申请已付款", 409)
+    ledger = _create_or_update_rebate_fund_ledger(db, application, current_user.id, confirmed=True)
+    application.payment_status = "PAID"
+    application.paid_amount = application.rebate_amount
+    application.paid_at = _now_iso()
+    application.processor_id = current_user.id
+    application.fund_ledger_id = ledger.id
+    application.finance_processed_at = _now_iso()
+    application.finance_processor_id = current_user.id
+    application.finance_remark = _normalize_text(remark)
+    application.updated_by = current_user.id
+    db.add(application)
+    db.commit()
+    db.refresh(application)
+    set_audit_target("finance_rebate_application", application.id, application.application_no)
+    set_audit_content(f"确认返费付款【{application.application_no}】")
+    set_audit_diff({"applicationNo": application.application_no, "ledgerNo": ledger.ledger_no, "amount": _money(application.rebate_amount)})
+    return get_finance_rebate_application_detail(db, application.id, current_user)
+
+
+def list_finance_rebate_applications(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    approval_status: str | None = None,
+    payment_status: str | None = None,
+    only_approved: bool = True,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List rebate applications with related-data scope."""
+    query = db.query(FinanceRebateApplication).filter(FinanceRebateApplication.is_deleted.is_(False))
+    query = _apply_related_scope(
+        query,
+        FinanceRebateApplication.owner_id,
+        FinanceRebateApplication.created_by,
+        _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1],
+    )
+    if keyword:
+        like = f"%{keyword.strip()}%"
+        query = query.filter(or_(FinanceRebateApplication.application_no.ilike(like), FinanceRebateApplication.source_no.ilike(like), FinanceRebateApplication.payee_name.ilike(like)))
+    if only_approved:
+        query = query.filter(FinanceRebateApplication.approval_status == "APPROVED")
+    if approval_status:
+        query = query.filter(FinanceRebateApplication.approval_status == approval_status)
+    if payment_status:
+        query = query.filter(FinanceRebateApplication.payment_status == payment_status)
+    total = query.count()
+    rows = query.order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    item_map = {
+        item.application_id: []
+        for item in db.query(FinanceRebateApplicationItem)
+        .filter(FinanceRebateApplicationItem.application_id.in_([row.id for row in rows] or [-1]), FinanceRebateApplicationItem.is_deleted.is_(False))
+        .order_by(FinanceRebateApplicationItem.id.asc())
+        .all()
+    }
+    items = db.query(FinanceRebateApplicationItem).filter(FinanceRebateApplicationItem.application_id.in_([row.id for row in rows] or [-1]), FinanceRebateApplicationItem.is_deleted.is_(False)).order_by(FinanceRebateApplicationItem.id.asc()).all()
+    for item in items:
+        item_map.setdefault(item.application_id, []).append(item)
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    finance_map = _get_user_profile_map(db, {row.finance_processor_id for row in rows if row.finance_processor_id})
+    channel_map = _channel_map_by_ids(db, {item.channel_id for item in items if item.channel_id})
+    return [
+        _serialize_rebate_application(
+            row,
+            owner_map.get(row.owner_id, {}).get("name"),
+            finance_map.get(row.finance_processor_id, {}).get("name"),
+            items=item_map.get(row.id, []),
+            channel_map=channel_map,
+        )
+        for row in rows
+    ], total
+
+
+def count_pending_finance_rebate_applications(db: Session, current_user: UnifiedUser) -> int:
+    """Count approved rebate applications that still need payment confirmation."""
+    query = db.query(FinanceRebateApplication.id).filter(
+        FinanceRebateApplication.approval_status == "APPROVED",
+        FinanceRebateApplication.payment_status != "PAID",
+        FinanceRebateApplication.is_deleted.is_(False),
+    )
+    query = _apply_related_scope(
+        query,
+        FinanceRebateApplication.owner_id,
+        FinanceRebateApplication.created_by,
+        _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1],
+    )
+    return query.count()
+
+
+def get_finance_rebate_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
+    """Get one rebate application detail."""
+    row = _get_rebate_application_or_404(db, application_id)
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1]
+    if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    item_rows = _get_rebate_items(db, row.id)
+    owner_map = _get_user_profile_map(db, {value for value in [row.owner_id, row.finance_processor_id] if value})
+    channel_map = _channel_map_by_ids(db, {item.channel_id for item in item_rows if item.channel_id})
+    return _serialize_rebate_application(
+        row,
+        owner_map.get(row.owner_id, {}).get("name"),
+        owner_map.get(row.finance_processor_id, {}).get("name"),
+        items=item_rows,
+        channel_map=channel_map,
+    )
+
+
+def list_finance_appraisal_fee_applications(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    approval_status: str | None = None,
+    payment_status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    """List appraisal fee applications with related-data scope."""
+    query = db.query(FinanceAppraisalFeeApplication).filter(FinanceAppraisalFeeApplication.is_deleted.is_(False))
+    query = _apply_related_scope(
+        query,
+        FinanceAppraisalFeeApplication.owner_id,
+        FinanceAppraisalFeeApplication.created_by,
+        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1],
+    )
+    if keyword:
+        like = f"%{keyword.strip()}%"
+        query = query.filter(or_(FinanceAppraisalFeeApplication.application_no.ilike(like), FinanceAppraisalFeeApplication.order_no.ilike(like), FinanceAppraisalFeeApplication.student_name.ilike(like), FinanceAppraisalFeeApplication.student_phone.ilike(like), FinanceAppraisalFeeApplication.payee_name.ilike(like)))
+    if approval_status:
+        query = query.filter(FinanceAppraisalFeeApplication.approval_status == approval_status)
+    if payment_status:
+        query = query.filter(FinanceAppraisalFeeApplication.payment_status == payment_status)
+    total = query.count()
+    rows = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    processor_map = _get_user_profile_map(db, {row.processor_id for row in rows if row.processor_id})
+    return [
+        {
+            "id": row.id,
+            "applicationNo": row.application_no,
+            "feeType": row.fee_type,
+            "studentId": row.student_id,
+            "studentName": row.student_name,
+            "studentPhone": row.student_phone,
+            "orderId": row.order_id,
+            "orderNo": row.order_no,
+            "certificateId": row.certificate_id,
+            "certificateName": row.certificate_name,
+            "appraisalOrgId": row.appraisal_org_id,
+            "appraisalOrgName": row.appraisal_org_name,
+            "payeeType": row.payee_type,
+            "payeeId": row.payee_id,
+            "payeeName": row.payee_name,
+            "feeAmount": _to_float(row.fee_amount),
+            "applyReason": row.apply_reason,
+            "approvalStatus": row.approval_status,
+            "approvalStatusLabel": APPRAISAL_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
+            "paymentStatus": row.payment_status,
+            "paymentStatusLabel": APPRAISAL_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
+            "approvalInstanceId": row.approval_instance_id,
+            "fundLedgerId": row.fund_ledger_id,
+            "paidAmount": _to_float(row.paid_amount),
+            "paidAt": row.paid_at.isoformat() if row.paid_at else None,
+            "processorId": row.processor_id,
+            "failureReason": row.failure_reason,
+            "ownerId": row.owner_id,
+            "ownerName": owner_map.get(row.owner_id, {}).get("name"),
+            "financeProcessorName": processor_map.get(row.processor_id, {}).get("name"),
+            "sourceSnapshot": row.source_snapshot or {},
+            "createdAt": row.created_at.isoformat() if row.created_at else None,
+            "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+        }
+        for row in rows
+    ], total
+
+
+def get_finance_appraisal_fee_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
+    """Get one appraisal fee application detail."""
+    row = (
+        db.query(FinanceAppraisalFeeApplication)
+        .filter(FinanceAppraisalFeeApplication.id == application_id, FinanceAppraisalFeeApplication.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("FINANCE-APPRAISAL-NOT_FOUND-001", "鉴定费支出不存在", 404)
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1]
+    if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    owner_map = _get_user_profile_map(db, {value for value in [row.owner_id, row.created_by] if value})
+    return {
+        "id": row.id,
+        "applicationNo": row.application_no,
+        "feeType": row.fee_type,
+        "studentId": row.student_id,
+        "studentName": row.student_name,
+        "studentPhone": row.student_phone,
+        "orderId": row.order_id,
+        "orderNo": row.order_no,
+        "certificateId": row.certificate_id,
+        "certificateName": row.certificate_name,
+        "appraisalOrgId": row.appraisal_org_id,
+        "appraisalOrgName": row.appraisal_org_name,
+        "payeeType": row.payee_type,
+        "payeeId": row.payee_id,
+        "payeeName": row.payee_name,
+        "feeAmount": _to_float(row.fee_amount),
+        "applyReason": row.apply_reason,
+        "approvalStatus": row.approval_status,
+        "approvalStatusLabel": APPRAISAL_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
+        "paymentStatus": row.payment_status,
+        "paymentStatusLabel": APPRAISAL_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
+        "approvalInstanceId": row.approval_instance_id,
+        "fundLedgerId": row.fund_ledger_id,
+        "paidAmount": _to_float(row.paid_amount),
+        "paidAt": row.paid_at.isoformat() if row.paid_at else None,
+        "processorId": row.processor_id,
+        "failureReason": row.failure_reason,
+        "ownerId": row.owner_id,
+        "ownerName": owner_map.get(row.owner_id, {}).get("name"),
+        "sourceSnapshot": row.source_snapshot or {},
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def handle_rebate_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
+    """Apply rebate application business state after approval finishes."""
+    item = db.query(FinanceRebateApplication).filter(FinanceRebateApplication.id == instance.biz_id, FinanceRebateApplication.is_deleted.is_(False)).first()
+    if item is None:
+        return
+    if target_status == "REJECTED":
+        item.approval_status = "APPROVAL_REJECTED"
+        item.payment_status = "CANCELLED"
+    elif target_status == "CANCELED":
+        item.approval_status = "CANCELLED"
+        item.payment_status = "CANCELLED"
+    elif target_status == "APPROVED":
+        item.approval_status = "APPROVED"
+        item.payment_status = "PENDING_PAYMENT"
+        ledger = _create_or_update_rebate_fund_ledger(db, item, operator.id, confirmed=False)
+        item.fund_ledger_id = ledger.id
+    item.updated_by = operator.id
+    db.add(item)

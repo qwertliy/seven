@@ -7,14 +7,23 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
-from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.business import COrder, COrderFeeItem
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.schemas.product import (
     CourseProductCreateRequest,
+    CourseProductFeeComponentRequest,
+    CourseProductFeeComponentsReplaceRequest,
     CourseProductSkuReplaceRequest,
     CourseProductUpdateRequest,
     ProductSkuItemRequest,
 )
-from app.services.code_generation import course_product_code, ensure_unique_code, pending_code
+from app.services.code_generation import (
+    course_order_fee_item_code,
+    course_product_code,
+    course_product_fee_component_code,
+    ensure_unique_code,
+    pending_code,
+)
 from app.services.product_skus import money_to_str, normalize_text
 
 
@@ -22,6 +31,9 @@ PRODUCT_TYPES = {"STANDARD_CLASS", "SINGLE_SERVICE", "ENTERPRISE_CLASS", "BUNDLE
 SALES_CHANNELS = {"TO_C", "TO_B", "P_ENTERPRISE"}
 PRODUCT_STATUSES = {"DRAFT", "ON_SHELF", "OFF_SHELF"}
 SKU_ITEM_TYPES = {"STANDARD", "GIFT"}
+FEE_COMPONENT_TYPES = {"COURSE_FEE", "APPRAISAL_FEE", "MATERIAL_FEE", "SERVICE_FEE", "OTHER"}
+FEE_PRICING_MODES = {"FIXED", "MANUAL", "INCLUDED"}
+FEE_PAYABLE_TYPES = {"NONE", "APPRAISAL_FEE", "SUPPLIER_EXPENSE"}
 PRODUCT_TYPE_LABELS = {
     "STANDARD_CLASS": "标准班",
     "SINGLE_SERVICE": "单项服务",
@@ -34,19 +46,49 @@ SKU_ITEM_TYPE_LABELS = {"STANDARD": "标准项", "GIFT": "赠送项"}
 
 
 def validate_product_payload(payload: CourseProductCreateRequest | CourseProductUpdateRequest) -> None:
-    """Validate product enum fields and sale price rules."""
+    """Validate product enum fields and derived price rules."""
     if payload.product_type not in PRODUCT_TYPES:
         raise AppError("COURSE-PRODUCT-TYPE-001", "产品类型不正确", 400)
     if payload.sales_channel not in SALES_CHANNELS:
         raise AppError("COURSE-PRODUCT-SALES-001", "销售渠道不正确", 400)
     if payload.status not in PRODUCT_STATUSES:
         raise AppError("COURSE-PRODUCT-STATUS-001", "产品状态不正确", 400)
-    if not payload.is_agreement_price and payload.sale_price is None:
-        raise AppError("COURSE-PRODUCT-PRICE-001", "非协议价产品必须填写销售价", 400)
     if payload.original_price is not None and payload.sale_price is not None and payload.original_price < payload.sale_price:
         raise AppError("COURSE-PRODUCT-PRICE-002", "划线价不能小于销售价", 400)
     if payload.sale_scope is not None and len(payload.sale_scope) == 0:
         raise AppError("COURSE-PRODUCT-SALE-SCOPE-001", "至少选择一个可售范围", 400)
+
+
+def validate_fee_component_payload(payload: CourseProductFeeComponentRequest) -> None:
+    """Validate product fee component enum fields and pricing rules."""
+    if payload.component_type not in FEE_COMPONENT_TYPES:
+        raise AppError("COURSE-PRODUCT-FEE-TYPE-001", "费用项类型不正确", 400)
+    if payload.pricing_mode not in FEE_PRICING_MODES:
+        raise AppError("COURSE-PRODUCT-FEE-PRICING-001", "费用定价方式不正确", 400)
+    if payload.payable_type not in FEE_PAYABLE_TYPES:
+        raise AppError("COURSE-PRODUCT-FEE-PAYABLE-001", "费用应付类型不正确", 400)
+    if payload.status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("COURSE-PRODUCT-FEE-STATUS-001", "费用项状态不正确", 400)
+    if payload.amount is not None and payload.amount < 0:
+        raise AppError("COURSE-PRODUCT-FEE-AMOUNT-001", "费用金额不能小于0", 400)
+    if payload.payable_required and payload.payable_type == "NONE":
+        raise AppError("COURSE-PRODUCT-FEE-PAYABLE-002", "需要生成应付时必须指定应付类型", 400)
+
+
+def validate_required_training_fee(fee_components: list[CourseProductFeeComponentRequest]) -> None:
+    """Ensure the product has one active training fee with a positive amount."""
+    active_training_fees = [
+        item
+        for item in fee_components
+        if item.component_type == "COURSE_FEE" and item.status == "ACTIVE"
+    ]
+    if not active_training_fees:
+        raise AppError("COURSE-PRODUCT-FEE-COURSE-REQUIRED", "培训费为基础费用，必须填写", 400)
+    if len(active_training_fees) > 1:
+        raise AppError("COURSE-PRODUCT-FEE-COURSE-DUPLICATE", "培训费只能配置一项", 400)
+    training_fee = active_training_fees[0]
+    if training_fee.amount is None or Decimal(str(training_fee.amount)) <= 0:
+        raise AppError("COURSE-PRODUCT-FEE-COURSE-AMOUNT", "培训费金额必须大于0", 400)
 
 
 def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
@@ -77,6 +119,29 @@ def _product_snapshot(item: CourseProduct) -> dict[str, object | None]:
         "delivery_summary": item.delivery_summary,
         "status": item.status,
         "owner_id": item.owner_id,
+        "remark": item.remark,
+    }
+
+
+def _fee_component_snapshot(item: CourseProductFeeComponent) -> dict[str, object | None]:
+    """Return auditable product fee component fields."""
+    return {
+        "component_code": item.component_code,
+        "component_name": item.component_name,
+        "component_type": item.component_type,
+        "amount": money_to_str(item.amount),
+        "pricing_mode": item.pricing_mode,
+        "revenue_included": item.revenue_included,
+        "commission_included": item.commission_included,
+        "refundable": item.refundable,
+        "payable_required": item.payable_required,
+        "payable_type": item.payable_type,
+        "payee_type": item.payee_type,
+        "payee_id": item.payee_id,
+        "payee_name": item.payee_name,
+        "payee_snapshot": item.payee_snapshot or {},
+        "sort": item.sort,
+        "status": item.status,
         "remark": item.remark,
     }
 
@@ -124,9 +189,24 @@ def _product_sku_summary(sku_items: list[ProductSkuItemRequest]) -> str:
     return "、".join(f"SKU#{item.sku_id}" for item in sku_items)
 
 
+def _fee_component_summary(fee_components: list[CourseProductFeeComponentRequest]) -> str:
+    """Return a compact fee component summary for audit content."""
+    if not fee_components:
+        return "无费用构成"
+    return "、".join(item.component_name for item in fee_components)
+
+
 def _audit_product(item: CourseProduct, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
     """Set operation audit for one product record."""
     set_audit_target("education_course_product", item.id, item.product_name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
+
+
+def _audit_fee_component(item: CourseProductFeeComponent, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
+    """Set operation audit for one product fee component."""
+    set_audit_target("education_course_product_fee_component", item.id, item.component_name)
     set_audit_content(content)
     if diff_data is not None:
         set_audit_diff(diff_data)
@@ -136,6 +216,25 @@ def _set_product_code(db: Session, item: CourseProduct) -> None:
     """Assign a system-generated readable code to a course product."""
     candidate = course_product_code(None, item.product_type, item.sales_channel, item.id)
     item.product_code = ensure_unique_code(db, CourseProduct, "product_code", candidate, item.id)
+
+
+def _set_fee_component_code(db: Session, item: CourseProductFeeComponent) -> None:
+    """Assign a system-generated readable code to one fee component."""
+    candidate = course_product_fee_component_code(item.id)
+    item.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", candidate, item.id)
+
+
+def sync_product_sale_price_from_fee_components(
+    product: CourseProduct,
+    fee_components: list[CourseProductFeeComponent],
+) -> Decimal:
+    """Update product sale price from active fee component amount total."""
+    total_amount = sum(
+        (Decimal(str(item.amount or 0)) for item in fee_components if item.status == "ACTIVE" and not item.is_deleted),
+        Decimal("0"),
+    )
+    product.sale_price = total_amount
+    return total_amount
 
 
 def ensure_certificate_exists(db: Session, certificate_id: int) -> Certificate:
@@ -200,7 +299,12 @@ def certificate_name_map(db: Session, certificate_ids: set[int]) -> dict[int, st
     return {row_id: name for row_id, name in rows}
 
 
-def serialize_product(item: CourseProduct, certificate_name: str | None = None, sku_items: list[dict] | None = None) -> dict:
+def serialize_product(
+    item: CourseProduct,
+    certificate_name: str | None = None,
+    sku_items: list[dict] | None = None,
+    fee_components: list[dict] | None = None,
+) -> dict:
     """Serialize one course product."""
     return {
         "id": item.id,
@@ -222,6 +326,7 @@ def serialize_product(item: CourseProduct, certificate_name: str | None = None, 
         "ownerId": item.owner_id,
         "remark": item.remark,
         "skuItems": sku_items or [],
+        "feeComponents": fee_components or [],
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
@@ -276,6 +381,7 @@ def get_product_stats(db: Session) -> dict:
     """Return course product list summary statistics."""
     base_query = db.query(CourseProduct).filter(CourseProduct.is_deleted.is_(False))
     available_sku_count = db.query(CourseSku).filter(CourseSku.is_deleted.is_(False), CourseSku.status == "ACTIVE").count()
+    fee_component_count = db.query(CourseProductFeeComponent).filter(CourseProductFeeComponent.is_deleted.is_(False)).count()
     product_ids_with_sku = {
         row.product_id
         for row in db.query(CourseProductSku.product_id)
@@ -289,6 +395,7 @@ def get_product_stats(db: Session) -> dict:
         "total": len(product_ids),
         "onShelf": base_query.filter(CourseProduct.status == "ON_SHELF").count(),
         "availableSku": available_sku_count,
+        "feeComponent": fee_component_count,
         "incompleteDeliveryRule": len(product_ids - product_ids_with_sku),
     }
 
@@ -379,9 +486,215 @@ def get_product_or_404(db: Session, product_id: int) -> CourseProduct:
     return item
 
 
+def _get_fee_component_or_404(db: Session, component_id: int) -> CourseProductFeeComponent:
+    """Fetch one non-deleted product fee component or raise a 404 error."""
+    item = (
+        db.query(CourseProductFeeComponent)
+        .filter(CourseProductFeeComponent.id == component_id, CourseProductFeeComponent.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("COURSE-PRODUCT-FEE-NOT-FOUND", "费用构成不存在", 404)
+    return item
+
+
+def serialize_fee_component(item: CourseProductFeeComponent) -> dict:
+    """Serialize one product fee component."""
+    return {
+        "id": item.id,
+        "productId": item.product_id,
+        "componentCode": item.component_code,
+        "componentName": item.component_name,
+        "componentType": item.component_type,
+        "amount": money_to_str(item.amount),
+        "pricingMode": item.pricing_mode,
+        "revenueIncluded": item.revenue_included,
+        "commissionIncluded": item.commission_included,
+        "refundable": item.refundable,
+        "payableRequired": item.payable_required,
+        "payableType": item.payable_type,
+        "payeeType": item.payee_type,
+        "payeeId": item.payee_id,
+        "payeeName": item.payee_name,
+        "payeeSnapshot": item.payee_snapshot or {},
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def serialize_order_fee_item(item: COrderFeeItem) -> dict:
+    """Serialize one order fee snapshot item."""
+    return {
+        "id": item.id,
+        "orderId": item.order_id,
+        "productId": item.product_id,
+        "sourceComponentId": item.source_component_id,
+        "componentCode": item.component_code,
+        "componentName": item.component_name,
+        "componentType": item.component_type,
+        "amount": money_to_str(item.amount),
+        "paidAmount": money_to_str(item.paid_amount),
+        "refundedAmount": money_to_str(item.refunded_amount),
+        "revenueIncluded": item.revenue_included,
+        "commissionIncluded": item.commission_included,
+        "refundable": item.refundable,
+        "payableRequired": item.payable_required,
+        "payableType": item.payable_type,
+        "payableStatus": item.payable_status,
+        "payableBizType": item.payable_biz_type,
+        "payableBizId": item.payable_biz_id,
+        "payeeType": item.payee_type,
+        "payeeId": item.payee_id,
+        "payeeName": item.payee_name,
+        "payeeSnapshot": item.payee_snapshot or {},
+        "snapshotJson": item.snapshot_json or {},
+        "ownerId": item.owner_id,
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def fee_component_map(db: Session, product_ids: list[int]) -> dict[int, list[dict]]:
+    """Return product fee components grouped by product id."""
+    if not product_ids:
+        return {}
+    rows = (
+        db.query(CourseProductFeeComponent)
+        .filter(CourseProductFeeComponent.product_id.in_(product_ids), CourseProductFeeComponent.is_deleted.is_(False))
+        .order_by(CourseProductFeeComponent.sort.asc(), CourseProductFeeComponent.id.asc())
+        .all()
+    )
+    grouped: dict[int, list[dict]] = defaultdict(list)
+    for row in rows:
+        grouped[row.product_id].append(serialize_fee_component(row))
+    return grouped
+
+
+def order_fee_item_map(db: Session, order_ids: list[int]) -> dict[int, list[dict]]:
+    """Return order fee snapshot items grouped by order id."""
+    if not order_ids:
+        return {}
+    rows = (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id.in_(order_ids), COrderFeeItem.is_deleted.is_(False))
+        .order_by(COrderFeeItem.id.asc())
+        .all()
+    )
+    grouped: dict[int, list[dict]] = defaultdict(list)
+    for row in rows:
+        grouped[row.order_id].append(serialize_order_fee_item(row))
+    return grouped
+
+
+def list_fee_components(db: Session, product_id: int) -> list[CourseProductFeeComponent]:
+    """List fee components under one product."""
+    get_product_or_404(db, product_id)
+    return (
+        db.query(CourseProductFeeComponent)
+        .filter(
+            CourseProductFeeComponent.product_id == product_id,
+            CourseProductFeeComponent.is_deleted.is_(False),
+        )
+        .order_by(CourseProductFeeComponent.sort.asc(), CourseProductFeeComponent.id.asc())
+        .all()
+    )
+
+
+def _replace_fee_components_without_commit(
+    db: Session,
+    product: CourseProduct,
+    fee_components: list[CourseProductFeeComponentRequest],
+    operator_id: int | None = None,
+) -> list[CourseProductFeeComponent]:
+    """Replace fee components for one product without committing the transaction."""
+    seen_codes: set[str] = set()
+    for item in fee_components:
+        validate_fee_component_payload(item)
+        code = item.component_code.strip() if item.component_code else ""
+        if code and code in seen_codes:
+            raise AppError("COURSE-PRODUCT-FEE-DUPLICATE", "同一产品下费用编码不允许重复", 400)
+        if code:
+            seen_codes.add(code)
+    validate_required_training_fee(fee_components)
+    existing_rows = db.query(CourseProductFeeComponent).filter(CourseProductFeeComponent.product_id == product.id).all()
+    existing_by_code = {row.component_code: row for row in existing_rows}
+    for row in existing_rows:
+        row.is_deleted = True
+        row.updated_by = operator_id
+        db.add(row)
+    created: list[CourseProductFeeComponent] = []
+    for item in fee_components:
+        input_code = item.component_code.strip() if item.component_code else ""
+        row = existing_by_code.get(input_code) if input_code else None
+        if row is None:
+            row = CourseProductFeeComponent(
+                product_id=product.id,
+                component_code=pending_code(),
+                created_by=operator_id,
+            )
+            db.add(row)
+            db.flush()
+            if input_code:
+                row.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", input_code, row.id)
+            else:
+                _set_fee_component_code(db, row)
+        row.component_name = item.component_name.strip()
+        row.component_type = item.component_type
+        row.amount = item.amount
+        row.pricing_mode = item.pricing_mode
+        row.revenue_included = item.revenue_included
+        row.commission_included = item.commission_included
+        row.refundable = item.refundable
+        row.payable_required = item.payable_required
+        row.payable_type = item.payable_type
+        row.payee_type = normalize_text(item.payee_type)
+        row.payee_id = item.payee_id
+        row.payee_name = normalize_text(item.payee_name)
+        row.payee_snapshot = item.payee_snapshot or {}
+        row.sort = item.sort
+        row.status = item.status
+        row.is_deleted = False
+        row.updated_by = operator_id
+        row.remark = normalize_text(item.remark)
+        db.add(row)
+        created.append(row)
+    sync_product_sale_price_from_fee_components(product, created)
+    product.updated_by = operator_id
+    db.add(product)
+    return created
+
+
+def replace_fee_components(
+    db: Session,
+    product_id: int,
+    payload: CourseProductFeeComponentsReplaceRequest,
+    operator_id: int | None = None,
+) -> list[CourseProductFeeComponent]:
+    """Replace fee components under one product and sync product sale price."""
+    product = get_product_or_404(db, product_id)
+    created = _replace_fee_components_without_commit(db, product, payload.fee_components, operator_id)
+    if created:
+        audit_item = created[0]
+        _audit_fee_component(
+            audit_item,
+            f"替换产品【{product.product_name}】费用构成【{_fee_component_summary(payload.fee_components)}】",
+            None,
+        )
+    db.commit()
+    db.refresh(product)
+    for item in created:
+        db.refresh(item)
+    return created
+
+
 def create_product(db: Session, payload: CourseProductCreateRequest, operator_id: int | None = None) -> CourseProduct:
     """Create a course product and optional SKU combination."""
     validate_product_payload(payload)
+    validate_required_training_fee(payload.fee_components)
     certificate = ensure_certificate_exists(db, payload.certificate_id)
     item = CourseProduct(
         product_code=pending_code(),
@@ -407,6 +720,8 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     db.flush()
     _set_product_code(db, item)
     _replace_product_skus(db, item.id, item.certificate_id, payload.sku_items, operator_id)
+    fee_components = _replace_fee_components_without_commit(db, item, payload.fee_components, operator_id)
+    sync_product_sale_price_from_fee_components(item, fee_components)
     _audit_product(
         item,
         f"新增产品【{item.product_name}】并配置SKU组合【{_product_sku_summary(payload.sku_items)}】",
@@ -415,6 +730,150 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     db.commit()
     db.refresh(item)
     return item
+
+
+def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | None = None) -> list[COrderFeeItem]:
+    """Create or refresh order fee snapshot rows from product fee components."""
+    existing = (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False))
+        .all()
+    )
+    if existing:
+        revenue_amount = sum((Decimal(str(row.amount)) for row in existing if row.revenue_included), Decimal("0"))
+        commission_amount = sum((Decimal(str(row.amount)) for row in existing if row.commission_included), Decimal("0"))
+        order.revenue_amount = float(revenue_amount)
+        order.commission_base_amount = float(commission_amount)
+        db.add(order)
+        return existing
+    components = list_fee_components(db, order.product_id) if order.product_id else []
+    created: list[COrderFeeItem] = []
+    if not components:
+        component = COrderFeeItem(
+            order_id=order.id,
+            product_id=order.product_id,
+            source_component_id=None,
+            component_code="DEFAULTCOURSEFEE",
+            component_name="培训费",
+            component_type="COURSE_FEE",
+            amount=order.amount,
+            paid_amount=0,
+            refunded_amount=0,
+            revenue_included=True,
+            commission_included=True,
+            refundable=True,
+            payable_required=False,
+            payable_type="NONE",
+            payable_status="NONE",
+            owner_id=order.owner_id,
+            created_by=operator_id or order.created_by,
+            updated_by=operator_id or order.updated_by,
+            snapshot_json={
+                "source": "fallback",
+                "orderAmount": money_to_str(order.amount),
+            },
+        )
+        db.add(component)
+        db.flush()
+        if component.component_code == "DEFAULTCOURSEFEE":
+            component.component_code = ensure_unique_code(db, COrderFeeItem, "component_code", course_order_fee_item_code(component.id), component.id)
+        created.append(component)
+    else:
+        for component_row in components:
+            amount = component_row.amount if component_row.amount is not None else order.amount
+            fee_item = COrderFeeItem(
+                order_id=order.id,
+                product_id=order.product_id,
+                source_component_id=component_row.id,
+                component_code=component_row.component_code,
+                component_name=component_row.component_name,
+                component_type=component_row.component_type,
+                amount=amount,
+                paid_amount=0,
+                refunded_amount=0,
+                revenue_included=component_row.revenue_included,
+                commission_included=component_row.commission_included,
+                refundable=component_row.refundable,
+                payable_required=component_row.payable_required,
+                payable_type=component_row.payable_type,
+                payable_status="PENDING" if component_row.payable_required else "NONE",
+                payee_type=component_row.payee_type,
+                payee_id=component_row.payee_id,
+                payee_name=component_row.payee_name,
+                payee_snapshot=component_row.payee_snapshot or {},
+                owner_id=order.owner_id,
+                created_by=operator_id or order.created_by,
+                updated_by=operator_id or order.updated_by,
+                snapshot_json={
+                    "sourceComponentId": component_row.id,
+                    "componentCode": component_row.component_code,
+                    "componentName": component_row.component_name,
+                    "componentType": component_row.component_type,
+                    "pricingMode": component_row.pricing_mode,
+                    "revenueIncluded": component_row.revenue_included,
+                    "commissionIncluded": component_row.commission_included,
+                    "refundable": component_row.refundable,
+                    "payableRequired": component_row.payable_required,
+                    "payableType": component_row.payable_type,
+                },
+            )
+            db.add(fee_item)
+            db.flush()
+            created.append(fee_item)
+    revenue_amount = sum((Decimal(str(row.amount)) for row in created if row.revenue_included), Decimal("0"))
+    commission_amount = sum((Decimal(str(row.amount)) for row in created if row.commission_included), Decimal("0"))
+    order.revenue_amount = float(revenue_amount)
+    order.commission_base_amount = float(commission_amount)
+    db.add(order)
+    return created
+
+
+def sync_order_fee_item_payments(db: Session, order: COrder) -> None:
+    """Synchronize order fee item paid amounts after order payment."""
+    if order.payment_status != "PAID":
+        return
+    rows = (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False))
+        .all()
+    )
+    for row in rows:
+        row.paid_amount = row.amount
+        row.updated_by = order.updated_by
+        db.add(row)
+
+
+def sync_order_fee_item_refunds(db: Session, order: COrder) -> None:
+    """Synchronize order fee item refunded amounts from the order refund state."""
+    rows = (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False))
+        .all()
+    )
+    if not rows:
+        return
+    refunded_amount = Decimal(str(order.refunded_amount or 0))
+    total_amount = sum((Decimal(str(row.amount)) for row in rows), Decimal("0"))
+    if total_amount <= 0:
+        return
+    remaining_refund = refunded_amount
+    for index, row in enumerate(rows):
+        row_amount = Decimal(str(row.amount))
+        if index == len(rows) - 1:
+            allocated = remaining_refund
+        else:
+            allocated = min(remaining_refund, row_amount)
+        allocated = max(Decimal("0"), allocated)
+        row.refunded_amount = float(allocated)
+        remaining_refund -= allocated
+        row.updated_by = order.updated_by
+        db.add(row)
+
+
+def _normalize_fee_component_amounts(component: CourseProductFeeComponent) -> None:
+    """Fill nullable numeric defaults for a fee component record."""
+    if component.amount is None:
+        component.amount = 0
 
 
 def update_product(db: Session, product_id: int, payload: CourseProductUpdateRequest, operator_id: int | None = None) -> CourseProduct:
@@ -430,7 +889,6 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.product_type = payload.product_type
     item.class_tag = normalize_text(payload.class_tag)
     item.sales_channel = payload.sales_channel
-    item.sale_price = payload.sale_price
     item.original_price = payload.original_price
     item.is_agreement_price = payload.is_agreement_price
     item.validity_type = normalize_text(payload.validity_type)
@@ -544,6 +1002,33 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
                 updated_by=operator_id,
             )
         )
+    fee_rows = db.query(CourseProductFeeComponent).filter(CourseProductFeeComponent.product_id == source.id).all()
+    for row in fee_rows:
+        copied_fee = CourseProductFeeComponent(
+            product_id=copied.id,
+            component_code=pending_code(),
+            component_name=row.component_name,
+            component_type=row.component_type,
+            amount=row.amount,
+            pricing_mode=row.pricing_mode,
+            revenue_included=row.revenue_included,
+            commission_included=row.commission_included,
+            refundable=row.refundable,
+            payable_required=row.payable_required,
+            payable_type=row.payable_type,
+            payee_type=row.payee_type,
+            payee_id=row.payee_id,
+            payee_name=row.payee_name,
+            payee_snapshot=row.payee_snapshot or {},
+            sort=row.sort,
+            status=row.status,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=row.remark,
+        )
+        db.add(copied_fee)
+        db.flush()
+        _set_fee_component_code(db, copied_fee)
     db.commit()
     _audit_product(
         copied,
@@ -582,12 +1067,17 @@ def update_product_status(db: Session, product_id: int, status: str, operator_id
     return item
 
 
+def get_fee_component_or_404(db: Session, component_id: int) -> CourseProductFeeComponent:
+    """Fetch one non-deleted product fee component or raise a 404 error."""
+    return _get_fee_component_or_404(db, component_id)
+
+
 def validate_on_shelf(db: Session, item: CourseProduct) -> None:
     """Validate required fields before a product goes on shelf."""
     if not item.product_name or not item.product_code or not item.certificate_id:
         raise AppError("COURSE-PRODUCT-ON-SHELF-001", "产品名称、编码、主证书必须完整", 400)
-    if not item.is_agreement_price and item.sale_price is None:
-        raise AppError("COURSE-PRODUCT-ON-SHELF-002", "非协议价产品必须填写销售价", 400)
+    if item.sale_price is None or Decimal(str(item.sale_price)) <= 0:
+        raise AppError("COURSE-PRODUCT-ON-SHELF-002", "产品费用构成合计必须大于0", 400)
     if not item.sale_scope:
         raise AppError("COURSE-PRODUCT-ON-SHELF-003", "至少选择一个可售范围", 400)
     rows = (

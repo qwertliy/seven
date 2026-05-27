@@ -72,6 +72,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/auth/permissions": {
     title: "权限管理",
   },
+  "/system/order-channels": {
+    title: "渠道管理",
+  },
+  "/system/suppliers": {
+    title: "供应商管理",
+  },
+  "/system/order-channels/:id": {
+    title: "渠道详情",
+  },
   "/ai-phone/employees": {
     title: "AI手机员工",
   },
@@ -116,6 +125,24 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/approval/cc": {
     title: "抄送我的",
+  },
+  "/finance/funds/ledgers": {
+    title: "资金流水",
+  },
+  "/finance/funds/receivables": {
+    title: "应收账款",
+  },
+  "/finance/payables/refund-applications": {
+    title: "退费支出",
+  },
+  "/finance/payables/rebate-applications": {
+    title: "返费支出",
+  },
+  "/finance/payables/appraisal-fee-applications": {
+    title: "鉴定费支出",
+  },
+  "/finance/payables/supplier-expenses": {
+    title: "供应商支出",
   },
   "/education/certificates": {
     title: "证书管理",

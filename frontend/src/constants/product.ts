@@ -59,6 +59,31 @@ export const SKU_ITEM_TYPE_LABELS = {
   GIFT: "赠送权益",
 } as const;
 
+export const FEE_COMPONENT_TYPE_LABELS = {
+  COURSE_FEE: "培训费",
+  APPRAISAL_FEE: "鉴定费",
+  MATERIAL_FEE: "资料费",
+  SERVICE_FEE: "服务费",
+  OTHER: "其他费用",
+} as const;
+
+export const FEE_PRICING_MODE_LABELS = {
+  FIXED: "固定金额",
+  MANUAL: "成交可改",
+  INCLUDED: "已包含",
+} as const;
+
+export const FEE_PAYABLE_TYPE_LABELS = {
+  NONE: "不生成应付",
+  APPRAISAL_FEE: "鉴定费应付",
+  SUPPLIER_EXPENSE: "供应商支出",
+} as const;
+
+export const FEE_STATUS_LABELS = {
+  ACTIVE: "启用",
+  DISABLED: "停用",
+} as const;
+
 function toOptions<T extends Record<string, string>>(labels: T) {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
 }
@@ -72,3 +97,7 @@ export const PRODUCT_TYPE_OPTIONS = toOptions(PRODUCT_TYPE_LABELS);
 export const SALES_CHANNEL_OPTIONS = toOptions(SALES_CHANNEL_LABELS);
 export const PRODUCT_STATUS_OPTIONS = toOptions(PRODUCT_STATUS_LABELS);
 export const SKU_ITEM_TYPE_OPTIONS = toOptions(SKU_ITEM_TYPE_LABELS);
+export const FEE_COMPONENT_TYPE_OPTIONS = toOptions(FEE_COMPONENT_TYPE_LABELS);
+export const FEE_PRICING_MODE_OPTIONS = toOptions(FEE_PRICING_MODE_LABELS);
+export const FEE_PAYABLE_TYPE_OPTIONS = toOptions(FEE_PAYABLE_TYPE_LABELS);
+export const FEE_STATUS_OPTIONS = toOptions(FEE_STATUS_LABELS);

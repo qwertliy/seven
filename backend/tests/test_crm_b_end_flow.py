@@ -6,7 +6,7 @@ import app.models.approval  # noqa: F401
 from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import BiddingLibrary, COrder, Contract, Customer, OpportunityBidding, Student
+from app.models.business import BiddingLibrary, COrder, Contract, Customer, OpportunityBidding, Student, SystemOrderChannelProductPrice
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.schemas.crm import (
@@ -32,6 +32,7 @@ from app.services.crm import (
     get_bidding_detail,
     get_contract_detail,
     get_enterprise_detail,
+    sync_b_contract_channel,
 )
 from app.services.crm_c import confirm_c_deal
 
@@ -209,6 +210,7 @@ def _seed_certificate_product(db_session):
 def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
     """Verify enterprise to delivery closure with bidding, contract and library sync."""
     user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
     enterprise, opportunity = _create_enterprise_and_opportunity(db_session, user, need_bidding=True)
 
     change_opportunity_stage(
@@ -264,7 +266,6 @@ def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
     contract = create_contract(
         db_session,
         ContractCreateRequest(
-            contractNo="HT-2026-001",
             contractName="2026年度消防培训服务合同",
             contractType="培训合同",
             enterpriseId=enterprise.id,
@@ -275,6 +276,12 @@ def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
             status="ACTIVE",
             ownerId=user.id,
             attachments=[{"name": "纸质合同.pdf", "key": "crm/contract/test.pdf"}],
+                products=[
+                    {
+                        "productId": product.id,
+                        "contractPrice": 1180,
+                }
+            ],
         ),
         user,
     )
@@ -331,6 +338,17 @@ def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
     assert contract_detail["contract"]["id"] == contract.id
     assert contract_detail["enterprise"]["id"] == enterprise.id
     assert contract_detail["project"]["id"] == project.id
+    assert contract_detail["products"][0]["productId"] == product.id
+    channel = sync_b_contract_channel(db_session, contract, user.id)
+    db_session.commit()
+    refreshed_detail = get_contract_detail(db_session, contract.id, user)
+    channel_price = db_session.query(SystemOrderChannelProductPrice).filter(SystemOrderChannelProductPrice.channel_id == channel.id).one()
+    assert channel.source_type == "B_CONTRACT"
+    assert channel.channel_type == "B_CONTRACT"
+    assert channel.status == "ACTIVE"
+    assert channel_price.product_id == product.id
+    assert float(channel_price.base_price) == 1180
+    assert refreshed_detail["channel"]["id"] == channel.id
     assert detail["libraryItem"]["id"] == library.id
     assert refreshed_bidding.synced_library_id == library.id
     assert enterprise_detail["summary"]["wonOpportunityCount"] == 1

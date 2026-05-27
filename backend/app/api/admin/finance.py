@@ -2,11 +2,22 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
+from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.crm import FinanceRefundProcessRequest
+from app.schemas.admin_manage import (
+    FinanceFundLedgerAllocationRequest,
+    FinanceFundLedgerIncomeCreateRequest,
+    FinanceProcessRequest,
+    FinanceRebateApplicationCreateRequest,
+    FinanceRebateApplicationSubmitRequest,
+    FinanceReceivableConfirmIncomeRequest,
+    FinanceSupplierExpensePayRequest,
+    FinanceSupplierRefundConfirmRequest,
+)
 from app.services.badge_counts import get_admin_badge_counts
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
@@ -14,15 +25,255 @@ from app.services.c_order_refunds import (
     get_finance_refund_application_detail,
     list_finance_refund_applications,
 )
+from app.services.finance import (
+    allocate_fund_ledger,
+    create_finance_rebate_application,
+    create_income_fund_ledger,
+    get_finance_appraisal_fee_application_detail,
+    get_finance_fund_ledger_detail,
+    get_finance_rebate_application_detail,
+    get_finance_receivable_detail,
+    confirm_receivable_income,
+    list_fund_ledger_allocations,
+    list_matchable_fund_ledgers,
+    list_receivable_match_ledgers,
+    list_finance_rebate_application_candidates,
+    list_finance_appraisal_fee_applications,
+    list_finance_fund_ledgers,
+    list_finance_rebate_applications,
+    list_finance_receivables,
+    pay_finance_rebate_application,
+    submit_finance_rebate_application,
+    submit_finance_rebate_application_request,
+)
+from app.services.supplier_finance import (
+    confirm_supplier_refund_receivable,
+    get_finance_supplier_expense_detail,
+    list_finance_supplier_expenses,
+    pay_finance_supplier_expense,
+)
 
 router = APIRouter()
 
 
-@router.get("/finance/special/refund-applications")
+@router.get("/finance/fund-ledgers")
+def list_finance_fund_ledgers_route(
+    keyword: str | None = Query(default=None),
+    direction: str | None = Query(default=None),
+    biz_type: str | None = Query(default=None, alias="bizType"),
+    match_status: str | None = Query(default=None, alias="matchStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
+):
+    """List finance fund ledger records."""
+    items, total = list_finance_fund_ledgers(
+        db,
+        current_user,
+        keyword=keyword,
+        direction=direction,
+        biz_type=biz_type,
+        match_status=match_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/fund-ledgers/income")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:fund-ledger:create-income", default_content="添加收款流水", is_sensitive=True)
+def create_income_fund_ledger_route(
+    payload: FinanceFundLedgerIncomeCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:create-income")),
+):
+    """Create one manually entered income fund ledger."""
+    return success_response(
+        create_income_fund_ledger(
+            db,
+            current_user,
+            receipt_account_id=payload.receipt_account_id,
+            channel_id=payload.channel_id,
+            amount=payload.amount,
+            occurred_at=payload.occurred_at,
+            counterparty_name=payload.counterparty_name,
+            transaction_no=payload.transaction_no,
+            source_no=payload.source_no,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.get("/finance/fund-ledgers/matchable")
+def list_matchable_fund_ledgers_route(
+    receipt_account_id: int | None = Query(default=None, alias="receiptAccountId"),
+    channel_id: int | None = Query(default=None, alias="channelId"),
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
+):
+    """List income fund ledgers that still have available amount."""
+    items, total = list_matchable_fund_ledgers(
+        db,
+        current_user,
+        receipt_account_id=receipt_account_id,
+        channel_id=channel_id,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/fund-ledgers/{ledger_id}")
+def get_finance_fund_ledger_detail_route(
+    ledger_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:detail")),
+):
+    """Get one finance fund ledger detail."""
+    return success_response(get_finance_fund_ledger_detail(db, ledger_id, current_user), get_request_id())
+
+
+@router.get("/finance/fund-ledgers/{ledger_id}/allocations")
+def list_fund_ledger_allocations_route(
+    ledger_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:detail")),
+):
+    """List allocation records for one fund ledger."""
+    return success_response(list_fund_ledger_allocations(db, ledger_id, current_user), get_request_id())
+
+
+@router.post("/finance/fund-ledgers/{ledger_id}/allocations")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:fund-ledger:allocate", default_content="分配资金流水", is_sensitive=True)
+def allocate_fund_ledger_route(
+    ledger_id: int,
+    payload: FinanceFundLedgerAllocationRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:allocate")),
+):
+    """Allocate one fund ledger to a business target."""
+    if payload.allocated_amount is None:
+        raise AppError("FINANCE-ALLOC-AMOUNT-001", "分配金额必须大于0", 400)
+    allocation = allocate_fund_ledger(
+        db,
+        ledger_id,
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        allocated_amount=payload.allocated_amount,
+        current_user=current_user,
+        remark=payload.remark,
+    )
+    return success_response({"id": allocation.id}, get_request_id(), status_code=201)
+
+
+@router.get("/finance/receivables")
+def list_finance_receivables_route(
+    keyword: str | None = Query(default=None),
+    receivable_type: str | None = Query(default=None, alias="receivableType"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:menu")),
+):
+    """List finance receivables."""
+    items, total = list_finance_receivables(
+        db,
+        current_user,
+        keyword=keyword,
+        receivable_type=receivable_type,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/receivables/{receivable_id}")
+def get_finance_receivable_detail_route(
+    receivable_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:detail")),
+):
+    """Get one finance receivable detail."""
+    return success_response(get_finance_receivable_detail(db, receivable_id, current_user), get_request_id())
+
+
+@router.get("/finance/receivables/{receivable_id}/match-ledgers")
+def list_receivable_match_ledgers_route(
+    receivable_id: int,
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:confirm-income")),
+):
+    """List fund ledgers that can be matched to one receivable."""
+    items, total = list_receivable_match_ledgers(db, receivable_id, current_user, keyword=keyword, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/receivables/{receivable_id}/confirm-income")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:receivable:confirm-income", default_content="确认应收收入", is_sensitive=True)
+def confirm_receivable_income_route(
+    receivable_id: int,
+    payload: FinanceReceivableConfirmIncomeRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:confirm-income")),
+):
+    """Confirm receivable income by matching one fund ledger."""
+    return success_response(
+        confirm_receivable_income(
+            db,
+            receivable_id,
+            fund_ledger_id=payload.fund_ledger_id,
+            settled_amount=payload.settled_amount,
+            remark=payload.remark,
+            current_user=current_user,
+        ),
+        get_request_id(),
+    )
+
+
+@router.post("/finance/receivables/{receivable_id}/confirm-supplier-refund")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:supplier-refund-receivable:confirm", default_content="确认供应商退款", is_sensitive=True)
+def confirm_supplier_refund_receivable_route(
+    receivable_id: int,
+    payload: FinanceSupplierRefundConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-refund-receivable:confirm")),
+):
+    """Confirm supplier refund receivable and continue student refund flow."""
+    item, order, should_auto_refund = confirm_supplier_refund_receivable(
+        db,
+        receivable_id,
+        current_user,
+        actual_refund_amount=payload.actual_refund_amount,
+        received_at=payload.received_at,
+        payment_method=payload.payment_method,
+        remark=payload.remark,
+    )
+    if should_auto_refund:
+        from app.services.c_order_refunds import _execute_auto_refund
+
+        _execute_auto_refund(db, item, current_user)
+    db.commit()
+    return success_response({"applicationId": item.id, "orderId": order.id, "refundStatus": item.refund_status}, get_request_id())
+
+
+@router.get("/finance/payables/refund-applications")
 def list_finance_refund_applications_route(
     keyword: str | None = Query(default=None),
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     refund_status: str | None = Query(default=None, alias="refundStatus"),
+    only_approved: bool = Query(default=True, alias="onlyApproved"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -35,13 +286,14 @@ def list_finance_refund_applications_route(
         keyword=keyword,
         approval_status=approval_status,
         refund_status=refund_status,
+        only_approved=only_approved,
         page=page,
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
-@router.get("/finance/special/refund-applications/pending-count")
+@router.get("/finance/payables/refund-applications/pending-count")
 def count_pending_finance_refund_applications_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
@@ -51,7 +303,7 @@ def count_pending_finance_refund_applications_route(
     return success_response({"count": badge_counts["financeRefundPendingCount"]}, get_request_id())
 
 
-@router.get("/finance/special/refund-applications/{application_id}")
+@router.get("/finance/payables/refund-applications/{application_id}")
 def get_finance_refund_application_detail_route(
     application_id: int,
     db: Session = Depends(db_dependency),
@@ -61,7 +313,7 @@ def get_finance_refund_application_detail_route(
     return success_response(get_finance_refund_application_detail(db, application_id, current_user), get_request_id())
 
 
-@router.post("/finance/special/refund-applications/{application_id}/confirm")
+@router.post("/finance/payables/refund-applications/{application_id}/confirm")
 @audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:refund-application:process", default_content="确认手动退费")
 def confirm_finance_refund_application_route(
     application_id: int,
@@ -74,7 +326,7 @@ def confirm_finance_refund_application_route(
     return success_response(confirm_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
 
 
-@router.post("/finance/special/refund-applications/{application_id}/fail")
+@router.post("/finance/payables/refund-applications/{application_id}/fail")
 @audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:refund-application:process", default_content="标记退费失败")
 def fail_finance_refund_application_route(
     application_id: int,
@@ -85,3 +337,191 @@ def fail_finance_refund_application_route(
     """Mark a refund application as failed."""
     payload = payload or FinanceRefundProcessRequest.model_validate({})
     return success_response(fail_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses")
+def list_finance_supplier_expenses_route(
+    keyword: str | None = Query(default=None),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:menu")),
+):
+    """List supplier expenses."""
+    items, total = list_finance_supplier_expenses(db, current_user, keyword=keyword, payment_status=payment_status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses/{expense_id}")
+def get_finance_supplier_expense_detail_route(
+    expense_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:detail")),
+):
+    """Get supplier expense detail."""
+    return success_response(get_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
+
+
+@router.post("/finance/payables/supplier-expenses/{expense_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:supplier-expense:pay", default_content="确认供应商付款", is_sensitive=True)
+def pay_finance_supplier_expense_route(
+    expense_id: int,
+    payload: FinanceSupplierExpensePayRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:pay")),
+):
+    """Confirm supplier expense payment."""
+    payload = payload or FinanceSupplierExpensePayRequest.model_validate({})
+    return success_response(
+        pay_finance_supplier_expense(
+            db,
+            expense_id,
+            current_user,
+            actual_payable_amount=payload.actual_payable_amount,
+            paid_at=payload.paid_at,
+            payment_method=payload.payment_method,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+    )
+
+
+@router.get("/finance/special/refund-applications")
+def list_finance_refund_applications_legacy_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    refund_status: str | None = Query(default=None, alias="refundStatus"),
+    only_approved: bool = Query(default=True, alias="onlyApproved"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
+):
+    """Legacy compatibility route for refund applications."""
+    return list_finance_refund_applications_route(
+        keyword=keyword,
+        approval_status=approval_status,
+        refund_status=refund_status,
+        only_approved=only_approved,
+        page=page,
+        page_size=page_size,
+        db=db,
+        current_user=current_user,
+    )
+
+
+@router.get("/finance/payables/rebate-applications")
+def list_finance_rebate_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    only_approved: bool = Query(default=True, alias="onlyApproved"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+):
+    """List finance rebate applications."""
+    items, total = list_finance_rebate_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+        only_approved=only_approved,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/rebate-applications/candidates")
+def list_finance_rebate_application_candidates_route(
+    keyword: str | None = Query(default=None),
+    month: str | None = Query(default=None),
+    missing_channel: bool | None = Query(default=None, alias="missingChannel"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+):
+    """List rebate candidate orders."""
+    items, total = list_finance_rebate_application_candidates(
+        db,
+        current_user,
+        keyword=keyword,
+        month=month,
+        missing_channel=missing_channel,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/payables/rebate-applications")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:rebate-application:create", default_content="新增返费支出")
+def create_finance_rebate_application_route(
+    payload: FinanceRebateApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:create")),
+):
+    """Create one rebate application."""
+    return success_response(create_finance_rebate_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/finance/payables/rebate-applications/submit")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="finance:rebate-application:submit", default_content="提交返费审批")
+def submit_finance_rebate_application_request_route(
+    payload: FinanceRebateApplicationSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:create")),
+):
+    """Create rebate application and submit approval in one step."""
+    return success_response(submit_finance_rebate_application_request(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/finance/payables/rebate-applications/{application_id}/submit")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:rebate-application:submit", default_content="提交返费审批")
+def submit_finance_rebate_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:submit")),
+):
+    """Submit one rebate application to approval."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(submit_finance_rebate_application(db, application_id, current_user, payload.remark), get_request_id())
+
+
+@router.post("/finance/payables/rebate-applications/{application_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:rebate-application:pay", default_content="确认返费付款")
+def pay_finance_rebate_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:pay")),
+):
+    """Mark one rebate application as paid."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(pay_finance_rebate_application(db, application_id, current_user, payload.remark), get_request_id())
+
+
+@router.get("/finance/payables/rebate-applications/{application_id}")
+def get_finance_rebate_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:detail")),
+):
+    """Get finance rebate application detail."""
+    return success_response(get_finance_rebate_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/appraisal-fee-applications/{application_id}")
+def get_finance_appraisal_fee_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:detail")),
+):
+    """Get finance appraisal fee application detail."""
+    return success_response(get_finance_appraisal_fee_application_detail(db, application_id, current_user), get_request_id())

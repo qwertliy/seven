@@ -9,6 +9,7 @@ import {
   Popconfirm,
   Space,
   Tag,
+  Tooltip,
   message,
 } from "antd";
 import { DeleteOutlined, EditOutlined, PlusOutlined, SaveOutlined } from "@ant-design/icons";
@@ -96,6 +97,11 @@ const PASS_STATUS_OPTIONS = [
 /** Return display label for one exam attempt type. */
 function getMakeupTypeLabel(record: Pick<ExamScoreDetailRecord, "makeupType" | "makeupTypeName">) {
   return record.makeupTypeName || MAKEUP_TYPE_LABELS[record.makeupType] || record.makeupType || "-";
+}
+
+/** Return whether the preselected and admission-ticket exam times differ. */
+function hasExamTimeMismatch(record: Pick<ExamScoreDetailRecord, "preselectedExamTime" | "admissionExamTime">) {
+  return Boolean(record.preselectedExamTime && record.admissionExamTime && record.preselectedExamTime !== record.admissionExamTime);
 }
 
 /** Convert server detail into editable attempt rows. */
@@ -383,8 +389,12 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
                             <Tag color={MAKEUP_TYPE_COLORS[record.makeupType] || "default"}>{getMakeupTypeLabel(record)}</Tag>
                             {record.preRegistrationNo ? <Tag color="default">预报名编号：{record.preRegistrationNo}</Tag> : null}
                             {record.isShortlisted ? <Tag color="success">已入围</Tag> : null}
-                            {record.admissionExamTime || record.preselectedExamTime ? (
-                              <Tag color="processing">考试时间：{formatDate(record.admissionExamTime || record.preselectedExamTime)}</Tag>
+                            {record.preselectedExamTime ? <Tag color="processing">预选时间：{formatDate(record.preselectedExamTime)}</Tag> : null}
+                            {record.admissionExamTime ? <Tag color="green">准考证时间：{formatDate(record.admissionExamTime)}（最终）</Tag> : null}
+                            {hasExamTimeMismatch(record) ? (
+                              <Tooltip title={`预选时间：${formatDate(record.preselectedExamTime)}；准考证时间：${formatDate(record.admissionExamTime)}。最终以准考证时间为准。`}>
+                                <Tag color="warning">时间变更</Tag>
+                              </Tooltip>
                             ) : null}
                             {record.isFreeRetake ? <Tag color="success">双科未过免费补考</Tag> : null}
                             {record.nextActionName ? <Tag color="blue">下一步：{record.nextActionName}</Tag> : null}

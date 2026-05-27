@@ -106,6 +106,17 @@ const TeacherListPage = lazy(() => import("@/pages/education/TeacherListPage"));
 const RefundApplicationPage = lazy(
   () => import("@/pages/finance/RefundApplicationPage")
 );
+const FundLedgerPage = lazy(() => import("@/pages/finance/FundLedgerPage"));
+const ReceivablePage = lazy(() => import("@/pages/finance/ReceivablePage"));
+const RebateApplicationPage = lazy(
+  () => import("@/pages/finance/RebateApplicationPage")
+);
+const AppraisalFeeApplicationPage = lazy(
+  () => import("@/pages/finance/AppraisalFeeApplicationPage")
+);
+const SupplierExpensePage = lazy(
+  () => import("@/pages/finance/SupplierExpensePage")
+);
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
@@ -117,6 +128,12 @@ const ScheduledJobPage = lazy(
 );
 const SystemSettingsPage = lazy(
   () => import("@/pages/settings/SystemSettingsPage")
+);
+const SystemOrderChannelPage = lazy(
+  () => import("@/pages/system/SystemOrderChannelPage")
+);
+const SystemSupplierPage = lazy(
+  () => import("@/pages/system/SystemSupplierPage")
 );
 
 const pageLoadingFallback = (
@@ -257,6 +274,30 @@ function AppRouter() {
               element: renderPage(<ContractDetailPage />),
             },
             {
+              path: "finance/funds/ledgers",
+              element: renderPage(<FundLedgerPage />),
+            },
+            {
+              path: "finance/funds/receivables",
+              element: renderPage(<ReceivablePage />),
+            },
+            {
+              path: "finance/payables/refund-applications",
+              element: renderPage(<RefundApplicationPage />),
+            },
+            {
+              path: "finance/payables/rebate-applications",
+              element: renderPage(<RebateApplicationPage />),
+            },
+            {
+              path: "finance/payables/appraisal-fee-applications",
+              element: renderPage(<AppraisalFeeApplicationPage />),
+            },
+            {
+              path: "finance/payables/supplier-expenses",
+              element: renderPage(<SupplierExpensePage />),
+            },
+            {
               path: "finance/special/refund-applications",
               element: renderPage(<RefundApplicationPage />),
             },
@@ -315,6 +356,14 @@ function AppRouter() {
             {
               path: "system/scheduled-jobs",
               element: renderPage(<ScheduledJobPage />),
+            },
+            {
+              path: "system/order-channels",
+              element: renderPage(<SystemOrderChannelPage />),
+            },
+            {
+              path: "system/suppliers",
+              element: renderPage(<SystemSupplierPage />),
             },
             {
               path: "settings/crm-lead-rules",

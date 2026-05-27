@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
@@ -49,7 +50,11 @@ from app.schemas.crm import (
     ProjectCreateRequest,
     ProjectStageChangeRequest,
     ProjectUpdateRequest,
+    SystemReceiptAccountCreateRequest,
+    SystemReceiptAccountStatusRequest,
+    SystemReceiptAccountUpdateRequest,
 )
+from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.crm_c import (
     add_c_contract_template_variable,
@@ -63,6 +68,7 @@ from app.services.crm_c import (
     create_customer_follow_record,
     create_field_definition,
     create_field_option,
+    create_receipt_account,
     delete_field_option,
     create_lead_follow_record,
     get_c_customer_detail,
@@ -83,10 +89,16 @@ from app.services.crm_c import (
     list_c_leads,
     list_c_crm_meta_options,
     list_c_orders,
+    get_c_order_detail,
+    list_c_order_approval_history,
+    list_c_order_ledger_records,
     list_c_order_refund_history,
     list_c_payment_records,
+    match_c_deal_student,
     list_field_definitions,
     list_field_option_groups,
+    list_receipt_account_options,
+    list_receipt_accounts,
     list_lead_assignment_records,
     release_c_lead,
     confirm_c_deal,
@@ -103,11 +115,14 @@ from app.services.crm_c import (
     update_crm_lead_rule,
     update_field_definition,
     update_field_option,
+    update_receipt_account,
+    update_receipt_account_status,
     serialize_c_customer,
     serialize_c_lead,
 )
 from app.services.chinaums_pay import create_chinaums_payment_qrcode, get_chinaums_payment_status, refund_chinaums_payment, sync_chinaums_payment_status
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
+from app.services.finance import bind_fund_ledger_to_channel, list_channel_matchable_fund_ledgers, list_contract_fund_allocations
 from app.services.crm import (
     create_bidding_library,
     create_bidding_library_from_bidding,
@@ -501,15 +516,29 @@ def confirm_c_deal_route(
     return success_response(confirm_c_deal(db, payload, current_user), get_request_id(), status_code=201)
 
 
+@router.get("/crm/c-deals/student-match")
+def match_c_deal_student_route(
+    phone: str | None = Query(default=None),
+    id_card_no: str | None = Query(default=None, alias="idCardNo"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
+):
+    """Match an existing student for C-end deal confirmation."""
+    _ = current_user
+    return success_response(match_c_deal_student(db, phone=phone, id_card_no=id_card_no), get_request_id())
+
+
 @router.get("/crm/c-deals/product-options")
 def list_c_deal_product_options_route(
     keyword: str | None = Query(default=None),
+    student_id: int | None = Query(default=None, alias="studentId"),
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
 ):
     """List on-shelf product packages available for C-end deal confirmation."""
-    return success_response(list_c_deal_product_options(db, keyword=keyword, limit=limit), get_request_id())
+    _ = current_user
+    return success_response(list_c_deal_product_options(db, keyword=keyword, limit=limit, student_id=student_id), get_request_id())
 
 
 @router.get("/crm/c-deals")
@@ -584,6 +613,16 @@ def get_c_order_refundable_route(
     return success_response(get_c_order_refundable(db, order_id, current_user), get_request_id())
 
 
+@router.get("/crm/c-deals/{order_id}")
+def get_c_order_detail_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+):
+    """Get one C-end deal order detail."""
+    return success_response(get_c_order_detail(db, current_user, order_id), get_request_id())
+
+
 @router.get("/crm/c-deals/{order_id}/refund-history")
 def get_c_order_refund_history_route(
     order_id: int,
@@ -592,6 +631,26 @@ def get_c_order_refund_history_route(
 ):
     """Get refund history for one C-end order."""
     return success_response(list_c_order_refund_history(db, current_user, order_id), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/approval-history")
+def get_c_order_approval_history_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+):
+    """Get all approval instances related to one C-end order."""
+    return success_response(list_c_order_approval_history(db, current_user, order_id), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/ledger-records")
+def get_c_order_ledger_records_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:ledger-records")),
+):
+    """Get all order-related ledger records for one C-end order."""
+    return success_response(list_c_order_ledger_records(db, current_user, order_id), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/refund-applications")
@@ -864,6 +923,64 @@ def update_crm_lead_rule_route(
 ):
     """Update global C-end lead rules."""
     return success_response(update_crm_lead_rule(db, payload, current_user), get_request_id())
+
+
+@router.get("/settings/receipt-accounts")
+def list_receipt_accounts_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:receipt-account")),
+):
+    """List receipt accounts."""
+    items, total = list_receipt_accounts(db, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/settings/receipt-accounts/options")
+def list_receipt_account_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
+):
+    """List active receipt account options for deal confirmation."""
+    return success_response(list_receipt_account_options(db), get_request_id())
+
+
+@router.post("/settings/receipt-accounts")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:receipt-account:create", default_content="新增收款账户", is_sensitive=True)
+def create_receipt_account_route(
+    payload: SystemReceiptAccountCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:receipt-account:create")),
+):
+    """Create one receipt account."""
+    return success_response(create_receipt_account(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/receipt-accounts/{account_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:receipt-account:update", default_content="编辑收款账户", is_sensitive=True)
+def update_receipt_account_route(
+    account_id: int,
+    payload: SystemReceiptAccountUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:receipt-account:update")),
+):
+    """Update one receipt account."""
+    return success_response(update_receipt_account(db, account_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/receipt-accounts/{account_id}/status")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:receipt-account:status", default_content="启停收款账户")
+def update_receipt_account_status_route(
+    account_id: int,
+    payload: SystemReceiptAccountStatusRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:receipt-account:status")),
+):
+    """Enable or disable one receipt account."""
+    return success_response(update_receipt_account_status(db, account_id, payload, current_user), get_request_id())
 
 
 @router.get("/settings/fields")
@@ -1367,7 +1484,7 @@ def create_contract_route(
 ):
     """Create one contract."""
     item = create_contract(db, payload, current_user)
-    return success_response(serialize_contract(item), get_request_id(), status_code=201)
+    return success_response(get_contract_detail(db, item.id, current_user)["contract"], get_request_id(), status_code=201)
 
 
 @router.get("/crm/contracts/{contract_id}")
@@ -1378,6 +1495,58 @@ def get_contract_detail_route(
 ):
     """Fetch one contract detail."""
     return success_response(get_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+@router.get("/crm/contracts/{contract_id}/fund-ledger-allocations")
+def list_contract_fund_allocations_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+):
+    """Fetch B-end contract fund ledger allocation records."""
+    return success_response(list_contract_fund_allocations(db, contract_id, current_user), get_request_id())
+
+
+@router.get("/crm/contracts/{contract_id}/matchable-fund-ledgers")
+def list_contract_matchable_fund_ledgers_route(
+    contract_id: int,
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract:receive-payment")),
+):
+    """List income ledgers that can be allocated to one B-end contract."""
+    detail = get_contract_detail(db, contract_id, current_user)
+    channel = detail.get("channel")
+    if not channel:
+        raise AppError("CRM-CONTRACT-FUND-LEDGER-CHANNEL-001", "合同暂无关联渠道，不能选择收款流水", 400)
+    items, total = list_channel_matchable_fund_ledgers(db, current_user, channel_id=channel["id"], keyword=keyword, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/crm/contracts/{contract_id}/fund-ledger-allocations/{ledger_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:receive-payment", default_content="合同关联渠道流水", is_sensitive=True)
+def allocate_contract_fund_ledger_route(
+    contract_id: int,
+    ledger_id: int,
+    payload: FinanceFundLedgerAllocationRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract:receive-payment")),
+):
+    """Bind one fund ledger to the B-end contract channel."""
+    detail = get_contract_detail(db, contract_id, current_user)
+    channel = detail.get("channel")
+    if not channel:
+        raise AppError("CRM-CONTRACT-FUND-ALLOC-001", "合同暂无关联渠道，不能关联收款流水", 400)
+    ledger = bind_fund_ledger_to_channel(
+        db,
+        ledger_id=ledger_id,
+        channel_id=channel["id"],
+        current_user=current_user,
+        remark=payload.remark,
+    )
+    return success_response({"id": ledger.id}, get_request_id(), status_code=201)
 
 
 @router.get("/crm/opportunities/{opportunity_id}/contract")
@@ -1411,7 +1580,7 @@ def update_contract_route(
 ):
     """Update one contract."""
     item = update_contract(db, contract_id, payload, current_user)
-    return success_response(serialize_contract(item), get_request_id())
+    return success_response(get_contract_detail(db, item.id, current_user)["contract"], get_request_id())
 
 
 @router.get("/crm/projects")
