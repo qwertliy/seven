@@ -255,7 +255,8 @@ class FinanceSupplierExpensePayRequest(BaseModel):
 
 class FinanceSupplierExpenseApplicationSubmitRequest(BaseModel):
     order_ids: list[int] = Field(alias="orderIds", min_length=1)
-    payee_account_id: int = Field(alias="payeeAccountId")
+    payee_account_id: int | None = Field(default=None, alias="payeeAccountId")
+    payee_account_ids: dict[int, int] | None = Field(default=None, alias="payeeAccountIds")
     remark: str | None = Field(default=None, max_length=1000)
 
 

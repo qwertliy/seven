@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Form, Input, Modal, Spin, Tag, message, type TableColumnsType } from "antd";
+import { Button, Drawer, Form, Input, Modal, Spin, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { dateTimeOrDash, textOrDash } from "@/pages/crm/cCrmShared";
+import { textOrDash } from "@/pages/crm/cCrmShared";
 import {
   fetchFinanceSupplierExpenseApplicationCandidates,
   submitFinanceSupplierExpenseApplicationRequest,
@@ -19,11 +19,19 @@ type SupplierExpenseApplicationSubmitDrawerProps = {
 };
 
 type FormValues = {
-  payeeAccountId?: number;
+  payeeAccountIds?: Record<number, number>;
   remark?: string;
 };
 
 const CANDIDATE_PAGE_SIZE = 100;
+
+type SupplierGroup = {
+  supplierId: number;
+  supplierName?: string;
+  rows: FinanceSupplierExpenseApplicationCandidate[];
+  accounts: SystemSupplierPaymentAccount[];
+  totalAmount: number;
+};
 
 /**
  * Submit supplier expense applications from C-end deal orders.
@@ -46,29 +54,55 @@ function SupplierExpenseApplicationSubmitDrawer({
   const [candidatePageSize, setCandidatePageSize] = useState(10);
   const [candidateTotal, setCandidateTotal] = useState(0);
   const [rows, setRows] = useState<FinanceSupplierExpenseApplicationCandidate[]>([]);
-  const [accounts, setAccounts] = useState<SystemSupplierPaymentAccount[]>([]);
+  const [accountsBySupplierId, setAccountsBySupplierId] = useState<Record<number, SystemSupplierPaymentAccount[]>>({});
+  const watchedPayeeAccountIds = Form.useWatch("payeeAccountIds", form) || {};
 
-  const supplierId = rows[0]?.supplierId;
-  const supplierName = rows[0]?.supplierName;
   const totalAmount = rows.reduce((sum, row) => sum + Number(row.defaultPayableAmount || 0), 0);
-
-  const accountOptions = useMemo(
+  const supplierIds = useMemo(() => Array.from(new Set(rows.map((item) => item.supplierId).filter(Boolean))), [rows]);
+  const supplierGroups = useMemo<SupplierGroup[]>(
     () =>
-      accounts
-        .filter((item) => item.status === "ACTIVE")
-        .map((item) => ({
-          value: item.id,
-          label: `${item.accountName} · ${item.bankName} · ${item.accountNo}`,
-        })),
-    [accounts],
+      supplierIds.map((supplierId) => {
+        const groupRows = rows.filter((item) => item.supplierId === supplierId);
+        return {
+          supplierId,
+          supplierName: groupRows[0]?.supplierName,
+          rows: groupRows,
+          accounts: accountsBySupplierId[supplierId] || [],
+          totalAmount: groupRows.reduce((sum, item) => sum + Number(item.defaultPayableAmount || 0), 0),
+        };
+      }),
+    [accountsBySupplierId, rows, supplierIds],
   );
+  const rowGroupMeta = useMemo(() => {
+    const meta = new Map<number, { rowSpan: number; group: SupplierGroup }>();
+    supplierGroups.forEach((group) => {
+      group.rows.forEach((row, index) => {
+        meta.set(row.orderId, { rowSpan: index === 0 ? group.rows.length : 0, group });
+      });
+    });
+    return meta;
+  }, [supplierGroups]);
+
+  const formatGender = (value?: string) => value || "-";
+  const formatPayeeAccount = (account?: SystemSupplierPaymentAccount) => {
+    if (!account) {
+      return "-";
+    }
+    return (
+      <div className="space-y-1 text-xs leading-5 text-slate-700">
+        <div className="font-medium text-slate-900">{account.accountName}</div>
+        <div>纳税人识别号：{account.taxpayerNo || "-"}</div>
+        <div>账户：{account.accountNo || "-"}</div>
+        <div>开户行：{account.bankName || "-"}</div>
+      </div>
+    );
+  };
 
   const loadCandidates = async (pageValue = candidatePage, pageSizeValue = candidatePageSize) => {
     setCandidateLoading(true);
     try {
       const response = await fetchFinanceSupplierExpenseApplicationCandidates({
         keyword: candidateKeyword || undefined,
-        supplierId,
         page: pageValue,
         pageSize: pageSizeValue,
       });
@@ -99,37 +133,39 @@ function SupplierExpenseApplicationSubmitDrawer({
     }
     form.resetFields();
     setRows([]);
-    setAccounts([]);
+    setAccountsBySupplierId({});
     setSelectedCandidateIds([]);
     setCandidateKeyword("");
     void loadInitial();
   }, [open]);
 
   useEffect(() => {
-    if (!open || !supplierId) {
-      setAccounts([]);
-      form.setFieldValue("payeeAccountId", undefined);
+    if (!open) {
       return;
     }
-    fetchSystemSupplierPaymentAccounts(supplierId)
-      .then((items) => {
-        setAccounts(items);
-        const defaultAccount = items.find((item) => item.isDefault && item.status === "ACTIVE") || items.find((item) => item.status === "ACTIVE");
-        form.setFieldValue("payeeAccountId", defaultAccount?.id);
-      })
-      .catch((error) => {
-        setAccounts([]);
-        messageApi.error(error instanceof Error ? error.message : "加载供应商收款账户失败");
-      });
-  }, [open, supplierId]);
+    const missingSupplierIds = supplierIds.filter((supplierId) => !accountsBySupplierId[supplierId]);
+    if (!missingSupplierIds.length) {
+      return;
+    }
+    missingSupplierIds.forEach((supplierId) => {
+      fetchSystemSupplierPaymentAccounts(supplierId)
+        .then((items) => {
+          setAccountsBySupplierId((previous) => ({ ...previous, [supplierId]: items }));
+          const defaultAccount = items.find((item) => item.isDefault && item.status === "ACTIVE") || items.find((item) => item.status === "ACTIVE");
+          const current = form.getFieldValue(["payeeAccountIds", supplierId]);
+          if (!current && defaultAccount) {
+            form.setFieldValue(["payeeAccountIds", supplierId], defaultAccount.id);
+          }
+        })
+        .catch((error) => {
+          setAccountsBySupplierId((previous) => ({ ...previous, [supplierId]: [] }));
+          messageApi.error(error instanceof Error ? error.message : "加载供应商收款账户失败");
+        });
+    });
+  }, [accountsBySupplierId, form, messageApi, open, supplierIds]);
 
   const addSelectedCandidates = () => {
     const selectedRows = candidateList.filter((item) => selectedCandidateIds.includes(item.orderId));
-    const nextSupplierIds = new Set([...rows, ...selectedRows].map((item) => item.supplierId));
-    if (nextSupplierIds.size > 1) {
-      messageApi.warning("一次只能申请同一个供应商的订单");
-      return;
-    }
     const rowMap = new Map(rows.map((item) => [item.orderId, item]));
     selectedRows.forEach((item) => rowMap.set(item.orderId, item));
     setRows(Array.from(rowMap.values()));
@@ -147,11 +183,14 @@ function SupplierExpenseApplicationSubmitDrawer({
       return;
     }
     const values = await form.validateFields();
+    const payeeAccountIds = Object.fromEntries(
+      supplierIds.map((supplierId) => [supplierId, Number(values.payeeAccountIds?.[supplierId])]),
+    );
     setSaving(true);
     try {
       await submitFinanceSupplierExpenseApplicationRequest({
         orderIds: rows.map((item) => item.orderId),
-        payeeAccountId: Number(values.payeeAccountId),
+        payeeAccountIds,
         remark: values.remark,
       });
       messageApi.success("供应商支出申请已提交审批");
@@ -165,17 +204,49 @@ function SupplierExpenseApplicationSubmitDrawer({
   };
 
   const columns: TableColumnsType<FinanceSupplierExpenseApplicationCandidate> = [
-    { title: "订单号", dataIndex: "orderNo", width: 180, fixed: "left" },
+    { title: "序号", key: "index", width: 70, fixed: "left", render: (_: unknown, __: unknown, index: number) => index + 1 },
     {
-      title: "学员",
+      title: "姓名",
       dataIndex: "customerName",
-      width: 180,
+      width: 150,
       render: (_: unknown, record) => <StudentProfilePopover studentId={record.studentId} name={record.customerName} phone={record.phone} />,
     },
-    { title: "产品", dataIndex: "productName", width: 220, render: textOrDash },
-    { title: "供应商", dataIndex: "supplierName", width: 180, render: textOrDash },
-    { title: "供应价格", dataIndex: "defaultPayableAmount", width: 120, render: formatCurrency },
-    { title: "支付时间", dataIndex: "paidAt", width: 180, render: dateTimeOrDash },
+    { title: "性别", dataIndex: "gender", width: 80, render: formatGender },
+    { title: "身份证号", dataIndex: "idCardNo", width: 190, render: textOrDash },
+    { title: "手机号", dataIndex: "phone", width: 130, render: textOrDash },
+    { title: "报考工种", dataIndex: "productName", width: 220, render: textOrDash },
+    {
+      title: "到账账户",
+      key: "payeeAccount",
+      width: 280,
+      render: (_: unknown, record) => {
+        const meta = rowGroupMeta.get(record.orderId);
+        const accountId = watchedPayeeAccountIds[record.supplierId];
+        const account = meta?.group.accounts.find((item) => item.id === accountId);
+        return {
+          children: (
+            <div>
+              <div className="mb-1 text-xs font-semibold text-slate-900">{record.supplierName || "-"}</div>
+              {formatPayeeAccount(account)}
+            </div>
+          ),
+          props: { rowSpan: meta?.rowSpan || 0 },
+        };
+      },
+    },
+    { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: formatCurrency },
+    {
+      title: "合计（元）",
+      key: "groupTotal",
+      width: 130,
+      render: (_: unknown, record) => {
+        const meta = rowGroupMeta.get(record.orderId);
+        return {
+          children: formatCurrency(meta?.group.totalAmount || 0),
+          props: { rowSpan: meta?.rowSpan || 0 },
+        };
+      },
+    },
     {
       title: "操作",
       key: "actions",
@@ -195,6 +266,8 @@ function SupplierExpenseApplicationSubmitDrawer({
       width: 180,
       render: (_: unknown, record) => <StudentProfilePopover studentId={record.studentId} name={record.customerName} phone={record.phone} />,
     },
+    { title: "性别", dataIndex: "gender", width: 80, render: formatGender },
+    { title: "身份证号", dataIndex: "idCardNo", width: 180, render: textOrDash },
     { title: "产品", dataIndex: "productName", width: 220, render: textOrDash },
     { title: "供应商", dataIndex: "supplierName", width: 180, render: textOrDash },
     { title: "供应价格", dataIndex: "defaultPayableAmount", width: 120, render: formatCurrency },
@@ -206,7 +279,7 @@ function SupplierExpenseApplicationSubmitDrawer({
       {contextHolder}
       <Drawer
         open={open}
-        width={1040}
+        width={1180}
         title="申请供应商支出"
         onClose={onClose}
         extra={(
@@ -219,20 +292,38 @@ function SupplierExpenseApplicationSubmitDrawer({
         <Spin spinning={loading}>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-              <Summary label="供应商" value={supplierName || "-"} />
+              <Summary label="供应商数量" value={`${supplierIds.length}`} />
               <Summary label="订单数量" value={`${rows.length}`} />
               <Summary label="申请总金额" value={formatCurrency(totalAmount)} />
-              <Summary label="收款账户数" value={`${accounts.filter((item) => item.status === "ACTIVE").length}`} />
+              <Summary label="待选账户" value={`${supplierGroups.filter((item) => !watchedPayeeAccountIds[item.supplierId]).length}`} />
             </div>
             <Form form={form} layout="vertical">
-              <Form.Item name="payeeAccountId" label="收款账户" rules={[{ required: true, message: "请选择收款账户" }]}>
-                <Select
-                  showSearch
-                  placeholder={supplierId ? "请选择收款账户" : "请先选择订单"}
-                  disabled={!supplierId}
-                  options={accountOptions}
-                />
-              </Form.Item>
+              {supplierGroups.length > 0 ? (
+                <div className="rounded-[8px] border border-slate-200 bg-white">
+                  <div className="border-b border-slate-100 px-3 py-2 text-sm font-semibold text-slate-900">按供应商选择收款账户</div>
+                  <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2">
+                    {supplierGroups.map((group) => (
+                      <Form.Item
+                        key={group.supplierId}
+                        name={["payeeAccountIds", group.supplierId]}
+                        label={`${group.supplierName || "未命名供应商"}（${group.rows.length} 单，${formatCurrency(group.totalAmount)}）`}
+                        rules={[{ required: true, message: "请选择收款账户" }]}
+                      >
+                        <Select
+                          showSearch
+                          placeholder="请选择收款账户"
+                          options={group.accounts
+                            .filter((item) => item.status === "ACTIVE")
+                            .map((item) => ({
+                              value: item.id,
+                              label: `${item.accountName} · ${item.bankName} · ${item.accountNo}`,
+                            }))}
+                        />
+                      </Form.Item>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               <Form.Item name="remark" label="申请备注" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
                 <Input.TextArea rows={3} placeholder="请输入申请备注" />
               </Form.Item>
@@ -245,7 +336,7 @@ function SupplierExpenseApplicationSubmitDrawer({
                 columns={columns}
                 dataSource={rows}
                 pagination={false}
-                scroll={{ x: 1180 }}
+                scroll={{ x: 1460 }}
               />
             )}
           </div>
@@ -270,7 +361,6 @@ function SupplierExpenseApplicationSubmitDrawer({
           />
           <Button type="primary" onClick={() => { setCandidatePage(1); void loadCandidates(1, candidatePageSize); }}>查询</Button>
         </div>
-        {supplierName ? <Tag className="mb-3">当前供应商：{supplierName}</Tag> : null}
         <DataTable<FinanceSupplierExpenseApplicationCandidate>
           rowKey="orderId"
           columns={candidateColumns}
@@ -279,12 +369,9 @@ function SupplierExpenseApplicationSubmitDrawer({
           rowSelection={{
             selectedRowKeys: selectedCandidateIds,
             onChange: (keys) => setSelectedCandidateIds(keys.map(Number)),
-            getCheckboxProps: (record) => ({
-              disabled: Boolean(supplierId && record.supplierId !== supplierId),
-            }),
           }}
           pagination={{ current: candidatePage, pageSize: candidatePageSize, total: candidateTotal, showSizeChanger: true }}
-          scroll={{ x: 1080 }}
+          scroll={{ x: 1280 }}
           onChange={(pagination) => {
             const nextPage = pagination.current || 1;
             const nextPageSize = pagination.pageSize || 10;

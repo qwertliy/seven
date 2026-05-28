@@ -238,6 +238,8 @@ export type FinanceSupplierExpenseApplicationCandidate = {
   customerId?: number;
   customerName?: string;
   phone?: string;
+  gender?: string;
+  idCardNo?: string;
   productId?: number;
   productName?: string;
   orderAmount: number;
@@ -306,7 +308,8 @@ export async function fetchFinanceSupplierExpenseApplicationCandidates(params?: 
 
 export async function submitFinanceSupplierExpenseApplicationRequest(payload: {
   orderIds: number[];
-  payeeAccountId: number;
+  payeeAccountId?: number;
+  payeeAccountIds?: Record<number, number>;
   remark?: string;
 }) {
   const response = await apiClient.post<ApiResponse<FinanceSupplierExpenseApplication>>(
