@@ -154,6 +154,7 @@ APPRAISAL_FEE_BIZ_TYPE = "finance_appraisal_fee"
 REBATE_APPROVAL_CODE = "FINANCE_REBATE_APPROVAL"
 SUPPLIER_EXPENSE_BIZ_TYPE = "finance_supplier_expense"
 APPRAISAL_FEE_APPROVAL_CODE = "FINANCE_APPRAISAL_FEE_APPROVAL"
+SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT = Decimal("200.00")
 DEFAULT_APPRAISAL_ORG_NAME = "消防设施操作员鉴定站"
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
 
@@ -1502,6 +1503,11 @@ def _channel_prices_for_orders(db: Session, channel_ids: list[int]) -> dict[tupl
     }
 
 
+def _special_channel_default_rebate_amount(commission_base_amount: float | Decimal) -> float:
+    """Return the default rebate amount for special channels."""
+    return _money(min(_to_decimal(commission_base_amount), SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT))
+
+
 def _serialize_candidate_order(
     order: COrder,
     channel: SystemOrderChannel | None,
@@ -1515,7 +1521,7 @@ def _serialize_candidate_order(
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
     elif _is_special_rebate_channel(channel):
-        default_rebate_amount = commission_base_amount
+        default_rebate_amount = _special_channel_default_rebate_amount(commission_base_amount)
         validation_message = None
     elif price is None:
         default_rebate_amount = None
@@ -1788,7 +1794,6 @@ def list_finance_rebate_application_candidates(
                     and_(
                         SystemOrderChannel.channel_code != "SPECIAL",
                         SystemOrderChannel.channel_type != "SPECIAL",
-                        SystemOrderChannelProductPrice.id.isnot(None),
                         COrder.amount > SystemOrderChannelProductPrice.base_price,
                     ),
                 ),
@@ -1836,22 +1841,24 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
     if channel is None:
         raise AppError("FINANCE-REBATE-CHANNEL-001", f"订单【{order.order_no}】请选择渠道后再提交返费", 400)
     product_id = order.product_id
-    channel_price = None
     is_special_channel = _is_special_rebate_channel(channel)
-    if channel and not is_special_channel:
-        channel_price = (
-            db.query(SystemOrderChannelProductPrice)
-            .filter(
-                SystemOrderChannelProductPrice.channel_id == channel.id,
-                SystemOrderChannelProductPrice.product_id == product_id,
-                SystemOrderChannelProductPrice.is_deleted.is_(False),
-            )
-            .first()
+    channel_price = (
+        db.query(SystemOrderChannelProductPrice)
+        .filter(
+            SystemOrderChannelProductPrice.channel_id == channel.id,
+            SystemOrderChannelProductPrice.product_id == product_id,
+            SystemOrderChannelProductPrice.is_deleted.is_(False),
         )
-        if channel_price is None:
-            raise AppError("FINANCE-REBATE-PRICE-001", "未设置底价无法反费，请联系管理员", 400)
+        .first()
+    )
+    if channel_price is None and not is_special_channel:
+        raise AppError("FINANCE-REBATE-PRICE-001", f"订单【{order.order_no}】当前产品未配置该渠道，不能申请返费", 400)
     commission_base_amount = _money(order.commission_base_amount) if order.commission_base_amount is not None else _money(order.amount)
-    default_amount = commission_base_amount if is_special_channel else commission_base_amount - (_money(channel_price.base_price) if channel_price else 0.0)
+    default_amount = (
+        _special_channel_default_rebate_amount(commission_base_amount)
+        if is_special_channel
+        else commission_base_amount - _money(channel_price.base_price)
+    )
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
         if payload_item.get("rebate_amount") is not None
@@ -3653,73 +3660,68 @@ def handle_rebate_approval_finished(db: Session, instance: ApprovalInstance, tar
     db.add(item)
 
 
-def _create_supplier_expense_from_application_item(
+def _create_supplier_expense_from_application(
     db: Session,
     application: FinanceSupplierExpenseApplication,
-    item: FinanceSupplierExpenseApplicationItem,
+    items: list[FinanceSupplierExpenseApplicationItem],
     operator_id: int,
 ) -> FinanceSupplierExpense:
-    """Create one supplier expense payable from an approved application item."""
-    item_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
-    payee_account_snapshot = item_snapshot.get("payeeAccount") if isinstance(item_snapshot.get("payeeAccount"), dict) else application.payee_account_snapshot
-    supplier_id = item_snapshot.get("supplierId") or application.supplier_id
-    payee_account_id = item_snapshot.get("payeeAccountId")
-    if payee_account_id is None and isinstance(payee_account_snapshot, dict):
-        payee_account_id = payee_account_snapshot.get("id")
-    if payee_account_id is None:
-        payee_account_id = application.payee_account_id
-    try:
-        supplier_id_value = int(supplier_id) if supplier_id is not None else application.supplier_id
-    except (TypeError, ValueError):
-        supplier_id_value = application.supplier_id
-    try:
-        payee_account_id_value = int(payee_account_id) if payee_account_id is not None else application.payee_account_id
-    except (TypeError, ValueError):
-        payee_account_id_value = application.payee_account_id
-    supplier_name = item_snapshot.get("supplierName") or application.supplier_name_snapshot
+    """Create or reuse one supplier expense payable document from an approved application."""
     existing = (
         db.query(FinanceSupplierExpense)
         .filter(
-            FinanceSupplierExpense.source_table == "c_orders",
-            FinanceSupplierExpense.source_id == item.order_id,
+            FinanceSupplierExpense.application_id == application.id,
+            FinanceSupplierExpense.application_item_id.is_(None),
             FinanceSupplierExpense.is_deleted.is_(False),
         )
         .first()
     )
     if existing is not None:
-        item.expense_id = existing.id
-        item.updated_by = operator_id
-        db.add(item)
+        for item in items:
+            item.expense_id = existing.id
+            item.updated_by = operator_id
+            db.add(item)
         return existing
+    source_snapshot = application.source_snapshot if isinstance(application.source_snapshot, dict) else {}
+    supplier_groups = source_snapshot.get("supplierGroups") if isinstance(source_snapshot.get("supplierGroups"), list) else []
+    first_item = items[0] if items else None
+    first_snapshot = first_item.source_snapshot if first_item and isinstance(first_item.source_snapshot, dict) else {}
+    first_payee_account = first_snapshot.get("payeeAccount") if isinstance(first_snapshot.get("payeeAccount"), dict) else None
+    total_amount = sum((_to_decimal(item.actual_payable_amount) for item in items), Decimal("0.00"))
+    order_ids = [item.order_id for item in items if item.order_id]
+    order_nos = [item.order_no for item in items if item.order_no]
     expense = FinanceSupplierExpense(
         expense_no=_generate_biz_no(db, FinanceSupplierExpense, "expense_no", "GYSCB"),
         application_id=application.id,
-        application_item_id=item.id,
-        source_table="c_orders",
-        source_id=item.order_id,
-        source_no=item.order_no,
-        order_id=item.order_id,
-        order_no=item.order_no,
-        student_id=item.student_id,
-        customer_id=item.customer_id,
-        student_name_snapshot=item.student_name_snapshot,
-        phone_snapshot=item.phone_snapshot,
-        product_id=item.product_id,
-        product_name_snapshot=item.product_name_snapshot,
-        supplier_id=supplier_id_value,
-        supplier_name_snapshot=supplier_name,
-        supplier_product_price_id=item.supplier_product_price_id,
-        payee_account_id=payee_account_id_value,
-        payee_account_snapshot=payee_account_snapshot,
-        default_payable_amount=item.default_payable_amount,
-        actual_payable_amount=item.actual_payable_amount,
+        application_item_id=None,
+        source_table="finance_supplier_expense_applications",
+        source_id=application.id,
+        source_no=application.application_no,
+        order_id=first_item.order_id if len(items) == 1 and first_item else None,
+        order_no=first_item.order_no if len(items) == 1 and first_item else None,
+        student_id=first_item.student_id if len(items) == 1 and first_item else None,
+        customer_id=first_item.customer_id if len(items) == 1 and first_item else None,
+        student_name_snapshot=first_item.student_name_snapshot if len(items) == 1 and first_item else None,
+        phone_snapshot=first_item.phone_snapshot if len(items) == 1 and first_item else None,
+        product_id=first_item.product_id if len(items) == 1 and first_item else None,
+        product_name_snapshot=first_item.product_name_snapshot if len(items) == 1 and first_item else None,
+        supplier_id=application.supplier_id,
+        supplier_name_snapshot=application.supplier_name_snapshot,
+        supplier_product_price_id=first_item.supplier_product_price_id if len(items) == 1 and first_item else None,
+        payee_account_id=application.payee_account_id or (first_payee_account or {}).get("id"),
+        payee_account_snapshot=application.payee_account_snapshot or first_payee_account,
+        default_payable_amount=float(total_amount),
+        actual_payable_amount=float(total_amount),
         paid_amount=0,
         payment_status="PENDING_PAYMENT",
         owner_id=application.owner_id,
         source_snapshot={
-            **item_snapshot,
             "applicationNo": application.application_no,
-            "payeeAccount": payee_account_snapshot or {},
+            "applicationId": application.id,
+            "orderIds": order_ids,
+            "orderNos": order_nos,
+            "orderCount": len(items),
+            "supplierGroups": supplier_groups,
         },
         created_by=operator_id,
         updated_by=operator_id,
@@ -3727,9 +3729,10 @@ def _create_supplier_expense_from_application_item(
     )
     db.add(expense)
     db.flush()
-    item.expense_id = expense.id
-    item.updated_by = operator_id
-    db.add(item)
+    for item in items:
+        item.expense_id = expense.id
+        item.updated_by = operator_id
+        db.add(item)
     return expense
 
 
@@ -3752,8 +3755,7 @@ def handle_supplier_expense_approval_finished(db: Session, instance: ApprovalIns
         item.approval_status = "APPROVED"
         item.payment_status = "PENDING_PAYMENT"
         rows = _get_supplier_expense_application_items(db, item.id)
-        for row in rows:
-            _create_supplier_expense_from_application_item(db, item, row, operator.id)
+        _create_supplier_expense_from_application(db, item, rows, operator.id)
     item.updated_by = operator.id
     db.add(item)
 

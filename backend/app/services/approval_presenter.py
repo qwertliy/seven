@@ -385,7 +385,7 @@ def _format_supplier_expense_item(value: dict[str, Any], index: int) -> str:
     payee_account_text = value.get("payeeAccountText") or value.get("payee_account_text") or "-"
     default_amount = _format_money(value.get("defaultPayableAmount")) if value.get("defaultPayableAmount") not in {None, ""} else "-"
     actual_amount = _format_money(value.get("actualPayableAmount")) if value.get("actualPayableAmount") not in {None, ""} else "-"
-    return f"{index + 1}. {order_no}，{student_name} / {gender} / {id_card_no} / {phone}，{product_name}，供应商：{supplier_name}，到账账户：{payee_account_text}，供应价格：{default_amount}，申请金额：{actual_amount}"
+    return f"{index + 1}. {order_no}，{student_name} / {gender} / {id_card_no} / {phone}，{product_name}，合作价格：{default_amount}，供应商：{supplier_name}，到账账户：{payee_account_text}，申请金额：{actual_amount}"
 
 
 def _format_payee_account(value: dict[str, Any]) -> str:

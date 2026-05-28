@@ -214,6 +214,7 @@ export type FinanceSupplierExpense = {
   applicationItemId?: number;
   payeeAccountId?: number;
   payeeAccountSnapshot?: Record<string, unknown>;
+  orderCount?: number;
   defaultPayableAmount: number;
   actualPayableAmount: number;
   paidAmount: number;
@@ -226,9 +227,51 @@ export type FinanceSupplierExpense = {
   ownerId?: number;
   ownerName?: string;
   sourceSnapshot?: Record<string, unknown>;
+  items?: FinanceSupplierExpenseDetailItem[];
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type FinanceSupplierExpenseDetailItem = {
+  id: number;
+  applicationId?: number;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  customerId?: number;
+  studentName?: string;
+  gender?: string;
+  idCardNo?: string;
+  phone?: string;
+  productId?: number;
+  productName?: string;
+  supplierId?: number;
+  supplierName?: string;
+  payeeAccount?: Record<string, unknown>;
+  payeeAccountText?: string;
+  groupKey?: string;
+  groupTotal?: number;
+  defaultPayableAmount?: number;
+  actualPayableAmount?: number;
+  paymentStatus?: string;
+  paidAt?: string;
+  expenseId?: number;
+  sourceSnapshot?: Record<string, unknown>;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type FinanceSupplierExpenseDetailExportItem = {
+  studentName?: string;
+  gender?: string;
+  idCardNo?: string;
+  phone?: string;
+  productName?: string;
+  cooperationPrice?: number;
+  supplierName?: string;
+  payeeAccount?: string;
+  groupTotal?: number;
 };
 
 export type FinanceSupplierExpenseApplicationCandidate = {
@@ -359,6 +402,13 @@ export async function fetchFinanceSupplierExpenses(params?: {
 export async function fetchFinanceSupplierExpenseDetail(id: number) {
   const response = await apiClient.get<ApiResponse<FinanceSupplierExpense>>(
     `/api/admin/finance/payables/supplier-expenses/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceSupplierExpenseDetailExportData(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceSupplierExpenseDetailExportItem[]>>(
+    `/api/admin/finance/payables/supplier-expenses/${id}/items/export-data`,
   );
   return response.data.data;
 }

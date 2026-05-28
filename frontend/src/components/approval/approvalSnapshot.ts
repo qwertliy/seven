@@ -617,7 +617,7 @@ function formatSupplierExpenseItem(value: Record<string, unknown>, index: number
   const payeeAccountText = value.payeeAccountText || value.payee_account_text || "-";
   const defaultAmount = typeof value.defaultPayableAmount === "number" ? formatCurrency(value.defaultPayableAmount) : value.defaultPayableAmount || "-";
   const actualAmount = typeof value.actualPayableAmount === "number" ? formatCurrency(value.actualPayableAmount) : value.actualPayableAmount || "-";
-  return `${index + 1}. ${orderNo}，${studentName} / ${gender} / ${idCardNo} / ${phone}，${productName}，供应商：${supplierName}，到账账户：${payeeAccountText}，供应价格：${defaultAmount}，申请金额：${actualAmount}`;
+  return `${index + 1}. ${orderNo}，${studentName} / ${gender} / ${idCardNo} / ${phone}，${productName}，合作价格：${defaultAmount}，供应商：${supplierName}，到账账户：${payeeAccountText}，申请金额：${actualAmount}`;
 }
 
 function formatPayeeAccount(value: Record<string, unknown>) {

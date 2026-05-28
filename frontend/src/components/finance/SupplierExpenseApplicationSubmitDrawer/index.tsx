@@ -215,6 +215,7 @@ function SupplierExpenseApplicationSubmitDrawer({
     { title: "身份证号", dataIndex: "idCardNo", width: 190, render: textOrDash },
     { title: "手机号", dataIndex: "phone", width: 130, render: textOrDash },
     { title: "报考工种", dataIndex: "productName", width: 220, render: textOrDash },
+    { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: formatCurrency },
     {
       title: "到账账户",
       key: "payeeAccount",
@@ -234,7 +235,6 @@ function SupplierExpenseApplicationSubmitDrawer({
         };
       },
     },
-    { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: formatCurrency },
     {
       title: "合计（元）",
       key: "groupTotal",

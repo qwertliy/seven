@@ -334,6 +334,7 @@ function ApprovalDetailDrawer({
       { title: "身份证号", dataIndex: "idCardNo", width: 180, render: (value?: string) => value || "-" },
       { title: "手机号", dataIndex: "phone", width: 130, render: (value?: string) => value || "-" },
       { title: "报考工种", dataIndex: "productName", width: 200, render: (value?: string) => value || "-" },
+      { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       {
         title: "到账账户",
         key: "payeeAccount",
@@ -348,7 +349,6 @@ function ApprovalDetailDrawer({
           props: { rowSpan: supplierExpenseGroupMeta[index]?.rowSpan || 0 },
         }),
       },
-      { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       {
         title: "合计（元）",
         key: "groupTotal",

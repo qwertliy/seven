@@ -61,6 +61,7 @@ from app.services.finance import (
 )
 from app.services.supplier_finance import (
     confirm_supplier_refund_receivable,
+    export_finance_supplier_expense_detail,
     get_finance_supplier_expense_detail,
     list_finance_supplier_expenses,
     pay_finance_supplier_expense,
@@ -455,6 +456,17 @@ def get_finance_supplier_expense_detail_route(
 ):
     """Get supplier expense detail."""
     return success_response(get_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses/{expense_id}/items/export-data")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:supplier-expense:export", default_content="导出供应商支出明细", is_sensitive=True, record_query=True)
+def export_finance_supplier_expense_detail_route(
+    expense_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:export")),
+):
+    """Return one supplier expense document's detail rows for frontend Excel export."""
+    return success_response(export_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
 
 
 @router.post("/finance/payables/supplier-expenses/{expense_id}/pay")
