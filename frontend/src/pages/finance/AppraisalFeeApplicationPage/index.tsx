@@ -215,17 +215,23 @@ function AppraisalFeeApplicationPage() {
     setQueryKey((value) => value + 1);
   };
 
+  const getConfirmPayDisabledReason = (record: FinanceAppraisalFeeApplicationItem) => {
+    if (record.paymentStatus === "PAID") return "已确认支出";
+    if (record.approvalStatus !== "APPROVED") return "审批通过后可确认支出";
+    return undefined;
+  };
+
   const confirmPay = (record: FinanceAppraisalFeeApplicationItem) => {
     Modal.confirm({
-      title: "确认鉴定费付款",
-      content: `确认将申请单 ${record.applicationNo} 标记为已付款吗？`,
-      okText: "确认付款",
+      title: "确认鉴定费支出",
+      content: `确认将申请单 ${record.applicationNo} 标记为已支出吗？`,
+      okText: "确认支出",
       cancelText: "取消",
       onOk: async () => {
         setPayingId(record.id);
         try {
           await payFinanceAppraisalFeeApplication(record.id);
-          messageApi.success("已确认付款");
+          messageApi.success("已确认支出");
           notifyBadgeCountsRefresh();
           await loadData();
           setDetail(await fetchFinanceAppraisalFeeApplicationDetail(record.id));
@@ -298,14 +304,31 @@ function AppraisalFeeApplicationPage() {
                   导出明细
                 </Button>
               </PermissionControl>
-              {detail.approvalStatus === "APPROVED" && detail.paymentStatus !== "PAID" ? (
-                <PermissionControl permission="finance:appraisal-fee-application:pay">
-                  <Button type="primary" loading={payingId === detail.id} onClick={() => confirmPay(detail)}>
-                    确认付款
-                  </Button>
-                </PermissionControl>
-              ) : null}
             </Space>
+          ) : null
+        }
+        footer={
+          detail ? (
+            <div className="flex justify-end">
+              <PermissionControl
+                permission="finance:appraisal-fee-application:pay"
+                fallback={
+                  <Button type="primary" disabled title="无确认支出权限">
+                    确认支出
+                  </Button>
+                }
+              >
+                <Button
+                  type="primary"
+                  disabled={Boolean(getConfirmPayDisabledReason(detail))}
+                  loading={payingId === detail.id}
+                  title={getConfirmPayDisabledReason(detail)}
+                  onClick={() => confirmPay(detail)}
+                >
+                  确认支出
+                </Button>
+              </PermissionControl>
+            </div>
           ) : null
         }
         onClose={() => setDetail(null)}

@@ -264,3 +264,11 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         biz_type="crm_c_order_product_change",
         remark="C端已购订单变更产品默认提交审批",
     )
+    _seed_default_definition(
+        db,
+        code="FINANCE_SUPPLIER_EXPENSE_APPROVAL",
+        name="供应商支出审批",
+        biz_type="finance_supplier_expense",
+        remark="成交订单供应商支出申请默认提交审批",
+        category="finance",
+    )

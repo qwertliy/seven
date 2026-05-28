@@ -35,7 +35,9 @@ from app.models.business import (
     FieldDefinition,
     FieldOption,
     FollowRecord,
+    FinanceAppraisalFeeApplication,
     FinanceAppraisalFeeAdvancePayment,
+    FinanceAppraisalFeeApplicationItem,
     FinanceFundLedger,
     FinanceFundLedgerAllocation,
     FinanceRebateApplication,
@@ -1755,8 +1757,10 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .filter(
             or_(
                 CPaymentRecord.order_id.in_(order_ids),
-                CPaymentRecord.target_type == "APPRAISAL_FEE_ADVANCE",
-                CPaymentRecord.target_id.in_(advance_ids or [-1]),
+                and_(
+                    CPaymentRecord.target_type == "APPRAISAL_FEE_ADVANCE",
+                    CPaymentRecord.target_id.in_(advance_ids or [-1]),
+                ),
             ),
             CPaymentRecord.is_deleted.is_(False),
         )
@@ -1770,7 +1774,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
             {
                 "id": f"payment_record_{row.id}",
                 "recordType": "PAYMENT_RECORD",
-                "recordTypeLabel": "代缴收款记录" if advance else "收款记录",
+                "recordTypeLabel": "鉴定费代收" if advance else "收款记录",
                 "recordNo": row.payment_no,
                 "direction": "INCOME",
                 "amount": _money(row.amount),
@@ -1787,8 +1791,10 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .filter(
             or_(
                 CPaymentOrder.order_id.in_(order_ids),
-                CPaymentOrder.target_type == "APPRAISAL_FEE_ADVANCE",
-                CPaymentOrder.target_id.in_(advance_ids or [-1]),
+                and_(
+                    CPaymentOrder.target_type == "APPRAISAL_FEE_ADVANCE",
+                    CPaymentOrder.target_id.in_(advance_ids or [-1]),
+                ),
             )
         )
         .order_by(CPaymentOrder.created_at.desc(), CPaymentOrder.id.desc())
@@ -1810,7 +1816,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
             {
                 "id": f"payment_order_{row.id}",
                 "recordType": "PAYMENT_ORDER",
-                "recordTypeLabel": "代缴在线支付单" if advance else "在线支付单",
+                "recordTypeLabel": "鉴定费代收" if advance else "在线支付单",
                 "recordNo": row.payment_no,
                 "direction": "INCOME",
                 "amount": _money(Decimal(row.amount_cent) / Decimal("100")),
@@ -1848,6 +1854,17 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
             FinanceRebateApplication.is_deleted.is_(False),
         )
         .order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc())
+        .all()
+    )
+    appraisal_fee_items = (
+        db.query(FinanceAppraisalFeeApplicationItem, FinanceAppraisalFeeApplication)
+        .join(FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplication.id == FinanceAppraisalFeeApplicationItem.application_id)
+        .filter(
+            FinanceAppraisalFeeApplicationItem.order_id == order.id,
+            FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+            FinanceAppraisalFeeApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc())
         .all()
     )
     payment_refund_ids = {row.payment_refund_id for row in refund_applications if row.payment_refund_id}
@@ -1962,6 +1979,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in supplier_expenses if row.fund_ledger_id)
     suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in refund_applications if row.fund_ledger_id)
     suppressed_fund_ledger_ids.update(application.fund_ledger_id for _, application in rebate_items if application.fund_ledger_id)
+    suppressed_fund_ledger_ids.update(application.fund_ledger_id for _, application in appraisal_fee_items if application.fund_ledger_id)
     direct_ledgers = (
         db.query(FinanceFundLedger.id)
         .filter(
@@ -2046,6 +2064,36 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
                 ),
                 "sourceNo": order.order_no,
                 "remark": application.rebate_reason,
+            }
+        )
+
+    for item, application in appraisal_fee_items:
+        if application.approval_status != "APPROVED":
+            continue
+        occurred_at = (
+            item.paid_at.isoformat()
+            if item.paid_at
+            else application.paid_at.isoformat()
+            if application.paid_at
+            else item.updated_at.isoformat()
+            if item.updated_at
+            else application.updated_at.isoformat()
+            if application.updated_at
+            else _serialize_timestamp(application.created_at)
+        )
+        items.append(
+            {
+                "id": f"appraisal_fee_application_{item.id}",
+                "recordType": "APPRAISAL_FEE_APPLICATION",
+                "recordTypeLabel": "鉴定支出",
+                "recordNo": f"{application.application_no}-{item.id}",
+                "direction": "EXPENSE",
+                "amount": _money(item.fee_amount),
+                "status": item.payment_status or application.payment_status,
+                "counterpartyName": application.payee_name or item.appraisal_org_name or application.appraisal_org_name,
+                "occurredAt": occurred_at,
+                "sourceNo": application.application_no,
+                "remark": item.remark or application.apply_reason or f"订单 {item.order_no} 鉴定费支出",
             }
         )
 

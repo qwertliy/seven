@@ -10,7 +10,15 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
-from app.models.business import SystemSupplier, SystemSupplierProductPrice
+from app.models.business import (
+    COrder,
+    FinanceSupplierExpense,
+    FinanceSupplierExpenseApplication,
+    FinanceSupplierExpenseApplicationItem,
+    SystemSupplier,
+    SystemSupplierPaymentAccount,
+    SystemSupplierProductPrice,
+)
 from app.models.product import CourseProduct
 from app.services.crm import _get_user_profile_map
 from app.services.crm_c import _generate_biz_no, _money, _normalize_text
@@ -42,6 +50,11 @@ SUPPLIER_PRICE_STATUS_LABELS = {
     "ACTIVE": "生效中",
     "DISABLED": "已停用",
     "EXPIRED": "已失效",
+}
+
+SUPPLIER_PAYMENT_ACCOUNT_STATUS_LABELS = {
+    "ACTIVE": "启用",
+    "DISABLED": "停用",
 }
 
 
@@ -113,6 +126,37 @@ def _serialize_price(row: SystemSupplierProductPrice) -> dict[str, Any]:
     }
 
 
+def _serialize_payment_account(row: SystemSupplierPaymentAccount) -> dict[str, Any]:
+    """Serialize one supplier payment account row."""
+    return {
+        "id": row.id,
+        "supplierId": row.supplier_id,
+        "accountName": row.account_name,
+        "taxpayerNo": row.taxpayer_no,
+        "accountNo": row.account_no,
+        "bankName": row.bank_name,
+        "isDefault": bool(row.is_default),
+        "status": row.status,
+        "statusLabel": SUPPLIER_PAYMENT_ACCOUNT_STATUS_LABELS.get(row.status, row.status),
+        "remark": row.remark,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def serialize_supplier_payment_account_snapshot(row: SystemSupplierPaymentAccount) -> dict[str, Any]:
+    """Build an immutable supplier payment account snapshot."""
+    return {
+        "id": row.id,
+        "supplierId": row.supplier_id,
+        "accountName": row.account_name,
+        "taxpayerNo": row.taxpayer_no,
+        "accountNo": row.account_no,
+        "bankName": row.bank_name,
+        "isDefault": bool(row.is_default),
+    }
+
+
 def _serialize_supplier(row: SystemSupplier, prices: list[SystemSupplierProductPrice] | None = None, owner_name: str | None = None) -> dict[str, Any]:
     """Serialize one supplier row."""
     return {
@@ -127,6 +171,7 @@ def _serialize_supplier(row: SystemSupplier, prices: list[SystemSupplierProductP
         "address": row.address,
         "settlementCycle": row.settlement_cycle,
         "paymentAccountSnapshot": row.payment_account_snapshot or {},
+        "paymentAccounts": [],
         "qualificationFiles": row.qualification_files or [],
         "ownerId": row.owner_id,
         "ownerName": owner_name,
@@ -138,6 +183,39 @@ def _serialize_supplier(row: SystemSupplier, prices: list[SystemSupplierProductP
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
+
+
+def _get_payment_account_or_404(db: Session, supplier_id: int, account_id: int) -> SystemSupplierPaymentAccount:
+    """Fetch one supplier payment account or raise 404."""
+    row = (
+        db.query(SystemSupplierPaymentAccount)
+        .filter(
+            SystemSupplierPaymentAccount.id == account_id,
+            SystemSupplierPaymentAccount.supplier_id == supplier_id,
+            SystemSupplierPaymentAccount.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("SYSTEM-SUPPLIER-PAYMENT-ACCOUNT-404", "供应商收款账户不存在", 404)
+    return row
+
+
+def _clear_default_payment_accounts(db: Session, supplier_id: int, operator_id: int) -> None:
+    """Clear default flag from all payment accounts of one supplier."""
+    rows = (
+        db.query(SystemSupplierPaymentAccount)
+        .filter(
+            SystemSupplierPaymentAccount.supplier_id == supplier_id,
+            SystemSupplierPaymentAccount.is_deleted.is_(False),
+            SystemSupplierPaymentAccount.is_default.is_(True),
+        )
+        .all()
+    )
+    for row in rows:
+        row.is_default = False
+        row.updated_by = operator_id
+        db.add(row)
 
 
 def _normalize_price_payloads(db: Session, payloads: list) -> list[dict[str, Any]]:
@@ -286,7 +364,233 @@ def get_system_supplier_detail(db: Session, supplier_id: int, current_user: Unif
         .all()
     )
     owner_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
-    return _serialize_supplier(row, prices, owner_map.get(row.owner_id, {}).get("name"))
+    account_rows = list_system_supplier_payment_account_rows(db, supplier_id)
+    data = _serialize_supplier(row, prices, owner_map.get(row.owner_id, {}).get("name"))
+    data["paymentAccounts"] = [_serialize_payment_account(account) for account in account_rows]
+    return data
+
+
+def list_system_supplier_payment_account_rows(db: Session, supplier_id: int) -> list[SystemSupplierPaymentAccount]:
+    """List payment account rows for one supplier."""
+    return (
+        db.query(SystemSupplierPaymentAccount)
+        .filter(SystemSupplierPaymentAccount.supplier_id == supplier_id, SystemSupplierPaymentAccount.is_deleted.is_(False))
+        .order_by(SystemSupplierPaymentAccount.is_default.desc(), SystemSupplierPaymentAccount.id.asc())
+        .all()
+    )
+
+
+def list_system_supplier_payment_accounts(db: Session, supplier_id: int, current_user: UnifiedUser) -> list[dict[str, Any]]:
+    """List payment accounts for one supplier."""
+    _ = current_user
+    _get_supplier_or_404(db, supplier_id)
+    return [_serialize_payment_account(row) for row in list_system_supplier_payment_account_rows(db, supplier_id)]
+
+
+def _supplier_expense_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Return supplier expense summaries keyed by order id."""
+    if not order_ids:
+        return {}
+    expense_rows = (
+        db.query(FinanceSupplierExpense)
+        .filter(FinanceSupplierExpense.order_id.in_(order_ids), FinanceSupplierExpense.is_deleted.is_(False))
+        .order_by(FinanceSupplierExpense.order_id.asc(), FinanceSupplierExpense.created_at.desc(), FinanceSupplierExpense.id.desc())
+        .all()
+    )
+    application_rows = (
+        db.query(FinanceSupplierExpenseApplicationItem, FinanceSupplierExpenseApplication)
+        .join(FinanceSupplierExpenseApplication, FinanceSupplierExpenseApplication.id == FinanceSupplierExpenseApplicationItem.application_id)
+        .filter(
+            FinanceSupplierExpenseApplicationItem.order_id.in_(order_ids),
+            FinanceSupplierExpenseApplicationItem.is_deleted.is_(False),
+            FinanceSupplierExpenseApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceSupplierExpenseApplicationItem.order_id.asc(), FinanceSupplierExpenseApplication.created_at.desc(), FinanceSupplierExpenseApplication.id.desc())
+        .all()
+    )
+    summary: dict[int, dict[str, Any]] = {}
+    for row in expense_rows:
+        summary.setdefault(
+            row.order_id,
+            {
+                "supplierExpenseId": row.id,
+                "supplierExpenseNo": row.expense_no,
+                "supplierExpensePaymentStatus": row.payment_status,
+                "supplierExpenseApplicationId": row.application_id,
+                "supplierExpenseApplicationNo": None,
+                "supplierExpenseApprovalStatus": None,
+            },
+        )
+    for item, application in application_rows:
+        current = summary.setdefault(item.order_id, {})
+        current.update(
+            {
+                "supplierExpenseApplicationId": application.id,
+                "supplierExpenseApplicationNo": application.application_no,
+                "supplierExpenseApprovalStatus": application.approval_status,
+            }
+        )
+        if item.expense_id and not current.get("supplierExpenseId"):
+            current["supplierExpenseId"] = item.expense_id
+    return summary
+
+
+def _serialize_supplier_order(row: COrder, owner_name: str | None, expense_summary: dict[str, Any] | None) -> dict[str, Any]:
+    """Serialize one order bound to a supplier."""
+    expense_summary = expense_summary or {}
+    return {
+        "id": row.id,
+        "orderNo": row.order_no,
+        "studentId": row.student_id,
+        "customerId": row.customer_id,
+        "customerName": row.customer_name,
+        "phone": row.phone,
+        "productId": row.product_id,
+        "productName": row.product_name,
+        "amount": _money(row.amount),
+        "paidAmount": _money(row.paid_amount),
+        "paymentStatus": row.payment_status,
+        "status": row.status,
+        "refundStatus": row.refund_status,
+        "orderEffectStatus": row.order_effect_status,
+        "supplierId": row.supplier_id,
+        "supplierProductPriceId": row.supplier_product_price_id,
+        "supplierProductNameSnapshot": row.supplier_product_name_snapshot,
+        "supplierPriceSnapshot": _money(row.supplier_price_snapshot),
+        "supplierPriceUnitSnapshot": row.supplier_price_unit_snapshot,
+        "supplierExpenseId": expense_summary.get("supplierExpenseId"),
+        "supplierExpenseNo": expense_summary.get("supplierExpenseNo"),
+        "supplierExpensePaymentStatus": expense_summary.get("supplierExpensePaymentStatus"),
+        "supplierExpenseApplicationId": expense_summary.get("supplierExpenseApplicationId"),
+        "supplierExpenseApplicationNo": expense_summary.get("supplierExpenseApplicationNo"),
+        "supplierExpenseApprovalStatus": expense_summary.get("supplierExpenseApprovalStatus"),
+        "ownerId": row.owner_id,
+        "ownerName": owner_name,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "paidAt": row.paid_at,
+    }
+
+
+def list_system_supplier_orders(
+    db: Session,
+    supplier_id: int,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """List C-end orders bound to one supplier."""
+    _ = current_user
+    supplier = _get_supplier_or_404(db, supplier_id)
+    query = db.query(COrder).filter(COrder.supplier_id == supplier.id, COrder.is_deleted.is_(False))
+    if keyword:
+        like = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                COrder.order_no.ilike(like),
+                COrder.customer_name.ilike(like),
+                COrder.phone.ilike(like),
+                COrder.product_name.ilike(like),
+            )
+        )
+    total = query.count()
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    expense_map = _supplier_expense_summary_map(db, [row.id for row in rows])
+    return [
+        _serialize_supplier_order(row, owner_map.get(row.owner_id or -1, {}).get("name"), expense_map.get(row.id))
+        for row in rows
+    ], total
+
+
+def create_system_supplier_payment_account(db: Session, supplier_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one supplier payment account."""
+    supplier = _get_supplier_or_404(db, supplier_id)
+    existing_count = (
+        db.query(SystemSupplierPaymentAccount.id)
+        .filter(SystemSupplierPaymentAccount.supplier_id == supplier_id, SystemSupplierPaymentAccount.is_deleted.is_(False))
+        .count()
+    )
+    is_default = bool(payload.is_default) or existing_count == 0
+    if is_default:
+        _clear_default_payment_accounts(db, supplier_id, current_user.id)
+    row = SystemSupplierPaymentAccount(
+        supplier_id=supplier_id,
+        account_name=_normalize_text(payload.account_name) or "",
+        taxpayer_no=_normalize_text(payload.taxpayer_no),
+        account_no=_normalize_text(payload.account_no) or "",
+        bank_name=_normalize_text(payload.bank_name) or "",
+        is_default=is_default,
+        status=(payload.status or "ACTIVE").strip().upper(),
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_supplier_payment_account", row.id, row.account_name)
+    set_audit_content(f"新增供应商【{supplier.supplier_name}】收款账户【{row.account_name}】")
+    set_audit_diff({"supplierCode": supplier.supplier_code, "accountName": row.account_name, "bankName": row.bank_name, "isDefault": row.is_default})
+    return _serialize_payment_account(row)
+
+
+def update_system_supplier_payment_account(db: Session, supplier_id: int, account_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Update one supplier payment account."""
+    supplier = _get_supplier_or_404(db, supplier_id)
+    row = _get_payment_account_or_404(db, supplier_id, account_id)
+    before = _serialize_payment_account(row)
+    is_default = bool(payload.is_default)
+    if is_default:
+        _clear_default_payment_accounts(db, supplier_id, current_user.id)
+    row.account_name = _normalize_text(payload.account_name) or row.account_name
+    row.taxpayer_no = _normalize_text(payload.taxpayer_no)
+    row.account_no = _normalize_text(payload.account_no) or row.account_no
+    row.bank_name = _normalize_text(payload.bank_name) or row.bank_name
+    row.is_default = is_default
+    row.status = (payload.status or row.status).strip().upper()
+    row.remark = _normalize_text(payload.remark)
+    row.updated_by = current_user.id
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_supplier_payment_account", row.id, row.account_name)
+    set_audit_content(f"编辑供应商【{supplier.supplier_name}】收款账户【{row.account_name}】")
+    set_audit_diff({"before": before, "after": _serialize_payment_account(row)})
+    return _serialize_payment_account(row)
+
+
+def delete_system_supplier_payment_account(db: Session, supplier_id: int, account_id: int, current_user: UnifiedUser) -> None:
+    """Soft delete one supplier payment account."""
+    supplier = _get_supplier_or_404(db, supplier_id)
+    row = _get_payment_account_or_404(db, supplier_id, account_id)
+    row.is_deleted = True
+    row.is_default = False
+    row.updated_by = current_user.id
+    db.add(row)
+    db.commit()
+    set_audit_target("system_supplier_payment_account", row.id, row.account_name)
+    set_audit_content(f"删除供应商【{supplier.supplier_name}】收款账户【{row.account_name}】")
+    set_audit_diff({"supplierCode": supplier.supplier_code, "accountName": row.account_name})
+
+
+def set_system_supplier_payment_account_default(db: Session, supplier_id: int, account_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Set one supplier payment account as default."""
+    supplier = _get_supplier_or_404(db, supplier_id)
+    row = _get_payment_account_or_404(db, supplier_id, account_id)
+    if row.status != "ACTIVE":
+        raise AppError("SYSTEM-SUPPLIER-PAYMENT-ACCOUNT-STATUS-001", "只有启用账户可以设为默认账户", 400)
+    _clear_default_payment_accounts(db, supplier_id, current_user.id)
+    row.is_default = True
+    row.updated_by = current_user.id
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_supplier_payment_account", row.id, row.account_name)
+    set_audit_content(f"设置供应商【{supplier.supplier_name}】默认收款账户【{row.account_name}】")
+    set_audit_diff({"supplierCode": supplier.supplier_code, "defaultAccountId": row.id, "accountName": row.account_name})
+    return _serialize_payment_account(row)
 
 
 def create_system_supplier(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:

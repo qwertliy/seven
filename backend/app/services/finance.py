@@ -26,10 +26,15 @@ from app.models.business import (
     FinanceReceivable,
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
+    FinanceSupplierExpense,
+    FinanceSupplierExpenseApplication,
+    FinanceSupplierExpenseApplicationItem,
     Student,
     SystemReceiptAccount,
     SystemOrderChannel,
     SystemOrderChannelProductPrice,
+    SystemSupplier,
+    SystemSupplierPaymentAccount,
 )
 from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct
@@ -147,7 +152,9 @@ APPRAISAL_ITEM_SOURCE_TYPE_LABELS = {
 REBATE_BIZ_TYPE = "finance_rebate"
 APPRAISAL_FEE_BIZ_TYPE = "finance_appraisal_fee"
 REBATE_APPROVAL_CODE = "FINANCE_REBATE_APPROVAL"
+SUPPLIER_EXPENSE_BIZ_TYPE = "finance_supplier_expense"
 APPRAISAL_FEE_APPROVAL_CODE = "FINANCE_APPRAISAL_FEE_APPROVAL"
+SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT = Decimal("200.00")
 DEFAULT_APPRAISAL_ORG_NAME = "消防设施操作员鉴定站"
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
 
@@ -1059,6 +1066,172 @@ def _filter_visible_orders(db: Session, current_user: UnifiedUser, module: str =
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 
+def _serialize_supplier_account_snapshot(account: SystemSupplierPaymentAccount) -> dict[str, Any]:
+    """Build a supplier payment account snapshot for approval and payable records."""
+    return {
+        "id": account.id,
+        "supplierId": account.supplier_id,
+        "accountName": account.account_name,
+        "taxpayerNo": account.taxpayer_no,
+        "accountNo": account.account_no,
+        "bankName": account.bank_name,
+        "isDefault": bool(account.is_default),
+    }
+
+
+def _format_supplier_account_snapshot(snapshot: dict[str, Any] | None) -> str:
+    """Format one supplier payment account snapshot for table display."""
+    if not isinstance(snapshot, dict) or not snapshot:
+        return "-"
+    account_name = snapshot.get("accountName") or snapshot.get("account_name") or "-"
+    taxpayer_no = snapshot.get("taxpayerNo") or snapshot.get("taxpayer_no") or "-"
+    account_no = snapshot.get("accountNo") or snapshot.get("account_no") or "-"
+    bank_name = snapshot.get("bankName") or snapshot.get("bank_name") or "-"
+    return f"户名：{account_name}；纳税人识别号：{taxpayer_no}；账户：{account_no}；开户行：{bank_name}"
+
+
+def _student_material_snapshot(order: COrder) -> dict[str, Any]:
+    """Return the student material snapshot carried by one order."""
+    return order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
+
+
+def _gender_display(value: object | None) -> str | None:
+    """Normalize common gender values to Chinese display text."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    mapping = {
+        "1": "男",
+        "M": "男",
+        "MALE": "男",
+        "男": "男",
+        "2": "女",
+        "F": "女",
+        "FEMALE": "女",
+        "女": "女",
+        "0": "未知",
+        "UNKNOWN": "未知",
+    }
+    return mapping.get(text.upper(), text)
+
+
+def _active_supplier_expense_order_ids(db: Session) -> set[int]:
+    """Return order ids that already have active supplier expense or application rows."""
+    expense_rows = (
+        db.query(FinanceSupplierExpense.order_id)
+        .filter(FinanceSupplierExpense.is_deleted.is_(False), FinanceSupplierExpense.order_id.isnot(None))
+        .all()
+    )
+    application_rows = (
+        db.query(FinanceSupplierExpenseApplicationItem.order_id)
+        .join(FinanceSupplierExpenseApplication, FinanceSupplierExpenseApplicationItem.application_id == FinanceSupplierExpenseApplication.id)
+        .filter(
+            FinanceSupplierExpenseApplicationItem.is_deleted.is_(False),
+            FinanceSupplierExpenseApplication.is_deleted.is_(False),
+            FinanceSupplierExpenseApplication.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+        )
+        .all()
+    )
+    return {int(row[0]) for row in expense_rows + application_rows if row[0] is not None}
+
+
+def _is_supplier_expense_candidate(order: COrder) -> bool:
+    """Return whether an order has reached supplier expense application conditions."""
+    if not order.supplier_id or order.supplier_price_snapshot is None:
+        return False
+    if order.order_effect_status and order.order_effect_status != "VALID":
+        return False
+    if order.payment_status in {"PAID", "FREE_SERVICE"}:
+        return True
+    if _money(order.paid_amount) > 0:
+        return True
+    if order.service_first and order.service_first_approval_status == "APPROVED":
+        return True
+    if order.free_service_approval_status == "APPROVED":
+        return True
+    if order.fund_ledger_id and order.fund_ledger_approval_status in {None, "APPROVED"}:
+        return True
+    return False
+
+
+def _serialize_supplier_expense_candidate(order: COrder, supplier: SystemSupplier | None, default_account: SystemSupplierPaymentAccount | None) -> dict[str, Any]:
+    """Serialize one supplier expense candidate order."""
+    student_snapshot = _student_material_snapshot(order)
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "studentId": order.student_id,
+        "customerId": order.customer_id,
+        "customerName": order.customer_name,
+        "phone": order.phone,
+        "gender": student_snapshot.get("sexLabel") or _gender_display(student_snapshot.get("sex") or student_snapshot.get("gender")),
+        "idCardNo": student_snapshot.get("idCardNo") or student_snapshot.get("id_card_no"),
+        "productId": order.product_id,
+        "productName": order.product_name,
+        "orderAmount": _money(order.amount),
+        "paidAmount": _money(order.paid_amount),
+        "supplierId": order.supplier_id,
+        "supplierName": order.supplier_name_snapshot or (supplier.supplier_name if supplier else None),
+        "supplierProductPriceId": order.supplier_product_price_id,
+        "supplierProductName": order.supplier_product_name_snapshot,
+        "defaultPayableAmount": _money(order.supplier_price_snapshot),
+        "defaultAccountId": default_account.id if default_account else None,
+        "defaultAccountName": default_account.account_name if default_account else None,
+        "paidAt": order.paid_at,
+        "createdAt": order.created_at.isoformat() if order.created_at else None,
+    }
+
+
+def list_finance_supplier_expense_application_candidates(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    supplier_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """List candidate orders for supplier expense applications."""
+    query = _filter_visible_orders(db, current_user).filter(COrder.supplier_id.isnot(None), COrder.supplier_price_snapshot.isnot(None))
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                COrder.order_no.ilike(pattern),
+                COrder.customer_name.ilike(pattern),
+                COrder.phone.ilike(pattern),
+                COrder.product_name.ilike(pattern),
+                COrder.supplier_name_snapshot.ilike(pattern),
+            )
+        )
+    if supplier_id:
+        query = query.filter(COrder.supplier_id == supplier_id)
+    active_order_ids = _active_supplier_expense_order_ids(db)
+    if active_order_ids:
+        query = query.filter(~COrder.id.in_(active_order_ids))
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).all()
+    filtered_rows = [row for row in rows if _is_supplier_expense_candidate(row)]
+    total = len(filtered_rows)
+    page_rows = filtered_rows[(page - 1) * page_size : page * page_size]
+    supplier_ids = {row.supplier_id for row in page_rows if row.supplier_id}
+    suppliers = {
+        row.id: row
+        for row in db.query(SystemSupplier).filter(SystemSupplier.id.in_(list(supplier_ids) or [-1]), SystemSupplier.is_deleted.is_(False)).all()
+    }
+    default_accounts = {
+        row.supplier_id: row
+        for row in db.query(SystemSupplierPaymentAccount)
+        .filter(
+            SystemSupplierPaymentAccount.supplier_id.in_(list(supplier_ids) or [-1]),
+            SystemSupplierPaymentAccount.is_deleted.is_(False),
+            SystemSupplierPaymentAccount.status == "ACTIVE",
+            SystemSupplierPaymentAccount.is_default.is_(True),
+        )
+        .all()
+    }
+    return [_serialize_supplier_expense_candidate(row, suppliers.get(row.supplier_id), default_accounts.get(row.supplier_id)) for row in page_rows], total
+
+
 def _appraisal_fee_item_query(db: Session):
     """Return the base query for active order appraisal fee items."""
     return db.query(COrderFeeItem).filter(
@@ -1330,6 +1503,11 @@ def _channel_prices_for_orders(db: Session, channel_ids: list[int]) -> dict[tupl
     }
 
 
+def _special_channel_default_rebate_amount(commission_base_amount: float | Decimal) -> float:
+    """Return the default rebate amount for special channels."""
+    return _money(min(_to_decimal(commission_base_amount), SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT))
+
+
 def _serialize_candidate_order(
     order: COrder,
     channel: SystemOrderChannel | None,
@@ -1343,7 +1521,7 @@ def _serialize_candidate_order(
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
     elif _is_special_rebate_channel(channel):
-        default_rebate_amount = commission_base_amount
+        default_rebate_amount = _special_channel_default_rebate_amount(commission_base_amount)
         validation_message = None
     elif price is None:
         default_rebate_amount = None
@@ -1616,7 +1794,6 @@ def list_finance_rebate_application_candidates(
                     and_(
                         SystemOrderChannel.channel_code != "SPECIAL",
                         SystemOrderChannel.channel_type != "SPECIAL",
-                        SystemOrderChannelProductPrice.id.isnot(None),
                         COrder.amount > SystemOrderChannelProductPrice.base_price,
                     ),
                 ),
@@ -1664,22 +1841,24 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
     if channel is None:
         raise AppError("FINANCE-REBATE-CHANNEL-001", f"订单【{order.order_no}】请选择渠道后再提交返费", 400)
     product_id = order.product_id
-    channel_price = None
     is_special_channel = _is_special_rebate_channel(channel)
-    if channel and not is_special_channel:
-        channel_price = (
-            db.query(SystemOrderChannelProductPrice)
-            .filter(
-                SystemOrderChannelProductPrice.channel_id == channel.id,
-                SystemOrderChannelProductPrice.product_id == product_id,
-                SystemOrderChannelProductPrice.is_deleted.is_(False),
-            )
-            .first()
+    channel_price = (
+        db.query(SystemOrderChannelProductPrice)
+        .filter(
+            SystemOrderChannelProductPrice.channel_id == channel.id,
+            SystemOrderChannelProductPrice.product_id == product_id,
+            SystemOrderChannelProductPrice.is_deleted.is_(False),
         )
-        if channel_price is None:
-            raise AppError("FINANCE-REBATE-PRICE-001", "未设置底价无法反费，请联系管理员", 400)
+        .first()
+    )
+    if channel_price is None and not is_special_channel:
+        raise AppError("FINANCE-REBATE-PRICE-001", f"订单【{order.order_no}】当前产品未配置该渠道，不能申请返费", 400)
     commission_base_amount = _money(order.commission_base_amount) if order.commission_base_amount is not None else _money(order.amount)
-    default_amount = commission_base_amount if is_special_channel else commission_base_amount - (_money(channel_price.base_price) if channel_price else 0.0)
+    default_amount = (
+        _special_channel_default_rebate_amount(commission_base_amount)
+        if is_special_channel
+        else commission_base_amount - _money(channel_price.base_price)
+    )
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
         if payload_item.get("rebate_amount") is not None
@@ -1823,6 +2002,353 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
     set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
     set_audit_diff({"applicationNo": application.application_no, "approvalInstanceId": instance.id, "orderCount": len(item_rows)})
     return get_finance_rebate_application_detail(db, application.id, current_user)
+
+
+def _get_supplier_expense_application_or_404(db: Session, application_id: int) -> FinanceSupplierExpenseApplication:
+    """Fetch one supplier expense application or raise 404."""
+    row = (
+        db.query(FinanceSupplierExpenseApplication)
+        .filter(FinanceSupplierExpenseApplication.id == application_id, FinanceSupplierExpenseApplication.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-404", "供应商支出申请不存在", 404)
+    return row
+
+
+def _get_supplier_expense_application_items(db: Session, application_id: int) -> list[FinanceSupplierExpenseApplicationItem]:
+    """List supplier expense application items."""
+    return (
+        db.query(FinanceSupplierExpenseApplicationItem)
+        .filter(
+            FinanceSupplierExpenseApplicationItem.application_id == application_id,
+            FinanceSupplierExpenseApplicationItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceSupplierExpenseApplicationItem.id.asc())
+        .all()
+    )
+
+
+def _serialize_supplier_expense_application_item(row: FinanceSupplierExpenseApplicationItem) -> dict[str, Any]:
+    """Serialize one supplier expense application item."""
+    return {
+        "id": row.id,
+        "applicationId": row.application_id,
+        "orderId": row.order_id,
+        "orderNo": row.order_no,
+        "studentId": row.student_id,
+        "customerId": row.customer_id,
+        "studentNameSnapshot": row.student_name_snapshot,
+        "phoneSnapshot": row.phone_snapshot,
+        "productId": row.product_id,
+        "productNameSnapshot": row.product_name_snapshot,
+        "supplierProductPriceId": row.supplier_product_price_id,
+        "defaultPayableAmount": _money(row.default_payable_amount),
+        "actualPayableAmount": _money(row.actual_payable_amount),
+        "expenseId": row.expense_id,
+        "sourceSnapshot": row.source_snapshot or {},
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _serialize_supplier_expense_application(
+    row: FinanceSupplierExpenseApplication,
+    owner_name: str | None = None,
+    *,
+    items: list[FinanceSupplierExpenseApplicationItem] | None = None,
+) -> dict[str, Any]:
+    """Serialize one supplier expense application."""
+    return {
+        "id": row.id,
+        "applicationNo": row.application_no,
+        "supplierId": row.supplier_id,
+        "supplierNameSnapshot": row.supplier_name_snapshot,
+        "payeeAccountId": row.payee_account_id,
+        "payeeAccountSnapshot": row.payee_account_snapshot or {},
+        "orderCount": row.order_count,
+        "totalAmount": _money(row.total_amount),
+        "approvalStatus": row.approval_status,
+        "approvalStatusLabel": REBATE_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
+        "approvalInstanceId": row.approval_instance_id,
+        "paymentStatus": row.payment_status,
+        "paymentStatusLabel": REBATE_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
+        "ownerId": row.owner_id,
+        "ownerName": owner_name,
+        "sourceSnapshot": row.source_snapshot or {},
+        "items": [_serialize_supplier_expense_application_item(item) for item in (items or [])],
+        "remark": row.remark,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _serialize_supplier_expense_snapshot_item(row: FinanceSupplierExpenseApplicationItem) -> dict[str, Any]:
+    """Serialize one supplier expense item for approval snapshot display."""
+    snapshot = row.source_snapshot if isinstance(row.source_snapshot, dict) else {}
+    payee_account = snapshot.get("payeeAccount") if isinstance(snapshot.get("payeeAccount"), dict) else {}
+    return {
+        "orderNo": row.order_no,
+        "studentName": snapshot.get("studentName") or row.student_name_snapshot,
+        "gender": snapshot.get("gender"),
+        "idCardNo": snapshot.get("idCardNo"),
+        "phone": row.phone_snapshot,
+        "productName": snapshot.get("productName") or row.product_name_snapshot,
+        "supplierId": snapshot.get("supplierId"),
+        "supplierName": snapshot.get("supplierName"),
+        "payeeAccount": payee_account,
+        "payeeAccountText": snapshot.get("payeeAccountText") or _format_supplier_account_snapshot(payee_account),
+        "groupKey": snapshot.get("groupKey"),
+        "groupTotal": snapshot.get("groupTotal"),
+        "defaultPayableAmount": _money(row.default_payable_amount),
+        "actualPayableAmount": _money(row.actual_payable_amount),
+    }
+
+
+def submit_finance_supplier_expense_application_request(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one supplier expense application and submit approval."""
+    if not payload.order_ids:
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ORDER-001", "请至少选择一个订单", 400)
+    order_ids = [int(order_id) for order_id in payload.order_ids]
+    orders = _filter_visible_orders(db, current_user).filter(COrder.id.in_(order_ids)).all()
+    order_map = {order.id: order for order in orders}
+    if len(order_map) != len(set(order_ids)):
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ORDER-404", "存在不可访问或不存在的订单", 404)
+    ordered_rows = [order_map[order_id] for order_id in order_ids]
+    active_order_ids = _active_supplier_expense_order_ids(db)
+    for order in ordered_rows:
+        if order.id in active_order_ids:
+            raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-DUP-001", f"订单【{order.order_no}】已存在供应商支出或审批中申请", 409)
+        if not _is_supplier_expense_candidate(order):
+            raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-CANDIDATE-001", f"订单【{order.order_no}】暂不可申请供应商支出", 400)
+    grouped_orders: dict[int, list[COrder]] = {}
+    for order in ordered_rows:
+        if not order.supplier_id:
+            raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-SUPPLIER-001", f"订单【{order.order_no}】未绑定供应商", 400)
+        grouped_orders.setdefault(int(order.supplier_id), []).append(order)
+    supplier_rows = {
+        row.id: row
+        for row in db.query(SystemSupplier).filter(SystemSupplier.id.in_(list(grouped_orders)), SystemSupplier.is_deleted.is_(False)).all()
+    }
+    if len(supplier_rows) != len(grouped_orders):
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-SUPPLIER-404", "存在不可用的供应商", 404)
+    account_ids = payload.payee_account_ids or {}
+    if len(grouped_orders) == 1 and payload.payee_account_id and not account_ids:
+        only_supplier_id = next(iter(grouped_orders))
+        account_ids = {only_supplier_id: payload.payee_account_id}
+    missing_suppliers = [supplier_rows[supplier_id].supplier_name for supplier_id in grouped_orders if not account_ids.get(supplier_id)]
+    if missing_suppliers:
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ACCOUNT-001", f"请选择供应商【{'、'.join(missing_suppliers)}】的收款账户", 400)
+    account_id_values = [int(account_ids[supplier_id]) for supplier_id in grouped_orders]
+    if len(set(account_id_values)) != len(account_id_values):
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ACCOUNT-002", "不同供应商不能选择同一个收款账户", 400)
+    accounts = {
+        row.id: row
+        for row in db.query(SystemSupplierPaymentAccount)
+        .filter(
+            SystemSupplierPaymentAccount.id.in_(account_id_values),
+            SystemSupplierPaymentAccount.status == "ACTIVE",
+            SystemSupplierPaymentAccount.is_deleted.is_(False),
+        )
+        .all()
+    }
+    account_snapshots: dict[int, dict[str, Any]] = {}
+    for supplier_id in grouped_orders:
+        account_id = int(account_ids[supplier_id])
+        account = accounts.get(account_id)
+        if account is None or account.supplier_id != supplier_id:
+            raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ACCOUNT-404", f"请选择供应商【{supplier_rows[supplier_id].supplier_name}】的有效收款账户", 404)
+        account_snapshots[supplier_id] = _serialize_supplier_account_snapshot(account)
+    group_totals = {
+        supplier_id: sum((_to_decimal(order.supplier_price_snapshot) for order in supplier_orders), Decimal("0.00"))
+        for supplier_id, supplier_orders in grouped_orders.items()
+    }
+    total_amount = sum(group_totals.values(), Decimal("0.00"))
+    primary_supplier_id = int(next(iter(grouped_orders)))
+    multi_supplier = len(grouped_orders) > 1
+    supplier_groups = [
+        {
+            "supplierId": supplier_id,
+            "supplierName": supplier_rows[supplier_id].supplier_name,
+            "orderCount": len(grouped_orders[supplier_id]),
+            "totalAmount": _money(group_totals[supplier_id]),
+            "payeeAccount": account_snapshots[supplier_id],
+            "payeeAccountText": _format_supplier_account_snapshot(account_snapshots[supplier_id]),
+        }
+        for supplier_id in grouped_orders
+    ]
+    try:
+        application = FinanceSupplierExpenseApplication(
+            application_no=_generate_biz_no(db, FinanceSupplierExpenseApplication, "application_no", "GYSZC"),
+            supplier_id=primary_supplier_id,
+            supplier_name_snapshot="多供应商" if multi_supplier else supplier_rows[primary_supplier_id].supplier_name,
+            payee_account_id=None if multi_supplier else int(account_ids[primary_supplier_id]),
+            payee_account_snapshot={"supplierGroups": supplier_groups} if multi_supplier else account_snapshots[primary_supplier_id],
+            order_count=len(ordered_rows),
+            total_amount=float(total_amount),
+            approval_status="PENDING_APPROVAL",
+            payment_status="PENDING_PAYMENT",
+            owner_id=current_user.id,
+            source_snapshot={
+                "supplierCount": len(grouped_orders),
+                "supplierGroups": supplier_groups,
+                "orderCount": len(ordered_rows),
+                "totalAmount": _money(total_amount),
+            },
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=_normalize_text(payload.remark),
+        )
+        db.add(application)
+        db.flush()
+        item_rows: list[FinanceSupplierExpenseApplicationItem] = []
+        for order in ordered_rows:
+            supplier_id = int(order.supplier_id)
+            supplier = supplier_rows[supplier_id]
+            account_snapshot = account_snapshots[supplier_id]
+            student_snapshot = _student_material_snapshot(order)
+            amount = _to_decimal(order.supplier_price_snapshot)
+            group_key = f"supplier:{supplier_id}:account:{account_snapshot.get('id')}"
+            item = FinanceSupplierExpenseApplicationItem(
+                application_id=application.id,
+                order_id=order.id,
+                order_no=order.order_no,
+                student_id=order.student_id,
+                customer_id=order.customer_id,
+                student_name_snapshot=order.customer_name,
+                phone_snapshot=order.phone,
+                product_id=order.product_id,
+                product_name_snapshot=order.product_name,
+                supplier_product_price_id=order.supplier_product_price_id,
+                default_payable_amount=float(amount),
+                actual_payable_amount=float(amount),
+                source_snapshot={
+                    "orderNo": order.order_no,
+                    "studentName": order.customer_name,
+                    "gender": student_snapshot.get("sexLabel") or _gender_display(student_snapshot.get("sex") or student_snapshot.get("gender")),
+                    "idCardNo": student_snapshot.get("idCardNo") or student_snapshot.get("id_card_no"),
+                    "phone": order.phone,
+                    "productName": order.product_name,
+                    "supplierId": supplier.id,
+                    "supplierName": supplier.supplier_name,
+                    "supplierProductName": order.supplier_product_name_snapshot,
+                    "supplierPrice": float(amount),
+                    "payeeAccount": account_snapshot,
+                    "payeeAccountText": _format_supplier_account_snapshot(account_snapshot),
+                    "groupKey": group_key,
+                    "groupTotal": _money(group_totals[supplier_id]),
+                },
+                created_by=current_user.id,
+                updated_by=current_user.id,
+            )
+            db.add(item)
+            item_rows.append(item)
+        db.flush()
+        instance = _submit_supplier_expense_approval(db, application, current_user, item_rows=item_rows)
+        if application.approval_status == "APPROVED":
+            handle_supplier_expense_approval_finished(db, instance, "APPROVED", current_user)
+        db.add(application)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(application)
+    set_audit_target("finance_supplier_expense_application", application.id, application.application_no)
+    set_audit_content(f"提交供应商支出申请【{application.application_no}】，供应商【{application.supplier_name_snapshot}】，订单数量：{len(item_rows)}")
+    set_audit_diff({
+        "applicationNo": application.application_no,
+        "approvalInstanceId": instance.id,
+        "supplierName": application.supplier_name_snapshot,
+        "supplierCount": len(grouped_orders),
+        "orderCount": len(item_rows),
+        "totalAmount": _money(application.total_amount),
+    })
+    return get_finance_supplier_expense_application_detail(db, application.id, current_user)
+
+
+def _submit_supplier_expense_approval(
+    db: Session,
+    item: FinanceSupplierExpenseApplication,
+    applicant: UnifiedUser,
+    *,
+    item_rows: list[FinanceSupplierExpenseApplicationItem] | None = None,
+) -> ApprovalInstance:
+    """Create an approval instance for one supplier expense application."""
+    item_rows = item_rows if item_rows is not None else _get_supplier_expense_application_items(db, item.id)
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == SUPPLIER_EXPENSE_BIZ_TYPE,
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPROVAL-001", "未找到启用中的供应商支出审批定义", 400)
+    version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
+    if version is None:
+        raise AppError("FINANCE-SUPPLIER-EXPENSE-APPROVAL-002", "供应商支出审批版本不存在", 400)
+    validate_approval_dsl(version.dsl_json)
+    snapshot_items = [_serialize_supplier_expense_snapshot_item(row) for row in item_rows]
+    supplier_groups = []
+    source_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    raw_supplier_groups = source_snapshot.get("supplierGroups")
+    if isinstance(raw_supplier_groups, list):
+        supplier_groups = [row for row in raw_supplier_groups if isinstance(row, dict)]
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type=SUPPLIER_EXPENSE_BIZ_TYPE,
+        biz_id=item.id,
+        biz_code=item.application_no,
+        title=f"供应商支出申请 - {item.application_no} - {item.supplier_name_snapshot}",
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source="MANUAL",
+        snapshot_json={
+            "applicationNo": item.application_no,
+            "supplierName": item.supplier_name_snapshot,
+            "supplierGroups": supplier_groups,
+            "orderCount": item.order_count,
+            "totalAmount": _money(item.total_amount),
+            "supplierExpenseItems": snapshot_items,
+        },
+        variables_json={
+            "applicationNo": item.application_no,
+            "supplierId": item.supplier_id,
+            "orderCount": item.order_count,
+            "totalAmount": _money(item.total_amount),
+            "applicantDepartmentId": applicant.department_id,
+        },
+        latest_action="SUBMIT",
+        latest_action_at=_now_iso().isoformat(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso().isoformat(),
+        created_by=applicant.id,
+        updated_by=applicant.id,
+    )
+    db.add(instance)
+    db.flush()
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=applicant,
+    )
+    _create_action_log(db, instance.id, "SUBMIT", applicant.id, applicant.real_name, None, "RUNNING", item.remark)
+    item.approval_instance_id = instance.id
+    item.approval_status = "APPROVING" if not runtime["finished"] else "APPROVED"
+    item.updated_by = applicant.id
+    db.add(item)
+    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=applicant.id)
+    return instance
 
 
 def _submit_rebate_approval(
@@ -3132,3 +3658,143 @@ def handle_rebate_approval_finished(db: Session, instance: ApprovalInstance, tar
         item.fund_ledger_id = ledger.id
     item.updated_by = operator.id
     db.add(item)
+
+
+def _create_supplier_expense_from_application(
+    db: Session,
+    application: FinanceSupplierExpenseApplication,
+    items: list[FinanceSupplierExpenseApplicationItem],
+    operator_id: int,
+) -> FinanceSupplierExpense:
+    """Create or reuse one supplier expense payable document from an approved application."""
+    existing = (
+        db.query(FinanceSupplierExpense)
+        .filter(
+            FinanceSupplierExpense.application_id == application.id,
+            FinanceSupplierExpense.application_item_id.is_(None),
+            FinanceSupplierExpense.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if existing is not None:
+        for item in items:
+            item.expense_id = existing.id
+            item.updated_by = operator_id
+            db.add(item)
+        return existing
+    source_snapshot = application.source_snapshot if isinstance(application.source_snapshot, dict) else {}
+    supplier_groups = source_snapshot.get("supplierGroups") if isinstance(source_snapshot.get("supplierGroups"), list) else []
+    first_item = items[0] if items else None
+    first_snapshot = first_item.source_snapshot if first_item and isinstance(first_item.source_snapshot, dict) else {}
+    first_payee_account = first_snapshot.get("payeeAccount") if isinstance(first_snapshot.get("payeeAccount"), dict) else None
+    total_amount = sum((_to_decimal(item.actual_payable_amount) for item in items), Decimal("0.00"))
+    order_ids = [item.order_id for item in items if item.order_id]
+    order_nos = [item.order_no for item in items if item.order_no]
+    expense = FinanceSupplierExpense(
+        expense_no=_generate_biz_no(db, FinanceSupplierExpense, "expense_no", "GYSCB"),
+        application_id=application.id,
+        application_item_id=None,
+        source_table="finance_supplier_expense_applications",
+        source_id=application.id,
+        source_no=application.application_no,
+        order_id=first_item.order_id if len(items) == 1 and first_item else None,
+        order_no=first_item.order_no if len(items) == 1 and first_item else None,
+        student_id=first_item.student_id if len(items) == 1 and first_item else None,
+        customer_id=first_item.customer_id if len(items) == 1 and first_item else None,
+        student_name_snapshot=first_item.student_name_snapshot if len(items) == 1 and first_item else None,
+        phone_snapshot=first_item.phone_snapshot if len(items) == 1 and first_item else None,
+        product_id=first_item.product_id if len(items) == 1 and first_item else None,
+        product_name_snapshot=first_item.product_name_snapshot if len(items) == 1 and first_item else None,
+        supplier_id=application.supplier_id,
+        supplier_name_snapshot=application.supplier_name_snapshot,
+        supplier_product_price_id=first_item.supplier_product_price_id if len(items) == 1 and first_item else None,
+        payee_account_id=application.payee_account_id or (first_payee_account or {}).get("id"),
+        payee_account_snapshot=application.payee_account_snapshot or first_payee_account,
+        default_payable_amount=float(total_amount),
+        actual_payable_amount=float(total_amount),
+        paid_amount=0,
+        payment_status="PENDING_PAYMENT",
+        owner_id=application.owner_id,
+        source_snapshot={
+            "applicationNo": application.application_no,
+            "applicationId": application.id,
+            "orderIds": order_ids,
+            "orderNos": order_nos,
+            "orderCount": len(items),
+            "supplierGroups": supplier_groups,
+        },
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=f"供应商支出申请【{application.application_no}】审批通过后创建",
+    )
+    db.add(expense)
+    db.flush()
+    for item in items:
+        item.expense_id = expense.id
+        item.updated_by = operator_id
+        db.add(item)
+    return expense
+
+
+def handle_supplier_expense_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
+    """Apply supplier expense application business state after approval finishes."""
+    item = (
+        db.query(FinanceSupplierExpenseApplication)
+        .filter(FinanceSupplierExpenseApplication.id == instance.biz_id, FinanceSupplierExpenseApplication.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        return
+    if target_status == "REJECTED":
+        item.approval_status = "APPROVAL_REJECTED"
+        item.payment_status = "CANCELLED"
+    elif target_status == "CANCELED":
+        item.approval_status = "CANCELLED"
+        item.payment_status = "CANCELLED"
+    elif target_status == "APPROVED":
+        item.approval_status = "APPROVED"
+        item.payment_status = "PENDING_PAYMENT"
+        rows = _get_supplier_expense_application_items(db, item.id)
+        _create_supplier_expense_from_application(db, item, rows, operator.id)
+    item.updated_by = operator.id
+    db.add(item)
+
+
+def list_finance_supplier_expense_applications(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None,
+    approval_status: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """List supplier expense applications."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    query = db.query(FinanceSupplierExpenseApplication).filter(FinanceSupplierExpenseApplication.is_deleted.is_(False))
+    query = _apply_related_scope(query, FinanceSupplierExpenseApplication.owner_id, FinanceSupplierExpenseApplication.created_by, visible_user_ids)
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                FinanceSupplierExpenseApplication.application_no.ilike(pattern),
+                FinanceSupplierExpenseApplication.supplier_name_snapshot.ilike(pattern),
+            )
+        )
+    if approval_status:
+        query = query.filter(FinanceSupplierExpenseApplication.approval_status == approval_status)
+    total = query.count()
+    rows = query.order_by(FinanceSupplierExpenseApplication.created_at.desc(), FinanceSupplierExpenseApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_supplier_expense_application(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+
+
+def get_finance_supplier_expense_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Get one supplier expense application detail."""
+    row = _get_supplier_expense_application_or_404(db, application_id)
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    if visible_user_ids is not None and row.owner_id not in visible_user_ids and row.created_by not in visible_user_ids:
+        raise AppError("COMMON-FORBIDDEN", "无权访问该供应商支出申请", 403)
+    items = _get_supplier_expense_application_items(db, row.id)
+    user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
+    return _serialize_supplier_expense_application(row, user_map.get(row.owner_id, {}).get("name"), items=items)

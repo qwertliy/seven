@@ -250,6 +250,21 @@ export type SystemSupplierProductPrice = {
   updatedAt?: string;
 };
 
+export type SystemSupplierPaymentAccount = {
+  id: number;
+  supplierId: number;
+  accountName: string;
+  taxpayerNo?: string;
+  accountNo: string;
+  bankName: string;
+  isDefault: boolean;
+  status: string;
+  statusLabel?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type SystemSupplier = {
   id: number;
   supplierCode: string;
@@ -262,6 +277,7 @@ export type SystemSupplier = {
   address?: string;
   settlementCycle?: string;
   paymentAccountSnapshot?: Record<string, unknown>;
+  paymentAccounts?: SystemSupplierPaymentAccount[];
   qualificationFiles?: Array<Record<string, unknown>>;
   ownerId?: number;
   ownerName?: string;
@@ -298,6 +314,16 @@ export type SystemSupplierPayload = {
   }>;
 };
 
+export type SystemSupplierPaymentAccountPayload = {
+  accountName: string;
+  taxpayerNo: string;
+  accountNo: string;
+  bankName: string;
+  isDefault?: boolean;
+  status?: string;
+  remark?: string;
+};
+
 export type SystemSupplierProductPriceOption = {
   id: number;
   supplierId: number;
@@ -308,6 +334,38 @@ export type SystemSupplierProductPriceOption = {
   productNameSnapshot?: string;
   supplyPrice: number;
   priceUnit?: string;
+};
+
+export type SystemSupplierOrder = {
+  id: number;
+  orderNo: string;
+  studentId?: number;
+  customerId?: number;
+  customerName?: string;
+  phone?: string;
+  productId?: number;
+  productName?: string;
+  amount: number;
+  paidAmount: number;
+  paymentStatus?: string;
+  status?: string;
+  refundStatus?: string;
+  orderEffectStatus?: string;
+  supplierId?: number;
+  supplierProductPriceId?: number;
+  supplierProductNameSnapshot?: string;
+  supplierPriceSnapshot?: number;
+  supplierPriceUnitSnapshot?: string;
+  supplierExpenseId?: number;
+  supplierExpenseNo?: string;
+  supplierExpensePaymentStatus?: string;
+  supplierExpenseApplicationId?: number;
+  supplierExpenseApplicationNo?: string;
+  supplierExpenseApprovalStatus?: string;
+  ownerId?: number;
+  ownerName?: string;
+  createdAt?: string;
+  paidAt?: string;
 };
 
 export async function fetchSystemSuppliers(params?: {
@@ -348,6 +406,19 @@ export async function fetchSystemSupplierDetail(id: number) {
   return response.data.data;
 }
 
+export async function fetchSystemSupplierOrders(
+  id: number,
+  params?: { keyword?: string; page?: number; pageSize?: number },
+) {
+  const response = await apiClient.get<ApiResponse<{
+    items: SystemSupplierOrder[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>(`/api/admin/system/suppliers/${id}/orders`, { params });
+  return response.data.data;
+}
+
 export async function createSystemSupplier(payload: SystemSupplierPayload) {
   const response = await apiClient.post<ApiResponse<SystemSupplier>>(
     "/api/admin/system/suppliers",
@@ -364,9 +435,64 @@ export async function updateSystemSupplier(id: number, payload: SystemSupplierPa
   return response.data.data;
 }
 
+export async function saveSystemSupplierPrices(
+  id: number,
+  productPrices: SystemSupplierPayload["productPrices"],
+) {
+  const response = await apiClient.post<ApiResponse<SystemSupplier>>(
+    `/api/admin/system/suppliers/${id}/product-prices`,
+    { productPrices },
+  );
+  return response.data.data;
+}
+
 export async function setSystemSupplierEnabled(id: number, enabled: boolean) {
   const response = await apiClient.post<ApiResponse<SystemSupplier>>(
     `/api/admin/system/suppliers/${id}/${enabled ? "enable" : "disable"}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemSupplierPaymentAccounts(supplierId: number) {
+  const response = await apiClient.get<ApiResponse<SystemSupplierPaymentAccount[]>>(
+    `/api/admin/system/suppliers/${supplierId}/payment-accounts`,
+  );
+  return response.data.data;
+}
+
+export async function createSystemSupplierPaymentAccount(
+  supplierId: number,
+  payload: SystemSupplierPaymentAccountPayload,
+) {
+  const response = await apiClient.post<ApiResponse<SystemSupplierPaymentAccount>>(
+    `/api/admin/system/suppliers/${supplierId}/payment-accounts`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemSupplierPaymentAccount(
+  supplierId: number,
+  accountId: number,
+  payload: SystemSupplierPaymentAccountPayload,
+) {
+  const response = await apiClient.put<ApiResponse<SystemSupplierPaymentAccount>>(
+    `/api/admin/system/suppliers/${supplierId}/payment-accounts/${accountId}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteSystemSupplierPaymentAccount(supplierId: number, accountId: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/system/suppliers/${supplierId}/payment-accounts/${accountId}`,
+  );
+  return response.data.data;
+}
+
+export async function setSystemSupplierPaymentAccountDefault(supplierId: number, accountId: number) {
+  const response = await apiClient.post<ApiResponse<SystemSupplierPaymentAccount>>(
+    `/api/admin/system/suppliers/${supplierId}/payment-accounts/${accountId}/default`,
   );
   return response.data.data;
 }

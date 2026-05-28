@@ -63,6 +63,22 @@ type RebateSnapshotOrderItem = {
   transferScreenshotFiles?: FileAsset[];
 };
 
+type SupplierExpenseSnapshotItem = {
+  orderNo?: string;
+  order_no?: string;
+  studentName?: string;
+  gender?: string;
+  idCardNo?: string;
+  phone?: string;
+  productName?: string;
+  supplierName?: string;
+  payeeAccountText?: string;
+  groupKey?: string;
+  groupTotal?: number;
+  defaultPayableAmount?: number;
+  actualPayableAmount?: number;
+};
+
 type AppraisalFeeSnapshotItem = {
   sourceType?: string;
   source_type?: string;
@@ -126,11 +142,19 @@ function isFinanceRebateApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "finance_rebate";
 }
 
+function isFinanceSupplierExpenseApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_supplier_expense";
+}
+
 function isFinanceAppraisalFeeApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "finance_appraisal_fee";
 }
 
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
+}
+
+function isSupplierExpenseItemList(value: unknown): value is SupplierExpenseSnapshotItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
 }
 
@@ -323,19 +347,83 @@ function ApprovalDetailDrawer({
     ],
     []
   );
+  const supplierExpenseItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.supplierExpenseItems;
+      return isSupplierExpenseItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const supplierExpenseGroupMeta = useMemo(() => {
+    const firstIndexByKey = new Map<string, number>();
+    const countByKey = new Map<string, number>();
+    supplierExpenseItems.forEach((item, index) => {
+      const key = item.groupKey || `${item.supplierName || ""}-${item.payeeAccountText || ""}`;
+      if (!firstIndexByKey.has(key)) {
+        firstIndexByKey.set(key, index);
+      }
+      countByKey.set(key, (countByKey.get(key) || 0) + 1);
+    });
+    return supplierExpenseItems.map((item, index) => {
+      const key = item.groupKey || `${item.supplierName || ""}-${item.payeeAccountText || ""}`;
+      return { rowSpan: firstIndexByKey.get(key) === index ? countByKey.get(key) || 1 : 0 };
+    });
+  }, [supplierExpenseItems]);
+  const supplierExpenseColumns = useMemo<TableColumnsType<SupplierExpenseSnapshotItem>>(
+    () => [
+      { title: "序号", key: "index", width: 70, fixed: "left", render: (_: unknown, __: unknown, index: number) => index + 1 },
+      {
+        title: "姓名",
+        dataIndex: "studentName",
+        width: 150,
+        render: (_: unknown, record) => (
+          <StudentProfilePopover name={record.studentName} phone={record.phone} />
+        ),
+      },
+      { title: "性别", dataIndex: "gender", width: 80, render: (value?: string) => value || "-" },
+      { title: "身份证号", dataIndex: "idCardNo", width: 180, render: (value?: string) => value || "-" },
+      { title: "手机号", dataIndex: "phone", width: 130, render: (value?: string) => value || "-" },
+      { title: "报考工种", dataIndex: "productName", width: 200, render: (value?: string) => value || "-" },
+      { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      {
+        title: "到账账户",
+        key: "payeeAccount",
+        width: 300,
+        render: (_: unknown, record, index) => ({
+          children: (
+            <div className="space-y-1 text-xs leading-5 text-slate-700">
+              <div className="font-medium text-slate-900">{record.supplierName || "-"}</div>
+              <div className="whitespace-normal">{record.payeeAccountText || "-"}</div>
+            </div>
+          ),
+          props: { rowSpan: supplierExpenseGroupMeta[index]?.rowSpan || 0 },
+        }),
+      },
+      {
+        title: "合计（元）",
+        key: "groupTotal",
+        width: 130,
+        render: (_: unknown, record, index) => ({
+          children: record.groupTotal === null || record.groupTotal === undefined ? "-" : formatCurrency(record.groupTotal),
+          props: { rowSpan: supplierExpenseGroupMeta[index]?.rowSpan || 0 },
+        }),
+      },
+    ],
+    [supplierExpenseGroupMeta]
+  );
   const appraisalFeeColumns = useMemo<TableColumnsType<AppraisalFeeSnapshotItem>>(
     () => [
       {
         title: "来源",
         dataIndex: "sourceType",
         width: 110,
-        render: (value?: string, record) => appraisalFeeSourceLabel(value || record.source_type),
+        render: (value: string | undefined, record) => appraisalFeeSourceLabel(value || record.source_type),
       },
       {
         title: "订单编号",
         dataIndex: "orderNo",
         width: 160,
-        render: (value?: string, record) => value || record.order_no || "-",
+        render: (value: string | undefined, record) => value || record.order_no || "-",
       },
       {
         title: "学员",
@@ -345,10 +433,10 @@ function ApprovalDetailDrawer({
           <StudentProfilePopover name={record.studentName || record.student_name} phone={record.phone} />
         ),
       },
-      { title: "报名项目", dataIndex: "productName", width: 200, render: (value?: string, record) => value || record.product_name || "-" },
-      { title: "鉴定费", dataIndex: "feeAmount", width: 120, render: (value?: number, record) => (value === null || value === undefined ? (record.fee_amount === null || record.fee_amount === undefined ? "-" : formatCurrency(record.fee_amount)) : formatCurrency(value)) },
-      { title: "支出次数", dataIndex: "payoutRoundNo", width: 100, render: (value?: number, record) => (value || record.payout_round_no ? `第${value || record.payout_round_no}次` : "-") },
-      { title: "鉴定站", dataIndex: "appraisalOrgName", width: 180, render: (value?: string, record) => value || record.appraisal_org_name || "-" },
+      { title: "报名项目", dataIndex: "productName", width: 200, render: (value: string | undefined, record) => value || record.product_name || "-" },
+      { title: "鉴定费", dataIndex: "feeAmount", width: 120, render: (value: number | undefined, record) => (value === null || value === undefined ? (record.fee_amount === null || record.fee_amount === undefined ? "-" : formatCurrency(record.fee_amount)) : formatCurrency(value)) },
+      { title: "支出次数", dataIndex: "payoutRoundNo", width: 100, render: (value: number | undefined, record) => (value || record.payout_round_no ? `第${value || record.payout_round_no}次` : "-") },
+      { title: "鉴定站", dataIndex: "appraisalOrgName", width: 180, render: (value: string | undefined, record) => value || record.appraisal_org_name || "-" },
     ],
     []
   );
@@ -523,7 +611,7 @@ function ApprovalDetailDrawer({
       {contextHolder}
       <Drawer
         open={open}
-        width={760}
+        width={isFinanceSupplierExpenseApproval(instance) ? 1120 : 760}
         title="审批详情"
         onClose={onClose}
         destroyOnHidden
@@ -595,7 +683,22 @@ function ApprovalDetailDrawer({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                     {snapshotItems
-                      .filter((item) => item.key !== "productPrices" && item.key !== "rebateItems" && item.key !== "rebate_items" && item.key !== "appraisalFeeItems" && item.key !== "appraisal_fee_items" && item.key !== "feeDiffItems" && item.key !== "fee_diff_items")
+                      .filter(
+                        (item) =>
+                          ![
+                            "productPrices",
+                            "rebateItems",
+                            "rebate_items",
+                            "supplierExpenseItems",
+                            "supplier_expense_items",
+                            "supplierGroups",
+                            "supplier_groups",
+                            "appraisalFeeItems",
+                            "appraisal_fee_items",
+                            "feeDiffItems",
+                            "fee_diff_items",
+                          ].includes(item.key)
+                      )
                       .map((item) => (
                         <div
                           key={item.key}
@@ -669,6 +772,22 @@ function ApprovalDetailDrawer({
                         columns={channelProductPriceColumns}
                         dataSource={channelProductPrices}
                         pagination={false}
+                      />
+                    </div>
+                  ) : null}
+                  {isFinanceSupplierExpenseApproval(instance) && supplierExpenseItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">供应商支出明细</span>
+                        <span className="text-xs text-slate-400">{supplierExpenseItems.length} 项</span>
+                      </div>
+                      <DataTable<SupplierExpenseSnapshotItem>
+                        rowKey={(record, index) => `${record.orderNo || "supplier-expense"}-${index}`}
+                        size="small"
+                        columns={supplierExpenseColumns}
+                        dataSource={supplierExpenseItems}
+                        pagination={false}
+                        scroll={{ x: 1390 }}
                       />
                     </div>
                   ) : null}

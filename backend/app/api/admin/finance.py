@@ -20,6 +20,7 @@ from app.schemas.admin_manage import (
     FinanceRebateApplicationCreateRequest,
     FinanceRebateApplicationSubmitRequest,
     FinanceReceivableConfirmIncomeRequest,
+    FinanceSupplierExpenseApplicationSubmitRequest,
     FinanceSupplierExpensePayRequest,
     FinanceSupplierRefundConfirmRequest,
 )
@@ -40,22 +41,27 @@ from app.services.finance import (
     get_finance_fund_ledger_detail,
     get_finance_rebate_application_detail,
     get_finance_receivable_detail,
+    get_finance_supplier_expense_application_detail,
     confirm_receivable_income,
     list_fund_ledger_allocations,
     list_matchable_fund_ledgers,
     list_receivable_match_ledgers,
     list_finance_rebate_application_candidates,
+    list_finance_supplier_expense_application_candidates,
+    list_finance_supplier_expense_applications,
     list_finance_appraisal_fee_applications,
     list_finance_fund_ledgers,
     list_finance_rebate_applications,
     list_finance_receivables,
     pay_finance_appraisal_fee_application,
     pay_finance_rebate_application,
+    submit_finance_supplier_expense_application_request,
     submit_finance_rebate_application,
     submit_finance_rebate_application_request,
 )
 from app.services.supplier_finance import (
     confirm_supplier_refund_receivable,
+    export_finance_supplier_expense_detail,
     get_finance_supplier_expense_detail,
     list_finance_supplier_expenses,
     pay_finance_supplier_expense,
@@ -379,6 +385,69 @@ def list_finance_supplier_expenses_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
+@router.get("/finance/payables/supplier-expense-applications/candidates")
+def list_finance_supplier_expense_application_candidates_route(
+    keyword: str | None = Query(default=None),
+    supplier_id: int | None = Query(default=None, alias="supplierId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+):
+    """List supplier expense candidate orders."""
+    items, total = list_finance_supplier_expense_application_candidates(
+        db,
+        current_user,
+        keyword=keyword,
+        supplier_id=supplier_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/payables/supplier-expense-applications/submit")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:supplier-expense-apply", default_content="提交供应商支出申请")
+def submit_finance_supplier_expense_application_request_route(
+    payload: FinanceSupplierExpenseApplicationSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+):
+    """Create supplier expense application and submit approval."""
+    return success_response(submit_finance_supplier_expense_application_request(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/finance/payables/supplier-expense-applications")
+def list_finance_supplier_expense_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense-application:menu")),
+):
+    """List supplier expense applications."""
+    items, total = list_finance_supplier_expense_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/supplier-expense-applications/{application_id}")
+def get_finance_supplier_expense_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense-application:detail")),
+):
+    """Get supplier expense application detail."""
+    return success_response(get_finance_supplier_expense_application_detail(db, application_id, current_user), get_request_id())
+
+
 @router.get("/finance/payables/supplier-expenses/{expense_id}")
 def get_finance_supplier_expense_detail_route(
     expense_id: int,
@@ -387,6 +456,17 @@ def get_finance_supplier_expense_detail_route(
 ):
     """Get supplier expense detail."""
     return success_response(get_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses/{expense_id}/items/export-data")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:supplier-expense:export", default_content="导出供应商支出明细", is_sensitive=True, record_query=True)
+def export_finance_supplier_expense_detail_route(
+    expense_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:export")),
+):
+    """Return one supplier expense document's detail rows for frontend Excel export."""
+    return success_response(export_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
 
 
 @router.post("/finance/payables/supplier-expenses/{expense_id}/pay")

@@ -40,6 +40,14 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "financeRemark",
     "rebateItems",
   ],
+  finance_supplier_expense: [
+    "applicationNo",
+    "supplierName",
+    "supplierGroups",
+    "orderCount",
+    "totalAmount",
+    "supplierExpenseItems",
+  ],
   finance_appraisal_fee: [
     "applicationNo",
     "appraisalOrgName",
@@ -180,6 +188,16 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   ledger_transaction_no: "银行交易流水号",
   receiptAccountName: "订单到账账户",
   receipt_account_name: "订单到账账户",
+  supplierName: "供应商",
+  supplier_name: "供应商",
+  payeeAccount: "收款账户",
+  payee_account: "收款账户",
+  supplierGroups: "供应商收款账户",
+  supplier_groups: "供应商收款账户",
+  totalAmount: "总金额",
+  total_amount: "总金额",
+  supplierExpenseItems: "供应商支出明细",
+  supplier_expense_items: "供应商支出明细",
 };
 
 const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -388,6 +406,27 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicant_name: "提交人",
 };
 
+const FINANCE_SUPPLIER_EXPENSE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  application_no: "申请单号",
+  supplierName: "供应商",
+  supplier_name: "供应商",
+  payeeAccount: "收款账户",
+  payee_account: "收款账户",
+  supplierGroups: "供应商收款账户",
+  supplier_groups: "供应商收款账户",
+  orderCount: "订单数量",
+  order_count: "订单数量",
+  totalAmount: "申请总金额",
+  total_amount: "申请总金额",
+  supplierExpenseItems: "供应商支出明细",
+  supplier_expense_items: "供应商支出明细",
+  defaultPayableAmount: "供应价格",
+  default_payable_amount: "供应价格",
+  actualPayableAmount: "申请金额",
+  actual_payable_amount: "申请金额",
+};
+
 const SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   requestNo: "申请单号",
   request_no: "申请单号",
@@ -456,6 +495,7 @@ const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_c_order_product_change: C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
   finance_rebate: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
+  finance_supplier_expense: FINANCE_SUPPLIER_EXPENSE_SNAPSHOT_FIELD_LABELS,
   finance_appraisal_fee: FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS,
   system_order_channel: SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS,
 };
@@ -490,6 +530,12 @@ const CURRENCY_FIELD_KEYS = new Set([
   "base_price",
   "rebateAmount",
   "rebate_amount",
+  "totalAmount",
+  "total_amount",
+  "defaultPayableAmount",
+  "default_payable_amount",
+  "actualPayableAmount",
+  "actual_payable_amount",
   "ledgerAmount",
   "ledger_amount",
   "ledgerUnsettledAmount",
@@ -618,6 +664,41 @@ function formatRebateItem(value: Record<string, unknown>, index: number) {
   return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，发票${invoiceFiles.length}项，转账截图${transferFiles.length}项`;
 }
 
+function formatSupplierExpenseItem(value: Record<string, unknown>, index: number) {
+  const orderNo = value.orderNo || value.order_no || "订单";
+  const studentName = value.studentName || value.student_name || "-";
+  const gender = value.gender || "-";
+  const idCardNo = value.idCardNo || value.id_card_no || "-";
+  const phone = value.phone || "-";
+  const productName = value.productName || value.product_name || "-";
+  const supplierName = value.supplierName || value.supplier_name || "-";
+  const payeeAccountText = value.payeeAccountText || value.payee_account_text || "-";
+  const defaultAmount = typeof value.defaultPayableAmount === "number" ? formatCurrency(value.defaultPayableAmount) : value.defaultPayableAmount || "-";
+  const actualAmount = typeof value.actualPayableAmount === "number" ? formatCurrency(value.actualPayableAmount) : value.actualPayableAmount || "-";
+  return `${index + 1}. ${orderNo}，${studentName} / ${gender} / ${idCardNo} / ${phone}，${productName}，合作价格：${defaultAmount}，供应商：${supplierName}，到账账户：${payeeAccountText}，申请金额：${actualAmount}`;
+}
+
+function formatPayeeAccount(value: Record<string, unknown>) {
+  const accountName = value.accountName || value.account_name || "-";
+  const taxpayerNo = value.taxpayerNo || value.taxpayer_no || "-";
+  const accountNo = value.accountNo || value.account_no || "-";
+  const bankName = value.bankName || value.bank_name || "-";
+  return `户名：${accountName}，纳税人识别号：${taxpayerNo}，账户：${accountNo}，开户行：${bankName}`;
+}
+
+function formatSupplierAccountGroup(value: Record<string, unknown>, index: number) {
+  const supplierName = value.supplierName || value.supplier_name || "-";
+  const orderCount = value.orderCount || value.order_count || 0;
+  const totalAmount = typeof value.totalAmount === "number" ? formatCurrency(value.totalAmount) : value.totalAmount || "-";
+  const account = value.payeeAccount || value.payee_account;
+  const accountText = typeof value.payeeAccountText === "string"
+    ? value.payeeAccountText
+    : account && typeof account === "object"
+      ? formatPayeeAccount(account as Record<string, unknown>)
+      : "-";
+  return `${index + 1}. ${supplierName}，${orderCount} 单，合计：${totalAmount}，${accountText}`;
+}
+
 export function getApprovalSnapshotFieldLabel(
   bizType: string | undefined,
   fieldKey: string,
@@ -673,6 +754,12 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {
           return formatRebateItem(item as Record<string, unknown>, index);
         }
+        if (fieldKey === "supplierExpenseItems" || fieldKey === "supplier_expense_items") {
+          return formatSupplierExpenseItem(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "supplierGroups" || fieldKey === "supplier_groups") {
+          return formatSupplierAccountGroup(item as Record<string, unknown>, index);
+        }
         return JSON.stringify(item);
       })
       .filter(Boolean);
@@ -682,6 +769,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
     return formatSnapshotPrimitive(fieldKey, value);
   }
   if (typeof value === "object") {
+    if (fieldKey === "payeeAccount" || fieldKey === "payee_account") {
+      return formatPayeeAccount(value as Record<string, unknown>);
+    }
     return JSON.stringify(value);
   }
   return String(value);

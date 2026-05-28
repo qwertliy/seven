@@ -1,0 +1,41 @@
+.supplier-detail-back-btn {
+  width: 32px;
+  padding: 0;
+}
+
+.supplier-summary-card {
+  border-radius: 8px;
+}
+
+.supplier-summary-icon {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.supplier-summary-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.supplier-summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin-top: 10px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.supplier-detail-tabs > .ant-tabs-nav {
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background: #fff;
+  padding: 0 12px;
+}

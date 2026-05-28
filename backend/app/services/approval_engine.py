@@ -2606,6 +2606,11 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
 
         handle_rebate_approval_finished(db, instance, target_status, operator)
         return
+    if instance.biz_type == "finance_supplier_expense":
+        from app.services.finance import handle_supplier_expense_approval_finished
+
+        handle_supplier_expense_approval_finished(db, instance, target_status, operator)
+        return
     if instance.biz_type == "finance_appraisal_fee":
         from app.services.finance import handle_appraisal_fee_approval_finished
 
