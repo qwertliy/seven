@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -120,7 +120,16 @@ from app.services.crm_c import (
     serialize_c_customer,
     serialize_c_lead,
 )
-from app.services.chinaums_pay import create_chinaums_payment_qrcode, get_chinaums_payment_status, refund_chinaums_payment, sync_chinaums_payment_status
+from app.services.chinaums_pay import (
+    create_appraisal_fee_advance_payment_qrcode,
+    create_chinaums_payment_qrcode,
+    get_appraisal_fee_advance_payment_status,
+    get_chinaums_payment_status,
+    refund_chinaums_payment,
+    simulate_appraisal_fee_advance_payment,
+    sync_appraisal_fee_advance_payment_status,
+    sync_chinaums_payment_status,
+)
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_matchable_fund_ledgers, list_contract_fund_allocations
 from app.services.crm import (
@@ -570,7 +579,7 @@ def list_c_orders_route(
 def simulate_c_order_payment_route(
     order_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Temporarily mark one C-end deal order as paid."""
     return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
@@ -582,7 +591,7 @@ def create_c_deal_payment_qrcode_route(
     order_id: int,
     payload: ChinaumsBillQrCodeCreateRequest | None = None,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Create one Chinaums payment QR code for a C-end deal order."""
     payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
@@ -596,7 +605,7 @@ def create_c_deal_payment_qrcode_route(
 def get_c_deal_payment_status_route(
     order_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:list", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Get one Chinaums payment status for a C-end deal order."""
     payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id})
@@ -693,12 +702,59 @@ def sync_c_deal_payment_status_route(
     order_id: int,
     payload: ChinaumsPaymentSyncRequest | None = None,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay-sync")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay-sync", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Synchronize one Chinaums payment status for a C-end deal order."""
     payload = payload or ChinaumsPaymentSyncRequest.model_validate({})
     payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id, "remark": payload.remark})
     return success_response(sync_chinaums_payment_status(db, payload, current_user), get_request_id())
+
+
+@router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/qrcode")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="生成代缴鉴定费支付码", is_sensitive=True)
+def create_appraisal_fee_advance_payment_qrcode_route(
+    advance_payment_id: int,
+    payload: ChinaumsBillQrCodeCreateRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Create one Chinaums payment QR code for an appraisal fee advance payment."""
+    payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
+    return success_response(create_appraisal_fee_advance_payment_qrcode(db, advance_payment_id, payload, current_user), get_request_id())
+
+
+@router.get("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/status")
+def get_appraisal_fee_advance_payment_status_route(
+    advance_payment_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Get local payment status for an appraisal fee advance payment."""
+    return success_response(get_appraisal_fee_advance_payment_status(db, advance_payment_id, current_user), get_request_id())
+
+
+@router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/sync")
+@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="同步代缴鉴定费支付状态", is_sensitive=True)
+def sync_appraisal_fee_advance_payment_status_route(
+    advance_payment_id: int,
+    payload: ChinaumsPaymentSyncRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Synchronize one appraisal fee advance payment status."""
+    payload = payload or ChinaumsPaymentSyncRequest.model_validate({})
+    return success_response(sync_appraisal_fee_advance_payment_status(db, advance_payment_id, payload, current_user), get_request_id())
+
+
+@router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/simulate-payment")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="模拟代缴鉴定费支付", is_sensitive=True)
+def simulate_appraisal_fee_advance_payment_route(
+    advance_payment_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Simulate a successful payment for one appraisal fee advance payment."""
+    return success_response(simulate_appraisal_fee_advance_payment(db, advance_payment_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-payments/{payment_id}/refund")

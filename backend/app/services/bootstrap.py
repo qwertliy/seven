@@ -336,6 +336,8 @@ def seed_initial_data(db: Session) -> None:
         ("system:supplier-product:manage", "管理供应产品价格", "BUTTON", None, None, "system:supplier:menu", 6),
         ("finance:rebate-application:detail", "查看返费支出详情", "BUTTON", None, None, "finance:rebate-application:menu", 1),
         ("finance:appraisal-fee-application:detail", "查看鉴定费支出详情", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
+        ("finance:appraisal-fee-application:pay", "确认鉴定费付款", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 2),
+        ("finance:appraisal-fee-application:export", "导出鉴定费支出", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 3),
         ("approval:center",     "审批中心",   "MENU",   None,                  None,          None,              35),
         (
             "approval:definition",
@@ -919,11 +921,13 @@ def seed_initial_data(db: Session) -> None:
         ("education:lifecycle:fire-operator:exam-time:import", "导入鉴定站名单", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 8),
         ("education:lifecycle:fire-operator:exam-time:export", "导出鉴定站名单", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 9),
         ("education:lifecycle:fire-operator:payment:apply", "提交鉴定费申请", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 10),
-        ("education:lifecycle:fire-operator:score-sync", "同步成绩", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 11),
-        ("education:lifecycle:fire-operator:archive", "归档", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 12),
-        ("education:lifecycle:fire-operator:notify", "发送通知", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 13),
-        ("education:lifecycle:fire-operator:certificate:receive", "登记领证信息", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 14),
-        ("education:lifecycle:fire-operator:sync-history", "查看同步记录", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 15),
+        ("education:lifecycle:fire-operator:appraisal-fee:apply", "批量发起鉴定费支出申请", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 11),
+        ("education:lifecycle:fire-operator:appraisal-fee:advance-payment", "发起代缴鉴定费", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 12),
+        ("education:lifecycle:fire-operator:score-sync", "同步成绩", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 13),
+        ("education:lifecycle:fire-operator:archive", "归档", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 14),
+        ("education:lifecycle:fire-operator:notify", "发送通知", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 15),
+        ("education:lifecycle:fire-operator:certificate:receive", "登记领证信息", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 16),
+        ("education:lifecycle:fire-operator:sync-history", "查看同步记录", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 17),
     ]
 
     for legacy_code, target_code in LEGACY_PERMISSION_CODE_MAPPING.items():

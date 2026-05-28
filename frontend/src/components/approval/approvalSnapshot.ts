@@ -40,6 +40,14 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "financeRemark",
     "rebateItems",
   ],
+  finance_appraisal_fee: [
+    "applicationNo",
+    "appraisalOrgName",
+    "totalAmount",
+    "itemCount",
+    "applyReason",
+    "appraisalFeeItems",
+  ],
   crm_c_free_service: [
     "orderNo",
     "studentName",
@@ -356,6 +364,32 @@ const SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   sort: "序号",
 };
 
+const FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  application_no: "申请单号",
+  appraisalOrgName: "鉴定站名称",
+  appraisal_org_name: "鉴定站名称",
+  totalAmount: "鉴定费总额",
+  total_amount: "鉴定费总额",
+  itemCount: "学员人数",
+  item_count: "学员人数",
+  applyReason: "申请原因",
+  apply_reason: "申请原因",
+  appraisalFeeItems: "鉴定费明细",
+  appraisal_fee_items: "鉴定费明细",
+  orderNo: "订单编号",
+  order_no: "订单编号",
+  studentName: "学员姓名",
+  student_name: "学员姓名",
+  phone: "手机号",
+  productName: "产品名称",
+  product_name: "产品名称",
+  feeAmount: "鉴定费金额",
+  fee_amount: "鉴定费金额",
+  payoutRoundNo: "支出次数",
+  payout_round_no: "支出次数",
+};
+
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
@@ -363,6 +397,8 @@ const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
+  finance_rebate: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
+  finance_appraisal_fee: FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS,
   system_order_channel: SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS,
 };
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Descriptions, Drawer, Empty, Tag, message } from "antd";
-import { fetchCDealDetail, type COrderFeeItem, type COrderItem } from "@/api/crm";
+import { fetchCDealDetail, type AppraisalFeeAdvancePaymentItem, type COrderFeeItem, type COrderItem } from "@/api/crm";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import {
@@ -13,6 +13,7 @@ import {
 import { formatCurrency } from "@/components/crm/crmShared";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
+import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
@@ -52,8 +53,10 @@ function COrderDetailDrawer({
   const [paying, setPaying] = useState(false);
   const [refundHistoryOpen, setRefundHistoryOpen] = useState(false);
   const [approvalHistoryOpen, setApprovalHistoryOpen] = useState(false);
+  const [advancePaymentPaying, setAdvancePaymentPaying] = useState<AppraisalFeeAdvancePaymentItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(order);
   const [feeItems, setFeeItems] = useState<COrderFeeItem[]>(order?.feeItems || []);
+  const [advancePaymentOrders, setAdvancePaymentOrders] = useState<AppraisalFeeAdvancePaymentItem[]>([]);
   const product = detailOrder?.productDetail;
   const unpaid = detailOrder?.status === "PENDING_PAY";
   const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
@@ -64,6 +67,7 @@ function COrderDetailDrawer({
     if (!open || !order?.id) {
       setDetailOrder(order);
       setFeeItems(order?.feeItems || []);
+      setAdvancePaymentOrders([]);
       return;
     }
     let active = true;
@@ -72,12 +76,14 @@ function COrderDetailDrawer({
         if (!active) return;
         setDetailOrder(response.order);
         setFeeItems(response.feeItems || response.order.feeItems || []);
+        setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
       })
       .catch((error) => {
         if (!active) return;
         messageApi.error(error instanceof Error ? error.message : "加载订单详情失败");
         setDetailOrder(order);
         setFeeItems(order?.feeItems || []);
+        setAdvancePaymentOrders([]);
       });
     return () => {
       active = false;
@@ -218,6 +224,45 @@ function COrderDetailDrawer({
           </Descriptions>
         </section>
 
+        {advancePaymentOrders.length ? (
+          <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-sm font-semibold text-slate-900">代缴鉴定费单据</div>
+              <span className="text-xs text-slate-400">{advancePaymentOrders.length} 笔</span>
+            </div>
+            <div className="space-y-3">
+              {advancePaymentOrders.map((item) => (
+                <div key={item.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">{item.advanceNo}</div>
+                      <div className="text-xs text-slate-500">{dateTimeOrDash(item.createdAt)}</div>
+                    </div>
+                    <StatusTag
+                      variant={item.paymentStatus === "PAID" ? "success" : "warning"}
+                      label={enumLabel({}, "C_PAYMENT_STATUS", item.paymentStatus)}
+                    />
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-3">
+                    <div>金额：{formatCurrency(item.amount)}</div>
+                    <div>已收：{formatCurrency(item.paidAmount)}</div>
+                    <div>备注：{textOrDash(item.remark)}</div>
+                  </div>
+                  {item.paymentStatus !== "PAID" ? (
+                    <div className="mt-3 flex justify-end">
+                      <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:advance-payment">
+                        <Button size="small" type="primary" onClick={() => setAdvancePaymentPaying(item)}>
+                          去支付
+                        </Button>
+                      </PermissionControl>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">产品信息</div>
           <Descriptions column={2} size="small">
@@ -324,6 +369,15 @@ function COrderDetailDrawer({
         open={approvalHistoryOpen}
         order={order}
         onClose={() => setApprovalHistoryOpen(false)}
+      />
+      <AppraisalFeeAdvancePaymentModal
+        open={Boolean(advancePaymentPaying)}
+        item={advancePaymentPaying}
+        onClose={() => setAdvancePaymentPaying(null)}
+        onPaid={(paidItem) => {
+          setAdvancePaymentOrders((items) => items.map((item) => (item.id === paidItem.id ? paidItem : item)));
+          setAdvancePaymentPaying(null);
+        }}
       />
     </Drawer>
   );

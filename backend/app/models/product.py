@@ -97,6 +97,7 @@ class CourseProductFeeComponent(AuditMixin, Base):
     refundable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     payable_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     payable_type: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
+    payout_limit: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     payee_type: Mapped[str | None] = mapped_column(String(32))
     payee_id: Mapped[int | None] = mapped_column(Integer)
     payee_name: Mapped[str | None] = mapped_column(String(200))

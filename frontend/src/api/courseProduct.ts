@@ -41,6 +41,7 @@ export type CourseProductFeeComponent = {
   refundable: boolean;
   payableRequired: boolean;
   payableType: string;
+  payoutLimit?: number;
   payeeType?: string;
   payeeId?: number;
   payeeName?: string;

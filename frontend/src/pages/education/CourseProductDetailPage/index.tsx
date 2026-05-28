@@ -86,6 +86,7 @@ function createFeeRow(partial?: Partial<FeeComponentRow>): FeeComponentRow {
     refundable: partial?.refundable ?? true,
     payableRequired: partial?.payableRequired ?? false,
     payableType: partial?.payableType ?? "NONE",
+    payoutLimit: partial?.payoutLimit ?? 1,
     payeeType: partial?.payeeType,
     payeeId: partial?.payeeId,
     payeeName: partial?.payeeName,
@@ -358,6 +359,7 @@ function CourseProductDetailPage() {
         refundable: true,
         payableRequired: true,
         payableType: "APPRAISAL_FEE",
+        payoutLimit: 1,
         sort: prev.length,
       }),
     ]);
@@ -405,6 +407,7 @@ function CourseProductDetailPage() {
               : String(item.amountNumber),
           sort: index,
           payableType: item.componentType === "COURSE_FEE" ? "NONE" : resolvePayableType(item.componentType, item.payableRequired),
+          payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
           payeeName: item.payeeName?.trim() || undefined,
           remark: item.remark?.trim() || undefined,
         })),
@@ -619,21 +622,33 @@ function CourseProductDetailPage() {
     },
     {
       title: "应付",
-      width: 100,
+      width: 130,
       render: (_, record, index) => (
-        <Switch
-          className="fee-editor-switch"
-          disabled={record.componentType === "COURSE_FEE"}
-          checked={record.payableRequired}
-          checkedChildren="生成"
-          unCheckedChildren="不生成"
-          onChange={(value) =>
-            updateFeeRow(index, {
-              payableRequired: value,
-              payableType: resolvePayableType(record.componentType, value),
-            })
-          }
-        />
+        record.componentType === "APPRAISAL_FEE" ? (
+          <InputNumber
+            className="fee-editor-control"
+            min={1}
+            max={100}
+            precision={0}
+            addonAfter="次"
+            value={record.payoutLimit ?? 1}
+            onChange={(value) => updateFeeRow(index, { payoutLimit: value === null ? 1 : Number(value) })}
+          />
+        ) : (
+          <Switch
+            className="fee-editor-switch"
+            disabled={record.componentType === "COURSE_FEE"}
+            checked={record.payableRequired}
+            checkedChildren="生成"
+            unCheckedChildren="不生成"
+            onChange={(value) =>
+              updateFeeRow(index, {
+                payableRequired: value,
+                payableType: resolvePayableType(record.componentType, value),
+              })
+            }
+          />
+        )
       ),
     },
     {
