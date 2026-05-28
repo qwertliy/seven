@@ -43,7 +43,12 @@ def _from_cent(value: int | None) -> Decimal:
 
 def _refund_source_type(order: COrder, payment_order: CPaymentOrder | None) -> str:
     """Determine whether refund can be automatic or should be handled by finance."""
-    if payment_order is not None and payment_order.status in {"PAID", "REFUNDING", "REFUNDED"}:
+    if (
+        payment_order is not None
+        and payment_order.provider == "CHINAUMS"
+        and payment_order.channel == "BILLS_QR"
+        and payment_order.status in {"PAID", "REFUNDING", "REFUNDED"}
+    ):
         return "NEW_SYSTEM_PAYMENT"
     if order.source_type and str(order.source_type).upper() in {"NEW_SYSTEM", "CRM", "C_LEAD", "LEAD"}:
         return "NEW_SYSTEM_PAYMENT" if payment_order is not None else "LEGACY_SYNC"
@@ -51,10 +56,15 @@ def _refund_source_type(order: COrder, payment_order: CPaymentOrder | None) -> s
 
 
 def _latest_paid_payment_order(db: Session, order_id: int) -> CPaymentOrder | None:
-    """Return the latest paid payment order for one order."""
+    """Return the latest paid Chinaums payment order for one order."""
     return (
         db.query(CPaymentOrder)
-        .filter(CPaymentOrder.order_id == order_id, CPaymentOrder.status.in_(["PAID", "REFUNDING", "REFUNDED"]))
+        .filter(
+            CPaymentOrder.order_id == order_id,
+            CPaymentOrder.provider == "CHINAUMS",
+            CPaymentOrder.channel == "BILLS_QR",
+            CPaymentOrder.status.in_(["PAID", "REFUNDING", "REFUNDED"]),
+        )
         .order_by(CPaymentOrder.id.desc())
         .first()
     )
@@ -64,10 +74,13 @@ def _latest_payment_record(db: Session, order: COrder, payment_order: CPaymentOr
     """Return the payment record that can be used for payment-provider refunds."""
     query = db.query(CPaymentRecord).filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
     if payment_order and payment_order.pay_seq_id:
-        matched = query.filter(CPaymentRecord.transaction_no == payment_order.pay_seq_id).order_by(CPaymentRecord.id.desc()).first()
+        matched = query.filter(
+            CPaymentRecord.transaction_no == payment_order.pay_seq_id,
+            CPaymentRecord.pay_method == "CHINAUMS_BILLS_QR",
+        ).order_by(CPaymentRecord.id.desc()).first()
         if matched is not None:
             return matched
-    return query.order_by(CPaymentRecord.id.desc()).first()
+    return query.filter(CPaymentRecord.pay_method == "CHINAUMS_BILLS_QR").order_by(CPaymentRecord.id.desc()).first()
 
 
 def _paid_refund_amount(db: Session, order_id: int) -> Decimal:
@@ -186,6 +199,7 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "customerName": order.customer_name if order else None,
         "phone": order.phone if order else None,
         "productName": order.product_name if order else None,
+        "refundBizType": item.refund_biz_type or "NORMAL",
         "refundSourceType": item.refund_source_type,
         "refundMethod": item.refund_method,
         "refundAmount": _money(item.refund_amount),
@@ -428,7 +442,7 @@ def _submit_refund_approval(db: Session, item: COrderRefundApplication, applican
         instance.status = "APPROVED"
     item.approval_instance_id = instance.id
     item.approval_status = "APPROVING" if instance.status == "RUNNING" else "APPROVED"
-    item.refund_status = "APPROVING" if instance.status == "RUNNING" else "PENDING_REFUND"
+    item.refund_status = "APPROVING" if instance.status == "RUNNING" else ("FINANCE_PENDING" if item.refund_source_type == "LEGACY_SYNC" else "PENDING_REFUND")
     db.add_all([item, instance])
     _notify_pending_approval_tasks(
         db,
@@ -701,6 +715,9 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
     item.updated_by = operator.id
     if item.refund_status == "REFUND_SUCCESS":
         _mark_order_after_refund(db, order, item, operator.id)
+        from app.services.c_order_product_changes import create_refund_performance_reversal
+
+        create_refund_performance_reversal(db, order, item, operator)
     else:
         order.refund_status = item.refund_status
         order.updated_by = operator.id
@@ -902,6 +919,14 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     db.add(item)
     db.flush()
     _mark_order_after_refund(db, order, item, current_user.id)
+    if item.refund_biz_type == "PRODUCT_CHANGE":
+        from app.services.c_order_product_changes import apply_product_change_after_manual_refund
+
+        apply_product_change_after_manual_refund(db, item, current_user)
+    else:
+        from app.services.c_order_product_changes import create_refund_performance_reversal
+
+        create_refund_performance_reversal(db, order, item, current_user)
     ledger = _create_refund_fund_ledger(db, order, item, current_user.id)
     item.fund_ledger_id = ledger.id
     db.add(item)

@@ -225,6 +225,10 @@ export type COrderItem = {
   paymentStatus: string;
   status: string;
   refundStatus?: string;
+  hasActiveProductChange?: boolean;
+  latestProductChangeStatus?: string;
+  latestProductChangeApprovalStatus?: string;
+  latestProductChangeApplicationNo?: string;
   orderEffectStatus?: string;
   orderEffectReason?: string;
   sourceType?: string;
@@ -410,6 +414,10 @@ export type AppraisalFeeAdvancePaymentItem = {
 
 export type AppraisalFeeAdvancePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "order" | "customer"> & {
   advancePayment: AppraisalFeeAdvancePaymentItem;
+};
+
+export type ProductChangePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "order" | "customer"> & {
+  productChangeApplication: COrderProductChangeApplication;
 };
 
 export type ChinaumsPaymentQrCodePayload = {
@@ -827,6 +835,58 @@ export type COrderLedgerRecords = {
   orderId: number;
   orderNo: string;
   items: COrderLedgerRecordItem[];
+};
+
+export type COrderProductChangeFeeItem = {
+  componentCode: string;
+  componentName?: string;
+  componentType?: string;
+  amount?: number;
+  sourceAmount?: number;
+  targetAmount?: number;
+  diffAmount?: number;
+  revenueIncluded?: boolean;
+  commissionIncluded?: boolean;
+  refundable?: boolean;
+  payableRequired?: boolean;
+  payableType?: string;
+};
+
+export type COrderProductChangePreview = {
+  orderId: number;
+  orderNo: string;
+  sourceProductId?: number;
+  sourceProductName?: string;
+  targetProductId: number;
+  targetProductName: string;
+  sourceFeeItems: COrderProductChangeFeeItem[];
+  targetFeeItems: COrderProductChangeFeeItem[];
+  feeDiffItems: COrderProductChangeFeeItem[];
+  sourceTotalAmount: number;
+  targetTotalAmount: number;
+  totalDiffAmount: number;
+  extraPaymentAmount: number;
+  refundAmount: number;
+  actualRefundableAmount: number;
+  blockedRefundAmount: number;
+  performanceBaseAmount: number;
+  specialApprovalRequired: boolean;
+};
+
+export type COrderProductChangeApplication = COrderProductChangePreview & {
+  id: number;
+  applicationNo: string;
+  internalReferrerId?: number;
+  internalReferrerName?: string;
+  approvalStatus: string;
+  changeStatus: string;
+  approvalInstanceId?: number;
+  extraPaymentOrderId?: number;
+  refundApplicationId?: number;
+  changeReason: string;
+  failureReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type CConfirmDealPayload = {
@@ -2270,6 +2330,58 @@ export async function fetchCOrderApprovalHistory(id: number) {
 export async function fetchCOrderLedgerRecords(id: number) {
   const response = await apiClient.get<ApiResponse<COrderLedgerRecords>>(
     `/api/admin/crm/c-deals/${id}/ledger-records`,
+  );
+  return response.data.data;
+}
+
+export async function previewCOrderProductChange(id: number, targetProductId: number) {
+  const response = await apiClient.get<ApiResponse<COrderProductChangePreview>>(
+    `/api/admin/crm/c-deals/${id}/product-change/preview`,
+    { params: { targetProductId } },
+  );
+  return response.data.data;
+}
+
+export async function createCOrderProductChangeApplication(
+  id: number,
+  payload: { targetProductId: number; internalReferrerId?: number; changeReason: string; remark?: string },
+) {
+  const response = await apiClient.post<ApiResponse<COrderProductChangeApplication>>(
+    `/api/admin/crm/c-deals/${id}/product-change-applications`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderProductChangeApplications(id: number) {
+  const response = await apiClient.get<ApiResponse<{ orderId: number; orderNo: string; items: COrderProductChangeApplication[] }>>(
+    `/api/admin/crm/c-deals/${id}/product-change-applications`,
+  );
+  return response.data.data;
+}
+
+export async function createProductChangePaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/extra-payment/qrcode`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function syncProductChangePaymentStatus(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/extra-payment/sync`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function simulateProductChangePayment(id: number) {
+  const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/simulate-payment`,
   );
   return response.data.data;
 }

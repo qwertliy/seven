@@ -59,6 +59,7 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_c_free_service": "免费服务审批",
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
+    "crm_c_order_product_change": "产品变更审批",
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
@@ -2648,6 +2649,11 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
                 approval_status=target_status,
                 operator_id=operator.id,
             )
+        return
+    if instance.biz_type == "crm_c_order_product_change":
+        from app.services.c_order_product_changes import handle_product_change_approval_finished
+
+        handle_product_change_approval_finished(db, instance, target_status, operator)
         return
     elif instance.biz_type == "crm_c_contract":
         contract = (

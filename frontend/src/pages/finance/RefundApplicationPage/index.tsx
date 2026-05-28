@@ -111,6 +111,12 @@ function RefundApplicationPage() {
       },
       { title: "产品", dataIndex: "productName", width: 220 },
       {
+        title: "退费类型",
+        dataIndex: "refundBizType",
+        width: 150,
+        render: (value?: string) => enumLabel({}, "REFUND_BIZ_TYPE", value || "NORMAL"),
+      },
+      {
         title: "退费方式",
         dataIndex: "refundMethod",
         width: 120,

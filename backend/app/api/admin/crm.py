@@ -26,6 +26,7 @@ from app.schemas.crm import (
     CLeadReminderUpdateRequest,
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
+    COrderProductChangeApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
     CPaymentRecordCreateRequest,
@@ -131,6 +132,14 @@ from app.services.chinaums_pay import (
     sync_chinaums_payment_status,
 )
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
+from app.services.c_order_product_changes import (
+    create_c_order_product_change_application,
+    create_product_change_payment_qrcode,
+    list_c_order_product_change_applications,
+    preview_c_order_product_change,
+    simulate_product_change_extra_payment,
+    sync_product_change_payment_status,
+)
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_matchable_fund_ledgers, list_contract_fund_allocations
 from app.services.crm import (
     create_bidding_library,
@@ -660,6 +669,74 @@ def get_c_order_ledger_records_route(
 ):
     """Get all order-related ledger records for one C-end order."""
     return success_response(list_c_order_ledger_records(db, current_user, order_id), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/product-change/preview")
+def preview_c_order_product_change_route(
+    order_id: int,
+    target_product_id: int = Query(alias="targetProductId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+):
+    """Preview product change fee differences for one C-end order."""
+    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/{order_id}/product-change-applications")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change-apply", default_content="提交产品变更申请")
+def create_c_order_product_change_application_route(
+    order_id: int,
+    payload: COrderProductChangeApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+):
+    """Create one product change application for a C-end order."""
+    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/{order_id}/product-change-applications")
+def list_c_order_product_change_applications_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:list")),
+):
+    """List product change applications for one C-end order."""
+    return success_response(list_c_order_product_change_applications(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/qrcode")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change:pay", default_content="生成产品变更补款支付码")
+def create_product_change_payment_qrcode_route(
+    application_id: int,
+    payload: ChinaumsBillQrCodeCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Create product change extra-payment QR code."""
+    return success_response(create_product_change_payment_qrcode(db, application_id, payload.expire_minutes, current_user, payload.remark), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/sync")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-order:product-change:pay", default_content="同步产品变更补款状态")
+def sync_product_change_payment_status_route(
+    application_id: int,
+    payload: ChinaumsPaymentSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Sync product change extra-payment status."""
+    return success_response(sync_product_change_payment_status(db, application_id, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/simulate-payment")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-order:product-change:pay", default_content="模拟产品变更补款")
+def simulate_product_change_extra_payment_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Simulate product change extra payment in local development."""
+    return success_response(simulate_product_change_extra_payment(db, application_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/refund-applications")

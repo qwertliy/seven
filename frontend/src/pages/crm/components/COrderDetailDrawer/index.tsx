@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { Button, Descriptions, Drawer, Empty, Tag, message } from "antd";
-import { fetchCDealDetail, type AppraisalFeeAdvancePaymentItem, type COrderFeeItem, type COrderItem } from "@/api/crm";
+import {
+  fetchCDealDetail,
+  fetchCOrderProductChangeApplications,
+  type AppraisalFeeAdvancePaymentItem,
+  type COrderFeeItem,
+  type COrderItem,
+  type COrderProductChangeApplication,
+} from "@/api/crm";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import {
@@ -14,6 +21,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
+import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
@@ -31,6 +39,13 @@ const FEE_COMPONENT_TYPE_LABELS: LabelMap = {
 function labelOf(labels: LabelMap, value?: string) {
   if (!value) return "-";
   return labels[value] ?? value;
+}
+
+function productChangeStatusVariant(status?: string) {
+  if (status === "APPLIED") return "success" as const;
+  if (status === "FAILED" || status === "APPROVAL_REJECTED" || status === "CANCELLED") return "danger" as const;
+  if (status === "PENDING_EXTRA_PAYMENT" || status === "EXTRA_PAYMENT_PENDING_CONFIRM" || status === "REFUNDING") return "warning" as const;
+  return "info" as const;
 }
 
 /**
@@ -54,9 +69,11 @@ function COrderDetailDrawer({
   const [refundHistoryOpen, setRefundHistoryOpen] = useState(false);
   const [approvalHistoryOpen, setApprovalHistoryOpen] = useState(false);
   const [advancePaymentPaying, setAdvancePaymentPaying] = useState<AppraisalFeeAdvancePaymentItem | null>(null);
+  const [productChangePaying, setProductChangePaying] = useState<COrderProductChangeApplication | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(order);
   const [feeItems, setFeeItems] = useState<COrderFeeItem[]>(order?.feeItems || []);
   const [advancePaymentOrders, setAdvancePaymentOrders] = useState<AppraisalFeeAdvancePaymentItem[]>([]);
+  const [productChangeApplications, setProductChangeApplications] = useState<COrderProductChangeApplication[]>([]);
   const product = detailOrder?.productDetail;
   const unpaid = detailOrder?.status === "PENDING_PAY";
   const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
@@ -68,15 +85,20 @@ function COrderDetailDrawer({
       setDetailOrder(order);
       setFeeItems(order?.feeItems || []);
       setAdvancePaymentOrders([]);
+      setProductChangeApplications([]);
       return;
     }
     let active = true;
-    void fetchCDealDetail(order.id)
-      .then((response) => {
+    void Promise.all([
+      fetchCDealDetail(order.id),
+      fetchCOrderProductChangeApplications(order.id).catch(() => ({ items: [] as COrderProductChangeApplication[] })),
+    ])
+      .then(([response, productChangeResponse]) => {
         if (!active) return;
         setDetailOrder(response.order);
         setFeeItems(response.feeItems || response.order.feeItems || []);
         setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+        setProductChangeApplications(productChangeResponse.items || []);
       })
       .catch((error) => {
         if (!active) return;
@@ -84,6 +106,7 @@ function COrderDetailDrawer({
         setDetailOrder(order);
         setFeeItems(order?.feeItems || []);
         setAdvancePaymentOrders([]);
+        setProductChangeApplications([]);
       });
     return () => {
       active = false;
@@ -263,6 +286,54 @@ function COrderDetailDrawer({
           </section>
         ) : null}
 
+        {productChangeApplications.length ? (
+          <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-sm font-semibold text-slate-900">产品变更记录</div>
+              <span className="text-xs text-slate-400">{productChangeApplications.length} 笔</span>
+            </div>
+            <div className="space-y-3">
+              {productChangeApplications.map((item) => {
+                const canPay = item.changeStatus === "PENDING_EXTRA_PAYMENT" || item.changeStatus === "EXTRA_PAYMENT_PENDING_CONFIRM";
+                return (
+                  <div key={item.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-900">{item.applicationNo}</div>
+                        <div className="text-xs text-slate-500">{dateTimeOrDash(item.createdAt)}</div>
+                      </div>
+                      <StatusTag
+                        variant={productChangeStatusVariant(item.changeStatus)}
+                        label={enumLabel({}, "PRODUCT_CHANGE_STATUS", item.changeStatus)}
+                      />
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-2">
+                      <div>原产品：{textOrDash(item.sourceProductName)}</div>
+                      <div>新产品：{textOrDash(item.targetProductName)}</div>
+                      <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
+                      <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
+                      <div>需退款：{formatCurrency(item.refundAmount)}</div>
+                      <div>内部推荐：{textOrDash(item.internalReferrerName)}</div>
+                    </div>
+                    {item.failureReason && ["FAILED", "APPROVAL_REJECTED"].includes(item.changeStatus) ? (
+                      <div className="mt-2 text-sm text-rose-600">失败原因：{item.failureReason}</div>
+                    ) : null}
+                    {canPay ? (
+                      <div className="mt-3 flex justify-end">
+                        <PermissionControl permission="crm:c-order:product-change:pay">
+                          <Button size="small" type="primary" onClick={() => setProductChangePaying(item)}>
+                            去补款
+                          </Button>
+                        </PermissionControl>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">产品信息</div>
           <Descriptions column={2} size="small">
@@ -377,6 +448,22 @@ function COrderDetailDrawer({
         onPaid={(paidItem) => {
           setAdvancePaymentOrders((items) => items.map((item) => (item.id === paidItem.id ? paidItem : item)));
           setAdvancePaymentPaying(null);
+        }}
+      />
+      <ProductChangePaymentModal
+        open={Boolean(productChangePaying)}
+        item={productChangePaying}
+        onClose={() => setProductChangePaying(null)}
+        onPaid={(paidItem) => {
+          setProductChangeApplications((items) => items.map((item) => (item.id === paidItem.id ? paidItem : item)));
+          setProductChangePaying(null);
+          if (detailOrder?.id) {
+            void fetchCDealDetail(detailOrder.id).then((response) => {
+              setDetailOrder(response.order);
+              setFeeItems(response.feeItems || response.order.feeItems || []);
+              setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+            });
+          }
         }}
       />
     </Drawer>

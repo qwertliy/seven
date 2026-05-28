@@ -257,3 +257,10 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         remark="C端订单关联收款流水后提交财务确认审批",
         category="finance",
     )
+    _seed_default_definition(
+        db,
+        code="CRM_C_ORDER_PRODUCT_CHANGE_APPROVAL",
+        name="产品变更审批",
+        biz_type="crm_c_order_product_change",
+        remark="C端已购订单变更产品默认提交审批",
+    )

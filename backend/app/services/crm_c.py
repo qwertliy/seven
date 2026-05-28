@@ -24,6 +24,8 @@ from app.models.business import (
     CContractTemplateVersion,
     COrder,
     COrderFeeItem,
+    COrderPerformanceAttribution,
+    COrderProductChangeApplication,
     COrderRefundApplication,
     CPaymentOrder,
     CPaymentRecord,
@@ -102,6 +104,16 @@ C_ORDER_APPROVAL_BIZ_TYPES = (
     "crm_c_service_first",
     "crm_c_order_fund_ledger",
 )
+ACTIVE_PRODUCT_CHANGE_STATUSES = {
+    "PENDING_APPROVAL",
+    "APPROVING",
+    "PENDING_EXTRA_PAYMENT",
+    "EXTRA_PAYMENT_PENDING_CONFIRM",
+    "PENDING_REFUND",
+    "REFUNDING",
+    "FINANCE_PENDING",
+    "READY_TO_APPLY",
+}
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
@@ -109,6 +121,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_free_service": "免费服务审批",
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
+    "crm_c_order_product_change": "产品变更审批",
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
@@ -1449,6 +1462,17 @@ def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list
     ]
     related_pairs.update(("finance_rebate", application_id) for application_id in rebate_application_ids)
 
+    product_change_application_ids = [
+        row[0]
+        for row in db.query(COrderProductChangeApplication.id)
+        .filter(
+            COrderProductChangeApplication.order_id.in_(normalized_order_ids),
+            COrderProductChangeApplication.is_deleted.is_(False),
+        )
+        .all()
+    ]
+    related_pairs.update(("crm_c_order_product_change", application_id) for application_id in product_change_application_ids)
+
     if not related_pairs:
         return []
     return (
@@ -1505,12 +1529,53 @@ def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> d
     for application_id, order_id in rebate_rows:
         order_lookup.setdefault(("finance_rebate", application_id), set()).add(order_id)
 
+    product_change_rows = (
+        db.query(COrderProductChangeApplication.id, COrderProductChangeApplication.order_id)
+        .filter(
+            COrderProductChangeApplication.order_id.in_(normalized_order_ids),
+            COrderProductChangeApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, order_id in product_change_rows:
+        order_lookup.setdefault(("crm_c_order_product_change", application_id), set()).add(order_id)
+
     summary_map: dict[int, dict | None] = {}
     for instance in instances:
         for order_id in order_lookup.get((instance.biz_type, instance.biz_id), set()):
             if order_id not in summary_map:
                 summary_map[order_id] = _serialize_c_order_approval_instance(instance)
     return summary_map
+
+
+def _c_order_product_change_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Return latest and active product-change state keyed by order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    rows = (
+        db.query(COrderProductChangeApplication)
+        .filter(
+            COrderProductChangeApplication.order_id.in_(normalized_order_ids),
+            COrderProductChangeApplication.is_deleted.is_(False),
+        )
+        .order_by(COrderProductChangeApplication.created_at.desc(), COrderProductChangeApplication.id.desc())
+        .all()
+    )
+    summary: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        item = summary.setdefault(
+            row.order_id,
+            {
+                "latestProductChangeStatus": row.change_status,
+                "latestProductChangeApprovalStatus": row.approval_status,
+                "latestProductChangeApplicationNo": row.application_no,
+                "hasActiveProductChange": False,
+            },
+        )
+        if row.change_status in ACTIVE_PRODUCT_CHANGE_STATUSES:
+            item["hasActiveProductChange"] = True
+    return summary
 
 
 def list_c_order_approval_history(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
@@ -1762,6 +1827,18 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .filter(COrderRefundApplication.order_id == order.id, COrderRefundApplication.is_deleted.is_(False))
         .all()
     )
+    product_change_applications = (
+        db.query(COrderProductChangeApplication)
+        .filter(COrderProductChangeApplication.order_id == order.id, COrderProductChangeApplication.is_deleted.is_(False))
+        .order_by(COrderProductChangeApplication.created_at.desc(), COrderProductChangeApplication.id.desc())
+        .all()
+    )
+    performance_attributions = (
+        db.query(COrderPerformanceAttribution)
+        .filter(COrderPerformanceAttribution.order_id == order.id, COrderPerformanceAttribution.is_deleted.is_(False))
+        .order_by(COrderPerformanceAttribution.effective_at.desc().nullslast(), COrderPerformanceAttribution.id.desc())
+        .all()
+    )
     rebate_items = (
         db.query(FinanceRebateApplicationItem, FinanceRebateApplication)
         .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
@@ -1816,6 +1893,43 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
                 "occurredAt": row.finance_processed_at.isoformat() if row.finance_processed_at else _serialize_timestamp(row.updated_at or row.created_at),
                 "sourceNo": order.order_no,
                 "remark": row.refund_reason,
+            }
+        )
+
+    for row in product_change_applications:
+        direction = "INCOME" if _money(row.extra_payment_amount) > 0 else "EXPENSE" if _money(row.refund_amount) > 0 else "NEUTRAL"
+        amount = _money(row.extra_payment_amount) if direction == "INCOME" else _money(row.refund_amount)
+        items.append(
+            {
+                "id": f"product_change_{row.id}",
+                "recordType": "PRODUCT_CHANGE",
+                "recordTypeLabel": "产品变更",
+                "recordNo": row.application_no,
+                "direction": direction,
+                "amount": amount,
+                "status": row.change_status,
+                "counterpartyName": row.internal_referrer_name_snapshot,
+                "occurredAt": row.applied_at.isoformat() if row.applied_at else _serialize_timestamp(row.updated_at or row.created_at),
+                "sourceNo": order.order_no,
+                "approvalInstanceId": row.approval_instance_id,
+                "remark": f"由【{row.source_product_name or '-'}】变更为【{row.target_product_name}】，计业绩：{_money(row.performance_base_amount):.2f}",
+            }
+        )
+
+    for row in performance_attributions:
+        items.append(
+            {
+                "id": f"performance_attribution_{row.id}",
+                "recordType": "PERFORMANCE_ATTRIBUTION",
+                "recordTypeLabel": "业绩归属",
+                "recordNo": row.attribution_no,
+                "direction": "INCOME" if _money(row.signed_amount) >= 0 else "EXPENSE",
+                "amount": abs(_money(row.signed_amount)),
+                "status": row.status,
+                "counterpartyName": row.user_name_snapshot,
+                "occurredAt": row.effective_at.isoformat() if row.effective_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.source_no,
+                "remark": f"{row.attribution_role} · {row.source_type}",
             }
         )
 
@@ -3406,6 +3520,7 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
     fee_item_map = order_fee_item_map(db, [row.id for row in rows])
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
+    product_change_summary_map = _c_order_product_change_summary_map(db, [row.id for row in rows])
     return [
         serialize_c_order(
             row,
@@ -3416,6 +3531,7 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
             channel_map.get(row.channel_id),
         )
         | {"latestApproval": approval_summary_map.get(row.id)}
+        | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
     ]
 
@@ -4709,6 +4825,7 @@ def list_c_orders(
     fee_item_map = order_fee_item_map(db, [row.id for row in rows])
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
+    product_change_summary_map = _c_order_product_change_summary_map(db, [row.id for row in rows])
     stats = {
         "total": summary_query.count(),
         "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
@@ -4727,7 +4844,7 @@ def list_c_orders(
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
             "latestApproval": approval_summary_map.get(row.id),
-        }
+        } | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
     ], total, stats
 

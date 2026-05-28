@@ -30,6 +30,7 @@ from app.services.crm_c import (
 from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
 
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
+PRODUCT_CHANGE_TARGET_TYPE = "C_ORDER_PRODUCT_CHANGE"
 
 
 def _assert_payment_order_access(db: Session, current_user: UnifiedUser, order: COrder) -> None:
@@ -475,6 +476,9 @@ def finalize_paid_order(
 
         sync_order_receivable_after_payment(db, order, current_user)
     sync_order_fee_item_payments(db, order)
+    from app.services.c_order_product_changes import create_order_deal_performance
+
+    create_order_deal_performance(db, order, current_user)
     from app.services.supplier_finance import create_supplier_expense_for_order
 
     create_supplier_expense_for_order(db, order, current_user)
@@ -950,6 +954,73 @@ def handle_chinaums_payment_notify(db: Session, payload: ChinaumsPaymentNotifyPa
             remark="银联商务回调入账",
             paid_at=datetime.now(UTC),
             payment_order=payment_order,
+        )
+        payment_order.notify_id = payload.notify_id
+        payment_order.seq_id = payload.seq_id or payment_order.seq_id
+        payment_order.target_order_id = bill_payment.get("targetOrderId") or payment_order.target_order_id
+        payment_order.target_sys = bill_payment.get("targetSys") or payment_order.target_sys
+        payment_order.notify_payload = normalized_raw or raw_body
+        db.add(
+            CPaymentNotification(
+                payment_order_id=payment_order.id,
+                provider="CHINAUMS",
+                notify_id=payload.notify_id,
+                bill_no=payload.bill_no,
+                sign_valid=True,
+                process_status="SUCCESS",
+                bill_status=payload.bill_status,
+                raw_payload=normalized_raw or raw_body,
+                created_by=1,
+                updated_by=1,
+            )
+        )
+        db.commit()
+        return {"ok": True, "payment": result}
+
+    if payment_order.target_type == PRODUCT_CHANGE_TARGET_TYPE:
+        if payment_order.status == "PAID":
+            notification = CPaymentNotification(
+                payment_order_id=payment_order.id,
+                provider="CHINAUMS",
+                notify_id=payload.notify_id,
+                bill_no=payload.bill_no,
+                sign_valid=True,
+                process_status="SUCCESS",
+                bill_status=payload.bill_status,
+                raw_payload=normalized_raw or raw_body,
+                created_by=1,
+                updated_by=1,
+            )
+            db.add(notification)
+            db.commit()
+            return {"ok": True, "duplicate": True}
+        bill_payment = _coerce_mapping(payload.bill_payment)
+        amount_cent = int(bill_payment.get("totalAmount") or payload.total_amount or payment_order.amount_cent)
+        if amount_cent != payment_order.amount_cent:
+            db.add(
+                CPaymentNotification(
+                    payment_order_id=payment_order.id,
+                    provider="CHINAUMS",
+                    notify_id=payload.notify_id,
+                    bill_no=payload.bill_no,
+                    sign_valid=True,
+                    process_status="FAILED",
+                    bill_status=payload.bill_status,
+                    raw_payload=normalized_raw or raw_body,
+                    error_message="金额不一致",
+                    created_by=1,
+                    updated_by=1,
+                )
+            )
+            db.commit()
+            raise AppError("CHINAUMS-NOTIFY-AMOUNT-001", "支付金额与产品变更补款金额不一致", 400)
+        from app.services.c_order_product_changes import finalize_product_change_extra_payment_from_notify
+
+        result = finalize_product_change_extra_payment_from_notify(
+            db,
+            payment_order=payment_order,
+            bill_payment=bill_payment,
+            remark="银联商务回调入账",
         )
         payment_order.notify_id = payload.notify_id
         payment_order.seq_id = payload.seq_id or payment_order.seq_id

@@ -15,6 +15,7 @@ import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
+import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
@@ -64,6 +65,7 @@ function CDealListPage() {
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
+  const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
@@ -81,6 +83,11 @@ function CDealListPage() {
     Number(record.paidAmount || 0) > 0 &&
     remainingRefundAmount(record) > 0 &&
     !activeRefundStatuses.includes(record.refundStatus || "");
+  const canApplyProductChange = (record: COrderItem) =>
+    record.paymentStatus === "PAID" &&
+    record.orderEffectStatus !== "INVALID" &&
+    !activeRefundStatuses.includes(record.refundStatus || "") &&
+    !record.hasActiveProductChange;
 
   const loadMeta = async () => {
     try {
@@ -285,6 +292,18 @@ function CDealListPage() {
                 </Button>
               </PermissionControl>
             ) : null}
+            {canApplyProductChange(record) ? (
+              <PermissionControl permission="crm:c-order:product-change-apply">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setProductChangeOrder(record)}
+                >
+                  变更产品
+                </Button>
+              </PermissionControl>
+            ) : null}
             <PermissionControl permission="crm:c-deal:ledger-records">
               <Button
                 size="small"
@@ -466,6 +485,16 @@ function CDealListPage() {
         open={Boolean(ledgerOrder)}
         order={ledgerOrder}
         onClose={() => setLedgerOrder(null)}
+      />
+      <ProductChangeApplicationDrawer
+        open={Boolean(productChangeOrder)}
+        order={productChangeOrder}
+        users={users}
+        onClose={() => setProductChangeOrder(null)}
+        onSuccess={() => {
+          setProductChangeOrder(null);
+          void loadData();
+        }}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}
