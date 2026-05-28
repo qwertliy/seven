@@ -9,6 +9,7 @@ import {
   InputNumber,
   Modal,
   Space,
+  Switch,
   Tabs,
   Tag,
   message,
@@ -19,8 +20,10 @@ import {
   fetchCourseProduct,
   onShelfCourseProduct,
   previewCourseProductDelivery,
+  replaceCourseProductFeeComponents,
   replaceCourseProductSkus,
   updateCourseProduct,
+  type CourseProductFeeComponent,
   type CourseProductItem,
   type CourseProductSkuItem,
   type DeliveryPreviewResponse,
@@ -35,6 +38,9 @@ import StatusTag from "@/components/StatusTag";
 import {
   DELIVERY_TEMPLATE_LABELS,
   DELIVERY_TRIGGER_RULE_LABELS,
+  FEE_COMPONENT_TYPE_OPTIONS,
+  FEE_PRICING_MODE_OPTIONS,
+  FEE_STATUS_OPTIONS,
   PRODUCT_STATUS_LABELS,
   PRODUCT_TYPE_LABELS,
   PRODUCT_TYPE_OPTIONS,
@@ -60,6 +66,89 @@ type ProductFormValues = {
   saleScope?: string[];
   deliverySummary?: string;
 };
+
+type FeeComponentRow = CourseProductFeeComponent & {
+  rowKey: string;
+  amountNumber?: number;
+};
+
+function createFeeRow(partial?: Partial<FeeComponentRow>): FeeComponentRow {
+  return {
+    rowKey: partial?.rowKey ?? `fee-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    componentCode: partial?.componentCode,
+    componentName: partial?.componentName ?? "培训费",
+    componentType: partial?.componentType ?? "COURSE_FEE",
+    amount: partial?.amount,
+    amountNumber: partial?.amountNumber,
+    pricingMode: partial?.pricingMode ?? "MANUAL",
+    revenueIncluded: partial?.revenueIncluded ?? true,
+    commissionIncluded: partial?.commissionIncluded ?? true,
+    refundable: partial?.refundable ?? true,
+    payableRequired: partial?.payableRequired ?? false,
+    payableType: partial?.payableType ?? "NONE",
+    payoutLimit: partial?.payoutLimit ?? 1,
+    payeeType: partial?.payeeType,
+    payeeId: partial?.payeeId,
+    payeeName: partial?.payeeName,
+    payeeSnapshot: partial?.payeeSnapshot ?? {},
+    sort: partial?.sort ?? 0,
+    status: partial?.status ?? "ACTIVE",
+    remark: partial?.remark,
+    id: partial?.id,
+    productId: partial?.productId,
+  };
+}
+
+function toFeeRows(items: CourseProductFeeComponent[]): FeeComponentRow[] {
+  const rows = items.map((item, index) =>
+    createFeeRow({
+      ...item,
+      ...(item.componentType === "COURSE_FEE"
+        ? {
+            componentName: "培训费",
+            pricingMode: "FIXED",
+            revenueIncluded: true,
+            commissionIncluded: true,
+            payableRequired: false,
+            payableType: "NONE",
+            status: "ACTIVE",
+          }
+        : {}),
+      rowKey: String(item.id ?? `${item.componentCode}-${index}`),
+      amountNumber: item.amount !== undefined ? Number(item.amount) : undefined,
+    }),
+  );
+  if (!rows.some((item) => item.componentType === "COURSE_FEE" && item.status === "ACTIVE")) {
+    rows.unshift(
+      createFeeRow({
+        rowKey: `training-required-${Date.now()}`,
+        componentName: "培训费",
+        componentType: "COURSE_FEE",
+        pricingMode: "FIXED",
+        revenueIncluded: true,
+        commissionIncluded: true,
+        refundable: true,
+        payableRequired: false,
+        payableType: "NONE",
+        status: "ACTIVE",
+      }),
+    );
+  }
+  return rows.sort((first, second) => {
+    if (first.componentType === "COURSE_FEE") return -1;
+    if (second.componentType === "COURSE_FEE") return 1;
+    return (first.sort ?? 0) - (second.sort ?? 0);
+  });
+}
+
+function formatMoney(value: number) {
+  return value.toFixed(2);
+}
+
+function resolvePayableType(componentType: string, payableRequired: boolean) {
+  if (!payableRequired) return "NONE";
+  return componentType === "APPRAISAL_FEE" ? "APPRAISAL_FEE" : "SUPPLIER_EXPENSE";
+}
 
 function productStatusTag(status: string) {
   if (status === "ON_SHELF") return <StatusTag variant="success" label="已上架" />;
@@ -141,6 +230,8 @@ function CourseProductDetailPage() {
   const [product, setProduct] = useState<CourseProductItem | null>(null);
   const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [skuItems, setSkuItems] = useState<CourseProductSkuItem[]>([]);
+  const [feeComponents, setFeeComponents] = useState<FeeComponentRow[]>([]);
+  const [feeProductPrice, setFeeProductPrice] = useState<number>();
   const [deliveryPreview, setDeliveryPreview] = useState<DeliveryPreviewResponse | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -159,6 +250,8 @@ function CourseProductDetailPage() {
       setProduct(detail);
       setCertificates(certificateOptions);
       setSkuItems(detail.skuItems ?? []);
+      setFeeComponents(toFeeRows(detail.feeComponents ?? []));
+      setFeeProductPrice(detail.salePrice ? Number(detail.salePrice) : undefined);
       setDeliveryPreview(previewResult);
       form.setFieldsValue({
         productName: detail.productName,
@@ -203,7 +296,7 @@ function CourseProductDetailPage() {
         productType: values.productType,
         classTag: values.classTag,
         salesChannel: values.salesChannel,
-        salePrice: values.salePrice ?? (product.salePrice ? Number(product.salePrice) : undefined),
+        salePrice: product.salePrice ? Number(product.salePrice) : undefined,
         originalPrice: values.originalPrice ?? (product.originalPrice ? Number(product.originalPrice) : undefined),
         isAgreementPrice: values.isAgreementPrice ?? product.isAgreementPrice,
         validityType: values.validityType ?? product.validityType,
@@ -215,6 +308,7 @@ function CourseProductDetailPage() {
       });
       setProduct(saved);
       setSkuItems(saved.skuItems ?? []);
+      setFeeComponents(toFeeRows(saved.feeComponents ?? feeComponents));
       message.success("产品信息已保存");
     } catch (error) {
       if (error && typeof error === "object" && "errorFields" in error) return;
@@ -234,10 +328,95 @@ function CourseProductDetailPage() {
       );
       setProduct(saved);
       setSkuItems(saved.skuItems ?? []);
+      setFeeComponents(toFeeRows(saved.feeComponents ?? feeComponents));
       setDeliveryPreview(await previewCourseProductDelivery(product.id));
       message.success("SKU组合已保存");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "SKU组合保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function updateFeeRow(index: number, patch: Partial<FeeComponentRow>) {
+    setFeeComponents((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], ...patch };
+      return next;
+    });
+  }
+
+  function addAppraisalFee() {
+    setFeeComponents((prev) => [
+      ...prev,
+      createFeeRow({
+        rowKey: `appraisal-${Date.now()}`,
+        componentName: "鉴定费",
+        componentType: "APPRAISAL_FEE",
+        pricingMode: "FIXED",
+        revenueIncluded: false,
+        commissionIncluded: false,
+        refundable: true,
+        payableRequired: true,
+        payableType: "APPRAISAL_FEE",
+        payoutLimit: 1,
+        sort: prev.length,
+      }),
+    ]);
+  }
+
+  async function saveFeeComponents() {
+    if (!product) return;
+    if (feeComponents.some((item) => !item.componentName?.trim())) {
+      message.warning("请填写费用项名称");
+      return;
+    }
+    const trainingFees = feeComponents.filter((item) => item.componentType === "COURSE_FEE" && item.status === "ACTIVE");
+    if (trainingFees.length !== 1) {
+      message.warning("培训费为基础费用，必须保留一项");
+      return;
+    }
+    if (feeProductPrice === undefined || feeProductPrice <= 0) {
+      message.warning("请填写大于0的产品价格");
+      return;
+    }
+    const otherFeeTotal = feeComponents.reduce(
+      (total, item) => total + (item.componentType === "COURSE_FEE" ? 0 : Number(item.amountNumber ?? 0)),
+      0,
+    );
+    const computedTrainingFee = feeProductPrice - otherFeeTotal;
+    if (computedTrainingFee <= 0) {
+      message.warning("产品价格必须大于其他费用合计，才能自动计算培训费");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await replaceCourseProductFeeComponents(
+        product.id,
+        feeComponents.map((item, index) => ({
+          ...item,
+          componentName: item.componentType === "COURSE_FEE" ? "培训费" : item.componentName.trim(),
+          pricingMode: item.componentType === "COURSE_FEE" ? "FIXED" : item.pricingMode,
+          revenueIncluded: item.componentType === "COURSE_FEE" ? true : item.revenueIncluded,
+          commissionIncluded: item.componentType === "COURSE_FEE" ? true : item.commissionIncluded,
+          payableRequired: item.componentType === "COURSE_FEE" ? false : item.payableRequired,
+          amount: item.componentType === "COURSE_FEE"
+            ? String(computedTrainingFee)
+            : item.amountNumber === undefined
+              ? undefined
+              : String(item.amountNumber),
+          sort: index,
+          payableType: item.componentType === "COURSE_FEE" ? "NONE" : resolvePayableType(item.componentType, item.payableRequired),
+          payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
+          payeeName: item.payeeName?.trim() || undefined,
+          remark: item.remark?.trim() || undefined,
+        })),
+      );
+      setFeeComponents(toFeeRows(result.items));
+      setProduct({ ...product, feeComponents: result.items, salePrice: result.salePrice });
+      message.success("费用构成已保存");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "费用构成保存失败");
     } finally {
       setSaving(false);
     }
@@ -310,6 +489,211 @@ function CourseProductDetailPage() {
         <Button size="small" onClick={() => setSkuItems((prev) => prev.filter((item) => item.skuId !== record.skuId))}>
           移除
         </Button>
+      ),
+    },
+  ];
+
+  const otherFeeTotal = feeComponents.reduce(
+    (total, item) => total + (item.componentType === "COURSE_FEE" ? 0 : Number(item.amountNumber ?? 0)),
+    0,
+  );
+  const computedTrainingFee = Number(feeProductPrice ?? 0) - otherFeeTotal;
+  const revenueTotal = feeComponents.reduce(
+    (total, item) =>
+      total +
+      (item.revenueIncluded
+        ? item.componentType === "COURSE_FEE"
+          ? Math.max(computedTrainingFee, 0)
+          : Number(item.amountNumber ?? 0)
+        : 0),
+    0,
+  );
+  const commissionTotal = feeComponents.reduce(
+    (total, item) =>
+      total +
+      (item.commissionIncluded
+        ? item.componentType === "COURSE_FEE"
+          ? Math.max(computedTrainingFee, 0)
+          : Number(item.amountNumber ?? 0)
+        : 0),
+    0,
+  );
+
+  const feeColumns: TableColumnsType<FeeComponentRow> = [
+    {
+      title: "费用项",
+      width: 180,
+      fixed: "left",
+      render: (_, record, index) => (
+        record.componentType === "COURSE_FEE" ? (
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-slate-900">培训费</span>
+            <Tag color="green">基础必填</Tag>
+          </div>
+        ) : (
+          <Input
+            className="fee-editor-control"
+            value={record.componentName}
+            maxLength={100}
+            placeholder="费用项名称"
+            onChange={(event) => updateFeeRow(index, { componentName: event.target.value })}
+          />
+        )
+      ),
+    },
+    {
+      title: "编码",
+      width: 130,
+      render: (_, record) => <span className="text-xs text-slate-500">{record.componentCode || "保存后生成"}</span>,
+    },
+    {
+      title: "类型",
+      width: 140,
+      render: (_, record, index) => (
+        <Select
+          className="fee-editor-control"
+          disabled={record.componentType === "COURSE_FEE"}
+          value={record.componentType}
+          options={record.componentType === "COURSE_FEE" ? FEE_COMPONENT_TYPE_OPTIONS : FEE_COMPONENT_TYPE_OPTIONS.filter((item) => item.value !== "COURSE_FEE")}
+          onChange={(value) => updateFeeRow(index, { componentType: value })}
+        />
+      ),
+    },
+    {
+      title: "金额",
+      width: 140,
+      render: (_, record, index) => (
+        record.componentType === "COURSE_FEE" ? (
+          <div className={`font-semibold ${computedTrainingFee > 0 ? "text-emerald-700" : "text-red-600"}`}>
+            ¥{formatMoney(computedTrainingFee)}
+          </div>
+        ) : (
+          <InputNumber
+            className="fee-editor-control"
+            min={0}
+            precision={2}
+            value={record.amountNumber}
+            addonBefore="¥"
+            onChange={(value) => updateFeeRow(index, { amountNumber: value === null ? undefined : Number(value) })}
+          />
+        )
+      ),
+    },
+    {
+      title: "定价",
+      width: 130,
+      render: (_, record, index) => (
+        <Select
+          className="fee-editor-control"
+          disabled={record.componentType === "COURSE_FEE"}
+          value={record.pricingMode}
+          options={FEE_PRICING_MODE_OPTIONS}
+          onChange={(value) => updateFeeRow(index, { pricingMode: value })}
+        />
+      ),
+    },
+    {
+      title: "收入",
+      width: 90,
+      render: (_, record, index) => (
+        <Switch
+          className="fee-editor-switch"
+          disabled={record.componentType === "COURSE_FEE"}
+          checked={record.revenueIncluded}
+          checkedChildren="计"
+          unCheckedChildren="否"
+          onChange={(value) => updateFeeRow(index, { revenueIncluded: value })}
+        />
+      ),
+    },
+    {
+      title: "提成",
+      width: 90,
+      render: (_, record, index) => (
+        <Switch
+          className="fee-editor-switch"
+          disabled={record.componentType === "COURSE_FEE"}
+          checked={record.commissionIncluded}
+          checkedChildren="计"
+          unCheckedChildren="否"
+          onChange={(value) => updateFeeRow(index, { commissionIncluded: value })}
+        />
+      ),
+    },
+    {
+      title: "应付",
+      width: 130,
+      render: (_, record, index) => (
+        record.componentType === "APPRAISAL_FEE" ? (
+          <InputNumber
+            className="fee-editor-control"
+            min={1}
+            max={100}
+            precision={0}
+            addonAfter="次"
+            value={record.payoutLimit ?? 1}
+            onChange={(value) => updateFeeRow(index, { payoutLimit: value === null ? 1 : Number(value) })}
+          />
+        ) : (
+          <Switch
+            className="fee-editor-switch"
+            disabled={record.componentType === "COURSE_FEE"}
+            checked={record.payableRequired}
+            checkedChildren="生成"
+            unCheckedChildren="不生成"
+            onChange={(value) =>
+              updateFeeRow(index, {
+                payableRequired: value,
+                payableType: resolvePayableType(record.componentType, value),
+              })
+            }
+          />
+        )
+      ),
+    },
+    {
+      title: "收款方",
+      width: 180,
+      render: (_, record, index) => (
+        <Input
+          className="fee-editor-control"
+          value={record.payeeName}
+          maxLength={200}
+          placeholder={record.payableRequired ? "鉴定站/供应商名称" : "可选"}
+          onChange={(event) => updateFeeRow(index, { payeeName: event.target.value })}
+        />
+      ),
+    },
+    {
+      title: "状态",
+      width: 120,
+      render: (_, record, index) => (
+        <Select
+          className="fee-editor-control"
+          disabled={record.componentType === "COURSE_FEE"}
+          value={record.status}
+          options={FEE_STATUS_OPTIONS}
+          onChange={(value) => updateFeeRow(index, { status: value })}
+        />
+      ),
+    },
+    {
+      title: "操作",
+      width: 90,
+      fixed: "right",
+      render: (_, record) => (
+        record.componentType === "COURSE_FEE" ? (
+          <span className="text-xs text-slate-400">不可移除</span>
+        ) : (
+          <Button
+            size="small"
+            color="danger"
+            variant="filled"
+            onClick={() => setFeeComponents((prev) => prev.filter((item) => item.rowKey !== record.rowKey))}
+          >
+            移除
+          </Button>
+        )
       ),
     },
   ];
@@ -453,6 +837,69 @@ function CourseProductDetailPage() {
                 ),
               },
               {
+                key: "fee",
+                label: <span><i className="bi bi-receipt mr-1" />费用构成</span>,
+                children: (
+                  <Card
+                    title="费用构成"
+                    extra={
+                      <Space wrap>
+                        <Button onClick={addAppraisalFee}>
+                          <i className="bi bi-plus mr-1" />
+                          鉴定费
+                        </Button>
+                        <PermissionControl permission="product:fee-component:update">
+                          <Button type="primary" loading={saving} onClick={saveFeeComponents}>
+                            保存费用构成
+                          </Button>
+                        </PermissionControl>
+                      </Space>
+                    }
+                  >
+                    <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-4">
+                      <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
+                        <div className="text-xs text-slate-500">产品价格</div>
+                        <InputNumber
+                          className="mt-1 w-full"
+                          min={0.01}
+                          precision={2}
+                          addonBefore="¥"
+                          value={feeProductPrice}
+                          onChange={(value) => setFeeProductPrice(value === null ? undefined : Number(value))}
+                        />
+                      </div>
+                      <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
+                        <div className="text-xs text-slate-500">其他费用</div>
+                        <div className="mt-1 text-lg font-semibold text-slate-900">¥{formatMoney(otherFeeTotal)}</div>
+                      </div>
+                      <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
+                        <div className="text-xs text-slate-500">自动计算培训费</div>
+                        <div className={`mt-1 text-lg font-semibold ${computedTrainingFee > 0 ? "text-emerald-700" : "text-red-600"}`}>
+                          ¥{formatMoney(computedTrainingFee)}
+                        </div>
+                      </div>
+                      <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
+                        <div className="text-xs text-slate-500">计收入/提成基数</div>
+                        <div className="mt-1 text-lg font-semibold text-emerald-700">¥{formatMoney(revenueTotal)}</div>
+                      </div>
+                    </div>
+                    <DataTable
+                      className="fee-components-table"
+                      rowKey="rowKey"
+                      columns={feeColumns}
+                      dataSource={feeComponents}
+                      pagination={false}
+                      scroll={{ x: 1500 }}
+                    />
+                    {feeComponents.length === 0 ? (
+                      <div className="py-6 text-center text-sm text-slate-500">
+                        暂无费用构成，请先填写培训费。
+                      </div>
+                    ) : null}
+                  </Card>
+                ),
+              },
+              {
                 key: "delivery",
                 label: <span><i className="bi bi-truck mr-1" />交付预览</span>,
                 children: (
@@ -488,8 +935,10 @@ function CourseProductDetailPage() {
                   <Card>
                     <Form form={form} layout="vertical" preserve>
                       <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-                        <Form.Item name="salePrice" label="销售价">
-                          <InputNumber className="w-full" min={0} precision={2} addonBefore="¥" />
+                        <Form.Item label="产品价格">
+                          <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2 font-semibold text-emerald-700">
+                            ¥{product.salePrice ?? "0.00"}
+                          </div>
                         </Form.Item>
                         <Form.Item name="originalPrice" label="划线价">
                           <InputNumber className="w-full" min={0} precision={2} addonBefore="¥" />
@@ -536,6 +985,25 @@ function CourseProductDetailPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          </Card>
+          <Card title={<span><i className="bi bi-receipt mr-1" />财务口径</span>} size="small">
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">费用项</span>
+                <span>{feeComponents.length} 项</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">计收入</span>
+                <span>¥{formatMoney(revenueTotal)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">提成基数</span>
+                <span>¥{formatMoney(commissionTotal)}</span>
+              </div>
+              <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">
+                鉴定费可配置为不计收入、不计提成，并生成鉴定费应付来源。
+              </div>
             </div>
           </Card>
         </div>

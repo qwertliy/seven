@@ -216,8 +216,11 @@ export type COrderItem = {
   certificateId?: number;
   certificateName?: string;
   productDetail?: CDealProductDetail;
+  feeItems?: COrderFeeItem[];
   amount: number;
   paidAmount: number;
+  revenueAmount?: number;
+  commissionBaseAmount?: number;
   refundedAmount?: number;
   paymentStatus: string;
   status: string;
@@ -272,6 +275,36 @@ export type CDealProductDetail = {
   deliverySummary?: string;
   status?: string;
   skuItems: CDealProductSkuItem[];
+};
+
+export type COrderFeeItem = {
+  id: number;
+  orderId: number;
+  productId?: number;
+  sourceComponentId?: number;
+  componentCode: string;
+  componentName: string;
+  componentType: string;
+  amount: number;
+  paidAmount: number;
+  refundedAmount: number;
+  revenueIncluded: boolean;
+  commissionIncluded: boolean;
+  refundable: boolean;
+  payableRequired: boolean;
+  payableType: string;
+  payableStatus?: string;
+  payableBizType?: string;
+  payableBizId?: number;
+  payeeType?: string;
+  payeeId?: number;
+  payeeName?: string;
+  payeeSnapshot?: Record<string, unknown>;
+  snapshotJson?: Record<string, unknown>;
+  ownerId?: number;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type CContractItem = {
@@ -343,6 +376,40 @@ export type ChinaumsPaymentOrderStatus = {
     id: number;
     customerName: string;
   } | null;
+};
+
+export type AppraisalFeeAdvancePaymentItem = {
+  id: number;
+  advancePaymentId: number;
+  advanceNo: string;
+  sourceOrderId: number;
+  sourceOrderNo: string;
+  studentId?: number;
+  customerId?: number;
+  studentName?: string;
+  studentPhone?: string;
+  certificateId?: number;
+  certificateName?: string;
+  examArrangementId?: number;
+  amount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  payoutStatus: string;
+  payoutCount?: number;
+  payoutLimit?: number;
+  paymentOrderId?: number;
+  paymentRecordId?: number;
+  fundLedgerId?: number;
+  lastAppraisalApplicationId?: number;
+  paidAt?: string;
+  lastPaidAt?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AppraisalFeeAdvancePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "order" | "customer"> & {
+  advancePayment: AppraisalFeeAdvancePaymentItem;
 };
 
 export type ChinaumsPaymentQrCodePayload = {
@@ -595,6 +662,8 @@ export type FinanceRebateApplicationItem = {
 export type FinanceAppraisalFeeApplicationItem = {
   id: number;
   applicationNo: string;
+  sourceType?: string;
+  sourceBatchId?: number;
   feeType?: string;
   studentId?: number;
   studentName?: string;
@@ -609,6 +678,19 @@ export type FinanceAppraisalFeeApplicationItem = {
   payeeId?: number;
   payeeName?: string;
   feeAmount: number;
+  totalAmount?: number;
+  itemCount?: number;
+  studentCount?: number;
+  orderCount?: number;
+  studentPreviewItems?: Array<{
+    studentId?: number;
+    studentName?: string;
+    studentPhone?: string;
+  }>;
+  orderPreviewItems?: Array<{
+    orderId?: number;
+    orderNo?: string;
+  }>;
   applyReason?: string;
   approvalStatus: string;
   paymentStatus: string;
@@ -620,9 +702,78 @@ export type FinanceAppraisalFeeApplicationItem = {
   failureReason?: string;
   ownerId?: number;
   ownerName?: string;
+  processorName?: string;
   sourceSnapshot?: Record<string, unknown>;
+  items?: FinanceAppraisalFeeApplicationDetailItem[];
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type FinanceAppraisalFeeApplicationDetailItem = {
+  id: number;
+  applicationId: number;
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  studentName?: string;
+  idCardNo?: string;
+  studentPhone?: string;
+  productId?: number;
+  productName?: string;
+  sourceType?: string;
+  orderFeeItemId?: number;
+  advancePaymentId?: number;
+  feeComponentCode?: string;
+  feeAmount: number;
+  payoutRoundNo: number;
+  appraisalOrgName?: string;
+  examArrangementId?: number;
+  validationStatus: string;
+  validationMessage?: string;
+  paymentStatus: string;
+  paidAt?: string;
+  sourceSnapshot?: Record<string, unknown>;
+};
+
+export type FinanceAppraisalFeeApplicationDetailExportItem = {
+  studentName?: string;
+  idCardNo?: string;
+  studentPhone?: string;
+  productName?: string;
+  feeAmount?: number;
+};
+
+export type AppraisalFeePreviewItem = {
+  sourceType?: string;
+  advancePaymentId?: number;
+  advanceNo?: string;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  studentName?: string;
+  studentPhone?: string;
+  productId?: number;
+  productName?: string;
+  orderFeeItemId?: number;
+  feeComponentCode?: string;
+  feeAmount: number;
+  payoutLimit?: number;
+  payoutCount?: number;
+  payoutRoundNo?: number;
+  payoutStatus?: string;
+  payableStatus?: string;
+  appraisalOrgName?: string;
+  examArrangementId?: number;
+  eligible: boolean;
+  reason?: string;
+};
+
+export type AppraisalFeePreviewResponse = {
+  eligibleItems: AppraisalFeePreviewItem[];
+  ineligibleItems: AppraisalFeePreviewItem[];
+  eligibleCount: number;
+  ineligibleCount: number;
+  totalAmount: number;
 };
 
 export type COrderRefundHistoryItem = {
@@ -2057,6 +2208,17 @@ export async function fetchCDeals(params?: {
   return response.data.data;
 }
 
+export async function fetchCDealDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<{
+    order: COrderItem;
+    feeItems: COrderFeeItem[];
+    productDetail?: CDealProductDetail;
+    advancePayments?: AppraisalFeeAdvancePaymentItem[];
+    advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
+  }>>(`/api/admin/crm/c-deals/${id}`);
+  return response.data.data;
+}
+
 export async function simulateCDealPayment(id: number) {
   const response = await apiClient.post<ApiResponse<{
     order: COrderItem;
@@ -2143,6 +2305,41 @@ export async function syncCDealPaymentStatus(id: number, payload?: { remark?: st
     `/api/admin/crm/c-deals/${id}/payment/sync`,
     payload ?? {},
   );
+  return response.data.data;
+}
+
+export async function createAppraisalFeeAdvancePaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.post<ApiResponse<AppraisalFeeAdvancePaymentOrderStatus>>(
+    `/api/admin/finance/appraisal-fee-advance-payments/${id}/payment/qrcode`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function fetchAppraisalFeeAdvancePaymentStatus(id: number) {
+  const response = await apiClient.get<ApiResponse<AppraisalFeeAdvancePaymentOrderStatus>>(
+    `/api/admin/finance/appraisal-fee-advance-payments/${id}/payment/status`,
+  );
+  return response.data.data;
+}
+
+export async function syncAppraisalFeeAdvancePaymentStatus(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<AppraisalFeeAdvancePaymentOrderStatus>>(
+    `/api/admin/finance/appraisal-fee-advance-payments/${id}/payment/sync`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function simulateAppraisalFeeAdvancePayment(id: number) {
+  const response = await apiClient.post<ApiResponse<{
+    advancePayment: AppraisalFeeAdvancePaymentItem;
+    paymentRecordId: number;
+    fundLedgerId: number;
+  }>>(`/api/admin/finance/appraisal-fee-advance-payments/${id}/simulate-payment`);
   return response.data.data;
 }
 
@@ -2576,6 +2773,36 @@ export async function fetchFinanceAppraisalFeeApplications(params?: {
 export async function fetchFinanceAppraisalFeeApplicationDetail(id: number) {
   const response = await apiClient.get<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
     `/api/admin/finance/payables/appraisal-fee-applications/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function exportFinanceAppraisalFeeApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  paymentStatus?: string;
+}) {
+  const response = await apiClient.get<Blob>(
+    "/api/admin/finance/payables/appraisal-fee-applications/export",
+    {
+      params,
+      responseType: "blob",
+    },
+  );
+  return response.data;
+}
+
+export async function fetchFinanceAppraisalFeeApplicationDetailExportData(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceAppraisalFeeApplicationDetailExportItem[]>>(
+    `/api/admin/finance/payables/appraisal-fee-applications/${id}/items/export-data`,
+  );
+  return response.data.data;
+}
+
+export async function payFinanceAppraisalFeeApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
+    `/api/admin/finance/payables/appraisal-fee-applications/${id}/pay`,
+    payload ?? {},
   );
   return response.data.data;
 }

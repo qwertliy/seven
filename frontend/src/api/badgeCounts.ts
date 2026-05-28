@@ -14,6 +14,7 @@ export type BadgeCounts = {
   approvalTodoCount: number;
   financeRefundPendingCount: number;
   financeRebatePendingCount: number;
+  financeAppraisalFeePendingCount: number;
   supplierRefundReceivablePendingCount: number;
   unreadNotificationCount: number;
 };

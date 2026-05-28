@@ -11,8 +11,9 @@ from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Student, Customer
 from app.models.certificate import Certificate, WorkType
-from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
-from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, list_sync_tasks
+from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
+from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, list_sync_tasks, save_exam_scores
+from app.schemas.education_lifecycle import ExamScoreSaveRequest
 from app.core.config import get_settings
 
 
@@ -346,6 +347,158 @@ def test_exam_detail_normalizes_first_attempt_makeup_type() -> None:
     assert record["isMakeup"] is False
     assert db.query(EducationExamArrangement).filter(EducationExamArrangement.id == arrangement.id).first().makeup_type == "NORMAL"
     assert db.query(EducationExamScore).filter(EducationExamScore.id == score.id).first().makeup_type == "NORMAL"
+
+
+def test_save_exam_scores_generates_fixed_full_attempt_subjects() -> None:
+    """Verify full-subject attempts save fixed rule subjects and derive results."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    learn = EducationExamRuleSubject(rule_id=rule.id, subject_code="LEARN", subject_name="实操", pass_score=70, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, learn])
+    db.commit()
+
+    payload = ExamScoreSaveRequest.model_validate(
+        {
+            "batches": [
+                {
+                    "roundNo": 1,
+                    "paymentNo": 1,
+                    "attemptNo": 2,
+                    "makeupType": "FREE_RETAKE",
+                    "subjects": [{"ruleSubjectId": theory.id, "score": 59, "passStatus": "PASSED", "examTime": "2026-05-29T09:00:00"}],
+                }
+            ]
+        }
+    )
+
+    detail = save_exam_scores(db, user, order.id, payload)
+    scores = {item.subject_type: item for item in db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).all()}
+
+    assert set(scores) == {"THEORY", "LEARN"}
+    assert scores["THEORY"].subject_name == "理论"
+    assert scores["THEORY"].pass_status == "FAILED"
+    assert scores["THEORY"].makeup_type == "FREE_RETAKE"
+    assert scores["LEARN"].subject_name == "实操"
+    assert scores["LEARN"].pass_status == "UNKNOWN"
+    assert detail["examStatus"] == "WAIT_EXAM"
+
+
+def test_save_exam_scores_keeps_fixed_subjects_when_payload_omits_them() -> None:
+    """Verify fixed subjects are protected from accidental deletion."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    learn = EducationExamRuleSubject(rule_id=rule.id, subject_code="LEARN", subject_name="实操", pass_score=70, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, learn])
+    db.flush()
+    db.add_all(
+        [
+            EducationExamScore(order_id=order.id, student_id=student.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=theory.id, subject_type="THEORY", subject_name="理论", score=88, pass_status="PASSED", created_by=user.id, updated_by=user.id),
+            EducationExamScore(order_id=order.id, student_id=student.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=learn.id, subject_type="LEARN", subject_name="实操", score=91, pass_status="PASSED", created_by=user.id, updated_by=user.id),
+        ]
+    )
+    db.commit()
+
+    payload = ExamScoreSaveRequest.model_validate(
+        {
+            "batches": [
+                {
+                    "roundNo": 2,
+                    "paymentNo": 2,
+                    "attemptNo": 1,
+                    "makeupType": "RETAKE",
+                    "subjects": [{"subjectType": "THEORY", "subjectName": "理论", "score": 75, "passStatus": "PASSED"}],
+                }
+            ]
+        }
+    )
+
+    save_exam_scores(db, user, order.id, payload)
+    normal_scores = db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id, EducationExamScore.makeup_type == "NORMAL").all()
+
+    assert {item.subject_type for item in normal_scores} == {"THEORY", "LEARN"}
+
+
+def test_save_exam_scores_generates_makeup_subjects_from_previous_failures() -> None:
+    """Verify makeup attempts are limited to the previous failed subjects."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    learn = EducationExamRuleSubject(rule_id=rule.id, subject_code="LEARN", subject_name="实操", pass_score=70, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, learn])
+    db.flush()
+    db.add_all(
+        [
+            EducationExamScore(order_id=order.id, student_id=student.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=theory.id, subject_type="THEORY", subject_name="理论", score=88, pass_status="PASSED", created_by=user.id, updated_by=user.id),
+            EducationExamScore(order_id=order.id, student_id=student.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=learn.id, subject_type="LEARN", subject_name="实操", score=55, pass_status="FAILED", created_by=user.id, updated_by=user.id),
+        ]
+    )
+    db.commit()
+
+    payload = ExamScoreSaveRequest.model_validate(
+        {
+            "batches": [
+                {
+                    "roundNo": 1,
+                    "paymentNo": 1,
+                    "attemptNo": 2,
+                    "makeupType": "MAKEUP",
+                    "subjects": [],
+                }
+            ]
+        }
+    )
+
+    save_exam_scores(db, user, order.id, payload)
+    makeup_scores = db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id, EducationExamScore.makeup_type == "MAKEUP").all()
+
+    assert len(makeup_scores) == 1
+    assert makeup_scores[0].subject_type == "LEARN"
+    assert makeup_scores[0].subject_name == "实操"
+    assert makeup_scores[0].pass_status == "UNKNOWN"
 
 
 def test_lifecycle_list_uses_sync_task_material_rejection_reason() -> None:

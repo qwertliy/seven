@@ -64,6 +64,7 @@ type RebateSnapshotOrderItem = {
 
 type SupplierExpenseSnapshotItem = {
   orderNo?: string;
+  order_no?: string;
   studentName?: string;
   gender?: string;
   idCardNo?: string;
@@ -75,6 +76,26 @@ type SupplierExpenseSnapshotItem = {
   groupTotal?: number;
   defaultPayableAmount?: number;
   actualPayableAmount?: number;
+};
+
+type AppraisalFeeSnapshotItem = {
+  sourceType?: string;
+  source_type?: string;
+  orderNo?: string;
+  order_no?: string;
+  studentName?: string;
+  student_name?: string;
+  phone?: string;
+  productName?: string;
+  product_name?: string;
+  feeAmount?: number;
+  fee_amount?: number;
+  payoutRoundNo?: number;
+  payout_round_no?: number;
+  appraisalOrgName?: string;
+  appraisal_org_name?: string;
+  advancePaymentId?: number;
+  advance_payment_id?: number;
 };
 
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> = [
@@ -102,12 +123,26 @@ function isFinanceSupplierExpenseApproval(instance?: ApprovalInstanceItem | null
   return instance?.bizType === "finance_supplier_expense";
 }
 
+function isFinanceAppraisalFeeApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_appraisal_fee";
+}
+
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
 }
 
 function isSupplierExpenseItemList(value: unknown): value is SupplierExpenseSnapshotItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
+}
+
+function isAppraisalFeeItemList(value: unknown): value is AppraisalFeeSnapshotItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item || "feeAmount" in item || "fee_amount" in item));
+}
+
+function appraisalFeeSourceLabel(value?: string) {
+  if (value === "ADVANCE_PAYMENT") return "代缴单据";
+  if (value === "ORDER_FEE_ITEM") return "订单费用";
+  return value || "-";
 }
 
 /**
@@ -196,6 +231,13 @@ function ApprovalDetailDrawer({
     () => {
       const value = instance?.snapshotJson?.rebateItems;
       return isRebateItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const appraisalFeeItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.appraisalFeeItems || instance?.snapshotJson?.appraisal_fee_items;
+      return isAppraisalFeeItemList(value) ? value : [];
     },
     [instance]
   );
@@ -318,6 +360,35 @@ function ApprovalDetailDrawer({
       },
     ],
     [supplierExpenseGroupMeta]
+  );
+  const appraisalFeeColumns = useMemo<TableColumnsType<AppraisalFeeSnapshotItem>>(
+    () => [
+      {
+        title: "来源",
+        dataIndex: "sourceType",
+        width: 110,
+        render: (value: string | undefined, record) => appraisalFeeSourceLabel(value || record.source_type),
+      },
+      {
+        title: "订单编号",
+        dataIndex: "orderNo",
+        width: 160,
+        render: (value: string | undefined, record) => value || record.order_no || "-",
+      },
+      {
+        title: "学员",
+        dataIndex: "studentName",
+        width: 180,
+        render: (_, record) => (
+          <StudentProfilePopover name={record.studentName || record.student_name} phone={record.phone} />
+        ),
+      },
+      { title: "报名项目", dataIndex: "productName", width: 200, render: (value: string | undefined, record) => value || record.product_name || "-" },
+      { title: "鉴定费", dataIndex: "feeAmount", width: 120, render: (value: number | undefined, record) => (value === null || value === undefined ? (record.fee_amount === null || record.fee_amount === undefined ? "-" : formatCurrency(record.fee_amount)) : formatCurrency(value)) },
+      { title: "支出次数", dataIndex: "payoutRoundNo", width: 100, render: (value: number | undefined, record) => (value || record.payout_round_no ? `第${value || record.payout_round_no}次` : "-") },
+      { title: "鉴定站", dataIndex: "appraisalOrgName", width: 180, render: (value: string | undefined, record) => value || record.appraisal_org_name || "-" },
+    ],
+    []
   );
   const channelProductPrices = useMemo(() => {
     const value = instance?.snapshotJson?.productPrices;
@@ -492,7 +563,7 @@ function ApprovalDetailDrawer({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                     {snapshotItems
-                      .filter((item) => item.key !== "productPrices" && item.key !== "rebateItems" && item.key !== "rebate_items" && item.key !== "supplierExpenseItems" && item.key !== "supplier_expense_items" && item.key !== "supplierGroups")
+                      .filter((item) => !["productPrices", "rebateItems", "rebate_items", "supplierExpenseItems", "supplier_expense_items", "supplierGroups", "supplier_groups", "appraisalFeeItems", "appraisal_fee_items"].includes(item.key))
                       .map((item) => (
                         <div
                           key={item.key}
@@ -519,6 +590,22 @@ function ApprovalDetailDrawer({
                         columns={rebateOrderColumns}
                         dataSource={rebateOrderItems}
                         pagination={false}
+                      />
+                    </div>
+                  ) : null}
+                  {isFinanceAppraisalFeeApproval(instance) && appraisalFeeItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">鉴定费支出明细</span>
+                        <span className="text-xs text-slate-400">{appraisalFeeItems.length} 项</span>
+                      </div>
+                      <DataTable<AppraisalFeeSnapshotItem>
+                        rowKey={(record, index) => `${record.orderNo || record.order_no || record.advancePaymentId || record.advance_payment_id || "appraisal"}-${index}`}
+                        size="small"
+                        columns={appraisalFeeColumns}
+                        dataSource={appraisalFeeItems}
+                        pagination={false}
+                        scroll={{ x: 980 }}
                       />
                     </div>
                   ) : null}

@@ -28,6 +28,7 @@ lib64/
 
 # Virtual environments
 .env
+.env.development
 .venv
 env/
 venv/

@@ -1,19 +1,63 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, message, type TableColumnsType } from "antd";
+import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
+import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
 import { submitOnEnter } from "@/utils/form";
+import { notifyBadgeCountsRefresh } from "@/api/badgeCounts";
 import {
+  exportFinanceAppraisalFeeApplications,
   fetchFinanceAppraisalFeeApplicationDetail,
+  fetchFinanceAppraisalFeeApplicationDetailExportData,
   fetchFinanceAppraisalFeeApplications,
+  payFinanceAppraisalFeeApplication,
   type FinanceAppraisalFeeApplicationItem,
+  type FinanceAppraisalFeeApplicationDetailItem,
 } from "@/api/crm";
+
+type DetailExportColumn = "学员姓名" | "身份证号" | "手机号" | "产品名称" | "鉴定费金额";
+type DetailExportRow = Record<DetailExportColumn, string | number>;
+
+const DETAIL_EXPORT_COLUMNS: DetailExportColumn[] = ["学员姓名", "身份证号", "手机号", "产品名称", "鉴定费金额"];
+const MIN_DETAIL_EXPORT_COLUMN_WIDTH = 10;
+const MAX_DETAIL_EXPORT_COLUMN_WIDTH = 60;
+const DETAIL_EXPORT_COLUMN_PADDING = 2;
+
+/**
+ * Estimate the visible Excel cell width, counting CJK characters as wider than ASCII.
+ */
+function getExcelDisplayWidth(value: unknown) {
+  if (value === null || value === undefined) return 0;
+  const lines = String(value).split(/\r?\n/);
+  return Math.max(
+    ...lines.map((line) =>
+      Array.from(line).reduce((width, char) => {
+        const codePoint = char.codePointAt(0) ?? 0;
+        return width + (codePoint > 0xff ? 2 : 1);
+      }, 0),
+    ),
+  );
+}
+
+/**
+ * Build SheetJS column width metadata from the exported headers and values.
+ */
+function buildDetailExportColumnWidths(rows: DetailExportRow[]) {
+  return DETAIL_EXPORT_COLUMNS.map((column) => {
+    const maxContentWidth = rows.reduce((maxWidth, row) => Math.max(maxWidth, getExcelDisplayWidth(row[column])), getExcelDisplayWidth(column));
+    return {
+      wch: Math.min(MAX_DETAIL_EXPORT_COLUMN_WIDTH, Math.max(MIN_DETAIL_EXPORT_COLUMN_WIDTH, maxContentWidth + DETAIL_EXPORT_COLUMN_PADDING)),
+    };
+  });
+}
 
 /**
  * Render the appraisal fee expense page in finance payables.
@@ -31,6 +75,9 @@ function AppraisalFeeApplicationPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceAppraisalFeeApplicationItem | null>(null);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [payingId, setPayingId] = useState<number>();
+  const [exporting, setExporting] = useState(false);
+  const [exportingDetailId, setExportingDetailId] = useState<number>();
 
   async function loadData() {
     setLoading(true);
@@ -64,19 +111,66 @@ function AppraisalFeeApplicationPage() {
     }
   };
 
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportFinanceAppraisalFeeApplications({
+        keyword: keyword || undefined,
+        approvalStatus,
+        paymentStatus,
+      });
+      downloadBlob(blob, `鉴定费支出列表-${new Date().toISOString().slice(0, 10)}.csv`);
+      messageApi.success("鉴定费支出列表已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出鉴定费支出失败");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportDetailItems = async (record: FinanceAppraisalFeeApplicationItem) => {
+    setExportingDetailId(record.id);
+    try {
+      const rows = await fetchFinanceAppraisalFeeApplicationDetailExportData(record.id);
+      const exportRows: DetailExportRow[] = rows.map((item) => ({
+        学员姓名: item.studentName || "",
+        身份证号: item.idCardNo || "",
+        手机号: item.studentPhone || "",
+        产品名称: item.productName || "",
+        鉴定费金额: item.feeAmount ?? "",
+      }));
+      const worksheet = XLSX.utils.json_to_sheet(exportRows);
+      worksheet["!cols"] = buildDetailExportColumnWidths(exportRows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "鉴定费明细");
+      XLSX.writeFile(workbook, `鉴定费支出明细-${record.applicationNo}.xlsx`);
+      messageApi.success("鉴定费支出明细已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出鉴定费支出明细失败");
+    } finally {
+      setExportingDetailId(undefined);
+    }
+  };
+
   const columns: TableColumnsType<FinanceAppraisalFeeApplicationItem> = useMemo(
     () => [
       { title: "申请单号", dataIndex: "applicationNo", fixed: "left", width: 190 },
-      { title: "订单号", dataIndex: "orderNo", width: 170 },
+      { title: "订单数", dataIndex: "orderCount", width: 90, render: (value?: number, record?: FinanceAppraisalFeeApplicationItem) => value || record?.itemCount || 1 },
       {
-        title: "学员",
-        dataIndex: "studentName",
-        width: 160,
-        render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.studentPhone} />,
+        title: "总金额",
+        dataIndex: "totalAmount",
+        width: 120,
+        render: (value?: number, record?: FinanceAppraisalFeeApplicationItem) => <span className="font-semibold text-rose-600">{formatCurrency(value ?? record?.feeAmount)}</span>,
       },
-      { title: "鉴定机构", dataIndex: "appraisalOrgName", width: 200 },
-      { title: "收款方", dataIndex: "payeeName", width: 180 },
-      { title: "金额", dataIndex: "feeAmount", width: 120, render: (value?: number) => <span className="font-semibold text-rose-600">{formatCurrency(value)}</span> },
       {
         title: "审批状态",
         dataIndex: "approvalStatus",
@@ -95,7 +189,7 @@ function AppraisalFeeApplicationPage() {
         title: "付款状态",
         dataIndex: "paymentStatus",
         width: 120,
-        render: (value?: string) => <StatusTag variant={value === "PAID" ? "success" : value === "PAY_FAILED" ? "danger" : "warning"} label={enumLabel({}, "REFUND_STATUS", value)} />,
+        render: (value?: string) => <StatusTag variant={value === "PAID" ? "success" : value === "PAY_FAILED" ? "danger" : "warning"} label={enumLabel({}, "APPRAISAL_PAYMENT_STATUS", value)} />,
       },
       { title: "负责人", dataIndex: "ownerName", width: 140 },
       { title: "申请时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
@@ -121,10 +215,42 @@ function AppraisalFeeApplicationPage() {
     setQueryKey((value) => value + 1);
   };
 
+  const confirmPay = (record: FinanceAppraisalFeeApplicationItem) => {
+    Modal.confirm({
+      title: "确认鉴定费付款",
+      content: `确认将申请单 ${record.applicationNo} 标记为已付款吗？`,
+      okText: "确认付款",
+      cancelText: "取消",
+      onOk: async () => {
+        setPayingId(record.id);
+        try {
+          await payFinanceAppraisalFeeApplication(record.id);
+          messageApi.success("已确认付款");
+          notifyBadgeCountsRefresh();
+          await loadData();
+          setDetail(await fetchFinanceAppraisalFeeApplicationDetail(record.id));
+        } finally {
+          setPayingId(undefined);
+        }
+      },
+    });
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader title="鉴定费支出" />
+      <PageHeader
+        title="鉴定费支出"
+        actions={
+          <Space>
+            <PermissionControl permission="finance:appraisal-fee-application:export">
+              <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportData()}>
+                导出
+              </Button>
+            </PermissionControl>
+          </Space>
+        }
+      />
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
@@ -153,32 +279,70 @@ function AppraisalFeeApplicationPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1500 }}
+          scroll={{ x: 920 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
           }}
         />
       </div>
-      <Drawer open={Boolean(detail)} width={640} title="鉴定费支出详情" onClose={() => setDetail(null)}>
+      <Drawer
+        open={Boolean(detail)}
+        width={980}
+        title="鉴定费支出详情"
+        extra={
+          detail ? (
+            <Space>
+              <PermissionControl permission="finance:appraisal-fee-application:export">
+                <Button icon={<DownloadOutlined />} loading={exportingDetailId === detail.id} onClick={() => void exportDetailItems(detail)}>
+                  导出明细
+                </Button>
+              </PermissionControl>
+              {detail.approvalStatus === "APPROVED" && detail.paymentStatus !== "PAID" ? (
+                <PermissionControl permission="finance:appraisal-fee-application:pay">
+                  <Button type="primary" loading={payingId === detail.id} onClick={() => confirmPay(detail)}>
+                    确认付款
+                  </Button>
+                </PermissionControl>
+              ) : null}
+            </Space>
+          ) : null
+        }
+        onClose={() => setDetail(null)}
+      >
         {detail ? (
           <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               <Info label="申请单号" value={detail.applicationNo} />
-              <Info label="订单号" value={detail.orderNo} />
-              <Info label="学员" value={detail.studentName} />
-              <Info label="手机号" value={detail.studentPhone} />
-              <Info label="鉴定机构" value={detail.appraisalOrgName} />
-              <Info label="收款方" value={detail.payeeName} />
-              <Info label="金额" value={formatCurrency(detail.feeAmount)} />
+              <Info label="学员人数" value={detail.studentCount || detail.itemCount || detail.items?.length || 1} />
+              <Info label="订单数" value={detail.orderCount || detail.itemCount || detail.items?.length || 1} />
+              <Info label="总金额" value={formatCurrency(detail.totalAmount ?? detail.feeAmount)} />
               <Info label="审批状态" value={enumLabel({}, "REFUND_APPROVAL_STATUS", detail.approvalStatus)} />
-              <Info label="付款状态" value={enumLabel({}, "REFUND_STATUS", detail.paymentStatus)} />
+              <Info label="付款状态" value={enumLabel({}, "APPRAISAL_PAYMENT_STATUS", detail.paymentStatus)} />
               <Info label="负责人" value={detail.ownerName} />
               <Info label="申请时间" value={dateTimeOrDash(detail.createdAt)} />
               <Info label="处理时间" value={dateTimeOrDash(detail.paidAt)} />
             </div>
             <Info label="申请原因" value={detail.applyReason} />
             <Info label="失败原因" value={detail.failureReason} />
+            <DataTable<FinanceAppraisalFeeApplicationDetailItem>
+              rowKey="id"
+              size="small"
+              columns={[
+                { title: "订单号", dataIndex: "orderNo", width: 150 },
+                { title: "学员", dataIndex: "studentName", width: 150, render: (_, item) => <StudentProfilePopover studentId={item.studentId} name={item.studentName} phone={item.studentPhone} /> },
+                { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value?: string) => value || "-" },
+                { title: "手机号", dataIndex: "studentPhone", width: 130 },
+                { title: "产品", dataIndex: "productName", width: 180 },
+                { title: "来源", dataIndex: "sourceType", width: 110, render: (value?: string) => value === "ADVANCE_PAYMENT" ? "代缴鉴定费" : "产品订单" },
+                { title: "金额", dataIndex: "feeAmount", width: 100, render: (value?: number) => formatCurrency(value) },
+                { title: "次数", dataIndex: "payoutRoundNo", width: 80, render: (value?: number) => `第${value || 1}次` },
+                { title: "付款状态", dataIndex: "paymentStatus", width: 110, render: (value?: string) => <StatusTag variant={value === "PAID" ? "success" : "warning"} label={enumLabel({}, "APPRAISAL_PAYMENT_STATUS", value)} /> },
+              ]}
+              dataSource={detail.items ?? []}
+              pagination={false}
+              scroll={{ x: 1220 }}
+            />
             <div>
               <div className="mb-2 font-medium text-slate-700">来源快照</div>
               <pre className="max-h-72 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">

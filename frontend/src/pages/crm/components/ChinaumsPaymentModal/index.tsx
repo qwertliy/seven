@@ -4,6 +4,7 @@ import { Copy, RefreshCw } from "lucide-react";
 import {
   createCDealPaymentQrCode,
   fetchCDealPaymentStatus,
+  simulateCDealPayment,
   syncCDealPaymentStatus,
   type ChinaumsPaymentOrderStatus,
   type COrderItem,
@@ -40,9 +41,11 @@ function ChinaumsPaymentModal({
   const [payment, setPayment] = useState<ChinaumsPaymentOrderStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [simulating, setSimulating] = useState(false);
 
   const paymentUrl = payment?.billQRCode || "";
   const paid = payment?.status === "PAID" || payment?.order?.paymentStatus === "PAID";
+  const isDev = import.meta.env.DEV;
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
     [payment?.expireAt],
@@ -119,6 +122,24 @@ function ChinaumsPaymentModal({
     }
   }
 
+  async function handleSimulatePayment() {
+    if (!order) return;
+    setSimulating(true);
+    try {
+      const result = await simulateCDealPayment(order.id);
+      const nextPayment = await fetchCDealPaymentStatus(order.id).catch(() => null);
+      if (nextPayment) {
+        setPayment(nextPayment);
+      }
+      messageApi.success("模拟支付已完成");
+      await onPaid?.(nextPayment?.order || result.order);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "模拟支付失败");
+    } finally {
+      setSimulating(false);
+    }
+  }
+
   async function copyPaymentUrl() {
     if (!paymentUrl) return;
     await navigator.clipboard.writeText(paymentUrl);
@@ -191,6 +212,11 @@ function ChinaumsPaymentModal({
               <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
                 同步状态
               </Button>
+              {isDev && !paid ? (
+                <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
+                  模拟支付
+                </Button>
+              ) : null}
             </div>
           </div>
         </div>

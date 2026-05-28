@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Descriptions, Drawer, Empty, Tag, message } from "antd";
-import type { COrderItem } from "@/api/crm";
+import { fetchCDealDetail, type AppraisalFeeAdvancePaymentItem, type COrderFeeItem, type COrderItem } from "@/api/crm";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import UserProfilePopover from "@/components/UserProfilePopover";
@@ -15,11 +15,20 @@ import {
 import { formatCurrency } from "@/components/crm/crmShared";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
+import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
 
 type LabelMap = Record<string, string>;
+
+const FEE_COMPONENT_TYPE_LABELS: LabelMap = {
+  COURSE_FEE: "培训费",
+  APPRAISAL_FEE: "鉴定费",
+  MATERIAL_FEE: "资料费",
+  SERVICE_FEE: "服务费",
+  OTHER: "其他",
+};
 
 function labelOf(labels: LabelMap, value?: string) {
   if (!value) return "-";
@@ -47,18 +56,49 @@ function COrderDetailDrawer({
   const [paying, setPaying] = useState(false);
   const [refundHistoryOpen, setRefundHistoryOpen] = useState(false);
   const [approvalHistoryOpen, setApprovalHistoryOpen] = useState(false);
-  const product = order?.productDetail;
-  const unpaid = order?.status === "PENDING_PAY";
-  const isFreeServiceOrder = order?.status === "FREE_SERVICE" || order?.paymentStatus === "FREE_SERVICE";
-  const isServiceFirstOrder = Boolean(order?.serviceFirst);
-  const hasRefundHistory = Number(order?.refundedAmount || 0) > 0 || order?.refundStatus === "REFUNDED" || order?.refundStatus === "PARTIAL_REFUNDED";
-  const hasSupplier = Boolean(order?.supplierId);
+  const [advancePaymentPaying, setAdvancePaymentPaying] = useState<AppraisalFeeAdvancePaymentItem | null>(null);
+  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(order);
+  const [feeItems, setFeeItems] = useState<COrderFeeItem[]>(order?.feeItems || []);
+  const [advancePaymentOrders, setAdvancePaymentOrders] = useState<AppraisalFeeAdvancePaymentItem[]>([]);
+  const product = detailOrder?.productDetail;
+  const unpaid = detailOrder?.status === "PENDING_PAY";
+  const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
+  const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
+  const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
+  const hasSupplier = Boolean(detailOrder?.supplierId);
+
+  useEffect(() => {
+    if (!open || !order?.id) {
+      setDetailOrder(order);
+      setFeeItems(order?.feeItems || []);
+      setAdvancePaymentOrders([]);
+      return;
+    }
+    let active = true;
+    void fetchCDealDetail(order.id)
+      .then((response) => {
+        if (!active) return;
+        setDetailOrder(response.order);
+        setFeeItems(response.feeItems || response.order.feeItems || []);
+        setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+      })
+      .catch((error) => {
+        if (!active) return;
+        messageApi.error(error instanceof Error ? error.message : "加载订单详情失败");
+        setDetailOrder(order);
+        setFeeItems(order?.feeItems || []);
+        setAdvancePaymentOrders([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [messageApi, open, order]);
 
   async function handlePay() {
-    if (!order) return;
+    if (!detailOrder) return;
     setPaying(true);
     try {
-      onPay?.(order);
+      onPay?.(detailOrder);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "支付失败");
     } finally {
@@ -80,7 +120,7 @@ function COrderDetailDrawer({
               </Button>
             </PermissionControl>
           ) : null}
-          {order?.latestApproval ? (
+          {detailOrder?.latestApproval ? (
             <Button color="default" variant="filled" onClick={() => setApprovalHistoryOpen(true)}>
               审批记录
             </Button>
@@ -107,43 +147,45 @@ function COrderDetailDrawer({
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">订单信息</div>
           <Descriptions column={2} size="small">
-            <Descriptions.Item label="订单编号">{textOrDash(order?.orderNo)}</Descriptions.Item>
+            <Descriptions.Item label="订单编号">{textOrDash(detailOrder?.orderNo)}</Descriptions.Item>
             <Descriptions.Item label="订单状态">
               <COrderStatusTag
-                status={order?.status}
-                refundStatus={order?.refundStatus}
-                orderEffectStatus={order?.orderEffectStatus}
-                orderEffectReason={order?.orderEffectReason}
-                paidAmount={order?.paidAmount}
-                refundedAmount={order?.refundedAmount}
+                status={detailOrder?.status}
+                refundStatus={detailOrder?.refundStatus}
+                orderEffectStatus={detailOrder?.orderEffectStatus}
+                orderEffectReason={detailOrder?.orderEffectReason}
+                paidAmount={detailOrder?.paidAmount}
+                refundedAmount={detailOrder?.refundedAmount}
               />
             </Descriptions.Item>
-            <Descriptions.Item label="成交金额">{formatCurrency(order?.amount)}</Descriptions.Item>
-            <Descriptions.Item label="已收金额">{formatCurrency(order?.paidAmount)}</Descriptions.Item>
-            <Descriptions.Item label="支付方式">{enumLabel({}, "DEAL_PAY_METHOD", order?.dealPayMethod)}</Descriptions.Item>
+            <Descriptions.Item label="成交金额">{formatCurrency(detailOrder?.amount)}</Descriptions.Item>
+            <Descriptions.Item label="已收金额">{formatCurrency(detailOrder?.paidAmount)}</Descriptions.Item>
+            <Descriptions.Item label="返费基数">{formatCurrency(detailOrder?.commissionBaseAmount)}</Descriptions.Item>
+            <Descriptions.Item label="计收入金额">{formatCurrency(detailOrder?.revenueAmount)}</Descriptions.Item>
+            <Descriptions.Item label="支付方式">{enumLabel({}, "DEAL_PAY_METHOD", detailOrder?.dealPayMethod)}</Descriptions.Item>
             <Descriptions.Item label="支付状态">
               <StatusTag
-                variant={order?.paymentStatus === "PAID" ? "success" : order?.paymentStatus === "FREE_SERVICE" ? "info" : "warning"}
-                label={enumLabel({}, "C_PAYMENT_STATUS", order?.paymentStatus)}
+                variant={detailOrder?.paymentStatus === "PAID" ? "success" : detailOrder?.paymentStatus === "FREE_SERVICE" ? "info" : "warning"}
+                label={enumLabel({}, "C_PAYMENT_STATUS", detailOrder?.paymentStatus)}
               />
             </Descriptions.Item>
-            {order?.receiptAccountSnapshot ? (
+            {detailOrder?.receiptAccountSnapshot ? (
               <Descriptions.Item label="到账账户" span={2}>
                 {[
-                  order.receiptAccountSnapshot.accountName,
-                  order.receiptAccountSnapshot.bankName,
-                  order.receiptAccountSnapshot.accountNoMasked,
+                  detailOrder.receiptAccountSnapshot.accountName,
+                  detailOrder.receiptAccountSnapshot.bankName,
+                  detailOrder.receiptAccountSnapshot.accountNoMasked,
                 ].filter(Boolean).join(" / ")}
               </Descriptions.Item>
             ) : null}
-            {order?.fundLedgerId ? (
+            {detailOrder?.fundLedgerId ? (
               <>
                 <Descriptions.Item label="关联流水">
-                  {String(order.fundLedgerSnapshot?.ledgerNo || order.fundLedgerId || "-")}
+                  {String(detailOrder.fundLedgerSnapshot?.ledgerNo || detailOrder.fundLedgerId || "-")}
                 </Descriptions.Item>
               </>
             ) : null}
-            {order?.latestApproval ? (
+            {detailOrder?.latestApproval ? (
               <Descriptions.Item label="审批">
                 <Button
                   type="link"
@@ -152,9 +194,9 @@ function COrderDetailDrawer({
                   onClick={() => setApprovalHistoryOpen(true)}
                 >
                   <span className="flex items-center gap-2">
-                    <ApprovalStatusTag status={order.latestApproval.status} />
+                    <ApprovalStatusTag status={detailOrder.latestApproval.status} />
                     <span className="text-xs text-slate-500">
-                      {order.latestApproval.bizTypeLabel || "审批"}
+                      {detailOrder.latestApproval.bizTypeLabel || "审批"}
                     </span>
                   </span>
                 </Button>
@@ -162,40 +204,79 @@ function COrderDetailDrawer({
             ) : null}
             {isServiceFirstOrder ? (
               <>
-                <Descriptions.Item label="审批通过时间">{dateTimeOrDash(order?.serviceFirstApprovedAt)}</Descriptions.Item>
-                <Descriptions.Item label="申请原因" span={2}>{textOrDash(order?.serviceFirstReason)}</Descriptions.Item>
+                <Descriptions.Item label="审批通过时间">{dateTimeOrDash(detailOrder?.serviceFirstApprovedAt)}</Descriptions.Item>
+                <Descriptions.Item label="申请原因" span={2}>{textOrDash(detailOrder?.serviceFirstReason)}</Descriptions.Item>
               </>
             ) : null}
-            <Descriptions.Item label="创建时间">{dateTimeOrDash(order?.createdAt)}</Descriptions.Item>
-            <Descriptions.Item label="合同编号">{textOrDash(order?.contractNo)}</Descriptions.Item>
-            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", order?.signStatus)}</Descriptions.Item>
-            <Descriptions.Item label="成交渠道">{textOrDash(order?.channelName)}</Descriptions.Item>
-            <Descriptions.Item label="备注" span={2}>{textOrDash(order?.remark)}</Descriptions.Item>
+            <Descriptions.Item label="创建时间">{dateTimeOrDash(detailOrder?.createdAt)}</Descriptions.Item>
+            <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
+            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+            <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
+            <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>
         </section>
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">客户信息</div>
           <Descriptions column={2} size="small">
-            <Descriptions.Item label="客户姓名">{textOrDash(order?.customerName)}</Descriptions.Item>
-            <Descriptions.Item label="手机号">{textOrDash(order?.phone)}</Descriptions.Item>
-            <Descriptions.Item label="客户ID">{textOrDash(order?.customerId)}</Descriptions.Item>
-            <Descriptions.Item label="关联线索">{textOrDash(order?.leadId)}</Descriptions.Item>
-            <Descriptions.Item label="关联学员">{textOrDash(order?.studentId)}</Descriptions.Item>
-            <Descriptions.Item label="负责人">{textOrDash(order?.ownerName)}</Descriptions.Item>
+            <Descriptions.Item label="客户姓名">{textOrDash(detailOrder?.customerName)}</Descriptions.Item>
+            <Descriptions.Item label="手机号">{textOrDash(detailOrder?.phone)}</Descriptions.Item>
+            <Descriptions.Item label="客户ID">{textOrDash(detailOrder?.customerId)}</Descriptions.Item>
+            <Descriptions.Item label="关联线索">{textOrDash(detailOrder?.leadId)}</Descriptions.Item>
+            <Descriptions.Item label="关联学员">{textOrDash(detailOrder?.studentId)}</Descriptions.Item>
+            <Descriptions.Item label="负责人">{textOrDash(detailOrder?.ownerName)}</Descriptions.Item>
           </Descriptions>
         </section>
+
+        {advancePaymentOrders.length ? (
+          <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-sm font-semibold text-slate-900">代缴鉴定费单据</div>
+              <span className="text-xs text-slate-400">{advancePaymentOrders.length} 笔</span>
+            </div>
+            <div className="space-y-3">
+              {advancePaymentOrders.map((item) => (
+                <div key={item.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">{item.advanceNo}</div>
+                      <div className="text-xs text-slate-500">{dateTimeOrDash(item.createdAt)}</div>
+                    </div>
+                    <StatusTag
+                      variant={item.paymentStatus === "PAID" ? "success" : "warning"}
+                      label={enumLabel({}, "C_PAYMENT_STATUS", item.paymentStatus)}
+                    />
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-3">
+                    <div>金额：{formatCurrency(item.amount)}</div>
+                    <div>已收：{formatCurrency(item.paidAmount)}</div>
+                    <div>备注：{textOrDash(item.remark)}</div>
+                  </div>
+                  {item.paymentStatus !== "PAID" ? (
+                    <div className="mt-3 flex justify-end">
+                      <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:advance-payment">
+                        <Button size="small" type="primary" onClick={() => setAdvancePaymentPaying(item)}>
+                          去支付
+                        </Button>
+                      </PermissionControl>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">产品信息</div>
           <Descriptions column={2} size="small">
-            <Descriptions.Item label="产品名称">{textOrDash(product?.productName || order?.productName)}</Descriptions.Item>
+            <Descriptions.Item label="产品名称">{textOrDash(product?.productName || detailOrder?.productName)}</Descriptions.Item>
             <Descriptions.Item label="产品编码">{textOrDash(product?.productCode)}</Descriptions.Item>
             <Descriptions.Item label="产品类型">{labelOf(PRODUCT_TYPE_LABELS, product?.productType)}</Descriptions.Item>
             <Descriptions.Item label="销售渠道">{labelOf(SALES_CHANNEL_LABELS, product?.salesChannel)}</Descriptions.Item>
-            <Descriptions.Item label="证书">{textOrDash(product?.certificateName || order?.certificateName || order?.certificateType)}</Descriptions.Item>
+            <Descriptions.Item label="证书">{textOrDash(product?.certificateName || detailOrder?.certificateName || detailOrder?.certificateType)}</Descriptions.Item>
             <Descriptions.Item label="协议价">{product?.isAgreementPrice ? "是" : "否"}</Descriptions.Item>
-            <Descriptions.Item label="销售价">{product?.salePrice ? formatCurrency(Number(product.salePrice)) : formatCurrency(order?.amount)}</Descriptions.Item>
+            <Descriptions.Item label="销售价">{product?.salePrice ? formatCurrency(Number(product.salePrice)) : formatCurrency(detailOrder?.amount)}</Descriptions.Item>
             <Descriptions.Item label="原价">{product?.originalPrice ? formatCurrency(Number(product.originalPrice)) : "-"}</Descriptions.Item>
             <Descriptions.Item label="有效期">{product?.validityDays ? `${product.validityDays}天` : "-"}</Descriptions.Item>
             <Descriptions.Item label="交付摘要" span={2}>{textOrDash(product?.deliverySummary)}</Descriptions.Item>
@@ -213,7 +294,7 @@ function COrderDetailDrawer({
                   className="h-auto px-0"
                   onClick={() => {
                     onClose();
-                    navigate(`/system/suppliers/${order?.supplierId}`);
+                    navigate(`/system/suppliers/${detailOrder?.supplierId}`);
                   }}
                 >
                   查看供应商
@@ -221,27 +302,62 @@ function COrderDetailDrawer({
               </PermissionControl>
             </div>
             <Descriptions column={2} size="small">
-              <Descriptions.Item label="供应商">{textOrDash(order?.supplierNameSnapshot)}</Descriptions.Item>
-              <Descriptions.Item label="供应产品">{textOrDash(order?.supplierProductNameSnapshot)}</Descriptions.Item>
+              <Descriptions.Item label="供应商">{textOrDash(detailOrder?.supplierNameSnapshot)}</Descriptions.Item>
+              <Descriptions.Item label="供应产品">{textOrDash(detailOrder?.supplierProductNameSnapshot)}</Descriptions.Item>
               <Descriptions.Item label="供应价格">
-                {order?.supplierPriceSnapshot !== undefined && order?.supplierPriceSnapshot !== null
-                  ? `${formatCurrency(order.supplierPriceSnapshot)}${order.supplierPriceUnitSnapshot ? `/${order.supplierPriceUnitSnapshot}` : ""}`
+                {detailOrder?.supplierPriceSnapshot !== undefined && detailOrder?.supplierPriceSnapshot !== null
+                  ? `${formatCurrency(detailOrder.supplierPriceSnapshot)}${detailOrder.supplierPriceUnitSnapshot ? `/${detailOrder.supplierPriceUnitSnapshot}` : ""}`
                   : "-"}
               </Descriptions.Item>
-              <Descriptions.Item label="绑定时间">{dateTimeOrDash(order?.supplierBoundAt)}</Descriptions.Item>
+              <Descriptions.Item label="绑定时间">{dateTimeOrDash(detailOrder?.supplierBoundAt)}</Descriptions.Item>
               <Descriptions.Item label="绑定人" span={2}>
-                {order?.supplierBoundBy ? <UserProfilePopover userId={order.supplierBoundBy} /> : "-"}
+                {detailOrder?.supplierBoundBy ? <UserProfilePopover userId={detailOrder.supplierBoundBy} /> : "-"}
               </Descriptions.Item>
             </Descriptions>
           </section>
         ) : null}
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="text-sm font-semibold text-slate-900">费用项明细</div>
+            <span className="text-xs text-slate-400">{feeItems.length} 项</span>
+          </div>
+          {feeItems.length ? (
+            <div className="space-y-3">
+              {feeItems.map((item) => (
+                <div key={item.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">{item.componentName}</div>
+                      <div className="text-xs text-slate-500">{item.componentCode}</div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Tag>{labelOf(FEE_COMPONENT_TYPE_LABELS, item.componentType)}</Tag>
+                      <Tag color={item.payableRequired ? "orange" : "default"}>
+                        {item.payableRequired ? "需应付" : "无需应付"}
+                      </Tag>
+                    </div>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-500 md:grid-cols-4">
+                    <span>金额：{formatCurrency(item.amount)}</span>
+                    <span>已收：{formatCurrency(item.paidAmount)}</span>
+                    <span>已退：{formatCurrency(item.refundedAmount)}</span>
+                    <span>计收入：{item.revenueIncluded ? "是" : "否"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Empty description="暂无费用项明细" />
+          )}
+        </section>
+
+        <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">合同信息</div>
           <Descriptions column={2} size="small">
-            <Descriptions.Item label="合同编号">{textOrDash(order?.contractNo)}</Descriptions.Item>
-            <Descriptions.Item label="合同状态">{enumLabel({}, "C_CONTRACT_STATUS", order?.contractStatus)}</Descriptions.Item>
-            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", order?.signStatus)}</Descriptions.Item>
+            <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
+            <Descriptions.Item label="合同状态">{enumLabel({}, "C_CONTRACT_STATUS", detailOrder?.contractStatus)}</Descriptions.Item>
+            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
           </Descriptions>
         </section>
 
@@ -284,13 +400,22 @@ function COrderDetailDrawer({
       </div>
       <RefundHistoryDrawer
         open={refundHistoryOpen}
-        order={order}
+        order={detailOrder}
         onClose={() => setRefundHistoryOpen(false)}
       />
       <OrderApprovalHistoryDrawer
         open={approvalHistoryOpen}
-        order={order}
+        order={detailOrder}
         onClose={() => setApprovalHistoryOpen(false)}
+      />
+      <AppraisalFeeAdvancePaymentModal
+        open={Boolean(advancePaymentPaying)}
+        item={advancePaymentPaying}
+        onClose={() => setAdvancePaymentPaying(null)}
+        onPaid={(paidItem) => {
+          setAdvancePaymentOrders((items) => items.map((item) => (item.id === paidItem.id ? paidItem : item)));
+          setAdvancePaymentPaying(null);
+        }}
       />
     </Drawer>
   );

@@ -14,8 +14,13 @@ from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, A
 from app.models.auth import UnifiedUser
 from app.models.business import (
     COrder,
+    COrderFeeItem,
+    CPaymentOrder,
+    CPaymentRecord,
     Contract,
+    FinanceAppraisalFeeAdvancePayment,
     FinanceAppraisalFeeApplication,
+    FinanceAppraisalFeeApplicationItem,
     FinanceFundLedgerAllocation,
     FinanceFundLedger,
     FinanceReceivable,
@@ -24,12 +29,14 @@ from app.models.business import (
     FinanceSupplierExpense,
     FinanceSupplierExpenseApplication,
     FinanceSupplierExpenseApplicationItem,
+    Student,
     SystemReceiptAccount,
     SystemOrderChannel,
     SystemOrderChannelProductPrice,
     SystemSupplier,
     SystemSupplierPaymentAccount,
 )
+from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct
 from app.services.approval_engine import (
     _create_action_log,
@@ -54,6 +61,9 @@ FUND_DIRECTION_LABELS = {
     "INCOME": "收入",
     "EXPENSE": "支出",
 }
+
+APPRAISAL_FEE_NOT_REQUIRED_TYPES = {"MAKEUP", "FREE_RETAKE"}
+APPRAISAL_FEE_ADVANCE_ALLOWED_REASONS = {"订单未包含鉴定费", "鉴定费支出次数已满", "鉴定费已支出"}
 
 FUND_BIZ_TYPE_LABELS = {
     "C_ORDER_PAYMENT": "C端订单收款",
@@ -84,6 +94,14 @@ FUND_CONFIRM_STATUS_LABELS = {
 def _is_special_rebate_channel(channel: SystemOrderChannel | None) -> bool:
     """Return whether one channel is the built-in special rebate channel."""
     return bool(channel and (channel.channel_code == "SPECIAL" or channel.channel_type == "SPECIAL"))
+
+
+def _appraisal_fee_not_required_reason(makeup_type: str | None) -> str | None:
+    """Return appraisal fee no-payout reason for exam types that do not require payout."""
+    normalized = (makeup_type or "NORMAL").strip().upper()
+    if normalized not in APPRAISAL_FEE_NOT_REQUIRED_TYPES:
+        return None
+    return "当前考试无需支出鉴定费"
 
 RECEIVABLE_TYPE_LABELS = {
     "B_CONTRACT": "B端合同应收",
@@ -126,9 +144,18 @@ REBATE_PAYMENT_STATUS_LABELS = {
 APPRAISAL_APPROVAL_STATUS_LABELS = REBATE_APPROVAL_STATUS_LABELS
 APPRAISAL_PAYMENT_STATUS_LABELS = REBATE_PAYMENT_STATUS_LABELS
 
+APPRAISAL_ITEM_SOURCE_TYPE_LABELS = {
+    "ORDER_FEE_ITEM": "产品订单",
+    "ADVANCE_PAYMENT": "代缴鉴定费",
+}
+
 REBATE_BIZ_TYPE = "finance_rebate"
+APPRAISAL_FEE_BIZ_TYPE = "finance_appraisal_fee"
 REBATE_APPROVAL_CODE = "FINANCE_REBATE_APPROVAL"
 SUPPLIER_EXPENSE_BIZ_TYPE = "finance_supplier_expense"
+APPRAISAL_FEE_APPROVAL_CODE = "FINANCE_APPRAISAL_FEE_APPROVAL"
+DEFAULT_APPRAISAL_ORG_NAME = "消防设施操作员鉴定站"
+APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
 
 
 def _mask_account_no(value: str | None) -> str | None:
@@ -1031,10 +1058,10 @@ def _serialize_rebate_application(
     }
 
 
-def _filter_visible_orders(db: Session, current_user: UnifiedUser):
+def _filter_visible_orders(db: Session, current_user: UnifiedUser, module: str = "crm:c-deal:list"):
     """Return a query limited by related order permissions."""
     query = db.query(COrder).filter(COrder.is_deleted.is_(False))
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, module)
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 
@@ -1204,6 +1231,261 @@ def list_finance_supplier_expense_application_candidates(
     return [_serialize_supplier_expense_candidate(row, suppliers.get(row.supplier_id), default_accounts.get(row.supplier_id)) for row in page_rows], total
 
 
+def _appraisal_fee_item_query(db: Session):
+    """Return the base query for active order appraisal fee items."""
+    return db.query(COrderFeeItem).filter(
+        COrderFeeItem.is_deleted.is_(False),
+        COrderFeeItem.component_type == "APPRAISAL_FEE",
+        COrderFeeItem.payable_required.is_(True),
+    )
+
+
+def _latest_exam_arrangements_by_order(db: Session, order_ids: list[int]) -> dict[int, EducationExamArrangement]:
+    """Return latest exam arrangement rows keyed by order id."""
+    if not order_ids:
+        return {}
+    rows = (
+        db.query(EducationExamArrangement)
+        .filter(EducationExamArrangement.order_id.in_(order_ids))
+        .order_by(
+            EducationExamArrangement.order_id.asc(),
+            EducationExamArrangement.round_no.desc(),
+            EducationExamArrangement.payment_no.desc(),
+            EducationExamArrangement.attempt_no.desc(),
+            EducationExamArrangement.updated_at.desc().nullslast(),
+            EducationExamArrangement.id.desc(),
+        )
+        .all()
+    )
+    result: dict[int, EducationExamArrangement] = {}
+    for row in rows:
+        if row.order_id and row.order_id not in result:
+            result[row.order_id] = row
+    return result
+
+
+def _appraisal_order_payload(order: COrder, student: Student | None, fee_item: COrderFeeItem | None, arrangement: EducationExamArrangement | None, *, appraisal_org_name: str | None, eligible: bool, reason: str | None = None) -> dict[str, Any]:
+    """Serialize one appraisal payout candidate row."""
+    return {
+        "sourceType": "ORDER_FEE_ITEM",
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "studentId": student.id if student else order.student_id,
+        "studentName": student.student_name if student else order.customer_name,
+        "studentPhone": student.phone if student else order.phone,
+        "productId": order.product_id,
+        "productName": order.product_name,
+        "orderFeeItemId": fee_item.id if fee_item else None,
+        "feeComponentCode": fee_item.component_code if fee_item else None,
+        "feeAmount": _to_float(fee_item.amount) if fee_item else 0,
+        "payoutLimit": int(fee_item.payout_limit or 1) if fee_item else 0,
+        "payoutCount": int(fee_item.payout_count or 0) if fee_item else 0,
+        "payoutRoundNo": int((fee_item.payout_count or 0) + 1) if fee_item else None,
+        "payoutStatus": fee_item.payout_status if fee_item else None,
+        "payableStatus": fee_item.payable_status if fee_item else None,
+        "appraisalOrgName": appraisal_org_name,
+        "examArrangementId": arrangement.id if arrangement else None,
+        "eligible": eligible,
+        "reason": reason,
+    }
+
+
+def _appraisal_advance_payload(
+    order: COrder,
+    student: Student | None,
+    advance: FinanceAppraisalFeeAdvancePayment | None,
+    arrangement: EducationExamArrangement | None,
+    *,
+    appraisal_org_name: str | None,
+    eligible: bool,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """Serialize one appraisal payout candidate backed by an advance payment document."""
+    return {
+        "sourceType": "ADVANCE_PAYMENT",
+        "advancePaymentId": advance.id if advance else None,
+        "advanceNo": advance.advance_no if advance else None,
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "studentId": student.id if student else order.student_id,
+        "studentName": student.student_name if student else order.customer_name,
+        "studentPhone": student.phone if student else order.phone,
+        "productId": order.product_id,
+        "productName": order.product_name,
+        "orderFeeItemId": None,
+        "feeComponentCode": "APPRAISAL_FEE",
+        "feeAmount": _to_float(advance.amount) if advance else 0,
+        "payoutLimit": int(advance.payout_limit or 1) if advance else 0,
+        "payoutCount": int(advance.payout_count or 0) if advance else 0,
+        "payoutRoundNo": int((advance.payout_count or 0) + 1) if advance else None,
+        "payoutStatus": advance.payout_status if advance else None,
+        "payableStatus": None,
+        "appraisalOrgName": appraisal_org_name,
+        "examArrangementId": arrangement.id if arrangement else None,
+        "eligible": eligible,
+        "reason": reason,
+    }
+
+
+def _appraisal_fee_candidates(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    *,
+    appraisal_org_name: str | None = None,
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[int, COrderFeeItem],
+    dict[int, FinanceAppraisalFeeAdvancePayment],
+    dict[int, COrder],
+    dict[int, Student],
+    dict[int, EducationExamArrangement],
+]:
+    """Build eligible and ineligible appraisal payout candidates."""
+    unique_order_ids = list(dict.fromkeys(int(item) for item in order_ids if item))
+    if not unique_order_ids:
+        return [], [], {}, {}, {}, {}, {}
+    orders = _filter_visible_orders(db, current_user, "education:lifecycle:fire-operator:menu").filter(COrder.id.in_(unique_order_ids)).all()
+    order_map = {order.id: order for order in orders}
+    student_map = {
+        item.id: item
+        for item in db.query(Student)
+        .filter(Student.id.in_([order.student_id for order in orders if order.student_id] or [-1]), Student.is_deleted.is_(False))
+        .all()
+    }
+    arrangement_map = _latest_exam_arrangements_by_order(db, list(order_map))
+    arrangement_ids = [item.id for item in arrangement_map.values() if item.id is not None]
+    application_rows = (
+        db.query(FinanceAppraisalFeeApplicationItem, FinanceAppraisalFeeApplication)
+        .join(FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplication.id == FinanceAppraisalFeeApplicationItem.application_id)
+        .filter(
+            FinanceAppraisalFeeApplicationItem.order_id.in_(list(order_map) or [-1]),
+            FinanceAppraisalFeeApplicationItem.exam_arrangement_id.in_(arrangement_ids or [-1]),
+            FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+            FinanceAppraisalFeeApplication.is_deleted.is_(False),
+            or_(
+                FinanceAppraisalFeeApplication.payment_status == "PAID",
+                FinanceAppraisalFeeApplication.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            ),
+        )
+        .all()
+    )
+    paid_arrangement_keys: set[tuple[int, int]] = set()
+    pending_arrangement_keys: set[tuple[int, int]] = set()
+    for application_item, application in application_rows:
+        if application_item.exam_arrangement_id is None:
+            continue
+        key = (application_item.order_id, application_item.exam_arrangement_id)
+        if application.payment_status == "PAID":
+            paid_arrangement_keys.add(key)
+        else:
+            pending_arrangement_keys.add(key)
+    fee_rows = (
+        _appraisal_fee_item_query(db)
+        .filter(COrderFeeItem.order_id.in_(list(order_map) or [-1]))
+        .order_by(COrderFeeItem.order_id.asc(), COrderFeeItem.id.asc())
+        .all()
+    )
+    fee_map: dict[int, COrderFeeItem] = {}
+    for row in fee_rows:
+        if row.order_id not in fee_map:
+            fee_map[row.order_id] = row
+    advance_rows = (
+        db.query(FinanceAppraisalFeeAdvancePayment)
+        .filter(
+            FinanceAppraisalFeeAdvancePayment.source_order_id.in_(list(order_map) or [-1]),
+            FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False),
+            FinanceAppraisalFeeAdvancePayment.payment_status == "PAID",
+        )
+        .order_by(FinanceAppraisalFeeAdvancePayment.source_order_id.asc(), FinanceAppraisalFeeAdvancePayment.id.desc())
+        .all()
+    )
+    advance_map: dict[int, FinanceAppraisalFeeAdvancePayment] = {}
+    for row in advance_rows:
+        arrangement = arrangement_map.get(row.source_order_id)
+        if arrangement and row.exam_arrangement_id and row.exam_arrangement_id != arrangement.id:
+            continue
+        if row.source_order_id not in advance_map:
+            advance_map[row.source_order_id] = row
+
+    eligible: list[dict[str, Any]] = []
+    ineligible: list[dict[str, Any]] = []
+    for order_id in unique_order_ids:
+        order = order_map.get(order_id)
+        if order is None:
+            ineligible.append(
+                {
+                    "orderId": order_id,
+                    "eligible": False,
+                    "reason": "订单不存在或无权限访问",
+                }
+            )
+            continue
+        student = student_map.get(order.student_id) if order.student_id else None
+        arrangement = arrangement_map.get(order.id)
+        fee_item = fee_map.get(order.id)
+        advance = advance_map.get(order.id)
+        arrangement_key = (order.id, arrangement.id) if arrangement and arrangement.id else None
+        reason = None
+        not_required_reason = _appraisal_fee_not_required_reason(arrangement.makeup_type if arrangement else None)
+        if not_required_reason:
+            reason = not_required_reason
+        elif fee_item is None and advance is None:
+            reason = "订单未包含鉴定费"
+        elif arrangement_key and arrangement_key in paid_arrangement_keys:
+            reason = "当前考试鉴定费已支出"
+        elif arrangement_key and arrangement_key in pending_arrangement_keys:
+            reason = "当前考试已有审批中或待付款的鉴定费支出"
+        elif advance is not None:
+            if advance.exam_arrangement_id and arrangement and advance.exam_arrangement_id != arrangement.id:
+                reason = "代缴鉴定费不属于当前考试"
+            elif int(advance.payout_count or 0) >= int(advance.payout_limit or 1):
+                reason = "鉴定费支出次数已满"
+            elif advance.payout_status in {"APPROVING", "PENDING_PAYMENT"}:
+                reason = "已存在审批中或待付款的鉴定费支出"
+            elif advance.payout_status == "PAID":
+                reason = "鉴定费已支出"
+        elif fee_item is not None:
+            if int(fee_item.payout_count or 0) >= int(fee_item.payout_limit or 1):
+                reason = "鉴定费支出次数已满"
+            elif fee_item.payout_status in {"PENDING_APPROVAL", "APPROVING", "APPROVED_PENDING_PAY"} or fee_item.payable_status in {"APPROVING", "PENDING_PAYMENT"}:
+                reason = "已存在审批中或待付款的鉴定费支出"
+        if advance is not None and (not advance.exam_arrangement_id or not arrangement or advance.exam_arrangement_id == arrangement.id):
+            row = _appraisal_advance_payload(order, student, advance, arrangement, appraisal_org_name=appraisal_org_name, eligible=reason is None, reason=reason)
+        else:
+            row = _appraisal_order_payload(order, student, fee_item, arrangement, appraisal_org_name=appraisal_org_name, eligible=reason is None, reason=reason)
+        if reason is None:
+            eligible.append(row)
+        else:
+            ineligible.append(row)
+    return eligible, ineligible, fee_map, advance_map, order_map, student_map, arrangement_map
+
+
+def preview_finance_appraisal_fee_application(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    *,
+    appraisal_org_name: str | None = None,
+) -> dict[str, Any]:
+    """Preview appraisal fee payout candidates for selected orders."""
+    eligible, ineligible, _fee_map, _advance_map, _order_map, _student_map, _arrangement_map = _appraisal_fee_candidates(
+        db,
+        current_user,
+        order_ids,
+        appraisal_org_name=_normalize_text(appraisal_org_name),
+    )
+    total_amount = sum((_to_decimal(item.get("feeAmount")) for item in eligible), Decimal("0.00"))
+    return {
+        "eligibleItems": eligible,
+        "ineligibleItems": ineligible,
+        "eligibleCount": len(eligible),
+        "ineligibleCount": len(ineligible),
+        "totalAmount": float(total_amount),
+    }
+
+
 def _channel_prices_for_orders(db: Session, channel_ids: list[int]) -> dict[tuple[int, int], SystemOrderChannelProductPrice]:
     """Return channel price rows keyed by channel id and product id."""
     if not channel_ids:
@@ -1228,17 +1510,18 @@ def _serialize_candidate_order(
     channel_missing: bool,
 ) -> dict[str, Any]:
     """Serialize one candidate rebate order."""
+    commission_base_amount = _money(getattr(order, "commission_base_amount", None)) if getattr(order, "commission_base_amount", None) is not None else _money(order.amount)
     if channel is None:
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
     elif _is_special_rebate_channel(channel):
-        default_rebate_amount = _money(order.amount)
+        default_rebate_amount = commission_base_amount
         validation_message = None
     elif price is None:
         default_rebate_amount = None
         validation_message = "未设置底价无法反费，请联系管理员"
     else:
-        default_rebate_amount = max(0.0, _money(order.amount) - _money(price.base_price))
+        default_rebate_amount = max(0.0, commission_base_amount - _money(price.base_price))
         validation_message = None
     return {
         "orderId": order.id,
@@ -1567,7 +1850,8 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
         )
         if channel_price is None:
             raise AppError("FINANCE-REBATE-PRICE-001", "未设置底价无法反费，请联系管理员", 400)
-    default_amount = _money(order.amount) if is_special_channel else _money(order.amount) - (_money(channel_price.base_price) if channel_price else 0.0)
+    commission_base_amount = _money(order.commission_base_amount) if order.commission_base_amount is not None else _money(order.amount)
+    default_amount = commission_base_amount if is_special_channel else commission_base_amount - (_money(channel_price.base_price) if channel_price else 0.0)
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
         if payload_item.get("rebate_amount") is not None
@@ -1577,7 +1861,7 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
         raise AppError("FINANCE-REBATE-AMOUNT-001", "返费金额不能小于0", 400)
     if not is_special_channel and rebate_amount > _to_decimal(default_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
-    if is_special_channel and rebate_amount > _to_decimal(order.amount):
+    if is_special_channel and rebate_amount > _to_decimal(commission_base_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
     invoice_files = payload_item.get("invoice_files") or []
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
@@ -2282,6 +2566,762 @@ def pay_finance_rebate_application(db: Session, application_id: int, current_use
     return get_finance_rebate_application_detail(db, application.id, current_user)
 
 
+def _get_appraisal_application_or_404(db: Session, application_id: int) -> FinanceAppraisalFeeApplication:
+    """Fetch one appraisal fee application or raise a 404 error."""
+    row = (
+        db.query(FinanceAppraisalFeeApplication)
+        .filter(FinanceAppraisalFeeApplication.id == application_id, FinanceAppraisalFeeApplication.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("FINANCE-APPRAISAL-NOT_FOUND-001", "鉴定费支出不存在", 404)
+    return row
+
+
+def _get_appraisal_items(db: Session, application_id: int) -> list[FinanceAppraisalFeeApplicationItem]:
+    """Return active appraisal fee application items."""
+    return (
+        db.query(FinanceAppraisalFeeApplicationItem)
+        .filter(
+            FinanceAppraisalFeeApplicationItem.application_id == application_id,
+            FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceAppraisalFeeApplicationItem.id.asc())
+        .all()
+    )
+
+
+def _serialize_appraisal_item(
+    item: FinanceAppraisalFeeApplicationItem,
+    student_id_card_map: dict[int, str | None] | None = None,
+) -> dict[str, Any]:
+    """Serialize one appraisal fee application item."""
+    id_card_no = student_id_card_map.get(item.student_id) if student_id_card_map and item.student_id else None
+    return {
+        "id": item.id,
+        "applicationId": item.application_id,
+        "orderId": item.order_id,
+        "orderNo": item.order_no,
+        "studentId": item.student_id,
+        "studentName": item.student_name_snapshot,
+        "idCardNo": id_card_no,
+        "studentPhone": item.phone_snapshot,
+        "productId": item.product_id,
+        "productName": item.product_name_snapshot,
+        "sourceType": item.source_type,
+        "orderFeeItemId": item.order_fee_item_id,
+        "advancePaymentId": item.advance_payment_id,
+        "feeComponentCode": item.fee_component_code,
+        "feeAmount": _to_float(item.fee_amount),
+        "payoutRoundNo": item.payout_round_no,
+        "appraisalOrgName": item.appraisal_org_name,
+        "examArrangementId": item.exam_arrangement_id,
+        "validationStatus": item.validation_status,
+        "validationMessage": item.validation_message,
+        "paymentStatus": item.payment_status,
+        "paidAt": item.paid_at.isoformat() if item.paid_at else None,
+        "sourceSnapshot": item.source_snapshot or {},
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _serialize_appraisal_snapshot_item(item: FinanceAppraisalFeeApplicationItem) -> dict[str, Any]:
+    """Serialize one appraisal fee item for approval snapshot display."""
+    return {
+        "orderNo": item.order_no,
+        "sourceType": item.source_type,
+        "advancePaymentId": item.advance_payment_id,
+        "studentName": item.student_name_snapshot,
+        "phone": item.phone_snapshot,
+        "productName": item.product_name_snapshot,
+        "feeAmount": _to_float(item.fee_amount),
+        "payoutRoundNo": item.payout_round_no,
+        "appraisalOrgName": item.appraisal_org_name,
+    }
+
+
+def _unique_preview(values: list[dict[str, Any]], max_count: int = 3) -> list[dict[str, Any]]:
+    """Return a de-duplicated preview list with stable order."""
+    previews: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for value in values:
+        key = "|".join(str(value.get(field) or "") for field in sorted(value))
+        if key in seen:
+            continue
+        seen.add(key)
+        previews.append(value)
+        if len(previews) >= max_count:
+            break
+    return previews
+
+
+def _build_appraisal_student_previews(
+    row: FinanceAppraisalFeeApplication,
+    items: list[FinanceAppraisalFeeApplicationItem],
+) -> list[dict[str, Any]]:
+    """Build compact student previews for an appraisal application list row."""
+    values = [
+        {
+            "studentId": item.student_id,
+            "studentName": item.student_name_snapshot,
+            "studentPhone": item.phone_snapshot,
+        }
+        for item in items
+        if item.student_id or item.student_name_snapshot or item.phone_snapshot
+    ]
+    if not values and (row.student_id or row.student_name or row.student_phone):
+        values.append(
+            {
+                "studentId": row.student_id,
+                "studentName": row.student_name,
+                "studentPhone": row.student_phone,
+            }
+        )
+    return _unique_preview(values)
+
+
+def _build_appraisal_order_previews(
+    row: FinanceAppraisalFeeApplication,
+    items: list[FinanceAppraisalFeeApplicationItem],
+) -> list[dict[str, Any]]:
+    """Build compact order previews for an appraisal application list row."""
+    values = [
+        {"orderId": item.order_id, "orderNo": item.order_no}
+        for item in items
+        if item.order_id or item.order_no
+    ]
+    if not values and (row.order_id or row.order_no):
+        values.append({"orderId": row.order_id, "orderNo": row.order_no})
+    return _unique_preview(values)
+
+
+def _serialize_appraisal_application(
+    row: FinanceAppraisalFeeApplication,
+    owner_name: str | None,
+    processor_name: str | None = None,
+    *,
+    items: list[FinanceAppraisalFeeApplicationItem] | None = None,
+    student_id_card_map: dict[int, str | None] | None = None,
+) -> dict[str, Any]:
+    """Serialize one appraisal fee application."""
+    item_rows = items or []
+    total_amount = row.total_amount if row.total_amount is not None else row.fee_amount
+    student_count = len(
+        {
+            item.student_id if item.student_id is not None else f"{item.student_name_snapshot or ''}|{item.phone_snapshot or ''}"
+            for item in item_rows
+            if item.student_id is not None or item.student_name_snapshot or item.phone_snapshot
+        }
+    )
+    order_count = len({item.order_id if item.order_id is not None else item.order_no for item in item_rows if item.order_id is not None or item.order_no})
+    return {
+        "id": row.id,
+        "applicationNo": row.application_no,
+        "sourceType": row.source_type,
+        "sourceBatchId": row.source_batch_id,
+        "feeType": row.fee_type,
+        "studentId": row.student_id,
+        "studentName": row.student_name,
+        "studentPhone": row.student_phone,
+        "orderId": row.order_id,
+        "orderNo": row.order_no,
+        "certificateId": row.certificate_id,
+        "certificateName": row.certificate_name,
+        "appraisalOrgId": row.appraisal_org_id,
+        "appraisalOrgName": row.appraisal_org_name,
+        "payeeType": row.payee_type,
+        "payeeId": row.payee_id,
+        "payeeName": row.payee_name,
+        "feeAmount": _to_float(row.fee_amount),
+        "totalAmount": _to_float(total_amount),
+        "itemCount": row.item_count,
+        "studentCount": student_count or row.item_count or 1,
+        "orderCount": order_count or row.item_count or 1,
+        "studentPreviewItems": _build_appraisal_student_previews(row, item_rows),
+        "orderPreviewItems": _build_appraisal_order_previews(row, item_rows),
+        "applyReason": row.apply_reason,
+        "approvalStatus": row.approval_status,
+        "approvalStatusLabel": APPRAISAL_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
+        "paymentStatus": row.payment_status,
+        "paymentStatusLabel": APPRAISAL_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
+        "approvalInstanceId": row.approval_instance_id,
+        "fundLedgerId": row.fund_ledger_id,
+        "paidAmount": _to_float(row.paid_amount),
+        "paidAt": row.paid_at.isoformat() if row.paid_at else None,
+        "processorId": row.processor_id,
+        "processorName": processor_name,
+        "failureReason": row.failure_reason,
+        "ownerId": row.owner_id,
+        "ownerName": owner_name,
+        "sourceSnapshot": row.source_snapshot or {},
+        "items": [_serialize_appraisal_item(item, student_id_card_map) for item in item_rows],
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _reset_appraisal_fee_item_after_release(item: COrderFeeItem, operator_id: int) -> None:
+    """Release one appraisal fee item after its application is rejected or canceled."""
+    item.payable_biz_type = None
+    item.payable_biz_id = None
+    if int(item.payout_count or 0) >= int(item.payout_limit or 1):
+        item.payout_status = "PAID"
+        item.payable_status = "PAID"
+    elif int(item.payout_count or 0) > 0:
+        item.payout_status = "PARTIAL"
+        item.payable_status = "PENDING"
+    else:
+        item.payout_status = "NONE"
+        item.payable_status = "PENDING"
+    item.updated_by = operator_id
+
+
+def _reset_appraisal_advance_after_release(item: FinanceAppraisalFeeAdvancePayment, operator_id: int) -> None:
+    """Release one advance payment document after its payout application ends."""
+    if int(item.payout_count or 0) >= int(item.payout_limit or 1):
+        item.payout_status = "PAID"
+    elif int(item.payout_count or 0) > 0:
+        item.payout_status = "PARTIAL"
+    elif item.payment_status == "PAID":
+        item.payout_status = "PENDING_PAYOUT"
+    else:
+        item.payout_status = "WAIT_PAYMENT"
+    item.updated_by = operator_id
+
+
+def create_finance_appraisal_fee_application_from_orders(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    order_ids: list[int],
+    appraisal_org_name: str | None = None,
+    apply_reason: str | None = None,
+) -> dict[str, Any]:
+    """Create a batch appraisal fee payout application and submit approval."""
+    normalized_org_name = _normalize_text(appraisal_org_name) or DEFAULT_APPRAISAL_ORG_NAME
+    eligible, ineligible, fee_map, advance_map, order_map, student_map, arrangement_map = _appraisal_fee_candidates(
+        db,
+        current_user,
+        order_ids,
+        appraisal_org_name=normalized_org_name,
+    )
+    if not eligible:
+        first_reason = ineligible[0].get("reason") if ineligible else "没有可申请的鉴定费订单"
+        raise AppError("FINANCE-APPRAISAL-CREATE-001", str(first_reason), 400)
+
+    total_amount = sum((_to_decimal(item["feeAmount"]) for item in eligible), Decimal("0.00"))
+    first = eligible[0]
+    application = FinanceAppraisalFeeApplication(
+        application_no=_generate_biz_no(db, FinanceAppraisalFeeApplication, "application_no", "AF"),
+        source_type="EXAM_SHORTLIST_IMPORT",
+        fee_type="APPRAISAL_FEE",
+        student_id=first.get("studentId"),
+        student_name=first.get("studentName"),
+        student_phone=first.get("studentPhone"),
+        order_id=first.get("orderId"),
+        order_no=first.get("orderNo"),
+        appraisal_org_name=normalized_org_name,
+        payee_type="APPRAISAL_ORG",
+        payee_name=normalized_org_name,
+        fee_amount=float(total_amount),
+        total_amount=float(total_amount),
+        item_count=len(eligible),
+        apply_reason=_normalize_text(apply_reason),
+        approval_status="PENDING_APPROVAL",
+        payment_status="PENDING_PAYMENT",
+        owner_id=current_user.id,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        source_snapshot={
+            "orderIds": [item["orderId"] for item in eligible],
+            "ineligibleItems": ineligible,
+            "source": "exam_shortlist_import",
+        },
+    )
+    db.add(application)
+    db.flush()
+
+    item_rows: list[FinanceAppraisalFeeApplicationItem] = []
+    for candidate in eligible:
+        order = order_map[int(candidate["orderId"])]
+        source_type = str(candidate.get("sourceType") or "ORDER_FEE_ITEM")
+        fee_item = fee_map.get(int(candidate["orderId"]))
+        advance = advance_map.get(int(candidate["orderId"]))
+        student = student_map.get(order.student_id) if order.student_id else None
+        arrangement = arrangement_map.get(order.id)
+        application_item = FinanceAppraisalFeeApplicationItem(
+            application_id=application.id,
+            source_type=source_type,
+            order_id=order.id,
+            order_no=order.order_no,
+            student_id=student.id if student else order.student_id,
+            student_name_snapshot=student.student_name if student else order.customer_name,
+            phone_snapshot=student.phone if student else order.phone,
+            product_id=order.product_id,
+            product_name_snapshot=order.product_name,
+            order_fee_item_id=fee_item.id if fee_item else None,
+            advance_payment_id=advance.id if advance else None,
+            fee_component_code=fee_item.component_code if fee_item else "APPRAISAL_FEE",
+            fee_amount=fee_item.amount if fee_item else advance.amount,
+            payout_round_no=int(((fee_item.payout_count if fee_item else advance.payout_count) or 0) + 1),
+            appraisal_org_name=normalized_org_name,
+            exam_arrangement_id=arrangement.id if arrangement else None,
+            validation_status="PASSED",
+            payment_status="PENDING_PAYMENT",
+            source_snapshot={
+                "orderNo": order.order_no,
+                "sourceType": source_type,
+                "feeItemId": fee_item.id if fee_item else None,
+                "advancePaymentId": advance.id if advance else None,
+                "advanceNo": advance.advance_no if advance else None,
+                "payoutLimit": fee_item.payout_limit if fee_item else advance.payout_limit,
+                "payoutCountBefore": fee_item.payout_count if fee_item else advance.payout_count,
+                "arrangementId": arrangement.id if arrangement else None,
+            },
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+        if fee_item is not None:
+            fee_item.payout_status = "APPROVING"
+            fee_item.payable_status = "APPROVING"
+            fee_item.payable_biz_type = APPRAISAL_FEE_BIZ_TYPE
+            fee_item.payable_biz_id = application.id
+            fee_item.last_appraisal_application_id = application.id
+            fee_item.updated_by = current_user.id
+            db.add(fee_item)
+        if advance is not None:
+            advance.payout_status = "APPROVING"
+            advance.last_appraisal_application_id = application.id
+            advance.updated_by = current_user.id
+            db.add(advance)
+        db.add(application_item)
+        item_rows.append(application_item)
+    db.flush()
+    instance = _submit_appraisal_fee_approval(db, application, current_user, item_rows=item_rows)
+    db.add(application)
+    db.commit()
+    db.refresh(application)
+    set_audit_target("finance_appraisal_fee_application", application.id, application.application_no)
+    set_audit_content(f"批量发起鉴定费支出申请【{application.application_no}】，共 {len(item_rows)} 人，金额 {_money(total_amount):.2f} 元")
+    set_audit_diff({"applicationNo": application.application_no, "approvalInstanceId": instance.id, "itemCount": len(item_rows), "totalAmount": float(total_amount)})
+    return get_finance_appraisal_fee_application_detail(db, application.id, current_user)
+
+
+def _submit_appraisal_fee_approval(
+    db: Session,
+    item: FinanceAppraisalFeeApplication,
+    applicant: UnifiedUser,
+    *,
+    item_rows: list[FinanceAppraisalFeeApplicationItem] | None = None,
+) -> ApprovalInstance:
+    """Create an approval instance for one appraisal fee payout application."""
+    item_rows = item_rows if item_rows is not None else _get_appraisal_items(db, item.id)
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == APPRAISAL_FEE_BIZ_TYPE,
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("FINANCE-APPRAISAL-APPROVAL-001", "未找到启用中的鉴定费支出审批定义", 400)
+    version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
+    if version is None:
+        raise AppError("FINANCE-APPRAISAL-APPROVAL-002", "鉴定费支出审批版本不存在", 400)
+    validate_approval_dsl(version.dsl_json)
+    total_amount = item.total_amount if item.total_amount is not None else item.fee_amount
+    snapshot_items = [_serialize_appraisal_snapshot_item(row) for row in item_rows]
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type=APPRAISAL_FEE_BIZ_TYPE,
+        biz_id=item.id,
+        biz_code=item.application_no,
+        title=f"鉴定费支出申请 - {item.appraisal_org_name or '未填写鉴定站'} - {len(item_rows)}人 - ¥{_money(total_amount):.2f}",
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source="MANUAL",
+        snapshot_json={
+            "applicationNo": item.application_no,
+            "appraisalOrgName": item.appraisal_org_name,
+            "totalAmount": _money(total_amount),
+            "itemCount": len(item_rows),
+            "applyReason": item.apply_reason,
+            "appraisalFeeItems": snapshot_items,
+        },
+        variables_json={
+            "applicationNo": item.application_no,
+            "amount": _money(total_amount),
+            "totalAmount": _money(total_amount),
+            "itemCount": len(item_rows),
+            "applicantDepartmentId": applicant.department_id,
+        },
+        latest_action="SUBMIT",
+        latest_action_at=_now_iso().isoformat(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso().isoformat(),
+        created_by=applicant.id,
+        updated_by=applicant.id,
+    )
+    db.add(instance)
+    db.flush()
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=applicant,
+    )
+    _create_action_log(db, instance.id, "SUBMIT", applicant.id, applicant.real_name, None, "RUNNING", item.apply_reason)
+    item.approval_instance_id = instance.id
+    item.approval_status = "APPROVING" if not runtime["finished"] else "APPROVED"
+    item.payment_status = "PENDING_PAYMENT"
+    item.updated_by = applicant.id
+    db.add(item)
+    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=applicant.id)
+    return instance
+
+
+def _create_or_update_appraisal_fund_ledger(
+    db: Session,
+    application: FinanceAppraisalFeeApplication,
+    operator_id: int,
+    *,
+    confirmed: bool,
+) -> FinanceFundLedger:
+    """Create or update one expense ledger for an appraisal fee application."""
+    amount = application.total_amount if application.total_amount is not None else application.fee_amount
+    ledger = None
+    if application.fund_ledger_id:
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == application.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(
+                FinanceFundLedger.source_table == "finance_appraisal_fee_applications",
+                FinanceFundLedger.source_id == application.id,
+                FinanceFundLedger.is_deleted.is_(False),
+            )
+            .first()
+        )
+    confirm_status = "CONFIRMED" if confirmed else "PENDING"
+    match_status = "MATCHED" if confirmed else "UNMATCHED"
+    settled_amount = amount if confirmed else 0
+    unsettled_amount = 0 if confirmed else amount
+    if ledger is None:
+        ledger = FinanceFundLedger(
+            ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+            direction="EXPENSE",
+            biz_type="APPRAISAL_FEE_PAYMENT",
+            source_table="finance_appraisal_fee_applications",
+            source_id=application.id,
+            source_no=application.application_no,
+            created_by=operator_id,
+        )
+    ledger.amount = amount
+    ledger.occurred_at = _now_iso() if confirmed else (ledger.occurred_at or application.updated_at or _now_iso())
+    ledger.counterparty_type = application.payee_type or "APPRAISAL_ORG"
+    ledger.counterparty_id = application.payee_id
+    ledger.counterparty_name = application.payee_name or application.appraisal_org_name
+    ledger.pay_method = "BANK_TRANSFER"
+    ledger.pay_channel = "MANUAL"
+    ledger.account_name = application.payee_name or application.appraisal_org_name
+    ledger.match_status = match_status
+    ledger.confirm_status = confirm_status
+    ledger.settled_amount = settled_amount
+    ledger.unsettled_amount = unsettled_amount
+    ledger.owner_id = application.owner_id
+    ledger.updated_by = operator_id
+    ledger.remark = "鉴定费待付款" if not confirmed else f"鉴定费付款，申请单号：{application.application_no}"
+    db.add(ledger)
+    db.flush()
+    return ledger
+
+
+def handle_appraisal_fee_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
+    """Apply appraisal fee application state after approval finishes."""
+    application = db.query(FinanceAppraisalFeeApplication).filter(FinanceAppraisalFeeApplication.id == instance.biz_id, FinanceAppraisalFeeApplication.is_deleted.is_(False)).first()
+    if application is None:
+        return
+    items = _get_appraisal_items(db, application.id)
+    fee_item_ids = [item.order_fee_item_id for item in items if item.order_fee_item_id]
+    advance_ids = [item.advance_payment_id for item in items if item.advance_payment_id]
+    fee_items = {
+        item.id: item
+        for item in db.query(COrderFeeItem)
+        .filter(COrderFeeItem.id.in_(fee_item_ids or [-1]), COrderFeeItem.is_deleted.is_(False))
+        .all()
+    }
+    advance_items = {
+        item.id: item
+        for item in db.query(FinanceAppraisalFeeAdvancePayment)
+        .filter(FinanceAppraisalFeeAdvancePayment.id.in_(advance_ids or [-1]), FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False))
+        .all()
+    }
+    if target_status == "REJECTED":
+        application.approval_status = "APPROVAL_REJECTED"
+        application.payment_status = "CANCELLED"
+        for row in items:
+            row.payment_status = "CANCELLED"
+            row.updated_by = operator.id
+            db.add(row)
+            fee_item = fee_items.get(row.order_fee_item_id)
+            if fee_item:
+                _reset_appraisal_fee_item_after_release(fee_item, operator.id)
+                db.add(fee_item)
+            advance = advance_items.get(row.advance_payment_id)
+            if advance:
+                _reset_appraisal_advance_after_release(advance, operator.id)
+                db.add(advance)
+    elif target_status == "CANCELED":
+        application.approval_status = "CANCELLED"
+        application.payment_status = "CANCELLED"
+        for row in items:
+            row.payment_status = "CANCELLED"
+            row.updated_by = operator.id
+            db.add(row)
+            fee_item = fee_items.get(row.order_fee_item_id)
+            if fee_item:
+                _reset_appraisal_fee_item_after_release(fee_item, operator.id)
+                db.add(fee_item)
+            advance = advance_items.get(row.advance_payment_id)
+            if advance:
+                _reset_appraisal_advance_after_release(advance, operator.id)
+                db.add(advance)
+    elif target_status == "APPROVED":
+        application.approval_status = "APPROVED"
+        application.payment_status = "PENDING_PAYMENT"
+        ledger = _create_or_update_appraisal_fund_ledger(db, application, operator.id, confirmed=False)
+        application.fund_ledger_id = ledger.id
+        for row in items:
+            row.payment_status = "PENDING_PAYMENT"
+            row.updated_by = operator.id
+            db.add(row)
+            fee_item = fee_items.get(row.order_fee_item_id)
+            if fee_item:
+                fee_item.payout_status = "APPROVED_PENDING_PAY"
+                fee_item.payable_status = "PENDING_PAYMENT"
+                fee_item.payable_biz_type = APPRAISAL_FEE_BIZ_TYPE
+                fee_item.payable_biz_id = application.id
+                fee_item.last_appraisal_application_id = application.id
+                fee_item.updated_by = operator.id
+                db.add(fee_item)
+            advance = advance_items.get(row.advance_payment_id)
+            if advance:
+                advance.payout_status = "PENDING_PAYMENT"
+                advance.last_appraisal_application_id = application.id
+                advance.updated_by = operator.id
+                db.add(advance)
+    application.updated_by = operator.id
+    db.add(application)
+
+
+def pay_finance_appraisal_fee_application(db: Session, application_id: int, current_user: UnifiedUser, remark: str | None = None) -> dict[str, Any]:
+    """Confirm appraisal fee payment and mark related order fee items as paid."""
+    application = _get_appraisal_application_or_404(db, application_id)
+    if application.approval_status != "APPROVED":
+        raise AppError("FINANCE-APPRAISAL-PAY-001", "鉴定费支出未审批通过，不能付款", 400)
+    if application.payment_status == "PAID":
+        raise AppError("FINANCE-APPRAISAL-PAY-002", "鉴定费支出已付款", 409)
+    items = _get_appraisal_items(db, application.id)
+    if not items:
+        raise AppError("FINANCE-APPRAISAL-PAY-003", "鉴定费支出明细为空", 400)
+    ledger = _create_or_update_appraisal_fund_ledger(db, application, current_user.id, confirmed=True)
+    now = _now_iso()
+    fee_item_ids = [item.order_fee_item_id for item in items if item.order_fee_item_id]
+    advance_ids = [item.advance_payment_id for item in items if item.advance_payment_id]
+    fee_items = {
+        item.id: item
+        for item in db.query(COrderFeeItem)
+        .filter(COrderFeeItem.id.in_(fee_item_ids or [-1]), COrderFeeItem.is_deleted.is_(False))
+        .all()
+    }
+    advance_items = {
+        item.id: item
+        for item in db.query(FinanceAppraisalFeeAdvancePayment)
+        .filter(FinanceAppraisalFeeAdvancePayment.id.in_(advance_ids or [-1]), FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False))
+        .all()
+    }
+    for row in items:
+        row.payment_status = "PAID"
+        row.paid_at = now
+        row.updated_by = current_user.id
+        db.add(row)
+        fee_item = fee_items.get(row.order_fee_item_id)
+        if fee_item is not None:
+            fee_item.payout_count = int(fee_item.payout_count or 0) + 1
+            fee_item.payout_status = "PAID" if int(fee_item.payout_count or 0) >= int(fee_item.payout_limit or 1) else "PARTIAL"
+            fee_item.payable_status = "PAID" if fee_item.payout_status == "PAID" else "PENDING"
+            fee_item.payable_biz_type = None
+            fee_item.payable_biz_id = None
+            fee_item.last_appraisal_application_id = application.id
+            fee_item.last_paid_at = now
+            fee_item.updated_by = current_user.id
+            db.add(fee_item)
+        advance = advance_items.get(row.advance_payment_id)
+        if advance is not None:
+            advance.payout_count = int(advance.payout_count or 0) + 1
+            advance.payout_status = "PAID" if int(advance.payout_count or 0) >= int(advance.payout_limit or 1) else "PARTIAL"
+            advance.last_appraisal_application_id = application.id
+            advance.last_paid_at = now
+            advance.updated_by = current_user.id
+            db.add(advance)
+    amount = application.total_amount if application.total_amount is not None else application.fee_amount
+    application.payment_status = "PAID"
+    application.paid_amount = amount
+    application.paid_at = now
+    application.processor_id = current_user.id
+    application.fund_ledger_id = ledger.id
+    application.updated_by = current_user.id
+    application.remark = _normalize_text(remark) or application.remark
+    db.add(application)
+    db.commit()
+    db.refresh(application)
+    set_audit_target("finance_appraisal_fee_application", application.id, application.application_no)
+    set_audit_content(f"确认鉴定费付款【{application.application_no}】，付款金额 {_money(amount):.2f} 元")
+    set_audit_diff({"applicationNo": application.application_no, "ledgerNo": ledger.ledger_no, "amount": _money(amount), "itemCount": len(items)})
+    return get_finance_appraisal_fee_application_detail(db, application.id, current_user)
+
+
+def serialize_appraisal_fee_advance_payment(item: FinanceAppraisalFeeAdvancePayment) -> dict[str, Any]:
+    """Serialize one appraisal fee advance payment document."""
+    return {
+        "id": item.id,
+        "advancePaymentId": item.id,
+        "advanceNo": item.advance_no,
+        "sourceOrderId": item.source_order_id,
+        "sourceOrderNo": item.source_order_no,
+        "studentId": item.student_id,
+        "customerId": item.customer_id,
+        "studentName": item.student_name_snapshot,
+        "studentPhone": item.phone_snapshot,
+        "certificateId": item.certificate_id,
+        "certificateName": item.certificate_name,
+        "examArrangementId": item.exam_arrangement_id,
+        "amount": _to_float(item.amount),
+        "paidAmount": _to_float(item.paid_amount),
+        "paymentStatus": item.payment_status,
+        "payoutStatus": item.payout_status,
+        "payoutCount": item.payout_count,
+        "payoutLimit": item.payout_limit,
+        "paymentOrderId": item.payment_order_id,
+        "paymentRecordId": item.payment_record_id,
+        "fundLedgerId": item.fund_ledger_id,
+        "lastAppraisalApplicationId": item.last_appraisal_application_id,
+        "paidAt": item.paid_at.isoformat() if item.paid_at else None,
+        "lastPaidAt": item.last_paid_at.isoformat() if item.last_paid_at else None,
+        "ownerId": item.owner_id,
+        "sourceSnapshot": item.source_snapshot or {},
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def get_appraisal_fee_advance_payment_or_404(db: Session, advance_payment_id: int) -> FinanceAppraisalFeeAdvancePayment:
+    """Fetch one active appraisal fee advance payment or raise a 404 error."""
+    row = (
+        db.query(FinanceAppraisalFeeAdvancePayment)
+        .filter(FinanceAppraisalFeeAdvancePayment.id == advance_payment_id, FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("FINANCE-APPRAISAL-ADVANCE-404", "代缴鉴定费单据不存在", 404)
+    return row
+
+
+def assert_appraisal_fee_advance_access(db: Session, current_user: UnifiedUser, item: FinanceAppraisalFeeAdvancePayment) -> None:
+    """Ensure the current user can access one appraisal advance payment document."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:lifecycle:fire-operator:menu")
+    scoped = _apply_related_scope(
+        db.query(FinanceAppraisalFeeAdvancePayment).filter(
+            FinanceAppraisalFeeAdvancePayment.id == item.id,
+            FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False),
+        ),
+        FinanceAppraisalFeeAdvancePayment.owner_id,
+        FinanceAppraisalFeeAdvancePayment.created_by,
+        visible_user_ids,
+    ).first()
+    if scoped is None:
+        raise AppError("AUTH-FORBIDDEN-003", "当前代缴鉴定费单据无权限访问", 403)
+
+
+def create_appraisal_fee_advance_payment(db: Session, current_user: UnifiedUser, order_id: int, amount: float | None = None, remark: str | None = None) -> dict[str, Any]:
+    """Create an independent appraisal fee advance payment document for student online payment."""
+    source_order = _filter_visible_orders(db, current_user, "education:lifecycle:fire-operator:menu").filter(COrder.id == order_id).first()
+    if source_order is None:
+        raise AppError("FINANCE-APPRAISAL-ADVANCE-ORDER-404", "订单不存在或无权限访问", 404)
+    eligible, ineligible, _fee_map, _advance_map, _order_map, _student_map, arrangement_map = _appraisal_fee_candidates(db, current_user, [source_order.id])
+    arrangement = arrangement_map.get(source_order.id)
+    if eligible:
+        raise AppError("FINANCE-APPRAISAL-ADVANCE-ORDER-001", "该订单鉴定费尚可申请支出，不需要发起代缴", 400)
+    reason = str(ineligible[0].get("reason")) if ineligible else ""
+    if reason not in APPRAISAL_FEE_ADVANCE_ALLOWED_REASONS:
+        raise AppError("FINANCE-APPRAISAL-ADVANCE-ORDER-002", reason or "当前订单不能发起代缴鉴定费", 400)
+    advance_amount = _to_decimal(amount if amount is not None else 295)
+    if advance_amount <= Decimal("0"):
+        raise AppError("FINANCE-APPRAISAL-ADVANCE-AMOUNT-001", "代缴鉴定费金额必须大于0", 400)
+    existing = (
+        db.query(FinanceAppraisalFeeAdvancePayment)
+        .filter(
+            FinanceAppraisalFeeAdvancePayment.source_order_id == source_order.id,
+            FinanceAppraisalFeeAdvancePayment.exam_arrangement_id == (arrangement.id if arrangement else None),
+            FinanceAppraisalFeeAdvancePayment.payment_status != "PAID",
+            FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False),
+        )
+        .order_by(FinanceAppraisalFeeAdvancePayment.id.desc())
+        .first()
+    )
+    if existing is not None:
+        set_audit_target("finance_appraisal_fee_advance_payment", existing.id, existing.advance_no)
+        set_audit_content(f"复用订单【{source_order.order_no}】代缴鉴定费单据【{existing.advance_no}】")
+        return {**serialize_appraisal_fee_advance_payment(existing), "reused": True}
+    item = FinanceAppraisalFeeAdvancePayment(
+        advance_no=_generate_biz_no(db, FinanceAppraisalFeeAdvancePayment, "advance_no", "AFAP"),
+        source_order_id=source_order.id,
+        source_order_no=source_order.order_no,
+        student_id=source_order.student_id,
+        customer_id=source_order.customer_id,
+        student_name_snapshot=source_order.customer_name,
+        phone_snapshot=source_order.phone,
+        certificate_id=source_order.certificate_id,
+        certificate_name=source_order.certificate_name,
+        exam_arrangement_id=arrangement.id if arrangement else None,
+        amount=float(advance_amount),
+        paid_amount=0,
+        payment_status="UNPAID",
+        payout_status="WAIT_PAYMENT",
+        payout_count=0,
+        payout_limit=1,
+        owner_id=source_order.owner_id,
+        source_snapshot={
+            "sourceOrderId": source_order.id,
+            "sourceOrderNo": source_order.order_no,
+            "productId": source_order.product_id,
+            "productName": source_order.product_name,
+            "examArrangementId": arrangement.id if arrangement else None,
+        },
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(remark),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("finance_appraisal_fee_advance_payment", item.id, item.advance_no)
+    set_audit_content(f"为订单【{source_order.order_no}】创建代缴鉴定费单据【{item.advance_no}】，金额 {_money(advance_amount):.2f} 元")
+    set_audit_diff({"sourceOrderNo": source_order.order_no, "advanceNo": item.advance_no, "amount": _money(advance_amount)})
+    return {**serialize_appraisal_fee_advance_payment(item), "reused": False}
+
+
 def list_finance_rebate_applications(
     db: Session,
     current_user: UnifiedUser,
@@ -2353,6 +3393,72 @@ def count_pending_finance_rebate_applications(db: Session, current_user: Unified
     return query.count()
 
 
+def count_pending_finance_appraisal_fee_applications(db: Session, current_user: UnifiedUser) -> int:
+    """Count approved appraisal fee applications that still need payment confirmation."""
+    query = db.query(FinanceAppraisalFeeApplication.id).filter(
+        FinanceAppraisalFeeApplication.approval_status == "APPROVED",
+        FinanceAppraisalFeeApplication.payment_status.in_(["PENDING_PAYMENT", "PAYING", "PAY_FAILED"]),
+        FinanceAppraisalFeeApplication.is_deleted.is_(False),
+    )
+    query = _apply_related_scope(
+        query,
+        FinanceAppraisalFeeApplication.owner_id,
+        FinanceAppraisalFeeApplication.created_by,
+        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1],
+    )
+    return query.count()
+
+
+def _build_appraisal_application_query(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    approval_status: str | None = None,
+    payment_status: str | None = None,
+):
+    """Build the scoped appraisal fee application query used by list and export."""
+    query = db.query(FinanceAppraisalFeeApplication).filter(FinanceAppraisalFeeApplication.is_deleted.is_(False))
+    query = _apply_related_scope(
+        query,
+        FinanceAppraisalFeeApplication.owner_id,
+        FinanceAppraisalFeeApplication.created_by,
+        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1],
+    )
+    if keyword:
+        normalized_keyword = keyword.strip()
+        if normalized_keyword:
+            like = f"%{normalized_keyword}%"
+            query = (
+                query.outerjoin(
+                    FinanceAppraisalFeeApplicationItem,
+                    and_(
+                        FinanceAppraisalFeeApplicationItem.application_id == FinanceAppraisalFeeApplication.id,
+                        FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+                    ),
+                )
+                .filter(
+                    or_(
+                        FinanceAppraisalFeeApplication.application_no.ilike(like),
+                        FinanceAppraisalFeeApplication.order_no.ilike(like),
+                        FinanceAppraisalFeeApplication.student_name.ilike(like),
+                        FinanceAppraisalFeeApplication.student_phone.ilike(like),
+                        FinanceAppraisalFeeApplication.payee_name.ilike(like),
+                        FinanceAppraisalFeeApplicationItem.order_no.ilike(like),
+                        FinanceAppraisalFeeApplicationItem.student_name_snapshot.ilike(like),
+                        FinanceAppraisalFeeApplicationItem.phone_snapshot.ilike(like),
+                        FinanceAppraisalFeeApplicationItem.product_name_snapshot.ilike(like),
+                    )
+                )
+                .distinct()
+            )
+    if approval_status:
+        query = query.filter(FinanceAppraisalFeeApplication.approval_status == approval_status)
+    if payment_status:
+        query = query.filter(FinanceAppraisalFeeApplication.payment_status == payment_status)
+    return query
+
+
 def get_finance_rebate_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
     """Get one rebate application detail."""
     row = _get_rebate_application_or_404(db, application_id)
@@ -2382,111 +3488,149 @@ def list_finance_appraisal_fee_applications(
     page_size: int = 10,
 ):
     """List appraisal fee applications with related-data scope."""
-    query = db.query(FinanceAppraisalFeeApplication).filter(FinanceAppraisalFeeApplication.is_deleted.is_(False))
-    query = _apply_related_scope(
-        query,
-        FinanceAppraisalFeeApplication.owner_id,
-        FinanceAppraisalFeeApplication.created_by,
-        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1],
+    query = _build_appraisal_application_query(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
     )
-    if keyword:
-        like = f"%{keyword.strip()}%"
-        query = query.filter(or_(FinanceAppraisalFeeApplication.application_no.ilike(like), FinanceAppraisalFeeApplication.order_no.ilike(like), FinanceAppraisalFeeApplication.student_name.ilike(like), FinanceAppraisalFeeApplication.student_phone.ilike(like), FinanceAppraisalFeeApplication.payee_name.ilike(like)))
-    if approval_status:
-        query = query.filter(FinanceAppraisalFeeApplication.approval_status == approval_status)
-    if payment_status:
-        query = query.filter(FinanceAppraisalFeeApplication.payment_status == payment_status)
     total = query.count()
     rows = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    item_rows = (
+        db.query(FinanceAppraisalFeeApplicationItem)
+        .filter(
+            FinanceAppraisalFeeApplicationItem.application_id.in_([row.id for row in rows] or [-1]),
+            FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceAppraisalFeeApplicationItem.id.asc())
+        .all()
+    )
+    item_map: dict[int, list[FinanceAppraisalFeeApplicationItem]] = {}
+    for item in item_rows:
+        item_map.setdefault(item.application_id, []).append(item)
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     processor_map = _get_user_profile_map(db, {row.processor_id for row in rows if row.processor_id})
     return [
-        {
-            "id": row.id,
-            "applicationNo": row.application_no,
-            "feeType": row.fee_type,
-            "studentId": row.student_id,
-            "studentName": row.student_name,
-            "studentPhone": row.student_phone,
-            "orderId": row.order_id,
-            "orderNo": row.order_no,
-            "certificateId": row.certificate_id,
-            "certificateName": row.certificate_name,
-            "appraisalOrgId": row.appraisal_org_id,
-            "appraisalOrgName": row.appraisal_org_name,
-            "payeeType": row.payee_type,
-            "payeeId": row.payee_id,
-            "payeeName": row.payee_name,
-            "feeAmount": _to_float(row.fee_amount),
-            "applyReason": row.apply_reason,
-            "approvalStatus": row.approval_status,
-            "approvalStatusLabel": APPRAISAL_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
-            "paymentStatus": row.payment_status,
-            "paymentStatusLabel": APPRAISAL_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
-            "approvalInstanceId": row.approval_instance_id,
-            "fundLedgerId": row.fund_ledger_id,
-            "paidAmount": _to_float(row.paid_amount),
-            "paidAt": row.paid_at.isoformat() if row.paid_at else None,
-            "processorId": row.processor_id,
-            "failureReason": row.failure_reason,
-            "ownerId": row.owner_id,
-            "ownerName": owner_map.get(row.owner_id, {}).get("name"),
-            "financeProcessorName": processor_map.get(row.processor_id, {}).get("name"),
-            "sourceSnapshot": row.source_snapshot or {},
-            "createdAt": row.created_at.isoformat() if row.created_at else None,
-            "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
-        }
+        _serialize_appraisal_application(
+            row,
+            owner_map.get(row.owner_id, {}).get("name"),
+            processor_map.get(row.processor_id, {}).get("name"),
+            items=item_map.get(row.id, []),
+        )
         for row in rows
     ], total
 
 
+def export_finance_appraisal_fee_applications(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    approval_status: str | None = None,
+    payment_status: str | None = None,
+    limit: int = 50000,
+) -> tuple[list[dict[str, Any]], int]:
+    """Return appraisal fee application detail rows for CSV export."""
+    query = _build_appraisal_application_query(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+    )
+    applications = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).limit(limit).all()
+    items = (
+        db.query(FinanceAppraisalFeeApplicationItem, FinanceAppraisalFeeApplication)
+        .join(FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplication.id == FinanceAppraisalFeeApplicationItem.application_id)
+        .filter(
+            FinanceAppraisalFeeApplicationItem.application_id.in_([row.id for row in applications] or [-1]),
+            FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+            FinanceAppraisalFeeApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc(), FinanceAppraisalFeeApplicationItem.id.asc())
+        .all()
+    )
+    rows = [
+        {
+            "申请单号": application.application_no,
+            "审批状态": APPRAISAL_APPROVAL_STATUS_LABELS.get(application.approval_status, application.approval_status),
+            "付款状态": APPRAISAL_PAYMENT_STATUS_LABELS.get(application.payment_status, application.payment_status),
+            "总金额": f"{_to_decimal(application.total_amount if application.total_amount is not None else application.fee_amount):.2f}",
+            "学员人数": application.item_count,
+            "订单号": item.order_no,
+            "学员姓名": item.student_name_snapshot,
+            "手机号": item.phone_snapshot,
+            "产品": item.product_name_snapshot,
+            "来源": APPRAISAL_ITEM_SOURCE_TYPE_LABELS.get(item.source_type, item.source_type),
+            "鉴定费金额": f"{_to_decimal(item.fee_amount):.2f}",
+            "支出次数": f"第{item.payout_round_no or 1}次",
+            "明细付款状态": APPRAISAL_PAYMENT_STATUS_LABELS.get(item.payment_status, item.payment_status),
+            "鉴定站": item.appraisal_org_name,
+            "申请时间": application.created_at.isoformat() if application.created_at else "",
+            "付款时间": application.paid_at.isoformat() if application.paid_at else "",
+        }
+        for item, application in items
+    ]
+    set_audit_target("finance_appraisal_fee_application", None, "鉴定费支出")
+    set_audit_content(f"导出鉴定费支出列表，共 {len(rows)} 条明细")
+    set_audit_diff(
+        {
+            "keyword": keyword,
+            "approvalStatus": approval_status,
+            "paymentStatus": payment_status,
+            "applicationCount": len(applications),
+            "detailCount": len(rows),
+            "limit": limit,
+        }
+    )
+    return rows, len(applications)
+
+
 def get_finance_appraisal_fee_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
     """Get one appraisal fee application detail."""
-    row = (
-        db.query(FinanceAppraisalFeeApplication)
-        .filter(FinanceAppraisalFeeApplication.id == application_id, FinanceAppraisalFeeApplication.is_deleted.is_(False))
-        .first()
-    )
-    if row is None:
-        raise AppError("FINANCE-APPRAISAL-NOT_FOUND-001", "鉴定费支出不存在", 404)
+    row = _get_appraisal_application_or_404(db, application_id)
     visible_user_ids = _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1]
     if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
-    owner_map = _get_user_profile_map(db, {value for value in [row.owner_id, row.created_by] if value})
-    return {
-        "id": row.id,
-        "applicationNo": row.application_no,
-        "feeType": row.fee_type,
-        "studentId": row.student_id,
-        "studentName": row.student_name,
-        "studentPhone": row.student_phone,
-        "orderId": row.order_id,
-        "orderNo": row.order_no,
-        "certificateId": row.certificate_id,
-        "certificateName": row.certificate_name,
-        "appraisalOrgId": row.appraisal_org_id,
-        "appraisalOrgName": row.appraisal_org_name,
-        "payeeType": row.payee_type,
-        "payeeId": row.payee_id,
-        "payeeName": row.payee_name,
-        "feeAmount": _to_float(row.fee_amount),
-        "applyReason": row.apply_reason,
-        "approvalStatus": row.approval_status,
-        "approvalStatusLabel": APPRAISAL_APPROVAL_STATUS_LABELS.get(row.approval_status, row.approval_status),
-        "paymentStatus": row.payment_status,
-        "paymentStatusLabel": APPRAISAL_PAYMENT_STATUS_LABELS.get(row.payment_status, row.payment_status),
-        "approvalInstanceId": row.approval_instance_id,
-        "fundLedgerId": row.fund_ledger_id,
-        "paidAmount": _to_float(row.paid_amount),
-        "paidAt": row.paid_at.isoformat() if row.paid_at else None,
-        "processorId": row.processor_id,
-        "failureReason": row.failure_reason,
-        "ownerId": row.owner_id,
-        "ownerName": owner_map.get(row.owner_id, {}).get("name"),
-        "sourceSnapshot": row.source_snapshot or {},
-        "createdAt": row.created_at.isoformat() if row.created_at else None,
-        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    item_rows = _get_appraisal_items(db, row.id)
+    student_id_card_map = {
+        student.id: student.id_card_no
+        for student in db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_([item.student_id for item in item_rows if item.student_id] or [-1]), Student.is_deleted.is_(False))
+        .all()
     }
+    owner_map = _get_user_profile_map(db, {value for value in [row.owner_id, row.created_by, row.processor_id] if value})
+    return _serialize_appraisal_application(
+        row,
+        owner_map.get(row.owner_id, {}).get("name"),
+        owner_map.get(row.processor_id, {}).get("name"),
+        items=item_rows,
+        student_id_card_map=student_id_card_map,
+    )
+
+
+def export_finance_appraisal_fee_application_detail(
+    db: Session,
+    application_id: int,
+    current_user: UnifiedUser,
+) -> list[dict[str, Any]]:
+    """Return one appraisal fee application's student detail rows for Excel export."""
+    detail = get_finance_appraisal_fee_application_detail(db, application_id, current_user)
+    rows = [
+        {
+            "studentName": item.get("studentName"),
+            "idCardNo": item.get("idCardNo"),
+            "studentPhone": item.get("studentPhone"),
+            "productName": item.get("productName"),
+            "feeAmount": item.get("feeAmount"),
+        }
+        for item in detail.get("items", [])
+    ]
+    set_audit_target("finance_appraisal_fee_application", application_id, detail.get("applicationNo"))
+    set_audit_content(f"导出鉴定费支出明细【{detail.get('applicationNo')}】，共 {len(rows)} 条")
+    set_audit_diff({"applicationNo": detail.get("applicationNo"), "detailCount": len(rows)})
+    return rows
 
 
 def handle_rebate_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:

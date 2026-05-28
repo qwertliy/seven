@@ -67,6 +67,7 @@ function AdminLayout() {
   const [todoBadgeCount, setTodoBadgeCount] = useState(0);
   const [financeRefundBadgeCount, setFinanceRefundBadgeCount] = useState(0);
   const [financeRebateBadgeCount, setFinanceRebateBadgeCount] = useState(0);
+  const [financeAppraisalFeeBadgeCount, setFinanceAppraisalFeeBadgeCount] = useState(0);
   const [supplierRefundReceivableBadgeCount, setSupplierRefundReceivableBadgeCount] = useState(0);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     createInitialExpandedMenus(pathname),
@@ -82,6 +83,7 @@ function AdminLayout() {
             setTodoBadgeCount(response.approvalTodoCount || 0);
             setFinanceRefundBadgeCount(response.financeRefundPendingCount || 0);
             setFinanceRebateBadgeCount(response.financeRebatePendingCount || 0);
+            setFinanceAppraisalFeeBadgeCount(response.financeAppraisalFeePendingCount || 0);
             setSupplierRefundReceivableBadgeCount(response.supplierRefundReceivablePendingCount || 0);
           }
         })
@@ -89,6 +91,7 @@ function AdminLayout() {
           if (active) {
             setFinanceRefundBadgeCount(0);
             setFinanceRebateBadgeCount(0);
+            setFinanceAppraisalFeeBadgeCount(0);
             setSupplierRefundReceivableBadgeCount(0);
             setTodoBadgeCount(0);
           }
@@ -173,6 +176,7 @@ function AdminLayout() {
           "/finance/funds/receivables": supplierRefundReceivableBadgeCount,
           "/finance/payables/refund-applications": financeRefundBadgeCount,
           "/finance/payables/rebate-applications": financeRebateBadgeCount,
+          "/finance/payables/appraisal-fee-applications": financeAppraisalFeeBadgeCount,
           "/finance/special/refund-applications": financeRefundBadgeCount,
         }}
         onToggleMenu={toggleMenu}

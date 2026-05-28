@@ -1,4 +1,9 @@
+import csv
+from io import StringIO
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
@@ -30,6 +35,8 @@ from app.services.finance import (
     allocate_fund_ledger,
     create_finance_rebate_application,
     create_income_fund_ledger,
+    export_finance_appraisal_fee_application_detail,
+    export_finance_appraisal_fee_applications,
     get_finance_appraisal_fee_application_detail,
     get_finance_fund_ledger_detail,
     get_finance_rebate_application_detail,
@@ -46,6 +53,7 @@ from app.services.finance import (
     list_finance_fund_ledgers,
     list_finance_rebate_applications,
     list_finance_receivables,
+    pay_finance_appraisal_fee_application,
     pay_finance_rebate_application,
     submit_finance_supplier_expense_application_request,
     submit_finance_rebate_application,
@@ -59,6 +67,24 @@ from app.services.supplier_finance import (
 )
 
 router = APIRouter()
+
+
+def _csv_response(filename: str, rows: list[dict[str, object]]) -> Response:
+    """Build a UTF-8 BOM CSV download response."""
+    output = StringIO()
+    headers = list(rows[0].keys()) if rows else ["提示"]
+    writer = csv.DictWriter(output, fieldnames=headers)
+    writer.writeheader()
+    if rows:
+        writer.writerows(rows)
+    else:
+        writer.writerow({"提示": "暂无数据"})
+    encoded_filename = quote(filename)
+    return Response(
+        content="\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
 
 
 @router.get("/finance/fund-ledgers")
@@ -583,6 +609,73 @@ def get_finance_rebate_application_detail_route(
 ):
     """Get finance rebate application detail."""
     return success_response(get_finance_rebate_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/appraisal-fee-applications")
+def list_finance_appraisal_fee_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:menu")),
+):
+    """List finance appraisal fee applications."""
+    items, total = list_finance_appraisal_fee_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/appraisal-fee-applications/export")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:appraisal-fee-application:export", default_content="导出鉴定费支出列表", is_sensitive=True, record_query=True)
+def export_finance_appraisal_fee_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:export")),
+):
+    """Export finance appraisal fee application detail rows."""
+    rows, _ = export_finance_appraisal_fee_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+    )
+    return _csv_response("鉴定费支出列表.csv", rows)
+
+
+@router.get("/finance/payables/appraisal-fee-applications/{application_id}/items/export-data")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:appraisal-fee-application:export", default_content="导出鉴定费支出明细", is_sensitive=True, record_query=True)
+def export_finance_appraisal_fee_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:export")),
+):
+    """Return one appraisal fee application's detail rows for frontend Excel export."""
+    return success_response(export_finance_appraisal_fee_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/payables/appraisal-fee-applications/{application_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:appraisal-fee-application:pay", default_content="确认鉴定费付款", is_sensitive=True)
+def pay_finance_appraisal_fee_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:pay")),
+):
+    """Mark one appraisal fee application as paid."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(pay_finance_appraisal_fee_application(db, application_id, current_user, payload.remark), get_request_id())
 
 
 @router.get("/finance/payables/appraisal-fee-applications/{application_id}")

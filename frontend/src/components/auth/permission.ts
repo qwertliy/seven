@@ -157,6 +157,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "finance:rebate-application:menu");
   }
 
+  if (normalizedPath.startsWith("/finance/payables/appraisal-fee-applications")) {
+    return hasPermission(user, "finance:appraisal-fee-application:menu");
+  }
+
   if (normalizedPath.startsWith("/finance/funds/ledgers")) {
     return hasPermission(user, "finance:fund-ledger:menu");
   }

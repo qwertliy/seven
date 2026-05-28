@@ -15,6 +15,7 @@ import {
 } from "antd";
 import {
   createCourseProduct,
+  type CourseProductFeeComponent,
   fetchCourseProductStats,
   fetchCourseProducts,
   offShelfCourseProduct,
@@ -39,6 +40,8 @@ import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import {
   DELIVERY_TRIGGER_RULE_LABELS,
+  FEE_COMPONENT_TYPE_OPTIONS,
+  FEE_PRICING_MODE_OPTIONS,
   PRODUCT_STATUS_OPTIONS,
   PRODUCT_TYPE_LABELS,
   PRODUCT_TYPE_OPTIONS,
@@ -47,6 +50,7 @@ import {
 } from "@/constants/product";
 import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
+import "./index.css";
 
 type FilterValues = {
   keyword?: string;
@@ -61,9 +65,22 @@ type ProductFormValues = {
   productType: string;
   certificateId: number;
   salesChannel: string;
-  salePrice?: number;
   isAgreementPrice?: boolean;
   skuIds?: number[];
+};
+
+type ProductCreateFeeRow = {
+  rowKey: string;
+  componentName: string;
+  componentType: string;
+  amount?: number;
+  pricingMode: string;
+  revenueIncluded: boolean;
+  commissionIncluded: boolean;
+  refundable: boolean;
+  payableRequired: boolean;
+  payableType: string;
+  payoutLimit?: number;
 };
 
 const defaultStats: CourseProductStats = {
@@ -86,6 +103,27 @@ function statusTag(status: ProductStatus) {
   return <StatusTag variant="warning" label="草稿" />;
 }
 
+function createFeeRow(partial?: Partial<ProductCreateFeeRow>): ProductCreateFeeRow {
+  return {
+    rowKey: partial?.rowKey ?? `fee-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    componentName: partial?.componentName ?? "鉴定费",
+    componentType: partial?.componentType ?? "APPRAISAL_FEE",
+    amount: partial?.amount,
+    pricingMode: partial?.pricingMode ?? "FIXED",
+    revenueIncluded: partial?.revenueIncluded ?? false,
+    commissionIncluded: partial?.commissionIncluded ?? false,
+    refundable: partial?.refundable ?? true,
+    payableRequired: partial?.payableRequired ?? true,
+    payableType: partial?.payableType ?? "APPRAISAL_FEE",
+    payoutLimit: partial?.payoutLimit ?? 1,
+  };
+}
+
+function resolvePayableType(componentType: string, payableRequired: boolean) {
+  if (!payableRequired) return "NONE";
+  return componentType === "APPRAISAL_FEE" ? "APPRAISAL_FEE" : "SUPPLIER_EXPENSE";
+}
+
 function ProductCreateModal({
   certificates,
   onClose,
@@ -98,7 +136,13 @@ function ProductCreateModal({
   const [form] = Form.useForm<ProductFormValues>();
   const [saving, setSaving] = useState(false);
   const [skuOptions, setSkuOptions] = useState<ProductSkuOption[]>([]);
+  const [productPriceAmount, setProductPriceAmount] = useState<number>();
+  const [extraFeeRows, setExtraFeeRows] = useState<ProductCreateFeeRow[]>([
+    createFeeRow({ amount: 295 }),
+  ]);
   const certificateId = Form.useWatch("certificateId", form);
+  const extraFeeTotal = extraFeeRows.reduce((total, item) => total + Number(item.amount ?? 0), 0);
+  const trainingFeeAmount = Number(productPriceAmount ?? 0) - extraFeeTotal;
 
   useEffect(() => {
     if (!certificateId) {
@@ -111,8 +155,38 @@ function ProductCreateModal({
       .catch(() => setSkuOptions([]));
   }, [certificateId, form]);
 
+  function updateFeeRow(index: number, patch: Partial<ProductCreateFeeRow>) {
+    setExtraFeeRows((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], ...patch };
+      return next;
+    });
+  }
+
+  function addAppraisalFee() {
+    setExtraFeeRows((prev) => [
+      ...prev,
+      createFeeRow({
+        rowKey: `appraisal-${Date.now()}`,
+        amount: 295,
+      }),
+    ]);
+  }
+
   async function handleSubmit() {
     const values = await form.validateFields();
+    if (productPriceAmount === undefined || productPriceAmount <= 0) {
+      message.warning("请填写大于0的产品价格");
+      return;
+    }
+    if (trainingFeeAmount <= 0) {
+      message.warning("产品价格必须大于其他费用合计，才能自动计算培训费");
+      return;
+    }
+    if (extraFeeRows.some((item) => !item.componentName.trim())) {
+      message.warning("请填写费用项名称");
+      return;
+    }
     setSaving(true);
     try {
       const saved = await createCourseProduct({
@@ -120,7 +194,7 @@ function ProductCreateModal({
         certificateId: values.certificateId,
         productType: values.productType,
         salesChannel: values.salesChannel,
-        salePrice: values.salePrice,
+        salePrice: productPriceAmount,
         isAgreementPrice: values.isAgreementPrice ?? false,
         saleScope: ["ADMIN"],
         status: "DRAFT",
@@ -131,6 +205,36 @@ function ProductCreateModal({
           skuItemType: "STANDARD",
           isRequired: true,
         })),
+        feeComponents: [
+          {
+            componentName: "培训费",
+            componentType: "COURSE_FEE",
+            amount: String(trainingFeeAmount),
+            pricingMode: "FIXED",
+            revenueIncluded: true,
+            commissionIncluded: true,
+            refundable: true,
+            payableRequired: false,
+            payableType: "NONE",
+            payoutLimit: 1,
+            sort: 0,
+            status: "ACTIVE",
+          },
+          ...extraFeeRows.map<CourseProductFeeComponent>((item, index) => ({
+            componentName: item.componentName.trim(),
+            componentType: item.componentType,
+            amount: String(item.amount ?? 0),
+            pricingMode: item.pricingMode,
+            revenueIncluded: item.revenueIncluded,
+            commissionIncluded: item.commissionIncluded,
+            refundable: item.refundable,
+            payableRequired: item.payableRequired,
+            payableType: resolvePayableType(item.componentType, item.payableRequired),
+            payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
+            sort: index + 1,
+            status: "ACTIVE",
+          })),
+        ],
       });
       message.success("产品创建成功");
       onSaved(saved.id);
@@ -145,7 +249,7 @@ function ProductCreateModal({
   return (
     <Modal
       open
-      width={760}
+      width={920}
       title="新增产品"
       onCancel={onClose}
       footer={
@@ -204,24 +308,14 @@ function ProductCreateModal({
             <Select options={SALES_CHANNEL_OPTIONS} />
           </Form.Item>
           <Form.Item
-            name="salePrice"
-            label="销售价"
-            rules={[{ type: "number", min: 0, message: "销售价不能小于0" }]}
-          >
-            <InputNumber
-              className="w-full"
-              min={0}
-              precision={2}
-              addonBefore="¥"
-            />
-          </Form.Item>
-          <Form.Item
             className="md:col-span-2"
             name="skuIds"
             label="默认SKU组合"
           >
             <Select
+              className="product-create-sku-select"
               mode="multiple"
+              maxTagCount="responsive"
               disabled={!certificateId}
               placeholder={
                 certificateId ? "请选择当前证书下的SKU" : "请先选择主证书"
@@ -232,6 +326,156 @@ function ProductCreateModal({
               }))}
             />
           </Form.Item>
+          <div className="md:col-span-2">
+            <div className="mb-3 flex flex-col gap-2 rounded-md border border-emerald-100 bg-emerald-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">费用组成</div>
+                <div className="mt-1 text-xs text-slate-600">填写产品价格后，系统自动计算培训费 = 产品价格 - 其他费用。</div>
+              </div>
+              <div className="text-left md:text-right">
+                <div className="text-xs text-emerald-700">自动计算培训费</div>
+                <div className={`text-2xl font-semibold ${productPriceAmount === undefined ? "text-slate-400" : trainingFeeAmount > 0 ? "text-emerald-700" : "text-red-600"}`}>
+                  {productPriceAmount === undefined ? "待填写价格" : `¥${trainingFeeAmount.toFixed(2)}`}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-md border border-slate-200 bg-white p-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">产品价格</div>
+                  <div className="mt-1 text-xs text-slate-500">最终对外销售价格，培训费会从产品价格中自动拆分。</div>
+                </div>
+                <Tag color="green">必填</Tag>
+              </div>
+              <InputNumber
+                className="w-full"
+                min={0.01}
+                precision={2}
+                addonBefore="¥"
+                placeholder="请输入产品价格"
+                value={productPriceAmount}
+                onChange={(value) => setProductPriceAmount(value === null ? undefined : Number(value))}
+              />
+              <div className="mt-3 grid grid-cols-1 gap-2 text-sm md:grid-cols-3">
+                <div className="rounded-md bg-slate-50 px-3 py-2">
+                  <div className="text-xs text-slate-500">其他费用</div>
+                  <div className="mt-1 font-semibold text-slate-900">¥{extraFeeTotal.toFixed(2)}</div>
+                </div>
+                <div className="rounded-md bg-slate-50 px-3 py-2">
+                  <div className="text-xs text-slate-500">培训费</div>
+                  <div className={`mt-1 font-semibold ${productPriceAmount === undefined ? "text-slate-400" : trainingFeeAmount > 0 ? "text-emerald-700" : "text-red-600"}`}>
+                    {productPriceAmount === undefined ? "待填写价格" : `¥${trainingFeeAmount.toFixed(2)}`}
+                  </div>
+                </div>
+                <div className="rounded-md bg-slate-50 px-3 py-2">
+                  <div className="text-xs text-slate-500">计算公式</div>
+                  <div className="mt-1 font-semibold text-slate-900">价格 - 其他费用</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-3 rounded-md border border-slate-200 bg-white p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">其他费用</div>
+                  <div className="mt-1 text-xs text-slate-500">鉴定费默认不计入提成，可生成后续支出申请。</div>
+                </div>
+                <Button size="small" onClick={addAppraisalFee}>添加鉴定费</Button>
+              </div>
+              <div className="space-y-3">
+                {extraFeeRows.map((row, index) => (
+                  <div key={row.rowKey} className="product-create-fee-row">
+                    <div className="product-create-fee-name">
+                      <Input
+                        value={row.componentName}
+                        maxLength={24}
+                        placeholder="费用名称"
+                        onChange={(event) => updateFeeRow(index, { componentName: event.target.value })}
+                      />
+                    </div>
+                    <div className="product-create-fee-type">
+                      <Select
+                        value={row.componentType}
+                        options={FEE_COMPONENT_TYPE_OPTIONS.filter((item) => item.value !== "COURSE_FEE")}
+                        onChange={(value) => updateFeeRow(index, { componentType: value })}
+                      />
+                    </div>
+                    <div className="product-create-fee-amount">
+                      <InputNumber
+                        className="w-full"
+                        min={0}
+                        precision={2}
+                        addonBefore="¥"
+                        value={row.amount}
+                        onChange={(value) => updateFeeRow(index, { amount: value === null ? undefined : Number(value) })}
+                      />
+                    </div>
+                    <div className="product-create-fee-mode">
+                      <Select
+                        value={row.pricingMode}
+                        options={FEE_PRICING_MODE_OPTIONS}
+                        onChange={(value) => updateFeeRow(index, { pricingMode: value })}
+                      />
+                    </div>
+                    <div className="product-create-fee-commission">
+                      <Select
+                        value={row.commissionIncluded ? "YES" : "NO"}
+                        options={[
+                          { value: "NO", label: "不计提成" },
+                          { value: "YES", label: "计提成" },
+                        ]}
+                        onChange={(value) => updateFeeRow(index, { commissionIncluded: value === "YES" })}
+                      />
+                    </div>
+                    <div className="product-create-fee-payable">
+                      {row.componentType === "APPRAISAL_FEE" ? (
+                        <div className="product-create-fee-payout">
+                          <span>支</span>
+                          <InputNumber
+                            min={1}
+                            max={100}
+                            precision={0}
+                            controls={false}
+                            value={row.payoutLimit ?? 1}
+                            onChange={(value) => updateFeeRow(index, { payoutLimit: value === null ? 1 : Number(value) })}
+                          />
+                          <span>次</span>
+                        </div>
+                      ) : (
+                        <Select
+                          value={row.payableRequired ? "YES" : "NO"}
+                          options={[
+                            { value: "YES", label: "生成应付" },
+                            { value: "NO", label: "不生成" },
+                          ]}
+                          onChange={(value) =>
+                            updateFeeRow(index, {
+                              payableRequired: value === "YES",
+                              payableType: resolvePayableType(row.componentType, value === "YES"),
+                            })
+                          }
+                        />
+                      )}
+                    </div>
+                    <div className="product-create-fee-action">
+                      <Button
+                        className="w-full"
+                        color="danger"
+                        variant="filled"
+                        onClick={() => setExtraFeeRows((prev) => prev.filter((item) => item.rowKey !== row.rowKey))}
+                      >
+                        移除
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {extraFeeRows.length === 0 ? (
+                  <div className="rounded-md bg-slate-50 py-5 text-center text-sm text-slate-500">暂无其他费用</div>
+                ) : null}
+              </div>
+            </div>
+          </div>
         </div>
       </Form>
     </Modal>
@@ -247,7 +491,7 @@ function CourseProductPage() {
   const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [preview, setPreview] = useState<DeliveryPreviewResponse | null>(null);

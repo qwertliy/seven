@@ -105,6 +105,7 @@ class EducationExamRuleSubject(AuditMixin, Base):
     pass_score: Mapped[int | None] = mapped_column(Integer)
     sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)

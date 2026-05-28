@@ -1,6 +1,6 @@
 """link contracts to opportunities
 
-Revision ID: 20260520_0045a
+Revision ID: 20260520_0045
 Revises: 20260519_0044
 Create Date: 2026-05-20
 """
@@ -13,7 +13,7 @@ from app.db.comments import apply_model_comments
 from app.models import *  # noqa: F401,F403
 
 
-revision = "20260520_0045a"
+revision = "20260520_0045"
 down_revision = "20260519_0044"
 branch_labels = None
 depends_on = None

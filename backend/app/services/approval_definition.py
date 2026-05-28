@@ -228,6 +228,14 @@ def seed_builtin_approval_definitions(db: Session) -> None:
     )
     _seed_default_definition(
         db,
+        code="FINANCE_APPRAISAL_FEE_APPROVAL",
+        name="鉴定费支出审批",
+        biz_type="finance_appraisal_fee",
+        remark="消防设施操作员鉴定费支出申请默认提交审批",
+        category="finance",
+    )
+    _seed_default_definition(
+        db,
         code="SYSTEM_ORDER_CHANNEL_APPROVAL",
         name="渠道审核",
         biz_type="system_order_channel",

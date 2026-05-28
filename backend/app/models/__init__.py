@@ -42,7 +42,9 @@ from app.models.business import (
     CPaymentOrder,
     CPaymentRecord,
     CPaymentRefund,
+    FinanceAppraisalFeeAdvancePayment,
     FinanceAppraisalFeeApplication,
+    FinanceAppraisalFeeApplicationItem,
     FinanceFundLedgerAllocation,
     FinanceFundLedger,
     FinanceReceivable,
@@ -95,7 +97,7 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplateField,
 )
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
-from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.question_bank import (
     ExamPaper,
     ExamPaperQuestion,
@@ -142,7 +144,9 @@ __all__ = [
     "CPaymentOrder",
     "CPaymentRecord",
     "CPaymentRefund",
+    "FinanceAppraisalFeeAdvancePayment",
     "FinanceAppraisalFeeApplication",
+    "FinanceAppraisalFeeApplicationItem",
     "FinanceFundLedgerAllocation",
     "FinanceFundLedger",
     "FinanceReceivable",
@@ -152,6 +156,7 @@ __all__ = [
     "FinanceSupplierExpenseApplication",
     "FinanceSupplierExpenseApplicationItem",
     "FinanceSupplierExpense",
+    "CourseProductFeeComponent",
     "ExamPaper",
     "ExamPaperQuestion",
     "ExamPaperRule",

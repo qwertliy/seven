@@ -68,6 +68,16 @@ def course_product_code(
     return compact_code("TC", sequence_segment(item_id))
 
 
+def course_product_fee_component_code(item_id: int) -> str:
+    """Generate fixed-length product fee component code: FJ + 6-digit id."""
+    return compact_code("FJ", sequence_segment(item_id))
+
+
+def course_order_fee_item_code(item_id: int) -> str:
+    """Generate fixed-length order fee item code: OF + 6-digit id."""
+    return compact_code("OF", sequence_segment(item_id))
+
+
 def legacy_student_order_code(legacy_student_id: int) -> str:
     """Generate fixed-length legacy student order code: DD + 6-digit legacy id."""
     return compact_code("DD", sequence_segment(legacy_student_id))
