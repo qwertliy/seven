@@ -931,6 +931,9 @@ export type FollowRecordItem = {
   nextAction?: string;
   nextFollowTime?: string;
   attachments: FileAsset[];
+  externalSource?: string;
+  externalId?: string;
+  externalPayload?: Record<string, unknown>;
   fromStage?: string;
   toStage?: string;
   createdBy: number;

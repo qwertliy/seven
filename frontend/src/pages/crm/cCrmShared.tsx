@@ -215,6 +215,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     wechat: "微信跟进",
     visit: "到访跟进",
     online: "线上沟通",
+    system: "系统记录",
+    ai_phone: "AI手机跟进",
     other: "其他",
     legacy_visit: "历史拜访",
     legacy_call: "历史通话",

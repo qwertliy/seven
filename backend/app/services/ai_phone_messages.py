@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.db.session import SessionLocal
 from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCallRecordDetail,
@@ -42,8 +44,8 @@ SYNC_TYPE_LABELS = {
     "SMS": "手机短信记录同步",
     "WECHAT_CALL": "微信语音记录同步",
     "VISIT": "面谈拜访记录同步",
-    "ALL": "AI消息全量同步",
-    "VERIFY": "AI消息完整性校验",
+    "ALL": "手机通话记录同步",
+    "VERIFY": "AI手机通话一致性补全",
 }
 
 CALL_BIND_STATUS_LABELS = {
@@ -174,7 +176,9 @@ def _visit_deleted_condition() -> Any:
 def _scheduled_job_to_ai_sync_job(row: dict[str, Any]) -> dict[str, Any]:
     """Convert one global scheduled job into legacy AI sync-job response shape."""
     settings = row.get("settings") if isinstance(row.get("settings"), dict) else {}
-    sync_type = str(settings.get("syncType") or settings.get("sync_type") or "ALL").upper()
+    sync_type = str(settings.get("syncType") or settings.get("sync_type") or "CALL").upper()
+    if sync_type == "ALL":
+        sync_type = "CALL"
     return {
         "id": row["id"],
         "jobCode": row.get("jobCode"),
@@ -198,8 +202,10 @@ def _scheduled_job_to_ai_sync_job(row: dict[str, Any]) -> dict[str, Any]:
 def _legacy_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Convert legacy AI sync-job payload into global scheduled-job payload."""
     settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else {}
-    sync_type = str(payload.get("syncType") or settings.get("syncType") or "ALL").upper()
-    next_settings = {**settings, "syncType": sync_type}
+    sync_type = str(payload.get("syncType") or settings.get("syncType") or "CALL").upper()
+    if sync_type == "ALL":
+        sync_type = "CALL"
+    next_settings = {**settings, "syncType": sync_type, "mode": str(settings.get("mode") or "INCREMENTAL").upper()}
     return {
         "jobCode": payload.get("jobCode"),
         "jobName": payload.get("jobName"),
@@ -295,18 +301,52 @@ def sync_call_record_detail(db: Session, call_record_id: int) -> AiPhoneCallReco
     return detail
 
 
+def sync_call_record_detail_by_id(call_record_id: int) -> dict[str, Any]:
+    """Synchronize one call detail in an isolated database session."""
+    db = SessionLocal()
+    try:
+        row = db.query(AiPhoneCallRecord).filter(AiPhoneCallRecord.id == call_record_id).first()
+        if row is None:
+            return {"callRecordId": call_record_id, "synced": False, "failed": True, "message": "通话记录不存在"}
+        _sync_call_record_detail(db, row, AiPhoneClient())
+        db.commit()
+        return {"callRecordId": call_record_id, "synced": True, "failed": False}
+    except Exception as exc:
+        db.rollback()
+        try:
+            row = db.query(AiPhoneCallRecord).filter(AiPhoneCallRecord.id == call_record_id).first()
+            if row is not None:
+                row.insight_status = "FAILED"
+                row.transcript_status = "FAILED"
+                row.bind_reason = f"{row.bind_reason or '已同步通话记录'}；同步通话详情失败：{exc}"
+                db.add(row)
+                db.commit()
+        except Exception:
+            db.rollback()
+        return {"callRecordId": call_record_id, "synced": False, "failed": True, "message": str(exc)}
+    finally:
+        db.close()
+
+
 def sync_ai_phone_call_records(
     db: Session,
     *,
     lookback_minutes: int = 35,
     page_size: int = 100,
     max_pages: int = 200,
+    window_start: datetime | None = None,
+    window_end: datetime | None = None,
+    detail_sync_enabled: bool = True,
+    detail_concurrency: int = 5,
+    detail_limit: int = 200,
 ) -> dict[str, Any]:
     """Synchronize AI phone call records and bind them to local CRM data."""
     normalized_page_size = min(max(1, page_size), 200)
     normalized_max_pages = max(1, max_pages)
-    window_end = _now()
-    window_start = window_end - timedelta(minutes=max(1, lookback_minutes))
+    resolved_window_end = window_end or _now()
+    resolved_window_start = window_start or (resolved_window_end - timedelta(minutes=max(1, lookback_minutes)))
+    if resolved_window_start > resolved_window_end:
+        raise AppError("AI-PHONE-CALL-WINDOW-INVALID", "通话同步时间范围不正确", 400)
     client = AiPhoneClient()
     fetched_items: list[dict[str, Any]] = []
     total = 0
@@ -322,7 +362,7 @@ def sync_ai_phone_call_records(
     window_items = [
         (raw_item, payload)
         for raw_item, payload in zip(fetched_items, payload_items, strict=False)
-        if payload["startedAt"] is None or window_start <= payload["startedAt"] <= window_end
+        if payload["startedAt"] is None or resolved_window_start <= payload["startedAt"] <= resolved_window_end
     ]
     external_ids = [_call_external_id(payload) for _, payload in window_items]
     existing_rows = {
@@ -363,7 +403,7 @@ def sync_ai_phone_call_records(
         row.started_at = payload["startedAt"]
         row.recording_url = payload["recordingUrl"]
         row.raw_payload = raw_item
-        row.last_synced_at = window_end
+        row.last_synced_at = resolved_window_end
         db.flush()
 
         try:
@@ -376,6 +416,15 @@ def sync_ai_phone_call_records(
             row.bind_reason = f"绑定客户线索失败：{exc}"
             failed_items.append({"externalId": external_id, "message": str(exc)})
     db.flush()
+    db.commit()
+    detail_result = sync_ai_phone_call_record_details(
+        db,
+        window_start=resolved_window_start,
+        window_end=resolved_window_end,
+        limit=detail_limit,
+        concurrency=detail_concurrency,
+        enabled=detail_sync_enabled,
+    )
     return {
         "syncType": "CALL",
         "scannedCount": len(fetched_items),
@@ -388,8 +437,406 @@ def sync_ai_phone_call_records(
         "autoCreatedLeadCount": auto_created_count,
         "followRecordCount": follow_record_count,
         "detailSyncedCount": detail_synced_count,
+        "detailTargetCount": detail_result["targetCount"],
+        "detailBackfillSyncedCount": detail_result["syncedCount"],
+        "detailFailedCount": detail_result["failedCount"],
+        "detailSkippedCount": detail_result["skippedCount"],
         "snapshot": {
             "total": total,
+            "windowStart": _to_iso(resolved_window_start),
+            "windowEnd": _to_iso(resolved_window_end),
+            "pageSize": normalized_page_size,
+            "maxPages": normalized_max_pages,
+            "failedItems": failed_items[:100],
+            "detail": detail_result,
+        },
+    }
+
+
+def sync_ai_phone_call_consistency(
+    db: Session,
+    *,
+    page_size: int = 100,
+    max_pages: int = 500,
+    detail_sync_enabled: bool = True,
+    detail_concurrency: int = 5,
+    detail_limit: int = 5000,
+) -> dict[str, Any]:
+    """Compare third-party call total with local data and backfill missing call records."""
+    normalized_page_size = min(max(1, page_size), 200)
+    normalized_max_pages = max(1, max_pages)
+    local_total_before = db.query(func.count(AiPhoneCallRecord.id)).scalar() or 0
+    client = AiPhoneClient()
+    fetched_items: list[dict[str, Any]] = []
+    third_party_total = 0
+    for page in range(1, normalized_max_pages + 1):
+        result = client.list_call_records(page=page, page_size=normalized_page_size)
+        page_items = result["items"]
+        fetched_items.extend(page_items)
+        third_party_total = max(third_party_total, int(result.get("total") or 0))
+        if len(page_items) < normalized_page_size or (third_party_total and len(fetched_items) >= third_party_total):
+            break
+
+    payload_items = [_build_call_sync_payload(item) for item in fetched_items]
+    external_ids = [_call_external_id(payload) for payload in payload_items]
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(AiPhoneCallRecord).filter(AiPhoneCallRecord.external_id.in_(external_ids)).all()
+    } if external_ids else {}
+    employees_by_external_id = _ai_employee_map_by_external_id(db, [payload["employeeExternalId"] for payload in payload_items])
+    employees_by_name = _ai_employee_map_by_name(db, [payload["employeeName"] for payload in payload_items])
+
+    sync_mark_at = _now()
+    created_count = 0
+    updated_count = 0
+    auto_created_count = 0
+    follow_record_count = 0
+    detail_synced_count = 0
+    failed_items: list[dict[str, Any]] = []
+    upserted_record_ids: list[int] = []
+    for raw_item, payload in zip(fetched_items, payload_items, strict=False):
+        external_id = _call_external_id(payload)
+        row = existing_rows.get(external_id)
+        if row is None:
+            row = AiPhoneCallRecord(external_id=external_id)
+            db.add(row)
+            created_count += 1
+        else:
+            updated_count += 1
+
+        employee = _resolve_ai_employee(payload, employees_by_external_id, employees_by_name)
+        row.employee_external_id = payload["employeeExternalId"]
+        row.employee_name = payload["employeeName"]
+        row.department_external_id = payload["departmentExternalId"]
+        row.department_name = payload["departmentName"]
+        row.local_user_id = employee.local_user_id if employee and employee.local_user_id else None
+        row.customer_name = payload["customerName"]
+        row.self_number = payload["selfNumber"]
+        row.peer_number = payload["peerNumber"]
+        row.peer_normalized_phone = payload["peerNormalizedPhone"] or None
+        row.call_type = payload["callType"]
+        row.duration_seconds = payload["durationSeconds"]
+        row.started_at = payload["startedAt"]
+        row.recording_url = payload["recordingUrl"]
+        row.raw_payload = raw_item
+        row.last_synced_at = sync_mark_at
+        db.flush()
+        upserted_record_ids.append(row.id)
+
+        try:
+            binding_result = _refresh_call_record_binding(db, row, client)
+            auto_created_count += int(binding_result.get("autoCreatedLeadCount") or 0)
+            follow_record_count += int(binding_result.get("followRecordCount") or 0)
+            detail_synced_count += int(binding_result.get("detailSyncedCount") or 0)
+        except Exception as exc:
+            row.bind_status = "UNMATCHED"
+            row.bind_reason = f"绑定客户线索失败：{exc}"
+            failed_items.append({"externalId": external_id, "message": str(exc)})
+    db.flush()
+    db.commit()
+    detail_result = sync_ai_phone_call_record_details(
+        db,
+        limit=detail_limit,
+        concurrency=detail_concurrency,
+        enabled=detail_sync_enabled,
+        record_ids=upserted_record_ids,
+    )
+    local_total_after = db.query(func.count(AiPhoneCallRecord.id)).scalar() or 0
+    return {
+        "syncType": "VERIFY",
+        "scannedCount": len(fetched_items),
+        "queuedCount": len(fetched_items),
+        "successCount": max(0, len(fetched_items) - len(failed_items)),
+        "failedCount": len(failed_items),
+        "fetchedCount": len(fetched_items),
+        "createdCount": created_count,
+        "updatedCount": updated_count,
+        "autoCreatedLeadCount": auto_created_count,
+        "followRecordCount": follow_record_count,
+        "detailSyncedCount": detail_synced_count,
+        "detailTargetCount": detail_result["targetCount"],
+        "detailBackfillSyncedCount": detail_result["syncedCount"],
+        "detailFailedCount": detail_result["failedCount"],
+        "detailSkippedCount": detail_result["skippedCount"],
+        "thirdPartyTotal": third_party_total,
+        "localTotalBefore": int(local_total_before),
+        "localTotalAfter": int(local_total_after),
+        "missingBeforeCount": max(0, int(third_party_total) - int(local_total_before)),
+        "remainingDiffCount": max(0, int(third_party_total) - int(local_total_after)),
+        "hasMore": bool(third_party_total and len(fetched_items) < third_party_total),
+        "snapshot": {
+            "thirdPartyTotal": third_party_total,
+            "localTotalBefore": int(local_total_before),
+            "localTotalAfter": int(local_total_after),
+            "pageSize": normalized_page_size,
+            "maxPages": normalized_max_pages,
+            "failedItems": failed_items[:100],
+            "detail": detail_result,
+        },
+    }
+
+
+def sync_ai_phone_call_record_details(
+    db: Session,
+    *,
+    window_start: datetime | None = None,
+    window_end: datetime | None = None,
+    limit: int = 200,
+    concurrency: int = 5,
+    enabled: bool = True,
+    record_ids: list[int] | None = None,
+) -> dict[str, Any]:
+    """Backfill missing AI phone call details for local call records in one window."""
+    normalized_limit = max(0, int(limit or 0))
+    normalized_concurrency = min(max(1, int(concurrency or 1)), 10)
+    if not enabled or normalized_limit <= 0:
+        return {
+            "enabled": bool(enabled),
+            "targetCount": 0,
+            "syncedCount": 0,
+            "failedCount": 0,
+            "skippedCount": 0,
+            "concurrency": normalized_concurrency,
+            "failedItems": [],
+        }
+    detail_exists = exists().where(AiPhoneCallRecordDetail.call_record_id == AiPhoneCallRecord.id)
+    query = db.query(AiPhoneCallRecord.id)
+    if record_ids is not None:
+        normalized_record_ids = sorted({int(item) for item in record_ids if item})
+        if not normalized_record_ids:
+            return {
+                "enabled": True,
+                "targetCount": 0,
+                "syncedCount": 0,
+                "failedCount": 0,
+                "skippedCount": 0,
+                "concurrency": normalized_concurrency,
+                "failedItems": [],
+            }
+        query = query.filter(AiPhoneCallRecord.id.in_(normalized_record_ids))
+    else:
+        if window_start is None or window_end is None:
+            raise AppError("AI-PHONE-CALL-DETAIL-WINDOW-INVALID", "通话详情补全缺少时间范围", 400)
+        query = query.filter(AiPhoneCallRecord.started_at >= window_start, AiPhoneCallRecord.started_at <= window_end)
+    rows = (
+        query.filter(
+            or_(
+                AiPhoneCallRecord.detail_synced.is_(False),
+                AiPhoneCallRecord.transcript_status.is_(None),
+                AiPhoneCallRecord.insight_status.is_(None),
+                ~detail_exists,
+            )
+        )
+        .order_by(AiPhoneCallRecord.started_at.desc().nullslast(), AiPhoneCallRecord.id.desc())
+        .limit(normalized_limit)
+        .all()
+    )
+    record_ids = [int(row.id) for row in rows]
+    if not record_ids:
+        return {
+            "enabled": True,
+            "targetCount": 0,
+            "syncedCount": 0,
+            "failedCount": 0,
+            "skippedCount": 0,
+            "concurrency": normalized_concurrency,
+            "failedItems": [],
+        }
+    synced_count = 0
+    failed_items: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=normalized_concurrency) as executor:
+        futures = {executor.submit(sync_call_record_detail_by_id, record_id): record_id for record_id in record_ids}
+        for future in as_completed(futures):
+            record_id = futures[future]
+            try:
+                result = future.result()
+            except Exception as exc:
+                failed_items.append({"callRecordId": record_id, "message": str(exc)})
+                continue
+            if result.get("synced"):
+                synced_count += 1
+            elif result.get("failed"):
+                failed_items.append({"callRecordId": record_id, "message": result.get("message") or "同步失败"})
+    failed_count = len(failed_items)
+    return {
+        "enabled": True,
+        "targetCount": len(record_ids),
+        "syncedCount": synced_count,
+        "failedCount": failed_count,
+        "skippedCount": max(0, len(record_ids) - synced_count - failed_count),
+        "concurrency": normalized_concurrency,
+        "failedItems": failed_items[:100],
+    }
+
+
+MESSAGE_SYNC_CONFIGS: dict[str, dict[str, Any]] = {
+    "SMS": {
+        "label": "AI手机短信记录",
+        "model": AiPhoneSmsRecord,
+        "client_method": "list_sms_records",
+        "time_field": "sentAt",
+        "local_time_column": AiPhoneSmsRecord.sent_at,
+    },
+    "WECHAT_CALL": {
+        "label": "AI微信语音记录",
+        "model": AiPhoneWechatCallRecord,
+        "client_method": "list_wechat_call_records",
+        "time_field": "startedAt",
+        "local_time_column": AiPhoneWechatCallRecord.started_at,
+    },
+    "VISIT": {
+        "label": "AI面谈拜访记录",
+        "model": AiPhoneVisitRecord,
+        "client_method": "list_visit_records",
+        "time_field": "startedAt",
+        "local_time_column": AiPhoneVisitRecord.started_at,
+    },
+}
+
+
+def sync_ai_phone_message_records(
+    db: Session,
+    *,
+    sync_type: str,
+    lookback_minutes: int = 35,
+    page_size: int = 100,
+    max_pages: int = 200,
+    window_start: datetime | None = None,
+    window_end: datetime | None = None,
+) -> dict[str, Any]:
+    """Synchronize one non-call AI phone message type by local time window."""
+    normalized_sync_type = str(sync_type or "").strip().upper()
+    config = MESSAGE_SYNC_CONFIGS.get(normalized_sync_type)
+    if config is None:
+        raise AppError("AI-PHONE-MESSAGE-SYNC-TYPE-INVALID", "AI手机消息同步类型不支持", 400)
+    resolved_window_end = window_end or _now()
+    resolved_window_start = window_start or (resolved_window_end - timedelta(minutes=max(1, lookback_minutes)))
+    if resolved_window_start > resolved_window_end:
+        raise AppError("AI-PHONE-MESSAGE-WINDOW-INVALID", "AI手机消息同步时间范围不正确", 400)
+    result = _sync_ai_phone_message_records(
+        db,
+        sync_type=normalized_sync_type,
+        page_size=page_size,
+        max_pages=max_pages,
+        window_start=resolved_window_start,
+        window_end=resolved_window_end,
+        consistency=False,
+    )
+    result["mode"] = "INCREMENTAL"
+    return result
+
+
+def sync_ai_phone_message_consistency(
+    db: Session,
+    *,
+    sync_type: str,
+    page_size: int = 100,
+    max_pages: int = 500,
+) -> dict[str, Any]:
+    """Compare one third-party message total with local data and backfill all fetched records."""
+    normalized_sync_type = str(sync_type or "").strip().upper()
+    if normalized_sync_type not in MESSAGE_SYNC_CONFIGS:
+        raise AppError("AI-PHONE-MESSAGE-CONSISTENCY-TYPE-INVALID", "AI手机消息补全类型不支持", 400)
+    result = _sync_ai_phone_message_records(
+        db,
+        sync_type=normalized_sync_type,
+        page_size=page_size,
+        max_pages=max_pages,
+        window_start=None,
+        window_end=None,
+        consistency=True,
+    )
+    result["mode"] = "CONSISTENCY"
+    return result
+
+
+def _sync_ai_phone_message_records(
+    db: Session,
+    *,
+    sync_type: str,
+    page_size: int,
+    max_pages: int,
+    window_start: datetime | None,
+    window_end: datetime | None,
+    consistency: bool,
+) -> dict[str, Any]:
+    """Fetch, filter, and upsert one AI phone message type."""
+    config = MESSAGE_SYNC_CONFIGS[sync_type]
+    model = config["model"]
+    normalized_page_size = min(max(1, page_size), 200)
+    normalized_max_pages = max(1, max_pages)
+    local_total_before = db.query(func.count(model.id)).scalar() or 0
+    client = AiPhoneClient()
+    list_method = getattr(client, str(config["client_method"]))
+    fetched_items: list[dict[str, Any]] = []
+    third_party_total = 0
+    for page in range(1, normalized_max_pages + 1):
+        result = list_method(page=page, page_size=normalized_page_size)
+        page_items = result["items"]
+        fetched_items.extend(page_items)
+        third_party_total = max(third_party_total, int(result.get("total") or 0))
+        if len(page_items) < normalized_page_size or (third_party_total and len(fetched_items) >= third_party_total):
+            break
+
+    payload_items = [_build_message_sync_payload(sync_type, item) for item in fetched_items]
+    if consistency:
+        selected_items = list(zip(fetched_items, payload_items, strict=False))
+    else:
+        time_field = str(config["time_field"])
+        selected_items = [
+            (raw_item, payload)
+            for raw_item, payload in zip(fetched_items, payload_items, strict=False)
+            if payload[time_field] is None or (window_start is not None and window_end is not None and window_start <= payload[time_field] <= window_end)
+        ]
+    external_ids = [_message_external_id(sync_type, payload) for _, payload in selected_items]
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(model).filter(model.external_id.in_(external_ids)).all()
+    } if external_ids else {}
+    employees_by_external_id = _ai_employee_map_by_external_id(db, [payload["employeeExternalId"] for _, payload in selected_items])
+    employees_by_name = _ai_employee_map_by_name(db, [payload["employeeName"] for _, payload in selected_items])
+    sync_mark_at = _now()
+    created_count = 0
+    updated_count = 0
+    failed_items: list[dict[str, Any]] = []
+    for raw_item, payload in selected_items:
+        try:
+            external_id = _message_external_id(sync_type, payload)
+            row = existing_rows.get(external_id)
+            if row is None:
+                row = model(external_id=external_id)
+                db.add(row)
+                created_count += 1
+            else:
+                updated_count += 1
+            employee = _resolve_ai_employee(payload, employees_by_external_id, employees_by_name)
+            _apply_message_payload(sync_type, row, payload, raw_item, employee, sync_mark_at)
+        except Exception as exc:
+            failed_items.append({"externalId": payload.get("externalId"), "message": str(exc)})
+    db.flush()
+    db.commit()
+    local_total_after = db.query(func.count(model.id)).scalar() or 0
+    return {
+        "syncType": sync_type,
+        "label": config["label"],
+        "scannedCount": len(fetched_items),
+        "queuedCount": len(selected_items),
+        "successCount": max(0, len(selected_items) - len(failed_items)),
+        "failedCount": len(failed_items),
+        "fetchedCount": len(fetched_items),
+        "createdCount": created_count,
+        "updatedCount": updated_count,
+        "autoCreatedLeadCount": 0,
+        "thirdPartyTotal": third_party_total if consistency else 0,
+        "localTotalBefore": int(local_total_before) if consistency else 0,
+        "localTotalAfter": int(local_total_after) if consistency else 0,
+        "missingBeforeCount": max(0, int(third_party_total) - int(local_total_before)) if consistency else 0,
+        "remainingDiffCount": max(0, int(third_party_total) - int(local_total_after)) if consistency else 0,
+        "hasMore": bool(third_party_total and len(fetched_items) < third_party_total),
+        "snapshot": {
+            "thirdPartyTotal": third_party_total,
+            "localTotalBefore": int(local_total_before),
+            "localTotalAfter": int(local_total_after),
             "windowStart": _to_iso(window_start),
             "windowEnd": _to_iso(window_end),
             "pageSize": normalized_page_size,
@@ -629,6 +1076,128 @@ def _call_external_id(payload: dict[str, Any]) -> str:
     if not external_id:
         raise AppError("AI-PHONE-CALL-001", "AI手机通话记录缺少第三方ID", 502)
     return external_id
+
+
+def _build_message_sync_payload(sync_type: str, item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one third-party non-call message record for local persistence."""
+    user = _first_dict(_first_value(item, "user", "employee", "adminUser", "bindUser")) or {}
+    department = _first_dict(_first_value(item, "department", "dept")) or {}
+    base = {
+        "externalId": str(_first_value(item, "externalId", "autoId", "id", "recordId", "messageId") or "").strip(),
+        "employeeExternalId": str(_first_value(item, "employeeExternalId", "employeeId", "userId", "user_id") or user.get("userId") or user.get("id") or "").strip() or None,
+        "employeeName": _first_value(item, "employeeName", "userName", "staffName") or user.get("name") or user.get("userName"),
+        "departmentExternalId": str(_first_value(item, "departmentExternalId", "departmentId", "deptId") or department.get("id") or "").strip() or None,
+        "departmentName": _first_value(item, "departmentName", "deptName") or department.get("departmentName") or department.get("name"),
+    }
+    if sync_type == "SMS":
+        return {
+            **base,
+            "externalId": base["externalId"] or str(_first_value(item, "smsAutoId", "smsId") or "").strip(),
+            "senderNumber": str(_first_value(item, "senderNumber", "sendPhoneNumber", "sendPhone", "fromPhone", "fromMobile", "selfNumber", "mobile") or "").strip() or None,
+            "receiverNumber": str(_first_value(item, "receiverNumber", "recievePhoneNumber", "receivePhoneNumber", "receivePhone", "toPhone", "toMobile", "peerNumber", "phone") or "").strip() or None,
+            "content": _first_value(item, "content", "body", "smsContent", "message", "text"),
+            "direction": _text_value(_first_value(item, "direction", "smsType", "type", "sendReceiveType")),
+            "sentAt": _to_datetime(_first_value(item, "sentAt", "smsAt", "smsTime", "sendTime", "createTime", "created_at")),
+        }
+    if sync_type == "WECHAT_CALL":
+        duration = _to_int(_first_value(item, "durationSeconds", "duration_seconds", "duration", "callDuration"))
+        if duration > 10_000:
+            duration = round(duration / 1000)
+        return {
+            **base,
+            "externalId": base["externalId"] or str(_first_value(item, "wxCallAutoId", "wechatCallId", "callRecordId") or "").strip(),
+            "wechatNickname": _first_value(item, "wechatNickname", "wxNickname", "nickName", "nickname", "customerName"),
+            "wechatAccount": _first_value(item, "wechatAccount", "wxAccount", "wechatId", "wxId", "account"),
+            "durationSeconds": duration,
+            "startedAt": _to_datetime(_first_value(item, "startedAt", "startAt", "startTime", "callTime", "createTime", "created_at")),
+            "recordingUrl": _first_value(item, "recordingUrl", "recordUrl", "voiceUrl", "mp3VoiceUrl", "audioUrl"),
+        }
+    if sync_type == "VISIT":
+        return {
+            **base,
+            "externalId": base["externalId"] or str(_first_value(item, "visitAutoId", "visitId") or "").strip(),
+            "customerName": _first_value(item, "customerName", "customer_name", "clientName", "name"),
+            "customerPhone": str(_first_value(item, "customerPhone", "customerMobile", "customer_phone", "phone", "mobile") or "").strip() or None,
+            "checkinStatus": _text_value(_first_value(item, "checkinStatus", "checkStatus", "status", "visitStatus")),
+            "bindStatus": _text_value(_first_value(item, "bindStatus", "bind_status")),
+            "startedAt": _to_datetime(_first_value(item, "startedAt", "startVisitTime", "startTime", "checkinTime", "createTime", "created_at")),
+            "startLocation": _first_value(item, "startLocation", "startVisitLocation", "startAddress", "checkinAddress", "address"),
+            "endedAt": _to_datetime(_first_value(item, "endedAt", "endVisitTime", "endTime", "checkoutTime")),
+            "endLocation": _first_value(item, "endLocation", "endVisitLocation", "endAddress", "checkoutAddress"),
+            "faceImageUrl": _first_value(item, "faceImageUrl", "facePhoto", "faceUrl", "imageUrl", "photoUrl"),
+            "audioItems": _extract_visit_audio_items(item),
+        }
+    raise AppError("AI-PHONE-MESSAGE-PAYLOAD-TYPE-INVALID", "AI手机消息类型不支持", 400)
+
+
+def _message_external_id(sync_type: str, payload: dict[str, Any]) -> str:
+    """Return a stable external id for one non-call message payload."""
+    external_id = str(payload.get("externalId") or "").strip()
+    if not external_id:
+        raise AppError("AI-PHONE-MESSAGE-EXTERNAL-ID-EMPTY", f"{SYNC_TYPE_LABELS.get(sync_type, sync_type)}缺少第三方ID", 502)
+    return external_id
+
+
+def _apply_message_payload(
+    sync_type: str,
+    row: AiPhoneSmsRecord | AiPhoneWechatCallRecord | AiPhoneVisitRecord,
+    payload: dict[str, Any],
+    raw_item: dict[str, Any],
+    employee: AiPhoneEmployee | None,
+    sync_mark_at: datetime,
+) -> None:
+    """Apply one normalized non-call message payload to its local row."""
+    row.employee_external_id = payload["employeeExternalId"]
+    row.employee_name = payload["employeeName"]
+    row.department_external_id = payload["departmentExternalId"]
+    row.department_name = payload["departmentName"]
+    row.local_user_id = employee.local_user_id if employee and employee.local_user_id else None
+    row.raw_payload = raw_item
+    row.last_synced_at = sync_mark_at
+    if sync_type == "SMS" and isinstance(row, AiPhoneSmsRecord):
+        row.sender_number = payload["senderNumber"]
+        row.receiver_number = payload["receiverNumber"]
+        row.content = payload["content"]
+        row.direction = payload["direction"]
+        row.sent_at = payload["sentAt"]
+    elif sync_type == "WECHAT_CALL" and isinstance(row, AiPhoneWechatCallRecord):
+        row.wechat_nickname = payload["wechatNickname"]
+        row.wechat_account = payload["wechatAccount"]
+        row.duration_seconds = payload["durationSeconds"]
+        row.started_at = payload["startedAt"]
+        row.recording_url = payload["recordingUrl"]
+    elif sync_type == "VISIT" and isinstance(row, AiPhoneVisitRecord):
+        row.customer_name = payload["customerName"]
+        row.customer_phone = payload["customerPhone"]
+        row.checkin_status = payload["checkinStatus"]
+        row.bind_status = payload["bindStatus"]
+        row.started_at = payload["startedAt"]
+        row.start_location = payload["startLocation"]
+        row.ended_at = payload["endedAt"]
+        row.end_location = payload["endLocation"]
+        row.face_image_url = payload["faceImageUrl"]
+        row.audio_items = payload["audioItems"]
+
+
+def _extract_visit_audio_items(item: dict[str, Any]) -> list[dict] | None:
+    """Extract visit audio attachment rows from common third-party fields."""
+    value = _first_value(item, "audioItems", "audioList", "voiceList", "audios", "attachments")
+    if value is None:
+        visit_media = item.get("visitMedia")
+        if isinstance(visit_media, dict):
+            value = _first_value(visit_media, "audios", "audioItems", "audioList", "voiceList", "attachments")
+    if isinstance(value, list):
+        return [audio for audio in value if isinstance(audio, dict)]
+    audio_url = _first_value(item, "audioUrl", "voiceUrl", "recordingUrl")
+    return [{"url": audio_url}] if audio_url else None
+
+
+def _text_value(value: Any) -> str | None:
+    """Return a stripped text value while preserving numeric zero."""
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    return text or None
 
 
 def _ai_employee_map_by_external_id(db: Session, external_ids: list[str | None]) -> dict[str, AiPhoneEmployee]:

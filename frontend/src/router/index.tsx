@@ -11,6 +11,9 @@ const AiPhoneDevicePage = lazy(
 const AiPhoneEmployeePage = lazy(
   () => import("@/pages/aiPhone/AiPhoneEmployeePage")
 );
+const AiPhoneCustomerPage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerPage")
+);
 const AiPhoneMessagePage = lazy(
   () => import("@/pages/aiPhone/AiMessageManagementPage")
 );
@@ -324,6 +327,10 @@ function AppRouter() {
             {
               path: "ai-phone/devices",
               element: renderPage(<AiPhoneDevicePage />),
+            },
+            {
+              path: "ai-phone/customers",
+              element: renderPage(<AiPhoneCustomerPage />),
             },
             {
               path: "ai-phone/messages/calls",

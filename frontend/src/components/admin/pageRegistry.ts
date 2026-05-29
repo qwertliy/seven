@@ -87,6 +87,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/devices": {
     title: "手机管控",
   },
+  "/ai-phone/customers": {
+    title: "AI客户管理",
+  },
   "/settings": {
     title: "系统设置",
   },

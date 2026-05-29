@@ -231,6 +231,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "AI手机员工", path: "/ai-phone/employees", badge: "0" },
           { label: "手机管控", path: "/ai-phone/devices" },
+          { label: "AI客户管理", path: "/ai-phone/customers" },
         ],
       },
       {

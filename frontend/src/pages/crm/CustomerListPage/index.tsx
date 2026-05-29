@@ -279,16 +279,15 @@ function CustomerListPage() {
             />
           </div>
           <div>
-            <label className="prototype-filter-label">状态</label>
+            <label className="prototype-filter-label">客户状态</label>
             <Select
               allowClear
               value={status}
               onChange={setStatus}
-              placeholder="全部状态"
+              placeholder="全部客户状态"
               options={[
-                { label: "活跃", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "已流失", value: "LOST" },
+                { label: "待成交", value: "PENDING_DEAL" },
               ]}
             />
           </div>

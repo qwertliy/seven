@@ -43,6 +43,7 @@ type FollowRecordStats = {
 
 const recordTypeOptions = [
   { label: "普通跟进", value: "normal" },
+  { label: "AI手机跟进", value: "ai_phone" },
   { label: "历史拜访", value: "legacy_visit" },
   { label: "历史通话", value: "legacy_call" },
   { label: "历史跟进", value: "legacy_latest" },
@@ -55,6 +56,7 @@ const bizTypeOptions = [
 
 function followResultVariant(value?: string) {
   if (value === "normal") return "success";
+  if (value === "ai_phone") return "info";
   if (value === "legacy_call") return "info";
   if (value === "legacy_visit") return "warning";
   return "warning";
@@ -65,6 +67,8 @@ function followIconClass(value?: string) {
   if (value === "visit" || value === "legacy_visit")
     return "bi bi-people text-warning";
   if (value === "online") return "bi bi-chat-dots text-info";
+  if (value === "system" || value === "ai_phone")
+    return "bi bi-phone text-info";
   return "bi bi-telephone text-primary";
 }
 

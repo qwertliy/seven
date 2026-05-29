@@ -573,8 +573,23 @@ def _migrate_ai_phone_run_logs(connection) -> None:
 def _seed_default_jobs(connection) -> None:
     """Seed default global scheduled jobs."""
     jobs = [
-        ("AI_PHONE_MESSAGE_SYNC_DEFAULT", "AI消息增量同步", "AI_PHONE", "ai_phone_message_sync", 30, 35, True, {"syncType": "ALL"}),
-        ("AI_PHONE_MESSAGE_VERIFY_DAILY", "AI消息同步完整性校验", "AI_PHONE", "ai_phone_message_sync", 1440, 2880, True, {"syncType": "VERIFY", "pageSize": 100, "maxPages": 200, "detailLimit": 5000}),
+        (
+            "AI_PHONE_MESSAGE_SYNC_DEFAULT",
+            "AI消息增量同步",
+            "AI_PHONE",
+            "ai_phone_message_sync",
+            30,
+            35,
+            True,
+            {"syncType": "CALL", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200, "detailSyncEnabled": True, "detailConcurrency": 5, "detailLimit": 200},
+        ),
+        ("ai_phone_message_sync", "AI手机通话一致性补全", "AI_PHONE", "ai_phone_message_sync", 1440, 2880, True, {"syncType": "VERIFY", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500, "detailSyncEnabled": True, "detailConcurrency": 5, "detailLimit": 5000}),
+        ("AI_PHONE_SMS_INCREMENTAL", "AI手机短信增量同步", "AI_PHONE", "ai_phone_message_sync", 30, 35, True, {"syncType": "SMS", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200}),
+        ("AI_PHONE_SMS_CONSISTENCY_DAILY", "AI手机短信全量补全", "AI_PHONE", "ai_phone_message_sync", 1440, 2880, True, {"syncType": "SMS", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500}),
+        ("AI_PHONE_WECHAT_CALL_INCREMENTAL", "AI微信语音增量同步", "AI_PHONE", "ai_phone_message_sync", 30, 35, True, {"syncType": "WECHAT_CALL", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200}),
+        ("AI_PHONE_WECHAT_CALL_CONSISTENCY_DAILY", "AI微信语音全量补全", "AI_PHONE", "ai_phone_message_sync", 1440, 2880, True, {"syncType": "WECHAT_CALL", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500}),
+        ("AI_PHONE_VISIT_INCREMENTAL", "AI面谈拜访增量同步", "AI_PHONE", "ai_phone_message_sync", 30, 35, True, {"syncType": "VISIT", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200}),
+        ("AI_PHONE_VISIT_CONSISTENCY_DAILY", "AI面谈拜访全量补全", "AI_PHONE", "ai_phone_message_sync", 1440, 2880, True, {"syncType": "VISIT", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500}),
         ("fire_operator_audit_status_sync", "鉴定站报名审核同步", "EDUCATION", "fire_operator_station_sync", 1440, 43200, False, {"workType": "FIRE_OPERATOR", "syncTaskTypes": ["SUBMITTED_ONLY"], "defaultStationPassword": "Gg123456*", "workerIntervalSeconds": 5, "saveFullSnapshot": True}),
         ("fire_operator_exam_time_sync", "鉴定站考试时间同步", "EDUCATION", "fire_operator_station_sync", 1440, 43200, False, {"workType": "FIRE_OPERATOR", "syncTaskTypes": ["EXAM_TIME_SELECTED"], "defaultStationPassword": "Gg123456*", "workerIntervalSeconds": 5, "saveFullSnapshot": True}),
         ("fire_operator_admission_ticket_sync", "鉴定站准考证同步", "EDUCATION", "fire_operator_station_sync", 1440, 43200, False, {"workType": "FIRE_OPERATOR", "syncTaskTypes": ["ADMISSION_TICKET"], "defaultStationPassword": "Gg123456*", "workerIntervalSeconds": 5, "saveFullSnapshot": True}),

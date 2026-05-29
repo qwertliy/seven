@@ -18,6 +18,8 @@ DEFAULT_SCHEDULE_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 HANDLER_LABELS = {
     "ai_phone_message_sync": "AI消息同步",
+    "ai_phone_employee_sync": "AI手机员工同步",
+    "ai_phone_customer_sync": "AI客户同步",
     "fire_operator_station_sync": "鉴定站同步",
 }
 

@@ -2422,7 +2422,10 @@ def list_c_customers(
         pattern = f"%{keyword}%"
         query = query.filter(or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
         summary_query = summary_query.filter(or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
-    if status:
+    if status == "PENDING_DEAL":
+        query = query.filter(Customer.status != "DEAL")
+        summary_query = summary_query.filter(Customer.status != "DEAL")
+    elif status:
         query = query.filter(Customer.status == status)
         summary_query = summary_query.filter(Customer.status == status)
     if owner_id:

@@ -6,10 +6,11 @@ import time
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import AppError
 from app.core.request_context import set_request_id
 from app.db.session import SessionLocal
 from app.models.auth import SystemLog
-from app.models.scheduled_job import ScheduledJob
+from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.scheduled_jobs import (
     append_scheduled_job_run_log,
     _daily_next_run_at,
@@ -62,12 +63,19 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
     """Run one scheduled job immediately."""
     from app.services.scheduled_job_handlers import get_scheduled_job_handler
 
-    job = db.query(ScheduledJob).filter(ScheduledJob.id == job_id).first()
+    job = db.query(ScheduledJob).filter(ScheduledJob.id == job_id).with_for_update().first()
     if job is None:
-        raise ValueError("scheduled job not found")
+        raise AppError("SCHEDULED-JOB-NOT-FOUND", "定时任务不存在", 404)
+    running_run = (
+        db.query(ScheduledJobRun.id)
+        .filter(ScheduledJobRun.job_id == job.id, ScheduledJobRun.status == "RUNNING")
+        .first()
+    )
+    if job.running_status == "RUNNING" or running_run is not None:
+        raise AppError("SCHEDULED-JOB-RUNNING", "定时任务正在执行中，请勿重复执行", 409)
     handler = get_scheduled_job_handler(job.handler_key)
     if handler is None:
-        raise ValueError(f"unsupported handler: {job.handler_key}")
+        raise AppError("SCHEDULED-JOB-HANDLER-INVALID", f"不支持的任务处理器：{job.handler_key}", 400)
     job.running_status = "RUNNING"
     db.add(job)
     db.flush()
@@ -88,6 +96,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         message=f"开始执行定时任务【{job.job_name}】",
         detail={"jobCode": job.job_code, "handlerKey": job.handler_key, "triggerType": trigger_type},
     )
+    db.commit()
     try:
         run_result = handler.run(db, job, run, operator_id=operator_id)
         now = _now()

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AuditMixin, Base
@@ -6,8 +6,19 @@ from app.db.base import AuditMixin, Base
 
 class Customer(AuditMixin, Base):
     __tablename__ = "customers"
+    __table_args__ = (
+        Index(
+            "ux_customers_external_source_id",
+            "external_source",
+            "external_id",
+            unique=True,
+            postgresql_where=text("external_source IS NOT NULL AND external_id IS NOT NULL"),
+        ),
+    )
 
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    external_source: Mapped[str | None] = mapped_column(String(64), index=True)
+    external_id: Mapped[str | None] = mapped_column(String(128), index=True)
     customer_name: Mapped[str] = mapped_column(String(128), nullable=False)
     customer_type: Mapped[str | None] = mapped_column(String(64))
     owner_id: Mapped[int | None] = mapped_column(Integer)
@@ -1166,9 +1177,20 @@ class ContractProduct(AuditMixin, Base):
 
 class FollowRecord(AuditMixin, Base):
     __tablename__ = "follow_records"
+    __table_args__ = (
+        Index(
+            "ux_follow_records_external_source_id",
+            "external_source",
+            "external_id",
+            unique=True,
+            postgresql_where=text("external_source IS NOT NULL AND external_id IS NOT NULL"),
+        ),
+    )
 
     biz_type: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
     biz_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    external_source: Mapped[str | None] = mapped_column(String(64), index=True)
+    external_id: Mapped[str | None] = mapped_column(String(128), index=True)
     stage_code: Mapped[str | None] = mapped_column(String(50), index=True)
     record_type: Mapped[str] = mapped_column(String(20), default="normal", nullable=False)
     follow_way: Mapped[str | None] = mapped_column(String(50))
@@ -1176,6 +1198,7 @@ class FollowRecord(AuditMixin, Base):
     next_action: Mapped[str | None] = mapped_column(Text)
     next_follow_time: Mapped[str | None] = mapped_column(String(64))
     attachments: Mapped[list[dict] | None] = mapped_column(JSON)
+    external_payload: Mapped[dict | None] = mapped_column(JSON)
     from_stage: Mapped[str | None] = mapped_column(String(50))
     to_stage: Mapped[str | None] = mapped_column(String(50))
     created_by: Mapped[int] = mapped_column(Integer, nullable=False)

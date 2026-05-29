@@ -75,6 +75,25 @@ function lastRunStatusNode(value?: string | null) {
   return <StatusTag variant="warning" label="未执行" />;
 }
 
+function triggerTypeLabel(value?: string | null) {
+  const labels: Record<string, string> = {
+    MANUAL: "手动",
+    AUTO: "自动",
+  };
+  return labels[String(value || "").toUpperCase()] || value || "-";
+}
+
+function runStatusLabel(value?: string | null) {
+  const labels: Record<string, string> = {
+    RUNNING: "运行中",
+    SUCCESS: "成功",
+    FAILED: "失败",
+    CANCELED: "已取消",
+    IDLE: "空闲",
+  };
+  return labels[String(value || "").toUpperCase()] || value || "-";
+}
+
 function jsonPreview(value: unknown) {
   if (value === undefined || value === null || value === "") return "-";
   return JSON.stringify(value, null, 2);
@@ -145,12 +164,14 @@ function ScheduledJobPage() {
   const [runLogOpen, setRunLogOpen] = useState(false);
   const [selectedRun, setSelectedRun] = useState<ScheduledJobRunItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [runningJobIds, setRunningJobIds] = useState<Set<number>>(() => new Set());
 
   async function loadData() {
     setLoading(true);
     try {
       const response = await fetchScheduledJobs({ keyword: keyword.trim() || undefined, category });
       setItems(response.items);
+      setRunningJobIds(new Set(response.items.filter((item) => item.runningStatus === "RUNNING").map((item) => item.id)));
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载定时任务失败");
     } finally {
@@ -246,11 +267,23 @@ function ScheduledJobPage() {
   }
 
   async function runJob(job: ScheduledJobItem) {
+    if (job.runningStatus === "RUNNING" || runningJobIds.has(job.id)) {
+      messageApi.warning("定时任务正在执行中，请勿重复执行");
+      return;
+    }
+    setRunningJobIds((prev) => new Set(prev).add(job.id));
+    setItems((prev) => prev.map((item) => (item.id === job.id ? { ...item, runningStatus: "RUNNING" } : item)));
     try {
       await runScheduledJob(job.id);
       messageApi.success("定时任务已执行");
       await loadData();
     } catch (error) {
+      setRunningJobIds((prev) => {
+        const next = new Set(prev);
+        next.delete(job.id);
+        return next;
+      });
+      await loadData();
       messageApi.error(error instanceof Error ? error.message : "执行定时任务失败");
     }
   }
@@ -271,7 +304,9 @@ function ScheduledJobPage() {
         title: "操作",
         key: "actions",
         width: 260,
-        render: (_, record) => (
+        render: (_, record) => {
+          const isRunning = record.runningStatus === "RUNNING" || runningJobIds.has(record.id);
+          return (
           <Space className="prototype-table-actions">
             <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
               详情
@@ -285,15 +320,16 @@ function ScheduledJobPage() {
               </Button>
             </Popconfirm>
             <Popconfirm title="确认立即执行该任务？" onConfirm={() => void runJob(record)}>
-              <Button size="small" color="default" variant="filled" icon={<RefreshCcw size={14} />}>
-                执行
+              <Button size="small" color="default" variant="filled" icon={<RefreshCcw size={14} />} disabled={isRunning}>
+                {isRunning ? "执行中" : "执行"}
               </Button>
             </Popconfirm>
           </Space>
-        ),
+          );
+        },
       },
     ],
-    [items]
+    [items, runningJobIds]
   );
 
   return (
@@ -415,7 +451,7 @@ function ScheduledJobPage() {
               <Descriptions.Item label="分类">{detail.categoryName || detail.category}</Descriptions.Item>
               <Descriptions.Item label="处理器">{detail.handlerLabel || detail.handlerKey}</Descriptions.Item>
               <Descriptions.Item label="启用状态">{detail.enabled ? "启用" : "停用"}</Descriptions.Item>
-              <Descriptions.Item label="运行状态">{detail.runningStatus === "RUNNING" ? "运行中" : "空闲"}</Descriptions.Item>
+              <Descriptions.Item label="运行状态">{runStatusLabel(detail.runningStatus)}</Descriptions.Item>
               <Descriptions.Item label="最近执行">{formatDateTime(detail.lastRunAt || undefined)}</Descriptions.Item>
               <Descriptions.Item label="下次执行">{formatDateTime(detail.nextRunAt || undefined)}</Descriptions.Item>
               <Descriptions.Item label="最近错误" span={2}>{detail.lastError || "-"}</Descriptions.Item>
@@ -434,8 +470,8 @@ function ScheduledJobPage() {
                 pagination={false}
                 dataSource={runs}
                 columns={[
-                  { title: "触发方式", dataIndex: "triggerType", width: 100, render: (value: string) => value || "-" },
-                  { title: "状态", dataIndex: "status", width: 90, render: (value: string) => value || "-" },
+                  { title: "触发方式", dataIndex: "triggerType", width: 100, render: (value: string) => triggerTypeLabel(value) },
+                  { title: "状态", dataIndex: "status", width: 90, render: (value: string) => runStatusLabel(value) },
                   { title: "开始时间", dataIndex: "startedAt", width: 170, render: (value?: string | null) => formatDateTime(value || undefined) },
                   { title: "结束时间", dataIndex: "finishedAt", width: 170, render: (value?: string | null) => formatDateTime(value || undefined) },
                   { title: "耗时", dataIndex: "durationMs", width: 90, render: (value?: number) => (value !== undefined && value !== null ? `${value}ms` : "-") },
@@ -463,8 +499,8 @@ function ScheduledJobPage() {
         <Space direction="vertical" size={16} className="w-full">
           <Descriptions bordered column={2} size="small">
             <Descriptions.Item label="任务名称">{selectedRun?.jobName || "-"}</Descriptions.Item>
-            <Descriptions.Item label="触发方式">{selectedRun?.triggerType || "-"}</Descriptions.Item>
-            <Descriptions.Item label="状态">{selectedRun?.status || "-"}</Descriptions.Item>
+            <Descriptions.Item label="触发方式">{triggerTypeLabel(selectedRun?.triggerType)}</Descriptions.Item>
+            <Descriptions.Item label="状态">{runStatusLabel(selectedRun?.status)}</Descriptions.Item>
             <Descriptions.Item label="开始时间">{formatDateTime(selectedRun?.startedAt || undefined)}</Descriptions.Item>
           </Descriptions>
           <DataTable<ScheduledJobRunLogItem>
