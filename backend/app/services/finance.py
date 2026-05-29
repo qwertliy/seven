@@ -984,6 +984,32 @@ def _serialize_rebate_item(item: FinanceRebateApplicationItem, channel: SystemOr
     }
 
 
+def _rebate_application_invoice_files(row: FinanceRebateApplication, item_rows: list[FinanceRebateApplicationItem] | None = None) -> list[dict]:
+    """Return application-level rebate invoice files with item-level fallback."""
+    source_snapshot = row.source_snapshot if isinstance(row.source_snapshot, dict) else {}
+    invoice_files = source_snapshot.get("invoiceFiles")
+    if isinstance(invoice_files, list):
+        return [item for item in invoice_files if isinstance(item, dict)]
+    legacy_files: list[dict] = []
+    seen_keys: set[str] = set()
+    for item in item_rows or []:
+        for document in item.invoice_files or []:
+            if not isinstance(document, dict):
+                continue
+            document_key = _file_asset_identity(document)
+            if document_key and document_key in seen_keys:
+                continue
+            if document_key:
+                seen_keys.add(document_key)
+            legacy_files.append(document)
+    return legacy_files
+
+
+def _file_asset_identity(document: dict) -> str:
+    """Return a stable comparable identity for one uploaded file asset."""
+    return str(document.get("key") or document.get("url") or document.get("name") or "")
+
+
 def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
     """Serialize one rebate item for approval snapshot display."""
     return {
@@ -1016,12 +1042,18 @@ def assert_rebate_file_access(db: Session, application_id: int, key: str, curren
     if visible_user_ids is not None and {candidate for candidate in [application.owner_id, application.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     item_rows = _get_rebate_items(db, application.id)
+    application_invoice_files = _rebate_application_invoice_files(application, item_rows)
     document_keys = {
+        str(document.get("key") or "")
+        for document in application_invoice_files
+        if isinstance(document, dict)
+    }
+    document_keys.update({
         str(document.get("key") or "")
         for row in item_rows
         for document in (row.invoice_files or []) + (row.transfer_screenshot_files or [])
         if isinstance(document, dict)
-    }
+    })
     if key not in document_keys:
         raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
 
@@ -1035,6 +1067,8 @@ def _serialize_rebate_application(
     channel_map: dict[int, SystemOrderChannel] | None = None,
 ) -> dict:
     """Serialize one rebate application."""
+    item_rows = items or []
+    invoice_files = _rebate_application_invoice_files(row, item_rows)
     return {
         "id": row.id,
         "applicationNo": row.application_no,
@@ -1071,8 +1105,9 @@ def _serialize_rebate_application(
         "financeRemark": row.finance_remark,
         "ownerId": row.owner_id,
         "ownerName": owner_name,
+        "invoiceFiles": invoice_files,
         "sourceSnapshot": row.source_snapshot or {},
-        "items": [_serialize_rebate_item(item, (channel_map or {}).get(item.channel_id)) for item in (items or [])],
+        "items": [_serialize_rebate_item(item, (channel_map or {}).get(item.channel_id)) for item in item_rows],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -1855,7 +1890,13 @@ def _get_rebate_items(db: Session, application_id: int) -> list[FinanceRebateApp
     )
 
 
-def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrderChannel | None, payload_item) -> FinanceRebateApplicationItem:
+def _build_rebate_item_from_order(
+    db: Session,
+    order: COrder,
+    channel: SystemOrderChannel | None,
+    payload_item,
+    invoice_file_identities: set[str] | None = None,
+) -> FinanceRebateApplicationItem:
     """Build one rebate item from order and chosen channel."""
     if channel is None:
         raise AppError("FINANCE-REBATE-CHANNEL-001", f"订单【{order.order_no}】请选择渠道后再提交返费", 400)
@@ -1892,7 +1933,15 @@ def _build_rebate_item_from_order(db: Session, order: COrder, channel: SystemOrd
     invoice_files = payload_item.get("invoice_files") or []
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
     if not invoice_files:
-        raise AppError("FINANCE-REBATE-INVOICE-001", f"订单【{order.order_no}】必须上传发票", 400)
+        raise AppError("FINANCE-REBATE-INVOICE-002", f"订单【{order.order_no}】请选择关联发票", 400)
+    if invoice_file_identities is not None:
+        invalid_invoice_files = [
+            document
+            for document in invoice_files
+            if not isinstance(document, dict) or _file_asset_identity(document) not in invoice_file_identities
+        ]
+        if invalid_invoice_files:
+            raise AppError("FINANCE-REBATE-INVOICE-003", f"订单【{order.order_no}】关联发票不属于本次申请", 400)
     if is_special_channel and not transfer_screenshot_files:
         raise AppError("FINANCE-REBATE-TRANSFER-001", f"特殊渠道订单【{order.order_no}】必须上传转账截图", 400)
     return FinanceRebateApplicationItem(
@@ -1930,7 +1979,12 @@ def create_finance_rebate_application(db: Session, payload, current_user: Unifie
     channel_map = _channel_map_by_ids(db, {item.channel_id for item in item_rows if item.channel_id})
     set_audit_target("finance_rebate_application", application.id, application.application_no)
     set_audit_content(f"新增返费支出【{application.application_no}】")
-    set_audit_diff({"applicationNo": application.application_no, "rebateAmount": _money(application.rebate_amount), "orderCount": len(item_rows)})
+    set_audit_diff({
+        "applicationNo": application.application_no,
+        "rebateAmount": _money(application.rebate_amount),
+        "orderCount": len(item_rows),
+        "invoiceCount": len(_rebate_application_invoice_files(application, item_rows)),
+    })
     return _serialize_rebate_application(application, current_user.real_name, items=item_rows, channel_map=channel_map)
 
 
@@ -1938,6 +1992,24 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
     """Build and flush one rebate application and its item rows without committing."""
     if not payload.items:
         raise AppError("FINANCE-REBATE-ITEMS-001", "请至少选择一个返费订单", 400)
+    invoice_files = payload.invoice_files or []
+    if not invoice_files:
+        legacy_invoice_files = [
+            document
+            for payload_item in payload.items
+            for document in (payload_item.invoice_files or [])
+            if isinstance(document, dict)
+        ]
+        invoice_files = legacy_invoice_files
+    if not invoice_files:
+        raise AppError("FINANCE-REBATE-INVOICE-001", "请上传本次返费申请发票", 400)
+    invoice_file_identities = {
+        _file_asset_identity(document)
+        for document in invoice_files
+        if isinstance(document, dict) and _file_asset_identity(document)
+    }
+    if not invoice_file_identities:
+        raise AppError("FINANCE-REBATE-INVOICE-004", "发票文件信息不完整", 400)
     order_ids = [int(item.order_id) for item in payload.items]
     orders = (
         _filter_visible_orders(db, current_user)
@@ -1958,7 +2030,7 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
     for payload_item in payload.items:
         order = order_map[int(payload_item.order_id)]
         channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
-        item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
+        item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False), invoice_file_identities))
     rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
     base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
     rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
@@ -1994,7 +2066,13 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
         created_by=current_user.id,
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
-        source_snapshot={"sourceNo": source_no, "itemCount": len(item_rows), "periodMonth": period_month},
+        source_snapshot={
+            "sourceNo": source_no,
+            "itemCount": len(item_rows),
+            "periodMonth": period_month,
+            "invoiceFiles": invoice_files,
+            "invoiceCount": len(invoice_files),
+        },
     )
     db.add(application)
     db.flush()
@@ -2019,7 +2097,14 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
     db.refresh(application)
     set_audit_target("finance_rebate_application", application.id, application.application_no)
     set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
-    set_audit_diff({"applicationNo": application.application_no, "approvalInstanceId": instance.id, "orderCount": len(item_rows)})
+    set_audit_diff({
+        "applicationNo": application.application_no,
+        "approvalInstanceId": instance.id,
+        "orderCount": len(item_rows),
+        "invoiceCount": len(_rebate_application_invoice_files(application, item_rows)),
+        "orderInvoiceRelationCount": sum(len(item.invoice_files or []) for item in item_rows),
+        "rebateAmount": _money(application.rebate_amount),
+    })
     return get_finance_rebate_application_detail(db, application.id, current_user)
 
 
@@ -2381,6 +2466,7 @@ def _submit_rebate_approval(
     item_rows = item_rows if item_rows is not None else _get_rebate_items(db, item.id)
     channel_map = _channel_map_by_ids(db, {row.channel_id for row in item_rows if row.channel_id})
     rebate_items_snapshot = [_serialize_rebate_snapshot_item(row, channel_map.get(row.channel_id)) for row in item_rows]
+    invoice_files = _rebate_application_invoice_files(item, item_rows)
     period_month = None
     for row in item_rows:
         order_snapshot = row.source_snapshot.get("order") if isinstance(row.source_snapshot, dict) else None
@@ -2429,6 +2515,8 @@ def _submit_rebate_approval(
             "rebateRate": _money(item.rebate_rate) if item.rebate_rate is not None else None,
             "orderCount": order_count,
             "periodMonth": period_month,
+            "invoiceFiles": invoice_files,
+            "invoiceCount": len(invoice_files),
             "rebateItems": rebate_items_snapshot,
         },
         variables_json={

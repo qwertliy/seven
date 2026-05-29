@@ -391,8 +391,10 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   period_month: "申请月份",
   rebateItems: "返费明细",
   rebate_items: "返费明细",
-  invoiceFiles: "发票",
-  invoice_files: "发票",
+  invoiceFiles: "发票凭证池",
+  invoice_files: "发票凭证池",
+  invoiceCount: "发票数量",
+  invoice_count: "发票数量",
   transferScreenshotFiles: "转账截图",
   transfer_screenshot_files: "转账截图",
   financeProcessedAt: "财务处理时间",
@@ -687,7 +689,8 @@ function formatRebateItem(value: Record<string, unknown>, index: number) {
   const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
   const invoiceFiles = Array.isArray(value.invoiceFiles || value.invoice_files) ? (value.invoiceFiles || value.invoice_files) as unknown[] : [];
   const transferFiles = Array.isArray(value.transferScreenshotFiles || value.transfer_screenshot_files) ? (value.transferScreenshotFiles || value.transfer_screenshot_files) as unknown[] : [];
-  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，发票${invoiceFiles.length}项，转账截图${transferFiles.length}项`;
+  const invoiceText = invoiceFiles.length ? `，关联发票${invoiceFiles.length}项` : "，未关联发票";
+  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}${invoiceText}，转账截图${transferFiles.length}项`;
 }
 
 function formatSupplierExpenseItem(value: Record<string, unknown>, index: number) {

@@ -281,6 +281,7 @@ class FinanceRebateApplicationCreateRequest(BaseModel):
     rebate_type: str = Field(default="CHANNEL", alias="rebateType", max_length=32)
     source_no: str | None = Field(default=None, alias="sourceNo", max_length=64)
     rebate_reason: str = Field(alias="rebateReason", min_length=1, max_length=1000)
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
     remark: str | None = None
     items: list[FinanceRebateApplicationItemCreateRequest] = Field(default_factory=list)
 
@@ -301,6 +302,7 @@ class FinanceRebateApplicationSubmitRequest(BaseModel):
     rebate_type: str = Field(default="CHANNEL", alias="rebateType", max_length=32)
     source_no: str | None = Field(default=None, alias="sourceNo", max_length=64)
     rebate_reason: str = Field(alias="rebateReason", min_length=1, max_length=1000)
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
     remark: str | None = None
     submit: bool = Field(default=True)
     items: list[FinanceRebateApplicationItemCreateRequest] = Field(default_factory=list)
