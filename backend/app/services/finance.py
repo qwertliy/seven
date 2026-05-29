@@ -71,8 +71,11 @@ FUND_BIZ_TYPE_LABELS = {
     "MANUAL_INCOME": "人工收款",
     "BANK_IMPORT": "银行流水导入",
     "C_ORDER_REFUND": "C端订单退费",
+    "PRODUCT_CHANGE_REFUND": "产品变更退款",
+    "PRODUCT_CHANGE_EXTRA_PAYMENT": "产品变更补款",
     "REBATE_PAYMENT": "返费支出",
     "APPRAISAL_FEE_PAYMENT": "鉴定费支出",
+    "APPRAISAL_ADVANCE": "鉴定费预收",
     "SUPPLIER_EXPENSE": "供应商支出",
     "MANUAL_EXPENSE": "人工付款",
 }

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from time import perf_counter
 from typing import Any
 
-from sqlalchemy import func, or_
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -20,6 +21,8 @@ from app.models.business import (
     CPaymentOrder,
     CPaymentRecord,
     FinanceFundLedger,
+    FinanceAppraisalFeeApplication,
+    FinanceAppraisalFeeApplicationItem,
     FinanceSupplierExpense,
 )
 from app.models.certificate import Certificate
@@ -216,6 +219,15 @@ def _sum_fee(items: list[dict[str, Any]], predicate: str | None = None) -> Decim
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _course_fee_amount(items: list[dict[str, Any]]) -> Decimal:
+    """Return the training-fee amount from fee snapshots."""
+    total = Decimal("0.00")
+    for item in items:
+        if item.get("componentType") == "COURSE_FEE" or item.get("componentName") == "培训费":
+            total += _to_decimal(item.get("amount"))
+    return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _fee_diff_items(source_items: list[dict[str, Any]], target_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build fee diff rows keyed by component code."""
     source_map = {str(item.get("componentCode")): item for item in source_items}
@@ -256,6 +268,13 @@ def _refundable_decrease_amount(diff_items: list[dict[str, Any]]) -> Decimal:
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _positive_diff_after_discount(diff: Decimal, discount: Decimal) -> Decimal:
+    """Apply discount to one positive diff without turning it negative."""
+    if diff <= 0:
+        return diff.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return max(diff - discount, Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _preview_payload(db: Session, order: COrder, target_product_id: int) -> dict[str, Any]:
     """Build product change preview payload."""
     if not target_product_id:
@@ -274,15 +293,19 @@ def _preview_payload(db: Session, order: COrder, target_product_id: int) -> dict
     target_total = _to_decimal(target.sale_price)
     source_revenue = _sum_fee(source_items, "revenueIncluded")
     target_revenue = _sum_fee(target_items, "revenueIncluded")
-    source_commission = _sum_fee(source_items, "commissionIncluded")
-    target_commission = _sum_fee(target_items, "commissionIncluded")
+    source_training_fee = _course_fee_amount(source_items)
+    target_training_fee = _course_fee_amount(target_items)
     source_refundable = _sum_fee(source_items, "refundable")
     target_refundable = _sum_fee(target_items, "refundable")
     total_diff = target_total - source_total
+    revenue_diff = target_revenue - source_revenue
+    commission_diff = max(target_training_fee - source_training_fee, Decimal("0.00"))
+    extra_payment_before_discount = max(total_diff, Decimal("0.00"))
     refund_amount = abs(total_diff) if total_diff < 0 else Decimal("0.00")
     actual_refundable = refund_amount
     blocked_refund = Decimal("0.00")
     certificate_name = db.query(Certificate.certificate_name).filter(Certificate.id == target.certificate_id).scalar() if target.certificate_id else None
+    risk_snapshot = _build_product_change_risk_snapshot(db, order, target)
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
@@ -298,15 +321,178 @@ def _preview_payload(db: Session, order: COrder, target_product_id: int) -> dict
         "sourceTotalAmount": _money(source_total),
         "targetTotalAmount": _money(target_total),
         "totalDiffAmount": _money(total_diff),
-        "revenueDiffAmount": _money(target_revenue - source_revenue),
-        "commissionDiffAmount": _money(target_commission - source_commission),
+        "revenueDiffAmount": _money(revenue_diff),
+        "commissionDiffAmount": _money(commission_diff),
         "refundableDiffAmount": _money(target_refundable - source_refundable),
-        "extraPaymentAmount": _money(max(total_diff, Decimal("0.00"))),
+        "extraPaymentBeforeDiscount": _money(extra_payment_before_discount),
+        "discountAmount": 0,
+        "extraPaymentAmount": _money(extra_payment_before_discount),
         "refundAmount": _money(refund_amount),
         "actualRefundableAmount": _money(actual_refundable),
         "blockedRefundAmount": _money(blocked_refund),
-        "performanceBaseAmount": _money(max(target_commission - source_commission, Decimal("0.00"))),
+        "performanceBaseAmount": _money(commission_diff),
         "specialApprovalRequired": False,
+        "riskFlags": risk_snapshot["flags"],
+        "riskSnapshot": risk_snapshot,
+    }
+
+
+def _serialize_dt(value: object | None) -> str | None:
+    """Serialize datetime-like values for snapshots."""
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+def _build_product_change_risk_snapshot(db: Session, order: COrder, target: CourseProduct) -> dict[str, Any]:
+    """Build non-blocking risk snapshot for product changes."""
+    flags: list[str] = []
+    target_certificate_name = db.query(Certificate.certificate_name).filter(Certificate.id == target.certificate_id).scalar() if target.certificate_id else None
+    exam_rows = (
+        db.query(EducationExamArrangement)
+        .filter(EducationExamArrangement.order_id == order.id)
+        .order_by(EducationExamArrangement.created_at.desc(), EducationExamArrangement.id.desc())
+        .limit(5)
+        .all()
+    )
+    exam_items = [
+        {
+            "id": row.id,
+            "roundNo": row.round_no,
+            "paymentNo": row.payment_no,
+            "attemptNo": row.attempt_no,
+            "registrationStatus": row.registration_status,
+            "preselectedExamTime": _serialize_dt(row.preselected_exam_time),
+            "admissionExamTime": _serialize_dt(row.admission_exam_time),
+            "examSite": row.exam_site,
+            "examAddress": row.exam_address,
+        }
+        for row in exam_rows
+    ]
+    if exam_items:
+        flags.append("HAS_EXAM_ARRANGEMENT")
+    if exam_items and order.certificate_id and target.certificate_id and order.certificate_id != target.certificate_id:
+        flags.append("CERTIFICATE_CHANGED_WITH_EXAM")
+
+    payable_rows = (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order.id, COrderFeeItem.payable_required.is_(True), COrderFeeItem.is_deleted.is_(False))
+        .order_by(COrderFeeItem.id.asc())
+        .all()
+    )
+    payable_items = [
+        {
+            "id": row.id,
+            "componentCode": row.component_code,
+            "componentName": row.component_name,
+            "amount": _money(row.amount),
+            "payableStatus": row.payable_status,
+            "payoutStatus": row.payout_status,
+            "payoutCount": row.payout_count,
+            "lastAppraisalApplicationId": row.last_appraisal_application_id,
+            "lastPaidAt": _serialize_dt(row.last_paid_at),
+        }
+        for row in payable_rows
+    ]
+    if payable_items:
+        flags.append("HAS_APPRAISAL_PAYABLE")
+    if any(item["payableStatus"] == "PAID" or item["payoutCount"] for item in payable_items):
+        flags.append("HAS_PAID_APPRAISAL_FEE")
+
+    appraisal_pairs = (
+        db.query(FinanceAppraisalFeeApplicationItem, FinanceAppraisalFeeApplication)
+        .join(FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplication.id == FinanceAppraisalFeeApplicationItem.application_id)
+        .filter(
+            FinanceAppraisalFeeApplicationItem.order_id == order.id,
+            FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+            FinanceAppraisalFeeApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc())
+        .limit(5)
+        .all()
+    )
+    appraisal_items = [
+        {
+            "applicationId": application.id,
+            "applicationNo": application.application_no,
+            "approvalStatus": application.approval_status,
+            "paymentStatus": application.payment_status,
+            "feeAmount": _money(item.fee_amount),
+            "paidAmount": _money(application.paid_amount),
+            "paidAt": _serialize_dt(application.paid_at or item.paid_at),
+            "appraisalOrgName": item.appraisal_org_name or application.appraisal_org_name,
+        }
+        for item, application in appraisal_pairs
+    ]
+    if appraisal_items and "HAS_APPRAISAL_PAYABLE" not in flags:
+        flags.append("HAS_APPRAISAL_PAYABLE")
+    if any(row["paymentStatus"] == "PAID" or _to_decimal(row["paidAmount"]) > 0 for row in appraisal_items) and "HAS_PAID_APPRAISAL_FEE" not in flags:
+        flags.append("HAS_PAID_APPRAISAL_FEE")
+
+    return {
+        "flags": flags,
+        "messages": _risk_messages(flags),
+        "sourceCertificateId": order.certificate_id,
+        "sourceCertificateName": order.certificate_name,
+        "targetCertificateId": target.certificate_id,
+        "targetCertificateName": target_certificate_name,
+        "examArrangementCount": len(exam_items),
+        "examArrangements": exam_items,
+        "appraisalPayableCount": len(payable_items),
+        "appraisalPayables": payable_items,
+        "appraisalApplicationCount": len(appraisal_items),
+        "appraisalApplications": appraisal_items,
+    }
+
+
+def _risk_messages(flags: list[str]) -> list[str]:
+    """Return Chinese risk messages for product-change flags."""
+    messages: list[str] = []
+    if "HAS_EXAM_ARRANGEMENT" in flags:
+        messages.append("当前订单已有考试安排，产品变更不会自动删除、重排或改写历史考试安排，生效后请教务人工核对。")
+    if "CERTIFICATE_CHANGED_WITH_EXAM" in flags:
+        messages.append("当前订单已有考试安排且新旧证书不同，请审批时重点核对考试安排是否需要调整。")
+    if "HAS_APPRAISAL_PAYABLE" in flags:
+        messages.append("当前订单已有鉴定费应付或支出记录，产品变更不会自动撤回、冲销或重算鉴定费。")
+    if "HAS_PAID_APPRAISAL_FEE" in flags:
+        messages.append("当前订单存在已付款鉴定费，产品变更后如需调整请由财务按独立流程处理。")
+    return messages
+
+
+def _apply_product_change_discount(preview: dict[str, Any], discount_amount: object | None, discount_reason: str | None) -> dict[str, Any]:
+    """Apply discount validation to one product-change preview."""
+    discount = _to_decimal(discount_amount)
+    before_discount = _to_decimal(preview.get("extraPaymentBeforeDiscount") if "extraPaymentBeforeDiscount" in preview else preview.get("extraPaymentAmount"))
+    if discount < 0:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-DISCOUNT-001", "优惠抵扣金额不能小于0", 400)
+    if discount > 0 and before_discount <= 0:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-DISCOUNT-002", "仅升级补款场景可以填写优惠抵扣", 400)
+    if discount > before_discount:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-DISCOUNT-003", "优惠抵扣金额不能超过产品差额", 400)
+    normalized_reason = _normalize_text(discount_reason)
+    if discount > 0 and not normalized_reason:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-DISCOUNT-004", "填写优惠抵扣时必须填写优惠原因", 400)
+    target_items = preview.get("targetFeeItems") or []
+    source_revenue = _sum_fee(preview.get("sourceFeeItems") or [], "revenueIncluded")
+    target_revenue = _sum_fee(target_items, "revenueIncluded")
+    source_training_fee = _course_fee_amount(preview.get("sourceFeeItems") or [])
+    target_training_fee = _course_fee_amount(target_items)
+    revenue_diff = _positive_diff_after_discount(target_revenue - source_revenue, discount)
+    commission_diff = _positive_diff_after_discount(target_training_fee - source_training_fee, discount)
+    extra_payment_amount = max(before_discount - discount, Decimal("0.00"))
+    return {
+        **preview,
+        "targetFeeItems": target_items,
+        "feeDiffItems": _fee_diff_items(preview.get("sourceFeeItems") or [], target_items),
+        "revenueDiffAmount": _money(revenue_diff),
+        "commissionDiffAmount": _money(commission_diff),
+        "extraPaymentBeforeDiscount": _money(before_discount),
+        "discountAmount": _money(discount),
+        "discountReason": normalized_reason,
+        "extraPaymentAmount": _money(extra_payment_amount),
+        "performanceBaseAmount": _money(max(commission_diff, Decimal("0.00"))),
     }
 
 
@@ -338,12 +524,15 @@ def _assert_order_change_allowed(db: Session, order: COrder) -> None:
     )
     if active_change is not None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-DUP-001", "当前订单已有进行中的产品变更申请", 409)
-    if db.query(EducationExamArrangement.id).filter(EducationExamArrangement.order_id == order.id).first():
-        raise AppError("C-ORDER-PRODUCT-CHANGE-EXAM-001", "订单已产生考试安排，不能变更产品", 400)
-    if db.query(COrderFeeItem.id).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.payable_required.is_(True), COrderFeeItem.payable_status.in_(["PENDING", "APPLIED", "PAID"]), COrderFeeItem.is_deleted.is_(False)).first():
-        raise AppError("C-ORDER-PRODUCT-CHANGE-PAYABLE-001", "订单已生成鉴定费应付，不能变更产品", 400)
     if db.query(FinanceSupplierExpense.id).filter(FinanceSupplierExpense.order_id == order.id, FinanceSupplierExpense.is_deleted.is_(False)).first():
         raise AppError("C-ORDER-PRODUCT-CHANGE-SUPPLIER-001", "订单已生成供应商支出，不能变更产品", 400)
+
+
+def _try_lock_product_change_order(db: Session, order_id: int) -> None:
+    """Acquire a transaction-level lock for one order product-change submission."""
+    locked = db.execute(text("SELECT pg_try_advisory_xact_lock(:lock_key)"), {"lock_key": int(order_id)}).scalar()
+    if not locked:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-LOCKED", "当前订单产品变更正在提交中，请稍后刷新查看", 409)
 
 
 def preview_c_order_product_change(db: Session, order_id: int, target_product_id: int, current_user: UnifiedUser) -> dict:
@@ -351,6 +540,7 @@ def preview_c_order_product_change(db: Session, order_id: int, target_product_id
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
+    _try_lock_product_change_order(db, order.id)
     _assert_c_order_access(db, current_user, order)
     _assert_order_change_allowed(db, order)
     return _preview_payload(db, order, target_product_id)
@@ -366,6 +556,9 @@ def _build_change_snapshot(item: COrderProductChangeApplication, applicant: Unif
         "sourceTotalAmount": _money(item.source_total_amount),
         "targetTotalAmount": _money(item.target_total_amount),
         "totalDiffAmount": _money(item.total_diff_amount),
+        "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
+        "discountAmount": _money(item.discount_amount),
+        "discountReason": item.discount_reason,
         "extraPaymentAmount": _money(item.extra_payment_amount),
         "refundAmount": _money(item.refund_amount),
         "actualRefundableAmount": _money(item.actual_refundable_amount),
@@ -374,6 +567,8 @@ def _build_change_snapshot(item: COrderProductChangeApplication, applicant: Unif
         "commissionDiffAmount": _money(item.commission_diff_amount),
         "performanceBaseAmount": _money(item.performance_base_amount),
         "specialApprovalRequired": item.special_approval_required,
+        "riskMessages": (item.risk_snapshot or {}).get("messages", []),
+        "riskSnapshot": item.risk_snapshot or {},
         "internalReferrerName": item.internal_referrer_name_snapshot,
         "changeReason": item.change_reason,
         "feeDiffItems": item.fee_diff_items or [],
@@ -384,8 +579,11 @@ def _build_change_snapshot(item: COrderProductChangeApplication, applicant: Unif
 def _build_change_variables(item: COrderProductChangeApplication, applicant: UnifiedUser) -> dict[str, Any]:
     """Build approval variables for product change routing."""
     return {
-        "amount": _money(abs(_to_decimal(item.total_diff_amount))),
+        "amount": _money(max(_to_decimal(item.extra_payment_amount), _to_decimal(item.actual_refundable_amount))),
         "totalDiffAmount": _money(item.total_diff_amount),
+        "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
+        "discountAmount": _money(item.discount_amount),
+        "extraPaymentAmount": _money(item.extra_payment_amount),
         "blockedRefundAmount": _money(item.blocked_refund_amount),
         "specialApprovalRequired": item.special_approval_required,
         "orderId": item.order_id,
@@ -463,13 +661,23 @@ def create_c_order_product_change_application(
     current_user: UnifiedUser,
 ) -> dict:
     """Create product change application and submit approval."""
+    started_at = perf_counter()
+    timings: dict[str, int] = {}
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
+    _try_lock_product_change_order(db, order.id)
     _assert_c_order_access(db, current_user, order)
     _assert_order_change_allowed(db, order)
-    preview = _preview_payload(db, order, payload.target_product_id)
+    timings["validateMs"] = int((perf_counter() - started_at) * 1000)
+    preview = _apply_product_change_discount(
+        _preview_payload(db, order, payload.target_product_id),
+        payload.discount_amount,
+        payload.discount_reason,
+    )
+    timings["previewMs"] = int((perf_counter() - started_at) * 1000)
     referrer = _user_snapshot(db, payload.internal_referrer_id)
+    discount = _to_decimal(preview["discountAmount"])
     item = COrderProductChangeApplication(
         application_no=_generate_biz_no(db, COrderProductChangeApplication, "application_no", "PC"),
         order_id=order.id,
@@ -493,11 +701,23 @@ def create_c_order_product_change_application(
         revenue_diff_amount=preview["revenueDiffAmount"],
         commission_diff_amount=preview["commissionDiffAmount"],
         refundable_diff_amount=preview["refundableDiffAmount"],
+        extra_payment_before_discount=preview["extraPaymentBeforeDiscount"],
+        discount_amount=preview["discountAmount"],
+        discount_reason=preview["discountReason"],
+        discount_snapshot={
+            "discountAmount": preview["discountAmount"],
+            "discountReason": preview["discountReason"],
+            "operatorId": current_user.id,
+            "operatorName": current_user.real_name or current_user.username,
+            "appliedAt": _now_utc().isoformat(),
+        } if discount > 0 else None,
         extra_payment_amount=preview["extraPaymentAmount"],
         refund_amount=preview["refundAmount"],
         actual_refundable_amount=preview["actualRefundableAmount"],
         blocked_refund_amount=preview["blockedRefundAmount"],
         performance_base_amount=preview["performanceBaseAmount"],
+        risk_flags=preview["riskFlags"],
+        risk_snapshot=preview["riskSnapshot"],
         internal_referrer_id=referrer["id"] if referrer else None,
         internal_referrer_name_snapshot=referrer["name"] if referrer else None,
         internal_referrer_department_id=referrer["departmentId"] if referrer else None,
@@ -513,10 +733,14 @@ def create_c_order_product_change_application(
     )
     db.add(item)
     db.flush()
+    timings["applicationFlushMs"] = int((perf_counter() - started_at) * 1000)
     _submit_change_approval(db, item, current_user)
+    timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
     if item.approval_status == "APPROVED":
         _route_after_approval(db, item, current_user)
+        timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
     db.commit()
+    timings["commitMs"] = int((perf_counter() - started_at) * 1000)
     db.refresh(item)
     set_audit_target("c_order_product_change_application", item.id, item.application_no)
     set_audit_content(f"为订单【{order.order_no}】提交产品变更申请，由【{order.product_name}】变更为【{item.target_product_name}】")
@@ -527,7 +751,14 @@ def create_c_order_product_change_application(
             "sourceProductName": order.product_name,
             "targetProductName": item.target_product_name,
             "totalDiffAmount": _money(item.total_diff_amount),
+            "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
+            "discountAmount": _money(item.discount_amount),
+            "discountReason": item.discount_reason,
+            "extraPaymentAmount": _money(item.extra_payment_amount),
+            "performanceBaseAmount": _money(item.performance_base_amount),
             "internalReferrerName": item.internal_referrer_name_snapshot,
+            "riskFlags": item.risk_flags or [],
+            "timings": timings,
         }
     )
     return serialize_product_change_application(item)
@@ -550,6 +781,9 @@ def serialize_product_change_application(item: COrderProductChangeApplication) -
         "sourceTotalAmount": _money(item.source_total_amount),
         "targetTotalAmount": _money(item.target_total_amount),
         "totalDiffAmount": _money(item.total_diff_amount),
+        "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
+        "discountAmount": _money(item.discount_amount),
+        "discountReason": item.discount_reason,
         "extraPaymentAmount": _money(item.extra_payment_amount),
         "refundAmount": _money(item.refund_amount),
         "actualRefundableAmount": _money(item.actual_refundable_amount),
@@ -558,6 +792,8 @@ def serialize_product_change_application(item: COrderProductChangeApplication) -
         "internalReferrerId": item.internal_referrer_id,
         "internalReferrerName": item.internal_referrer_name_snapshot,
         "specialApprovalRequired": item.special_approval_required,
+        "riskFlags": item.risk_flags or [],
+        "riskSnapshot": item.risk_snapshot or {},
         "approvalStatus": item.approval_status,
         "changeStatus": item.change_status,
         "approvalInstanceId": item.approval_instance_id,
@@ -588,7 +824,8 @@ def list_c_order_product_change_applications(db: Session, order_id: int, current
 def _route_after_approval(db: Session, item: COrderProductChangeApplication, operator: UnifiedUser) -> None:
     """Route approved product change into payment, refund or apply state."""
     diff = _to_decimal(item.total_diff_amount)
-    if diff > 0:
+    extra_payment = _to_decimal(item.extra_payment_amount)
+    if diff > 0 and extra_payment > 0:
         item.change_status = "PENDING_EXTRA_PAYMENT"
     elif diff < 0:
         _create_product_change_refund(db, item, operator)
@@ -1026,13 +1263,14 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
         row.is_deleted = True
         row.updated_by = operator_id
         db.add(row)
+    net_target_total = _to_decimal(item.target_total_amount) - _to_decimal(item.discount_amount)
     order.product_id = item.target_product_id
     order.product_name = item.target_product_name
     order.certificate_id = item.target_certificate_id
     order.certificate_name = item.target_certificate_name
-    order.amount = item.target_total_amount
-    order.receivable_amount = item.target_total_amount
-    order.paid_amount = item.target_total_amount
+    order.amount = net_target_total
+    order.receivable_amount = net_target_total
+    order.paid_amount = max(_to_decimal(order.paid_amount) + _to_decimal(item.extra_payment_amount) - _to_decimal(item.actual_refundable_amount), Decimal("0.00"))
     order.unpaid_amount = 0
     order.revenue_amount = _to_decimal(order.revenue_amount) + _to_decimal(item.revenue_diff_amount)
     order.commission_base_amount = _to_decimal(order.commission_base_amount) + _to_decimal(item.commission_diff_amount)
@@ -1063,7 +1301,9 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
             payee_id=target.get("payeeId"),
             payee_name=target.get("payeeName"),
             payee_snapshot=target.get("payeeSnapshot") or {},
-            snapshot_json=target.get("snapshotJson") or {},
+            snapshot_json=(target.get("snapshotJson") or {}) | {
+                "productChangeApplicationNo": item.application_no,
+            },
             owner_id=order.owner_id,
             created_by=operator_id,
             updated_by=operator_id,

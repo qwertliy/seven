@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Descriptions, Drawer, Form, Input, Space, message } from "antd";
+import { Alert, Button, Descriptions, Drawer, Form, Input, InputNumber, Space, message } from "antd";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
@@ -24,6 +24,8 @@ type ProductChangeApplicationDrawerProps = {
 type FormValues = {
   targetProductId?: number;
   internalReferrerId?: number;
+  discountAmount?: number;
+  discountReason?: string;
   changeReason?: string;
   remark?: string;
 };
@@ -43,6 +45,9 @@ function ProductChangeApplicationDrawer({
   const [products, setProducts] = useState<CDealProductOption[]>([]);
   const [preview, setPreview] = useState<COrderProductChangePreview | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const discountAmount = Number(Form.useWatch("discountAmount", form) || 0);
+  const discountLimit = Number(preview?.extraPaymentBeforeDiscount ?? preview?.extraPaymentAmount ?? 0);
+  const finalExtraPaymentAmount = Math.max(0, discountLimit - discountAmount);
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +81,7 @@ function ProductChangeApplicationDrawer({
     }
     try {
       setPreview(await previewCOrderProductChange(order.id, targetProductId));
+      form.setFieldsValue({ discountAmount: 0, discountReason: undefined });
     } catch (error) {
       setPreview(null);
       messageApi.error(error instanceof Error ? error.message : "计算差价失败");
@@ -90,6 +96,8 @@ function ProductChangeApplicationDrawer({
       await createCOrderProductChangeApplication(order.id, {
         targetProductId: Number(values.targetProductId),
         internalReferrerId: values.internalReferrerId,
+        discountAmount: Number(values.discountAmount || 0),
+        discountReason: values.discountReason,
         changeReason: values.changeReason || "",
         remark: values.remark,
       });
@@ -138,6 +146,50 @@ function ProductChangeApplicationDrawer({
                 onChange={(value) => void loadPreview(Number(value))}
               />
             </Form.Item>
+            {preview && discountLimit > 0 ? (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Form.Item
+                  name="discountAmount"
+                  label="优惠抵扣金额"
+                  rules={[
+                    { type: "number", min: 0, message: "优惠抵扣金额不能小于 0" },
+                    {
+                      validator: (_, value) => {
+                        if (Number(value || 0) > discountLimit) {
+                          return Promise.reject(new Error("优惠抵扣金额不能超过产品差额"));
+                        }
+                        return Promise.resolve();
+                      },
+                    },
+                  ]}
+                >
+                  <InputNumber
+                    className="w-full"
+                    min={0}
+                    max={discountLimit}
+                    precision={2}
+                    placeholder="请输入优惠抵扣金额"
+                  />
+                </Form.Item>
+                <Form.Item
+                  name="discountReason"
+                  label="优惠原因"
+                  rules={[
+                    { max: 500, message: "优惠原因不能超过 500 字" },
+                    {
+                      validator: (_, value) => {
+                        if (discountAmount > 0 && !String(value || "").trim()) {
+                          return Promise.reject(new Error("请输入优惠原因"));
+                        }
+                        return Promise.resolve();
+                      },
+                    },
+                  ]}
+                >
+                  <Input placeholder="请输入优惠原因" />
+                </Form.Item>
+              </div>
+            ) : null}
             <Form.Item name="internalReferrerId" label="内部推荐员工">
               <Select placeholder="请选择内部推荐员工" options={userOptions} allowClear />
             </Form.Item>
@@ -156,15 +208,30 @@ function ProductChangeApplicationDrawer({
                 showIcon
                 message="变更差价按目标产品价格减原订单金额计算；费用组成仅用于后续业绩基数。"
               />
+              {preview.riskSnapshot?.messages?.length ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="产品变更风险提示"
+                  description={
+                    <div className="space-y-1">
+                      {preview.riskSnapshot.messages.map((item) => (
+                        <div key={item}>{item}</div>
+                      ))}
+                    </div>
+                  }
+                />
+              ) : null}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
                 <Metric label="原订单金额" value={formatCurrency(preview.sourceTotalAmount)} />
                 <Metric label="目标产品价格" value={formatCurrency(preview.targetTotalAmount)} />
                 <Metric label="差价" value={formatCurrency(preview.totalDiffAmount)} />
-                <Metric label="需补款" value={formatCurrency(preview.extraPaymentAmount)} />
+                <Metric label="优惠前补款" value={formatCurrency(discountLimit)} />
+                <Metric label="优惠后补款" value={formatCurrency(finalExtraPaymentAmount)} />
                 <Metric label="需退款" value={formatCurrency(preview.refundAmount)} />
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Metric label="业绩基数" value={formatCurrency(preview.performanceBaseAmount)} />
+                <Metric label="业绩基数" value={formatCurrency(finalExtraPaymentAmount)} />
                 <Metric label="内部推荐员工" value="提交后按所选员工记录业绩" />
               </div>
             </div>

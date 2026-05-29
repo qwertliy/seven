@@ -19,6 +19,10 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
 import { submitOnEnter } from "@/utils/form";
 
+function refundMethodLabel(record: Pick<FinanceRefundApplicationItem, "refundBizType" | "refundMethod">) {
+  return record.refundBizType === "PRODUCT_CHANGE" && record.refundMethod === "PARTIAL" ? "产品变更" : enumLabel({}, "REFUND_METHOD", record.refundMethod);
+}
+
 /**
  * Finance special handling page for refund applications.
  */
@@ -120,7 +124,7 @@ function RefundApplicationPage() {
         title: "退费方式",
         dataIndex: "refundMethod",
         width: 120,
-        render: (value?: string) => enumLabel({}, "REFUND_METHOD", value),
+        render: (_: string | undefined, record) => refundMethodLabel(record),
       },
       {
         title: "退费金额",
@@ -304,7 +308,7 @@ function RefundApplicationPage() {
               <Info label="订单号" value={detail.orderNo} />
               <Info label="业务类型" value={enumLabel({}, "REFUND_BIZ_TYPE", detail.refundBizType)} />
               <Info label="来源类型" value={enumLabel({}, "REFUND_SOURCE_TYPE", detail.refundSourceType)} />
-              <Info label="退费方式" value={enumLabel({}, "REFUND_METHOD", detail.refundMethod)} />
+              <Info label="退费方式" value={refundMethodLabel(detail)} />
               <Info label="退费金额" value={formatCurrency(detail.refundAmount)} />
               <Info label="可退金额" value={formatCurrency(detail.refundableAmount)} />
               <Info label="实付金额" value={formatCurrency(detail.paidAmount)} />

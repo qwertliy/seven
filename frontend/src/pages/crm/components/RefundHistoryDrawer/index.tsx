@@ -33,6 +33,10 @@ const paymentRefundStatusLabelMap: Record<string, string> = {
   FAIL: "退款失败",
 };
 
+function refundMethodLabel(record: Pick<COrderRefundHistoryItem, "refundBizType" | "refundMethod">) {
+  return record.refundBizType === "PRODUCT_CHANGE" && record.refundMethod === "PARTIAL" ? "产品变更" : enumLabel({}, "REFUND_METHOD", record.refundMethod);
+}
+
 /**
  * Show refund history for one refunded C-end order.
  */
@@ -82,7 +86,7 @@ function RefundHistoryDrawer({ open, order, onClose }: RefundHistoryDrawerProps)
     () => [
       { title: "申请单号", dataIndex: "applicationNo", width: 180 },
       { title: "退款单号", dataIndex: "refundNo", width: 180, render: (value?: string) => value || "-" },
-      { title: "退费方式", dataIndex: "refundMethod", width: 120, render: (value?: string) => enumLabel({}, "REFUND_METHOD", value) },
+      { title: "退费方式", dataIndex: "refundMethod", width: 120, render: (_: string | undefined, record) => refundMethodLabel(record) },
       { title: "退费金额", dataIndex: "refundAmount", width: 120, render: (value?: number) => <span className="font-semibold text-rose-600">{formatCurrency(value)}</span> },
       {
         title: "审批状态",
@@ -135,7 +139,7 @@ function RefundHistoryDrawer({ open, order, onClose }: RefundHistoryDrawerProps)
               ? "REJECT"
               : "SUBMIT",
         operatorName: item.applicantName || item.sourceType,
-        comment: `${enumLabel({}, "REFUND_METHOD", item.refundMethod)} · ${formatCurrency(item.refundAmount)}${item.refundReason ? ` · ${item.refundReason}` : ""}`,
+        comment: `${refundMethodLabel(item)} · ${formatCurrency(item.refundAmount)}${item.refundReason ? ` · ${item.refundReason}` : ""}`,
         createdAt: item.createdAt,
       })),
     [items],

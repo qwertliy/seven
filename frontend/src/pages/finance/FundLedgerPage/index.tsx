@@ -7,7 +7,7 @@ import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
+import { dateTimeOrDash, enumLabel, fixedEnumLabels } from "@/pages/crm/cCrmShared";
 import { submitOnEnter } from "@/utils/form";
 import {
   createIncomeFundLedger,
@@ -22,16 +22,7 @@ import {
 } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
 
-const fundBizTypeOptions = [
-  { label: "C端订单收款", value: "C_ORDER_PAYMENT" },
-  { label: "B端合同收款", value: "B_CONTRACT_PAYMENT" },
-  { label: "人工收款", value: "MANUAL_INCOME" },
-  { label: "银行流水导入", value: "BANK_IMPORT" },
-  { label: "C端订单退费", value: "C_ORDER_REFUND" },
-  { label: "返费支出", value: "REBATE_PAYMENT" },
-  { label: "鉴定费支出", value: "APPRAISAL_FEE_PAYMENT" },
-  { label: "人工付款", value: "MANUAL_EXPENSE" },
-];
+const fundBizTypeOptions = Object.entries(fixedEnumLabels.FUND_BIZ_TYPE).map(([value, label]) => ({ label, value }));
 
 function FundLedgerPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -238,7 +229,7 @@ function FundLedgerPage() {
               <Info label="金额" value={formatCurrency(detail.amount)} />
               <Info label="交易对方" value={detail.counterpartyName} />
               <Info label="来源单号" value={detail.sourceNo} />
-              <Info label="来源表" value={detail.sourceTable} />
+              <Info label="来源表" value={enumLabel({}, "FUND_SOURCE_TABLE", detail.sourceTable)} />
               <Info label="匹配状态" value={enumLabel({}, "FUND_MATCH_STATUS", detail.matchStatus)} />
               <Info label="确认状态" value={enumLabel({}, "FUND_CONFIRM_STATUS", detail.confirmStatus)} />
               <Info label="已核销" value={formatCurrency(detail.settledAmount)} />
