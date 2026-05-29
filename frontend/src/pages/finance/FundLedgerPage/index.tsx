@@ -263,7 +263,7 @@ function FundLedgerPage() {
                   ) : null
                 }
               />
-              <Info label="来源表" value={detail.sourceTable} />
+              <Info label="来源表" value={enumLabel({}, "FUND_SOURCE_TABLE", detail.sourceTable)} />
               <Info label="匹配状态" value={enumLabel({}, "FUND_MATCH_STATUS", detail.matchStatus)} />
               <Info label="确认状态" value={enumLabel({}, "FUND_CONFIRM_STATUS", detail.confirmStatus)} />
               <Info label="已核销" value={formatCurrency(detail.settledAmount)} />

@@ -791,6 +791,7 @@ export type COrderRefundHistoryItem = {
   applicationNo?: string;
   refundNo?: string;
   sourceType: string;
+  refundBizType?: string;
   applicantName?: string;
   refundMethod?: string;
   refundAmount: number;
@@ -867,12 +868,20 @@ export type COrderProductChangePreview = {
   sourceTotalAmount: number;
   targetTotalAmount: number;
   totalDiffAmount: number;
+  extraPaymentBeforeDiscount: number;
+  discountAmount?: number;
+  discountReason?: string;
   extraPaymentAmount: number;
   refundAmount: number;
   actualRefundableAmount: number;
   blockedRefundAmount: number;
   performanceBaseAmount: number;
   specialApprovalRequired: boolean;
+  riskFlags?: string[];
+  riskSnapshot?: {
+    messages?: string[];
+    [key: string]: unknown;
+  };
 };
 
 export type COrderProductChangeApplication = COrderProductChangePreview & {
@@ -2346,7 +2355,14 @@ export async function previewCOrderProductChange(id: number, targetProductId: nu
 
 export async function createCOrderProductChangeApplication(
   id: number,
-  payload: { targetProductId: number; internalReferrerId?: number; changeReason: string; remark?: string },
+  payload: {
+    targetProductId: number;
+    internalReferrerId?: number;
+    discountAmount?: number;
+    discountReason?: string;
+    changeReason: string;
+    remark?: string;
+  },
 ) {
   const response = await apiClient.post<ApiResponse<COrderProductChangeApplication>>(
     `/api/admin/crm/c-deals/${id}/product-change-applications`,

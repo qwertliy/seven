@@ -105,6 +105,9 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "sourceTotalAmount",
     "targetTotalAmount",
     "totalDiffAmount",
+    "extraPaymentBeforeDiscount",
+    "discountAmount",
+    "discountReason",
     "extraPaymentAmount",
     "refundAmount",
     "actualRefundableAmount",
@@ -113,9 +116,9 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "commissionDiffAmount",
     "performanceBaseAmount",
     "specialApprovalRequired",
+    "riskMessages",
     "internalReferrerName",
     "changeReason",
-    "feeDiffItems",
   ],
 };
 
@@ -160,6 +163,9 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   sourceTotalAmount: "原费用合计",
   targetTotalAmount: "目标费用合计",
   totalDiffAmount: "总差价",
+  extraPaymentBeforeDiscount: "优惠前需补款金额",
+  discountAmount: "优惠抵扣金额",
+  discountReason: "优惠抵扣原因",
   extraPaymentAmount: "需补款金额",
   actualRefundableAmount: "实际可退金额",
   blockedRefundAmount: "不可退金额",
@@ -167,6 +173,8 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   commissionDiffAmount: "计业绩差额",
   performanceBaseAmount: "业绩基数",
   specialApprovalRequired: "是否特殊审批",
+  riskMessages: "风险提示",
+  riskSnapshot: "风险快照",
   internalReferrerName: "内部推荐员工",
   changeReason: "变更原因",
   feeDiffItems: "费用差额明细",
@@ -318,6 +326,9 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   sourceTotalAmount: "原费用合计",
   targetTotalAmount: "目标费用合计",
   totalDiffAmount: "总差价",
+  extraPaymentBeforeDiscount: "优惠前需补款金额",
+  discountAmount: "优惠抵扣金额",
+  discountReason: "优惠抵扣原因",
   extraPaymentAmount: "需补款金额",
   refundAmount: "需退款金额",
   actualRefundableAmount: "实际可退金额",
@@ -326,6 +337,8 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   commissionDiffAmount: "计业绩差额",
   performanceBaseAmount: "业绩基数",
   specialApprovalRequired: "是否特殊审批",
+  riskMessages: "风险提示",
+  riskSnapshot: "风险快照",
   internalReferrerName: "内部推荐员工",
   changeReason: "变更原因",
   feeDiffItems: "费用差额明细",
@@ -522,6 +535,15 @@ const CURRENCY_FIELD_KEYS = new Set([
   "refundable_amount",
   "refundAmount",
   "refund_amount",
+  "totalDiffAmount",
+  "extraPaymentBeforeDiscount",
+  "discountAmount",
+  "extraPaymentAmount",
+  "actualRefundableAmount",
+  "blockedRefundAmount",
+  "revenueDiffAmount",
+  "commissionDiffAmount",
+  "performanceBaseAmount",
   "supplierReceivableAmount",
   "supplier_receivable_amount",
   "productPrice",
@@ -559,11 +581,15 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     FULL: "全额退费",
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
+    LEGACY_MANUAL: "财务手动退费",
+    MANUAL: "手动退费",
   },
   refund_method: {
     FULL: "全额退费",
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
+    LEGACY_MANUAL: "财务手动退费",
+    MANUAL: "手动退费",
   },
   rebateRate: {
     "0.1": "10%",
@@ -760,6 +786,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "supplierGroups" || fieldKey === "supplier_groups") {
           return formatSupplierAccountGroup(item as Record<string, unknown>, index);
         }
+        if (fieldKey === "riskMessages") {
+          return JSON.stringify(item);
+        }
         return JSON.stringify(item);
       })
       .filter(Boolean);
@@ -786,11 +815,12 @@ export function buildApprovalSnapshotDisplayItems(
   const snapshot = instance?.snapshotJson || {};
   const preferredFieldKeys =
     QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE[instance?.bizType || ""] || [];
+  const hiddenKeys = new Set(instance?.bizType === "crm_c_order_product_change" ? ["riskSnapshot", "feeDiffItems"] : []);
   const orderedEntries = preferredFieldKeys
     .map((key) => [key, snapshot[key]] as const)
-    .filter(([, value]) => value !== undefined);
+    .filter(([key, value]) => value !== undefined && !hiddenKeys.has(key));
   const remainingEntries = Object.entries(snapshot).filter(
-    ([key]) => !preferredFieldKeys.includes(key),
+    ([key]) => !preferredFieldKeys.includes(key) && !hiddenKeys.has(key),
   );
   return [...orderedEntries, ...remainingEntries]
     .map(([key, value]) => ({

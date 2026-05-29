@@ -825,8 +825,12 @@ def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
     today = _today_compact()
     like_pattern = f"{prefix}{today}%"
     column = getattr(model, field_name)
-    count = db.query(model.id).filter(column.like(like_pattern)).count()
-    return f"{prefix}{today}{count + 1:04d}"
+    latest_no = db.query(column).filter(column.like(like_pattern)).order_by(column.desc()).first()
+    if latest_no and latest_no[0]:
+        suffix = str(latest_no[0])[-4:]
+        if suffix.isdigit():
+            return f"{prefix}{today}{int(suffix) + 1:04d}"
+    return f"{prefix}{today}0001"
 
 
 def _create_or_update_student_from_paid_order(db: Session, order: COrder, current_user: UnifiedUser | None) -> Student:
@@ -1561,7 +1565,14 @@ def _c_order_product_change_summary_map(db: Session, order_ids: list[int]) -> di
     if not normalized_order_ids:
         return {}
     rows = (
-        db.query(COrderProductChangeApplication)
+        db.query(
+            COrderProductChangeApplication.id,
+            COrderProductChangeApplication.order_id,
+            COrderProductChangeApplication.application_no,
+            COrderProductChangeApplication.approval_status,
+            COrderProductChangeApplication.change_status,
+            COrderProductChangeApplication.created_at,
+        )
         .filter(
             COrderProductChangeApplication.order_id.in_(normalized_order_ids),
             COrderProductChangeApplication.is_deleted.is_(False),
@@ -1710,6 +1721,7 @@ def list_c_order_refund_history(db: Session, current_user: UnifiedUser, order_id
                 "applicationNo": item.application_no,
                 "refundNo": payment_refunds[item.payment_refund_id].refund_no if item.payment_refund_id and item.payment_refund_id in payment_refunds else None,
                 "sourceType": item.refund_source_type,
+                "refundBizType": item.refund_biz_type or "NORMAL",
                 "refundMethod": item.refund_method,
                 "refundAmount": _money(item.refund_amount),
                 "approvalStatus": item.approval_status,
@@ -1729,6 +1741,46 @@ def list_c_order_refund_history(db: Session, current_user: UnifiedUser, order_id
     }
 
 
+def _new_order_ledger_suppression() -> dict[str, set[Any]]:
+    """Create suppression buckets for order-ledger duplicate control."""
+    return {
+        "payment_record_ids": set(),
+        "payment_record_refs": set(),
+        "payment_order_ids": set(),
+        "payment_order_refs": set(),
+        "payment_refund_ids": set(),
+        "refund_application_ids": set(),
+        "fund_ledger_ids": set(),
+        "fund_ledger_sources": set(),
+    }
+
+
+def _suppress_order_ledger_id(suppression: dict[str, set[Any]], bucket: str, value: object | None) -> None:
+    """Suppress one numeric order-ledger related record id."""
+    if value:
+        suppression[bucket].add(int(value))
+
+
+def _suppress_order_ledger_ref(suppression: dict[str, set[Any]], bucket: str, ref_type: str | None, ref_id: object | None) -> None:
+    """Suppress order-ledger related records by business reference."""
+    if ref_type and ref_id:
+        suppression[bucket].add((ref_type, int(ref_id)))
+
+
+def _is_order_ledger_suppressed(
+    suppression: dict[str, set[Any]],
+    id_bucket: str,
+    value: object | None,
+    ref_bucket: str | None = None,
+    ref_type: str | None = None,
+    ref_id: object | None = None,
+) -> bool:
+    """Check whether one derived ledger row should be hidden by its main business row."""
+    if value and int(value) in suppression[id_bucket]:
+        return True
+    return bool(ref_bucket and ref_type and ref_id and (ref_type, int(ref_id)) in suppression[ref_bucket])
+
+
 def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
     """List all payment, refund, finance and supplier ledger records for one C-end order."""
     order = _get_c_order_or_404(db, order_id)
@@ -1738,9 +1790,15 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     order_ids = [order.id]
     order_map = {order.id: order}
     items: list[dict[str, Any]] = []
-    suppressed_fund_ledger_ids: set[int] = set()
+    suppression = _new_order_ledger_suppression()
 
     for row in advance_payments:
+        _suppress_order_ledger_id(suppression, "payment_record_ids", row.payment_record_id)
+        _suppress_order_ledger_id(suppression, "payment_order_ids", row.payment_order_id)
+        _suppress_order_ledger_id(suppression, "fund_ledger_ids", row.fund_ledger_id)
+        _suppress_order_ledger_ref(suppression, "payment_record_refs", "APPRAISAL_FEE_ADVANCE", row.id)
+        _suppress_order_ledger_ref(suppression, "payment_order_refs", "APPRAISAL_FEE_ADVANCE", row.id)
+        _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "finance_appraisal_fee_advance_payments", row.id)
         items.append(
             {
                 "id": f"advance_payment_{row.id}",
@@ -1757,6 +1815,33 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
             }
         )
 
+    refund_applications = (
+        db.query(COrderRefundApplication)
+        .filter(COrderRefundApplication.order_id == order.id, COrderRefundApplication.is_deleted.is_(False))
+        .all()
+    )
+    product_change_applications = (
+        db.query(COrderProductChangeApplication)
+        .filter(COrderProductChangeApplication.order_id == order.id, COrderProductChangeApplication.is_deleted.is_(False))
+        .order_by(COrderProductChangeApplication.created_at.desc(), COrderProductChangeApplication.id.desc())
+        .all()
+    )
+    for row in product_change_applications:
+        if row.approval_status != "APPROVED":
+            continue
+        _suppress_order_ledger_id(suppression, "payment_order_ids", row.extra_payment_order_id)
+        _suppress_order_ledger_id(suppression, "payment_refund_ids", row.payment_refund_id)
+        _suppress_order_ledger_id(suppression, "refund_application_ids", row.refund_application_id)
+        _suppress_order_ledger_id(suppression, "fund_ledger_ids", row.extra_fund_ledger_id)
+        _suppress_order_ledger_ref(suppression, "payment_record_refs", "C_ORDER_PRODUCT_CHANGE", row.id)
+        _suppress_order_ledger_ref(suppression, "payment_order_refs", "C_ORDER_PRODUCT_CHANGE", row.id)
+        _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "c_order_product_change_applications", row.id)
+    for row in refund_applications:
+        if row.approval_status != "APPROVED" or row.refund_status in {"PENDING_APPROVAL", "APPROVING", "APPROVAL_REJECTED", "CANCELLED", "CANCELED"}:
+            continue
+        _suppress_order_ledger_id(suppression, "payment_refund_ids", row.payment_refund_id)
+        _suppress_order_ledger_id(suppression, "fund_ledger_ids", row.fund_ledger_id)
+        _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "c_order_refund_applications", row.id)
     payment_records = (
         db.query(CPaymentRecord)
         .filter(
@@ -1773,6 +1858,8 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .all()
     )
     for row in payment_records:
+        if _is_order_ledger_suppressed(suppression, "payment_record_ids", row.id, "payment_record_refs", row.target_type, row.target_id):
+            continue
         record_order = order_map.get(row.order_id, order)
         advance = next((item for item in advance_payments if row.target_type == "APPRAISAL_FEE_ADVANCE" and row.target_id == item.id), None)
         items.append(
@@ -1813,7 +1900,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         if row.transaction_no and payment_order.pay_seq_id == row.transaction_no
     }
     for row in payment_orders:
-        if row.id in recorded_payment_order_ids:
+        if row.id in recorded_payment_order_ids or _is_order_ledger_suppressed(suppression, "payment_order_ids", row.id, "payment_order_refs", row.target_type, row.target_id):
             continue
         if row.status not in {"PAID", "REFUNDING", "REFUNDED"}:
             continue
@@ -1876,7 +1963,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .all()
     )
     for row in payment_refunds:
-        if row.id in payment_refund_ids:
+        if row.id in payment_refund_ids or _is_order_ledger_suppressed(suppression, "payment_refund_ids", row.id):
             continue
         payment_order = payment_order_map.get(row.payment_order_id)
         items.append(
@@ -1896,7 +1983,9 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         )
 
     for row in refund_applications:
-        if row.refund_status in {"PENDING_APPROVAL", "APPROVING", "APPROVAL_REJECTED", "CANCELLED", "CANCELED"}:
+        if row.approval_status != "APPROVED" or row.refund_status in {"PENDING_APPROVAL", "APPROVING", "APPROVAL_REJECTED", "CANCELLED", "CANCELED"}:
+            continue
+        if row.id in suppression["refund_application_ids"]:
             continue
         items.append(
             {
@@ -1915,6 +2004,8 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         )
 
     for row in product_change_applications:
+        if row.approval_status != "APPROVED":
+            continue
         direction = "INCOME" if _money(row.extra_payment_amount) > 0 else "EXPENSE" if _money(row.refund_amount) > 0 else "NEUTRAL"
         amount = _money(row.extra_payment_amount) if direction == "INCOME" else _money(row.refund_amount)
         items.append(
@@ -1960,10 +2051,19 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .order_by(FinanceSupplierExpense.created_at.desc(), FinanceSupplierExpense.id.desc())
         .all()
     )
-    suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in supplier_expenses if row.fund_ledger_id)
-    suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in refund_applications if row.fund_ledger_id)
-    suppressed_fund_ledger_ids.update(application.fund_ledger_id for _, application in rebate_items if application.fund_ledger_id)
-    suppressed_fund_ledger_ids.update(application.fund_ledger_id for _, application in appraisal_fee_items if application.fund_ledger_id)
+    for row in supplier_expenses:
+        _suppress_order_ledger_id(suppression, "fund_ledger_ids", row.fund_ledger_id)
+        _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "finance_supplier_expenses", row.id)
+    for _, application in rebate_items:
+        if application.approval_status != "APPROVED":
+            continue
+        _suppress_order_ledger_id(suppression, "fund_ledger_ids", application.fund_ledger_id)
+        _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "finance_rebate_applications", application.id)
+    for _, application in appraisal_fee_items:
+        if application.approval_status != "APPROVED":
+            continue
+        _suppress_order_ledger_id(suppression, "fund_ledger_ids", application.fund_ledger_id)
+        _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "finance_appraisal_fee_applications", application.id)
     direct_ledgers = (
         db.query(FinanceFundLedger.id)
         .filter(
@@ -1989,7 +2089,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         .all()
     )
     for row in fund_ledgers:
-        if row.id in suppressed_fund_ledger_ids:
+        if _is_order_ledger_suppressed(suppression, "fund_ledger_ids", row.id, "fund_ledger_sources", row.source_table, row.source_id):
             continue
         allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
         display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)

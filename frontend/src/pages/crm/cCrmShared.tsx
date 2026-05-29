@@ -40,6 +40,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   C_ORDER_STATUS: {
     PENDING_PAY: "待支付",
+    PARTIAL_PAID: "部分支付",
     PAID: "已支付",
     REFUNDED: "已退款",
     PARTIAL_REFUNDED: "部分退款",
@@ -51,7 +52,9 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   C_PAYMENT_STATUS: {
     UNPAID: "未支付",
     PARTIAL: "部分支付",
+    PAYING: "付款中",
     PAID: "已支付",
+    PAY_FAILED: "付款失败",
     REFUNDED: "已退款",
     FREE_SERVICE: "免费服务订单",
   },
@@ -77,6 +80,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     FULL: "全额退费",
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
+    LEGACY_MANUAL: "财务手动退费",
+    MANUAL: "手动退费",
   },
   REFUND_SOURCE_TYPE: {
     NEW_SYSTEM_PAYMENT: "系统原路退费",
@@ -84,8 +89,11 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   REFUND_BIZ_TYPE: {
     NORMAL: "订单退费",
+    C_ORDER: "订单退费",
+    B_CONTRACT: "B端合同退费",
     PRODUCT_CHANGE: "变更产品退差额",
     SUPPLIER_REBATE: "供应商退款",
+    OTHER: "其他退费",
   },
   REFUND_APPROVAL_STATUS: {
     PENDING_APPROVAL: "待审批",
@@ -155,6 +163,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   FUND_DIRECTION: {
     INCOME: "收入",
     EXPENSE: "支出",
+    NEUTRAL: "无资金变动",
   },
   FUND_BIZ_TYPE: {
     C_ORDER_PAYMENT: "订单收款",
@@ -169,6 +178,18 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     APPRAISAL_FEE_PAYMENT: "鉴定费支出",
     SUPPLIER_EXPENSE: "供应商支出",
     MANUAL_EXPENSE: "人工付款",
+  },
+  FUND_SOURCE_TABLE: {
+    c_orders: "C端订单",
+    c_payment_orders: "在线支付单",
+    c_payment_records: "收款记录",
+    c_order_refund_applications: "C端订单退费",
+    c_order_product_change_applications: "产品变更申请",
+    finance_rebate_applications: "反费申请",
+    finance_appraisal_fee_applications: "鉴定费申请",
+    finance_appraisal_fee_advance_payments: "代缴鉴定费单据",
+    finance_supplier_expenses: "供应商支出",
+    finance_receivables: "应收账款",
   },
   FUND_MATCH_STATUS: {
     UNMATCHED: "未匹配",

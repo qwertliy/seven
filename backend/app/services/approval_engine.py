@@ -304,8 +304,12 @@ def _evaluate_condition_group(group: dict[str, Any], variables: dict[str, Any]) 
 def _generate_instance_no(db: Session) -> str:
     """Generate one readable approval instance number."""
     prefix = datetime.now(UTC).strftime("AP%Y%m%d")
-    count = db.query(ApprovalInstance.id).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).count()
-    return f"{prefix}{count + 1:04d}"
+    latest_no = db.query(ApprovalInstance.instance_no).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).order_by(ApprovalInstance.instance_no.desc()).first()
+    if latest_no and latest_no[0]:
+        suffix = str(latest_no[0])[-4:]
+        if suffix.isdigit():
+            return f"{prefix}{int(suffix) + 1:04d}"
+    return f"{prefix}0001"
 
 
 def _get_latest_biz_approval_instance(
