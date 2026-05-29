@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import {
   Button,
-  Card,
   DatePicker,
-  Drawer,
   Form,
   Input,
-  Popover,
-  Select,
   Space,
-  Statistic,
   message,
   type TableColumnsType,
 } from "antd";
@@ -21,20 +16,12 @@ import ProductCascadeSelector, {
   type ProductCascadeValue,
 } from "@/components/ProductCascadeSelector";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
-import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
-import COrderStatusTag from "@/components/COrderStatusTag";
-import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
-import StudentMaterialDrawer from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialDrawer";
-import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
 import {
   fetchStudents,
   type StudentListItem,
-  type StudentListStats,
   type StudentDetail,
-  type StudentOrderPreview,
-  type StudentStatus,
 } from "@/api/students";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
@@ -42,66 +29,9 @@ import "@/styles/common.css";
 
 type FilterValues = {
   keyword?: string;
-  studentStatus?: StudentStatus;
   productSelection?: ProductCascadeValue;
   enrolledRange?: [unknown, unknown];
 };
-
-const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
-  ACTIVE: "在学",
-  PENDING: "待确认",
-  COMPLETED: "已完成",
-  REFUNDED: "已退费",
-};
-
-const defaultStats: StudentListStats = {
-  total: 0,
-  activeCount: 0,
-  pendingCount: 0,
-  completedCount: 0,
-  refundedCount: 0,
-};
-
-function money(value?: number) {
-  return new Intl.NumberFormat("zh-CN", {
-    style: "currency",
-    currency: "CNY",
-    maximumFractionDigits: 0,
-  }).format(value ?? 0);
-}
-
-function statusTag(status: StudentStatus) {
-  if (status === "ACTIVE") {
-    return <StatusTag variant="success" label={STUDENT_STATUS_LABELS[status]} />;
-  }
-  if (status === "COMPLETED") {
-    return <StatusTag variant="info" label={STUDENT_STATUS_LABELS[status]} />;
-  }
-  if (status === "REFUNDED") {
-    return <StatusTag variant="danger" label={STUDENT_STATUS_LABELS[status]} />;
-  }
-  return <StatusTag variant="warning" label={STUDENT_STATUS_LABELS[status]} />;
-}
-
-function renderOrderPreview(order: StudentOrderPreview) {
-  return (
-    <div key={order.id} className="border-b border-slate-100 py-2 last:border-b-0">
-      <div className="max-w-[320px] truncate font-medium text-slate-800">
-        {order.productName || "-"}
-      </div>
-      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-        <COrderStatusTag
-          status={order.status}
-          orderEffectStatus={order.orderEffectStatus}
-          orderEffectReason={order.orderEffectReason}
-        />
-        <OrderExamStatusButton orderId={order.id} examStatus={order.examStatus} examNextAction={order.examNextAction} />
-        <span>教务：{order.teacherName || "未分配"}</span>
-        <span>{formatDateTime(order.createdAt)}</span>
-      </div>
-    </div>
-  );
-}
 
 /**
  * Render the education student list based on the P0 student-list prototype.
@@ -110,15 +40,11 @@ function StudentListPage() {
   const [form] = Form.useForm<FilterValues>();
   const navigate = useNavigate();
   const [items, setItems] = useState<StudentListItem[]>([]);
-  const [stats, setStats] = useState<StudentListStats>(defaultStats);
-  const [selectedStudent, setSelectedStudent] = useState<StudentListItem | null>(null);
-  const [materialStudent, setMaterialStudent] = useState<StudentListItem | null>(null);
-  const [materialMode, setMaterialMode] = useState<"fill" | "view">("view");
   const [editingStudent, setEditingStudent] = useState<StudentListItem | null>(null);
   const [creatingStudent, setCreatingStudent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
 
   async function loadStudents(nextPage = page, nextPageSize = pageSize) {
@@ -130,7 +56,6 @@ function StudentListPage() {
     try {
       const data = await fetchStudents({
         keyword: values.keyword?.trim(),
-        studentStatus: values.studentStatus,
         productId: values.productSelection?.productId,
         certificateId: values.productSelection?.certificateId,
         workTypeId: values.productSelection?.workTypeId,
@@ -142,7 +67,6 @@ function StudentListPage() {
         pageSize: nextPageSize,
       });
       setItems(data.items);
-      setStats(data.stats);
       setTotal(data.total);
       setPage(data.page);
       setPageSize(data.pageSize);
@@ -205,59 +129,7 @@ function StudentListPage() {
       title: "订单数",
       dataIndex: "orderCount",
       width: 90,
-      render: (value, record) => (
-        <Popover
-          placement="right"
-          content={
-            <div className="max-h-[320px] min-w-[340px] overflow-y-auto">
-              {(record.orderPreviews || []).map(renderOrderPreview)}
-            </div>
-          }
-        >
-          <Button
-            size="small"
-            color="primary"
-            variant="filled"
-            onClick={() => setSelectedStudent(record)}
-          >
-            {value} 笔
-          </Button>
-        </Popover>
-      ),
-    },
-    {
-      title: "支付摘要",
-      dataIndex: "latestPaymentStatus",
-      width: 150,
-      render: (_, record) => (
-        <div>
-          <COrderStatusTag
-            status={record.latestOrderStatus}
-            orderEffectStatus={record.latestOrderEffectStatus}
-            orderEffectReason={record.latestOrderEffectReason}
-          />
-          <div className="text-xs text-slate-400">
-            {money(record.latestPaidAmount)} / {money(record.latestAmount)}
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "学习状态",
-      dataIndex: "studentStatus",
-      width: 100,
-      render: (value: StudentStatus) => statusTag(value),
-    },
-    {
-      title: "负责人",
-      dataIndex: "ownerName",
-      width: 150,
-      render: (_, record) => (
-        <UserProfilePopover
-          userId={record.ownerId || record.sourceOwnerId}
-          name={record.ownerName || record.sourceOwnerName}
-        />
-      ),
+      render: (value) => `${value || 0} 笔`,
     },
     {
       title: "注册时间",
@@ -266,15 +138,9 @@ function StudentListPage() {
       render: (value) => formatDateTime(value),
     },
     {
-      title: "最近报名",
-      dataIndex: "lastEnrolledAt",
-      width: 170,
-      render: (value) => formatDateTime(value),
-    },
-    {
       title: "操作",
       key: "actions",
-      width: 220,
+      width: 120,
       render: (_, record) => (
         <div className="prototype-table-actions">
           <PermissionControl permission="education:student:detail">
@@ -295,32 +161,6 @@ function StudentListPage() {
               onClick={() => setEditingStudent(record)}
             >
               编辑
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="education:student:material:update">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => {
-                setMaterialMode("fill");
-                setMaterialStudent(record);
-              }}
-            >
-              填写资料
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="education:student:detail">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => {
-                setMaterialMode("view");
-                setMaterialStudent(record);
-              }}
-            >
-              查看资料
             </Button>
           </PermissionControl>
         </div>
@@ -346,33 +186,11 @@ function StudentListPage() {
         }
       />
 
-      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
-        <Card size="small">
-          <Statistic title="学员总数" value={stats.total} />
-        </Card>
-        <Card size="small">
-          <Statistic title="在学学员" value={stats.activeCount} />
-        </Card>
-        <Card size="small">
-          <Statistic title="待确认" value={stats.pendingCount} />
-        </Card>
-        <Card size="small">
-          <Statistic title="已完成/退费" value={stats.completedCount + stats.refundedCount} />
-        </Card>
-      </div>
-
       <div className="prototype-filter-card">
         <Form form={form} layout="vertical" onFinish={() => loadStudents(1, pageSize)}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
             <Form.Item label="关键词" name="keyword" className="mb-0">
               <Input allowClear placeholder="姓名/电话/身份证/编号" />
-            </Form.Item>
-            <Form.Item label="学习状态" name="studentStatus" className="mb-0">
-              <Select
-                allowClear
-                placeholder="全部状态"
-                options={Object.entries(STUDENT_STATUS_LABELS).map(([value, label]) => ({ value, label }))}
-              />
             </Form.Item>
             <Form.Item label="报名产品" name="productSelection" className="mb-0">
               <ProductCascadeSelector placeholder="工种/等级/方向/证书/产品" />
@@ -417,77 +235,6 @@ function StudentListPage() {
         />
       </div>
 
-      <Drawer
-        open={Boolean(selectedStudent)}
-        width={720}
-        title={selectedStudent ? `${selectedStudent.studentName}的订单` : "订单列表"}
-        onClose={() => setSelectedStudent(null)}
-      >
-        <DataTable<StudentOrderPreview>
-          rowKey="id"
-          columns={[
-            {
-              title: "产品",
-              dataIndex: "productName",
-              width: 260,
-              render: (value, record) => (
-                <div>
-                  <div className="font-medium text-slate-800">{value || "-"}</div>
-                  <div className="text-xs text-slate-400">{record.certificateName || "-"}</div>
-                </div>
-              ),
-            },
-            {
-              title: "订单号",
-              dataIndex: "orderNo",
-              width: 170,
-            },
-            {
-              title: "金额",
-              dataIndex: "amount",
-              width: 130,
-              render: (value, record) => (
-                <span>
-                  {money(record.paidAmount)} / {money(value)}
-                </span>
-              ),
-            },
-              {
-                title: "状态",
-                dataIndex: "status",
-                width: 120,
-                render: (_, record) => (
-                  <COrderStatusTag
-                    status={record.status}
-                    orderEffectStatus={record.orderEffectStatus}
-                    orderEffectReason={record.orderEffectReason}
-                  />
-                ),
-              },
-            {
-              title: "考试状态",
-              dataIndex: "examStatus",
-              width: 150,
-              render: (_, record) => <OrderExamStatusButton orderId={record.id} examStatus={record.examStatus} examNextAction={record.examNextAction} />,
-            },
-            {
-              title: "教务老师",
-              dataIndex: "teacherName",
-              width: 140,
-              render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName || "未分配"} />,
-            },
-            {
-              title: "报名时间",
-              dataIndex: "createdAt",
-              width: 170,
-              render: (value) => formatDateTime(value),
-            },
-          ]}
-          dataSource={selectedStudent?.orderPreviews ?? []}
-          pagination={false}
-        />
-      </Drawer>
-
       {editingStudent ? (
         <StudentFormModal
           student={editingStudent}
@@ -527,17 +274,6 @@ function StudentListPage() {
           }}
         />
       ) : null}
-
-      <StudentMaterialDrawer
-        open={Boolean(materialStudent)}
-        source="student"
-        mode={materialMode}
-        record={materialStudent}
-        onClose={() => {
-          setMaterialStudent(null);
-          loadStudents(page, pageSize);
-        }}
-      />
     </div>
   );
 }

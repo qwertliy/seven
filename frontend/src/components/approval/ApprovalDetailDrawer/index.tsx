@@ -447,34 +447,34 @@ function ApprovalDetailDrawer({
         dataIndex: "componentName",
         width: 170,
         fixed: "left",
-        render: (value?: string, record) => value || record.component_name || record.componentCode || record.component_code || "-",
+        render: (value: string | undefined, record) => value || record.component_name || record.componentCode || record.component_code || "-",
       },
       {
         title: "费用类型",
         dataIndex: "componentType",
         width: 120,
-        render: (value?: string, record) => feeComponentTypeLabel(value || record.component_type),
+        render: (value: string | undefined, record) => feeComponentTypeLabel(value || record.component_type),
       },
       {
         title: "原金额",
         dataIndex: "sourceAmount",
         width: 120,
         align: "right",
-        render: (value?: number, record) => formatCurrency(value ?? record.source_amount),
+        render: (value: number | undefined, record) => formatCurrency(value ?? record.source_amount),
       },
       {
         title: "新金额",
         dataIndex: "targetAmount",
         width: 120,
         align: "right",
-        render: (value?: number, record) => formatCurrency(value ?? record.target_amount),
+        render: (value: number | undefined, record) => formatCurrency(value ?? record.target_amount),
       },
       {
         title: "差额",
         dataIndex: "diffAmount",
         width: 120,
         align: "right",
-        render: (value?: number, record) => {
+        render: (value: number | undefined, record) => {
           const diff = value ?? record.diff_amount;
           return <span className={diffTextClass(diff)}>{formatCurrency(diff)}</span>;
         },
@@ -484,14 +484,14 @@ function ApprovalDetailDrawer({
         dataIndex: "revenueIncluded",
         width: 90,
         align: "center",
-        render: (value?: boolean, record) => boolText(value ?? record.revenue_included),
+        render: (value: boolean | undefined, record) => boolText(value ?? record.revenue_included),
       },
       {
         title: "计业绩",
         dataIndex: "commissionIncluded",
         width: 90,
         align: "center",
-        render: (value?: boolean, record) => boolText(value ?? record.commission_included),
+        render: (value: boolean | undefined, record) => boolText(value ?? record.commission_included),
       },
       {
         title: "可退",
@@ -505,7 +505,7 @@ function ApprovalDetailDrawer({
         dataIndex: "payableRequired",
         width: 100,
         align: "center",
-        render: (value?: boolean, record) => boolText(value ?? record.payable_required),
+        render: (value: boolean | undefined, record) => boolText(value ?? record.payable_required),
       },
     ],
     []

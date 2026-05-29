@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -742,12 +743,13 @@ def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundAppli
 
 def _create_refund_fund_ledger(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> FinanceFundLedger:
     """Create one finance fund ledger row for a successful refund."""
+    biz_type = "PRODUCT_CHANGE_REFUND" if item.refund_biz_type == "PRODUCT_CHANGE" else "C_ORDER_REFUND"
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
         direction="EXPENSE",
         amount=item.refund_amount,
-        occurred_at=_now_iso(),
-        biz_type="C_ORDER_REFUND",
+        occurred_at=datetime.now(UTC),
+        biz_type=biz_type,
         source_table="c_order_refund_applications",
         source_id=item.id,
         source_no=item.application_no,

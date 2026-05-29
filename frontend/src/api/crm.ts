@@ -522,6 +522,8 @@ export type FinanceFundLedgerItem = {
   sourceTable?: string;
   sourceId?: number;
   sourceNo?: string;
+  sourceOrderId?: number;
+  sourceOrderNo?: string;
   counterpartyType?: string;
   counterpartyName?: string;
   matchStatus?: string;

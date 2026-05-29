@@ -117,12 +117,62 @@ export type StudentListStats = {
   refundedCount: number;
 };
 
+export type StudentOrderListItem = {
+  id: number;
+  orderNo: string;
+  studentId?: number;
+  studentName?: string;
+  phone?: string;
+  idCardNo?: string;
+  gender?: string;
+  productId?: number;
+  productName?: string;
+  certificateId?: number;
+  certificateName?: string;
+  amount: number;
+  paidAmount: number;
+  paymentStatus?: string;
+  status?: string;
+  dealPayMethod?: string;
+  orderEffectStatus?: string;
+  orderEffectReason?: string;
+  enrollmentStatus?: string;
+  examStatus?: string;
+  examNextAction?: string;
+  refundStatus?: string;
+  ownerId?: number;
+  ownerName?: string;
+  teacherId?: number;
+  teacherName?: string;
+  sourceType?: string;
+  sourceId?: number;
+  createdAt?: string;
+  paidAt?: string;
+  effectiveAt?: string;
+};
+
+export type StudentOrderListStats = {
+  total: number;
+  paidCount: number;
+  freeServiceCount: number;
+  totalAmount: number;
+  paidAmount: number;
+};
+
 export type StudentListResponse = {
   items: StudentListItem[];
   page: number;
   pageSize: number;
   total: number;
   stats: StudentListStats;
+};
+
+export type StudentOrderListResponse = {
+  items: StudentOrderListItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: StudentOrderListStats;
 };
 
 export type StudentQuery = {
@@ -135,6 +185,19 @@ export type StudentQuery = {
   workDirectionId?: number;
   enrolledStart?: string;
   enrolledEnd?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type StudentOrderQuery = {
+  keyword?: string;
+  productId?: number;
+  certificateId?: number;
+  workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
+  effectiveStart?: string;
+  effectiveEnd?: string;
   page?: number;
   pageSize?: number;
 };
@@ -159,6 +222,14 @@ export type StudentUpdatePayload = {
 export async function fetchStudents(params: StudentQuery) {
   const response = await apiClient.get<ApiResponse<StudentListResponse>>(
     "/api/admin/students",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchStudentOrders(params: StudentOrderQuery) {
+  const response = await apiClient.get<ApiResponse<StudentOrderListResponse>>(
+    "/api/admin/student-orders",
     { params },
   );
   return response.data.data;

@@ -1,0 +1,7 @@
+.student-order-date-range.ant-picker-range {
+  width: 100%;
+}
+
+.student-order-date-range .ant-picker-input {
+  min-width: 0;
+}

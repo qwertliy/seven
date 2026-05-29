@@ -24,7 +24,6 @@ from app.models.business import (
     CContractTemplateVersion,
     COrder,
     COrderFeeItem,
-    COrderPerformanceAttribution,
     COrderProductChangeApplication,
     COrderRefundApplication,
     CPaymentOrder,
@@ -592,18 +591,24 @@ def match_c_deal_student(db: Session, phone: str | None = None, id_card_no: str 
     }
 
 
-def _get_existing_student_for_deal(db: Session, student_id: int | None, current_user: UnifiedUser) -> Student:
-    """Return an existing student selected for a C-end deal."""
+def _get_existing_student_for_deal(db: Session, payload: CConfirmDealRequest) -> Student:
+    """Return an existing student selected for a C-end deal, validating optional identity hints."""
+    student_id = payload.student_id
     if student_id is None:
         raise AppError("CRM-C-DEAL-STUDENT-001", "请选择已有学员", 400)
     student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
     if student is None:
         raise AppError("CRM-C-DEAL-STUDENT-002", "选择的学员不存在", 404)
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
-    if visible_user_ids is not None:
-        related_ids = {student.owner_id, student.source_owner_id, student.recruiter_id, student.created_by}
-        if not ({candidate for candidate in related_ids if candidate is not None} & visible_user_ids):
-            raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    payload_phone = _normalize_phone(payload.phone)
+    payload_id_card_no = _normalize_text(payload.id_card_no)
+    if not payload_phone and not payload_id_card_no:
+        return student
+    student_phone = _normalize_phone(student.phone)
+    student_id_card_no = _normalize_text(student.id_card_no)
+    phone_matched = bool(payload_phone and student_phone == payload_phone)
+    id_card_matched = bool(payload_id_card_no and student_id_card_no == payload_id_card_no.upper())
+    if not phone_matched and not id_card_matched:
+        raise AppError("CRM-C-DEAL-STUDENT-MATCH-001", "选择的已有学员与手机号或身份证号不匹配", 400)
     return student
 
 
@@ -1810,6 +1815,8 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     for row in payment_orders:
         if row.id in recorded_payment_order_ids:
             continue
+        if row.status not in {"PAID", "REFUNDING", "REFUNDED"}:
+            continue
         payment_order = order_map.get(row.order_id, order)
         advance = next((item for item in advance_payments if row.target_type == "APPRAISAL_FEE_ADVANCE" and row.target_id == item.id), None)
         items.append(
@@ -1837,12 +1844,6 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         db.query(COrderProductChangeApplication)
         .filter(COrderProductChangeApplication.order_id == order.id, COrderProductChangeApplication.is_deleted.is_(False))
         .order_by(COrderProductChangeApplication.created_at.desc(), COrderProductChangeApplication.id.desc())
-        .all()
-    )
-    performance_attributions = (
-        db.query(COrderPerformanceAttribution)
-        .filter(COrderPerformanceAttribution.order_id == order.id, COrderPerformanceAttribution.is_deleted.is_(False))
-        .order_by(COrderPerformanceAttribution.effective_at.desc().nullslast(), COrderPerformanceAttribution.id.desc())
         .all()
     )
     rebate_items = (
@@ -1930,23 +1931,6 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
                 "sourceNo": order.order_no,
                 "approvalInstanceId": row.approval_instance_id,
                 "remark": f"由【{row.source_product_name or '-'}】变更为【{row.target_product_name}】，计业绩：{_money(row.performance_base_amount):.2f}",
-            }
-        )
-
-    for row in performance_attributions:
-        items.append(
-            {
-                "id": f"performance_attribution_{row.id}",
-                "recordType": "PERFORMANCE_ATTRIBUTION",
-                "recordTypeLabel": "业绩归属",
-                "recordNo": row.attribution_no,
-                "direction": "INCOME" if _money(row.signed_amount) >= 0 else "EXPENSE",
-                "amount": abs(_money(row.signed_amount)),
-                "status": row.status,
-                "counterpartyName": row.user_name_snapshot,
-                "occurredAt": row.effective_at.isoformat() if row.effective_at else _serialize_timestamp(row.created_at),
-                "sourceNo": row.source_no,
-                "remark": f"{row.attribution_role} · {row.source_type}",
             }
         )
 
@@ -4410,7 +4394,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     student_deal_mode = (payload.student_deal_mode or "NEW").strip().upper()
     if student_deal_mode not in {"NEW", "EXISTING"}:
         raise AppError("CRM-C-DEAL-STUDENT-MODE-001", "学员成交类型不合法", 400)
-    existing_student = _get_existing_student_for_deal(db, payload.student_id, current_user) if student_deal_mode == "EXISTING" else None
+    existing_student = _get_existing_student_for_deal(db, payload) if student_deal_mode == "EXISTING" else None
     if existing_student:
         phone = _normalize_phone(existing_student.phone)
         if not phone:
@@ -4561,12 +4545,13 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             created_by=source_customer.created_by,
         )
 
+    deal_owner_id = lead.owner_id if lead and lead.owner_id else current_user.id
     customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
     if customer is None:
         customer = Customer(
             customer_name=customer_name,
             phone=phone,
-            owner_id=lead.owner_id if lead and lead.owner_id else current_user.id,
+            owner_id=deal_owner_id,
             customer_type=lead.customer_type if lead else None,
             sex=sex,
             wechat=payload.wechat,
@@ -4592,12 +4577,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         customer.education = payload.education or customer.education
         customer.lifecycle_stage = "deal"
         customer.status = "DEAL"
-        customer.owner_id = customer.owner_id or (lead.owner_id if lead else current_user.id)
+        customer.owner_id = customer.owner_id or deal_owner_id
         customer.updated_by = current_user.id
         db.add(customer)
         db.flush()
 
-    owner_id = customer.owner_id or current_user.id
+    owner_id = deal_owner_id
     student_material_snapshot = {
         "studentDealMode": student_deal_mode,
         "studentId": existing_student.id if existing_student else None,
@@ -5223,6 +5208,13 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     _assert_c_order_access(db, current_user, order)
     if order.payment_status == "PAID":
         raise AppError("CRM-C-DEAL-PAY-001", "订单已支付，无需重复支付", 409)
+    payment_order = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status.in_(["INIT", "QR_CREATED", "WAIT_PAY"]))
+        .order_by(CPaymentOrder.id.desc())
+        .first()
+    )
+    transaction_no = payment_order.bill_no if payment_order is not None else f"SIM-{order.order_no}"
     from app.services.chinaums_pay import finalize_paid_order
 
     result = finalize_paid_order(
@@ -5230,9 +5222,10 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
         order=order,
         amount_cent=int((_money(order.amount) - _money(order.paid_amount)) * 100),
         pay_method="SIMULATED",
-        transaction_no=f"SIM-{order.order_no}",
+        transaction_no=transaction_no,
         paid_at=datetime.now(UTC),
         current_user=current_user,
+        payment_order=payment_order,
         source="SIMULATED",
         remark="临时模拟支付，后续接入真实支付后替换",
     )

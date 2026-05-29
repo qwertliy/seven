@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, Customer
+from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay import (
     create_chinaums_payment_qrcode,
@@ -23,6 +23,8 @@ from app.services.chinaums_pay import (
     refund_chinaums_payment,
     sync_chinaums_payment_status,
 )
+from app.services.crm_c import list_c_order_ledger_records, simulate_c_order_payment
+from app.services.c_order_refunds import _create_refund_fund_ledger
 
 
 class _FakeChinaumsClient:
@@ -229,6 +231,47 @@ def test_sync_paid_status_finalizes_order(monkeypatch) -> None:
         db.close()
 
 
+def test_simulated_payment_reuses_active_payment_order_and_ledger_shows_one_income() -> None:
+    """Verify simulated payment does not leave a pending payment order in order ledger rows."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        order.product_id = 1
+        performance = COrderPerformanceAttribution(
+            attribution_no="PA202605190001",
+            order_id=order.id,
+            order_no=order.order_no,
+            customer_id=order.customer_id,
+            source_type="ORDER_DEAL",
+            source_id=order.id,
+            source_no=order.order_no,
+            attribution_role="DEAL_OWNER",
+            user_id=user.id,
+            user_name_snapshot=user.real_name,
+            amount_base=order.amount,
+            signed_amount=order.amount,
+            status="ACTIVE",
+            effective_at=datetime.now(UTC),
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, performance])
+        db.commit()
+
+        simulate_c_order_payment(db, order.id, user)
+
+        db.refresh(payment_order)
+        payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.order_id == order.id).one()
+        ledger = list_c_order_ledger_records(db, user, order.id)
+        assert payment_order.status == "PAID"
+        assert payment_order.pay_seq_id == payment_order.bill_no
+        assert payment_record.transaction_no == payment_order.bill_no
+        assert [item["recordType"] for item in ledger["items"]] == ["PAYMENT_RECORD"]
+    finally:
+        db.close()
+
+
 def test_sync_status_raises_on_gateway_business_error(monkeypatch) -> None:
     """Verify query business errors are surfaced instead of being stored as WAIT_PAY."""
     os.environ.update(
@@ -399,5 +442,40 @@ def test_refund_calls_gateway_and_updates_status(monkeypatch) -> None:
         assert order.payment_status == "REFUNDED"
         assert order.refund_status == "REFUNDED"
         assert _FakeChinaumsClient.post_called == 1
+    finally:
+        db.close()
+
+
+def test_product_change_refund_creates_distinct_fund_ledger_type() -> None:
+    """Verify product-change refunds do not reuse the normal order refund ledger type."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        refund = COrderRefundApplication(
+            application_no="RA202605280003",
+            refund_biz_type="PRODUCT_CHANGE",
+            order_id=order.id,
+            order_no=order.order_no,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            refund_source_type="NEW_SYSTEM_PAYMENT",
+            refund_method="PARTIAL",
+            refund_amount=1690,
+            refundable_amount=1690,
+            paid_amount=order.amount,
+            refund_reason="产品变更差价退款：PC202605280006",
+            convert_to_refund_student=False,
+            approval_status="APPROVED",
+            refund_status="REFUND_SUCCESS",
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(refund)
+        db.flush()
+
+        ledger = _create_refund_fund_ledger(db, order, refund, user.id)
+
+        assert ledger.biz_type == "PRODUCT_CHANGE_REFUND"
     finally:
         db.close()

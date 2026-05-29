@@ -9,7 +9,7 @@ from app.models.auth import UnifiedUser
 from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
 from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
 from app.services.education_lifecycle import get_student_material_context, save_student_material_context
-from app.services.students import create_student, get_student_detail, list_students, update_student
+from app.services.students import create_student, get_student_detail, list_student_orders, list_students, update_student
 
 
 router = APIRouter()
@@ -27,7 +27,7 @@ def list_students_route(
     enrolled_start: str | None = Query(default=None, alias="enrolledStart", max_length=64),
     enrolled_end: str | None = Query(default=None, alias="enrolledEnd", max_length=64),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, alias="pageSize", ge=1, le=200),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:student:menu")),
 ):
@@ -51,6 +51,39 @@ def list_students_route(
         {"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats},
         get_request_id(),
     )
+
+
+@router.get("/student-orders")
+def list_student_orders_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    product_id: int | None = Query(default=None, alias="productId"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
+    effective_start: str | None = Query(default=None, alias="effectiveStart", max_length=64),
+    effective_end: str | None = Query(default=None, alias="effectiveEnd", max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:menu")),
+):
+    """List effective student orders with server-side filters and pagination."""
+    items, total, stats = list_student_orders(
+        db,
+        current_user,
+        keyword=keyword,
+        product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        effective_start=effective_start,
+        effective_end=effective_end,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
 @router.get("/students/{student_id}")

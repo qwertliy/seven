@@ -2328,13 +2328,16 @@ def submit_c_free_service_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(
-        db,
-        instance=instance,
-        applicant=applicant,
-        operator_id=operator.id,
-    )
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(
+            db,
+            instance=instance,
+            applicant=applicant,
+            operator_id=operator.id,
+        )
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2450,8 +2453,11 @@ def submit_c_service_first_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2559,8 +2565,11 @@ def submit_c_order_fund_ledger_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
     db.add(instance)
     db.commit()
     db.refresh(instance)

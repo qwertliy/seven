@@ -223,7 +223,7 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         code="FINANCE_REFUND_APPROVAL",
         name="退费审批",
         biz_type="finance_refund",
-        remark="C端订单退费申请默认提交审批",
+        remark="订单退费申请默认提交审批",
         category="finance",
     )
     _seed_default_definition(
@@ -247,14 +247,14 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         code="CRM_C_FREE_SERVICE_APPROVAL",
         name="免费服务审批",
         biz_type="crm_c_free_service",
-        remark="C端免费服务订单创建后提交审批",
+        remark="免费服务订单创建后提交审批",
     )
     _seed_default_definition(
         db,
         code="CRM_C_ORDER_FUND_LEDGER_APPROVAL",
         name="订单流水确认审批",
         biz_type="crm_c_order_fund_ledger",
-        remark="C端订单关联收款流水后提交财务确认审批",
+        remark="订单关联收款流水后提交财务确认审批",
         category="finance",
     )
     _seed_default_definition(
@@ -262,7 +262,7 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         code="CRM_C_ORDER_PRODUCT_CHANGE_APPROVAL",
         name="产品变更审批",
         biz_type="crm_c_order_product_change",
-        remark="C端已购订单变更产品默认提交审批",
+        remark="已购订单变更产品默认提交审批",
     )
     _seed_default_definition(
         db,

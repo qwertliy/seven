@@ -66,11 +66,14 @@ APPRAISAL_FEE_NOT_REQUIRED_TYPES = {"MAKEUP", "FREE_RETAKE"}
 APPRAISAL_FEE_ADVANCE_ALLOWED_REASONS = {"订单未包含鉴定费", "鉴定费支出次数已满", "鉴定费已支出"}
 
 FUND_BIZ_TYPE_LABELS = {
-    "C_ORDER_PAYMENT": "C端订单收款",
+    "C_ORDER_PAYMENT": "订单收款",
     "B_CONTRACT_PAYMENT": "B端合同收款",
     "MANUAL_INCOME": "人工收款",
     "BANK_IMPORT": "银行流水导入",
-    "C_ORDER_REFUND": "C端订单退费",
+    "APPRAISAL_ADVANCE": "鉴定费预收",
+    "PRODUCT_CHANGE_EXTRA_PAYMENT": "产品变更补款",
+    "PRODUCT_CHANGE_REFUND": "产品变更退费",
+    "C_ORDER_REFUND": "订单退费",
     "REBATE_PAYMENT": "返费支出",
     "APPRAISAL_FEE_PAYMENT": "鉴定费支出",
     "SUPPLIER_EXPENSE": "供应商支出",
@@ -105,7 +108,7 @@ def _appraisal_fee_not_required_reason(makeup_type: str | None) -> str | None:
 
 RECEIVABLE_TYPE_LABELS = {
     "B_CONTRACT": "B端合同应收",
-    "C_ORDER": "C端订单应收",
+    "C_ORDER": "订单应收",
     "APPRAISAL_ADVANCE": "鉴定费预收",
     "SUPPLIER_REFUND": "供应商退款应收",
     "OTHER": "其他应收",
@@ -221,8 +224,22 @@ def _parse_month_range(month: str | None) -> tuple[datetime, datetime]:
     return start, end
 
 
-def _serialize_fund_ledger(row: FinanceFundLedger, owner_name: str | None) -> dict:
+def _serialize_fund_ledger(db: Session, row: FinanceFundLedger, owner_name: str | None) -> dict:
     """Serialize one fund ledger row."""
+    source_order_id = row.order_id
+    source_order_no = None
+    if row.source_table == "finance_appraisal_fee_advance_payments" and row.source_id:
+        advance_payment = (
+            db.query(FinanceAppraisalFeeAdvancePayment)
+            .filter(
+                FinanceAppraisalFeeAdvancePayment.id == row.source_id,
+                FinanceAppraisalFeeAdvancePayment.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if advance_payment is not None:
+            source_order_id = advance_payment.source_order_id
+            source_order_no = advance_payment.source_order_no
     return {
         "id": row.id,
         "ledgerNo": row.ledger_no,
@@ -235,6 +252,8 @@ def _serialize_fund_ledger(row: FinanceFundLedger, owner_name: str | None) -> di
         "sourceTable": row.source_table,
         "sourceId": row.source_id,
         "sourceNo": row.source_no,
+        "sourceOrderId": source_order_id,
+        "sourceOrderNo": source_order_no,
         "counterpartyType": row.counterparty_type,
         "counterpartyName": row.counterparty_name,
         "matchStatus": row.match_status,
@@ -571,7 +590,7 @@ def create_income_fund_ledger(
     )
     db.commit()
     db.refresh(ledger)
-    return _serialize_fund_ledger(ledger, current_user.real_name)
+    return _serialize_fund_ledger(db, ledger, current_user.real_name)
 
 
 def _matchable_fund_ledgers_query(
@@ -632,7 +651,7 @@ def list_matchable_fund_ledgers(
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+    return [_serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
 
 
 def list_channel_matchable_fund_ledgers(
@@ -649,7 +668,7 @@ def list_channel_matchable_fund_ledgers(
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+    return [_serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
 
 
 def _get_target_for_allocation(db: Session, target_type: str, target_id: int):
@@ -1605,7 +1624,7 @@ def list_finance_fund_ledgers(
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+    return [_serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
 
 
 def get_finance_fund_ledger_detail(db: Session, ledger_id: int, current_user: UnifiedUser):
@@ -1615,7 +1634,7 @@ def get_finance_fund_ledger_detail(db: Session, ledger_id: int, current_user: Un
         raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
     user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
-    return _serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name"))
+    return _serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name"))
 
 
 def list_finance_receivables(
@@ -1691,7 +1710,7 @@ def list_receivable_match_ledgers(
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [_serialize_fund_ledger(row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+    return [_serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
 
 
 def confirm_receivable_income(

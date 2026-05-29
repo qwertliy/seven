@@ -165,7 +165,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-person-badge",
         children: [
           { label: "学员列表", path: "/education/students" },
-          { label: "订单管理", disabled: true },
+          { label: "订单管理", path: "/education/student-orders" },
         ],
       },
       {

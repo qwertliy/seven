@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
@@ -7,7 +7,7 @@ import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
+import { dateTimeOrDash, enumLabel, fixedEnumLabels } from "@/pages/crm/cCrmShared";
 import { submitOnEnter } from "@/utils/form";
 import {
   createIncomeFundLedger,
@@ -15,23 +15,18 @@ import {
   fetchFinanceFundLedgerDetail,
   fetchFinanceFundLedgers,
   fetchReceiptAccountOptions,
+  type COrderItem,
   type FinanceFundLedgerAllocationItem,
   type FinanceFundLedgerIncomePayload,
   type FinanceFundLedgerItem,
   type ReceiptAccountItem,
 } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 
-const fundBizTypeOptions = [
-  { label: "C端订单收款", value: "C_ORDER_PAYMENT" },
-  { label: "B端合同收款", value: "B_CONTRACT_PAYMENT" },
-  { label: "人工收款", value: "MANUAL_INCOME" },
-  { label: "银行流水导入", value: "BANK_IMPORT" },
-  { label: "C端订单退费", value: "C_ORDER_REFUND" },
-  { label: "返费支出", value: "REBATE_PAYMENT" },
-  { label: "鉴定费支出", value: "APPRAISAL_FEE_PAYMENT" },
-  { label: "人工付款", value: "MANUAL_EXPENSE" },
-];
+const fundBizTypeOptions = Object.entries(fixedEnumLabels.FUND_BIZ_TYPE).map(
+  ([value, label]) => ({ label, value }),
+);
 
 function FundLedgerPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -46,6 +41,7 @@ function FundLedgerPage() {
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceFundLedgerItem | null>(null);
+  const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [allocations, setAllocations] = useState<FinanceFundLedgerAllocationItem[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
   const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
@@ -108,13 +104,23 @@ function FundLedgerPage() {
           <StatusTag variant={value === "EXPENSE" ? "danger" : "success"} label={enumLabel({}, "FUND_DIRECTION", value)} />
         ),
       },
-      { title: "业务类型", dataIndex: "bizType", width: 150, render: (value?: string) => enumLabel({}, "FUND_BIZ_TYPE", value) },
+      {
+        title: "业务类型",
+        dataIndex: "bizType",
+        width: 150,
+        render: (_: unknown, record) => record.bizTypeLabel || enumLabel({}, "FUND_BIZ_TYPE", record.bizType),
+      },
       { title: "交易对方", dataIndex: "counterpartyName", width: 180 },
       { title: "来源单号", dataIndex: "sourceNo", width: 170 },
       { title: "金额", dataIndex: "amount", width: 120, render: (value?: number) => <span className="font-semibold">{formatCurrency(value)}</span> },
       { title: "已核销", dataIndex: "settledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
       { title: "未核销", dataIndex: "unsettledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
-      { title: "支付方式", dataIndex: "payMethod", width: 120, render: (value?: string) => enumLabel({}, "PAY_METHOD", value) },
+      {
+        title: "支付方式",
+        dataIndex: "payMethod",
+        width: 160,
+        render: (value?: string) => <span className="whitespace-nowrap">{enumLabel({}, "PAY_METHOD", value)}</span>,
+      },
       { title: "账户", dataIndex: "accountName", width: 160 },
       {
         title: "匹配状态",
@@ -177,6 +183,14 @@ function FundLedgerPage() {
     }
   };
 
+  const openSourceOrder = (item: FinanceFundLedgerItem) => {
+    if (!item.sourceOrderId) return;
+    setOrderDetail({
+      id: item.sourceOrderId,
+      orderNo: item.sourceOrderNo || String(item.sourceOrderId),
+    } as COrderItem);
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -234,17 +248,28 @@ function FundLedgerPage() {
               <Info label="流水号" value={detail.ledgerNo} />
               <Info label="交易时间" value={dateTimeOrDash(detail.occurredAt)} />
               <Info label="收支方向" value={enumLabel({}, "FUND_DIRECTION", detail.direction)} />
-              <Info label="业务类型" value={enumLabel({}, "FUND_BIZ_TYPE", detail.bizType)} />
+              <Info label="业务类型" value={detail.bizTypeLabel || enumLabel({}, "FUND_BIZ_TYPE", detail.bizType)} />
               <Info label="金额" value={formatCurrency(detail.amount)} />
               <Info label="交易对方" value={detail.counterpartyName} />
               <Info label="来源单号" value={detail.sourceNo} />
+              <Info
+                label="原订单号"
+                value={detail.sourceOrderNo}
+                action={
+                  detail.sourceOrderId ? (
+                    <Button type="link" size="small" className="h-auto px-0" onClick={() => openSourceOrder(detail)}>
+                      查看详情
+                    </Button>
+                  ) : null
+                }
+              />
               <Info label="来源表" value={detail.sourceTable} />
               <Info label="匹配状态" value={enumLabel({}, "FUND_MATCH_STATUS", detail.matchStatus)} />
               <Info label="确认状态" value={enumLabel({}, "FUND_CONFIRM_STATUS", detail.confirmStatus)} />
               <Info label="已核销" value={formatCurrency(detail.settledAmount)} />
               <Info label="未核销" value={formatCurrency(detail.unsettledAmount)} />
               <Info label="支付方式" value={enumLabel({}, "PAY_METHOD", detail.payMethod)} />
-              <Info label="支付渠道" value={enumLabel({}, "PAY_METHOD", detail.payChannel)} />
+              <Info label="支付渠道" value={enumLabel({}, "PAY_CHANNEL", detail.payChannel)} />
               <Info label="账户名称" value={detail.accountName} />
               <Info label="脱敏账号" value={detail.accountNoMasked} />
               <Info label="关联渠道" value={channelOptions.find((item) => item.value === detail.channelId)?.label} />
@@ -332,15 +357,31 @@ function FundLedgerPage() {
           </Form.Item>
         </Form>
       </Modal>
+      <COrderDetailDrawer
+        open={Boolean(orderDetail)}
+        order={orderDetail}
+        onClose={() => setOrderDetail(null)}
+      />
     </div>
   );
 }
 
-function Info({ label, value }: { label: string; value?: string | number | null }) {
+function Info({
+  label,
+  value,
+  action,
+}: {
+  label: string;
+  value?: string | number | null;
+  action?: ReactNode;
+}) {
   return (
     <div>
       <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-medium text-slate-800">{value || "-"}</div>
+      <div className="mt-1 flex items-center gap-2 font-medium text-slate-800">
+        <span>{value || "-"}</span>
+        {action}
+      </div>
     </div>
   );
 }
