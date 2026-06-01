@@ -345,8 +345,8 @@ export function followWayOptions() {
 }
 
 export function cOrderStatusOptions() {
-  return ["PENDING_PAY", "PAID", "REFUNDED", "PARTIAL_REFUNDED", "CANCELLED"].map((value) => ({
-    label: fixedEnumLabels.C_ORDER_STATUS[value],
+  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(([value, label]) => ({
+    label,
     value,
   }));
 }

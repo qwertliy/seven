@@ -2269,6 +2269,10 @@ export async function fetchCDeals(params?: {
   status?: string;
   paymentStatus?: string;
   ownerId?: number;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  paidAtStart?: string;
+  paidAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {

@@ -366,6 +366,12 @@ def _parse_datetime_text(value: str | None) -> datetime | None:
         return None
 
 
+def _format_order_paid_at_boundary(value: str | None) -> str | None:
+    """Normalize paid_at query boundaries to comparable ISO datetime text."""
+    parsed = _parse_datetime_text(value)
+    return parsed.isoformat() if parsed else value
+
+
 def _normalize_phone(value: str | None) -> str | None:
     """Normalize a phone value for duplicate checks."""
     if value is None:
@@ -4915,6 +4921,10 @@ def list_c_orders(
     status: str | None = None,
     payment_status: str | None = None,
     owner_id: int | None = None,
+    created_at_start: str | None = None,
+    created_at_end: str | None = None,
+    paid_at_start: str | None = None,
+    paid_at_end: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
@@ -4940,6 +4950,22 @@ def list_c_orders(
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)
+    created_start = _parse_datetime_text(created_at_start)
+    if created_start:
+        query = query.filter(COrder.created_at >= created_start)
+        summary_query = summary_query.filter(COrder.created_at >= created_start)
+    created_end = _parse_datetime_text(created_at_end)
+    if created_end:
+        query = query.filter(COrder.created_at <= created_end)
+        summary_query = summary_query.filter(COrder.created_at <= created_end)
+    paid_start = _format_order_paid_at_boundary(paid_at_start)
+    if paid_start:
+        query = query.filter(COrder.paid_at >= paid_start)
+        summary_query = summary_query.filter(COrder.paid_at >= paid_start)
+    paid_end = _format_order_paid_at_boundary(paid_at_end)
+    if paid_end:
+        query = query.filter(COrder.paid_at <= paid_end)
+        summary_query = summary_query.filter(COrder.paid_at <= paid_end)
     total = query.count()
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     contract_map = {
