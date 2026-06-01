@@ -663,13 +663,30 @@ export async function fetchFireOperatorSyncTasks(id: number, params?: { page?: n
   return response.data.data;
 }
 
+export type FireOperatorExamTimeImportResultRow = {
+  rowNo: number;
+  idCardNo?: string;
+  workDirection?: string;
+  workLevel?: string;
+  status: "SUCCESS" | "FAILED";
+  reason: string;
+  orderId?: number;
+};
+
+export type FireOperatorExamTimeImportResult = {
+  matchedCount: number;
+  unmatchedCount: number;
+  matchedOrderIds: number[];
+  unmatchedRows: Array<Record<string, unknown>>;
+  resultRows: FireOperatorExamTimeImportResultRow[];
+};
+
 export async function importFireOperatorExamTimeShortlist(items: Array<Record<string, unknown>>) {
-  const response = await apiClient.post<ApiResponse<{
-    matchedCount: number;
-    unmatchedCount: number;
-    matchedOrderIds: number[];
-    unmatchedRows: Array<Record<string, unknown>>;
-  }>>("/api/admin/education/lifecycle/fire-operator/exam-time/import", { items });
+  const response = await apiClient.post<ApiResponse<FireOperatorExamTimeImportResult>>(
+    "/api/admin/education/lifecycle/fire-operator/exam-time/import",
+    { items },
+    { timeout: 120000 },
+  );
   return response.data.data;
 }
 

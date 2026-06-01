@@ -11,7 +11,7 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, COrderFeeItem, FinanceAppraisalFeeAdvancePayment, FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplicationItem, Student
-from app.models.certificate import Certificate, WorkType
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import (
     EducationExamArrangement,
     EducationExamRule,
@@ -2614,53 +2614,148 @@ def _normalize_match_text(value: object | None) -> str:
     return re.sub(r"\s+", "", str(value)).strip().lower()
 
 
+def _clean_import_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Return one import row without placeholder columns or blank values."""
+    cleaned: dict[str, Any] = {}
+    for key, value in row.items():
+        normalized_key = str(key).strip()
+        if not normalized_key or (normalized_key.startswith("__EMPTY") and normalized_key != "__rowNo"):
+            continue
+        if isinstance(value, str):
+            normalized_value: Any = value.strip()
+        else:
+            normalized_value = value
+        if normalized_value is None or normalized_value == "":
+            continue
+        cleaned[normalized_key] = normalized_value
+    return cleaned
+
+
+def _latest_pre_registration_arrangements(
+    db: Session,
+    order_ids: list[int],
+) -> dict[int, EducationExamArrangement]:
+    """Return the latest pre-registration exam arrangement for each order."""
+    if not order_ids:
+        return {}
+    rows = (
+        db.query(EducationExamArrangement)
+        .filter(
+            EducationExamArrangement.order_id.in_(order_ids),
+            EducationExamArrangement.pre_registration_no.is_not(None),
+        )
+        .order_by(
+            EducationExamArrangement.order_id.asc(),
+            EducationExamArrangement.round_no.desc(),
+            EducationExamArrangement.payment_no.desc(),
+            EducationExamArrangement.attempt_no.desc(),
+            EducationExamArrangement.updated_at.desc().nullslast(),
+            EducationExamArrangement.id.desc(),
+        )
+        .all()
+    )
+    latest: dict[int, EducationExamArrangement] = {}
+    for row in rows:
+        if row.order_id is not None and row.order_id not in latest:
+            latest[row.order_id] = row
+    return latest
+
+
+def _exam_time_import_candidate_rows(
+    db: Session,
+    current_user: UnifiedUser,
+    id_card_nos: set[str],
+) -> list[tuple[COrder, str | None, str | None, str | None]]:
+    """Return scoped lifecycle orders matching the imported identity-card numbers."""
+    if not id_card_nos:
+        return []
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    query = (
+        db.query(COrder, Student.id_card_no, WorkDirection.name, WorkLevel.name)
+        .join(Student, COrder.student_id == Student.id)
+        .join(Certificate, COrder.certificate_id == Certificate.id)
+        .join(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
+        .join(WorkLevel, Certificate.work_level_id == WorkLevel.id)
+        .filter(
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+            or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
+            func.lower(func.regexp_replace(Student.id_card_no, r"\s+", "", "g")).in_(sorted(id_card_nos)),
+        )
+    )
+    work_type_ids = _fire_work_type_ids(db)
+    if work_type_ids:
+        query = query.filter(Certificate.work_type_id.in_(work_type_ids))
+    return _apply_order_scope(query, visible_user_ids).all()
+
+
 def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: list[dict[str, Any]]) -> dict[str, Any]:
     """Import shortlisted students and mark their latest exam arrangement as shortlisted."""
-    if not items:
-        return {"matchedCount": 0, "unmatchedCount": 0, "matchedOrderIds": [], "unmatchedRows": []}
-    rows = lifecycle_base_query(db, current_user).all()
-    if not rows:
-        return {"matchedCount": 0, "unmatchedCount": len(items), "matchedOrderIds": [], "unmatchedRows": items}
+    cleaned_items = [_clean_import_row(item) for item in items]
+    cleaned_items = [item for item in cleaned_items if item]
+    if not cleaned_items:
+        return {"matchedCount": 0, "unmatchedCount": 0, "matchedOrderIds": [], "unmatchedRows": [], "resultRows": []}
+    imported_id_card_nos = {
+        _normalize_match_text(item.get("idCardNo") or item.get("身份证号") or item.get("身份证"))
+        for item in cleaned_items
+    }
+    rows = _exam_time_import_candidate_rows(db, current_user, {item for item in imported_id_card_nos if item})
+    identity_index: dict[tuple[str, str, str], COrder] = {}
+    for order, student_id_card_no, direction_name, level_name in rows:
+        id_card = _normalize_match_text(student_id_card_no)
+        direction = _normalize_match_text(direction_name)
+        level = _normalize_match_text(level_name)
+        if direction and level:
+            identity_index.setdefault((id_card, direction, level), order)
 
-    order_rows = {order.id: (order, student, certificate, work_type) for order, student, certificate, work_type in rows}
     matched_order_ids: list[int] = []
     unmatched_rows: list[dict[str, Any]] = []
+    result_rows: list[dict[str, Any]] = []
+    matched_pairs: list[tuple[int, dict[str, Any], COrder]] = []
 
-    for raw_row in items:
-        phone = _normalize_match_text(raw_row.get("phone") or raw_row.get("手机号") or raw_row.get("电话"))
+    for default_row_no, import_row in enumerate(cleaned_items, start=2):
+        row_no = import_row.get("__rowNo") or default_row_no
+        raw_row = {key: value for key, value in import_row.items() if key != "__rowNo"}
         id_card = _normalize_match_text(raw_row.get("idCardNo") or raw_row.get("身份证号") or raw_row.get("身份证"))
-        name = _normalize_match_text(raw_row.get("studentName") or raw_row.get("姓名") or raw_row.get("学员姓名"))
-        matched = None
-        for order, student, _certificate, _work_type in order_rows.values():
-            if phone and _normalize_match_text(student.phone) == phone:
-                matched = order
-                break
-            if id_card and _normalize_match_text(student.id_card_no) == id_card:
-                matched = order
-                break
-            if name and _normalize_match_text(student.student_name) == name:
-                matched = order
-                break
-        if matched is None:
-            unmatched_rows.append(raw_row)
+        direction = _normalize_match_text(raw_row.get("workDirection") or raw_row.get("职业方向"))
+        level = _normalize_match_text(raw_row.get("workLevel") or raw_row.get("鉴定级别"))
+        display_row = {
+            "rowNo": row_no,
+            "idCardNo": raw_row.get("idCardNo") or raw_row.get("身份证号") or raw_row.get("身份证"),
+            "workDirection": raw_row.get("workDirection") or raw_row.get("职业方向"),
+            "workLevel": raw_row.get("workLevel") or raw_row.get("鉴定级别"),
+        }
+        missing_fields = [
+            field_name
+            for field_name, value in (("身份证号", id_card), ("职业方向", direction), ("鉴定级别", level))
+            if not value
+        ]
+        if missing_fields:
+            reason = f"缺少必填字段：{'、'.join(missing_fields)}"
+            unmatched_rows.append({**raw_row, "未匹配原因": reason})
+            result_rows.append({**display_row, "status": "FAILED", "reason": reason})
             continue
-        arrangement = (
-            db.query(EducationExamArrangement)
-            .filter(
-                EducationExamArrangement.order_id == matched.id,
-                EducationExamArrangement.pre_registration_no.is_not(None),
-            )
-            .order_by(
-                EducationExamArrangement.round_no.desc(),
-                EducationExamArrangement.payment_no.desc(),
-                EducationExamArrangement.attempt_no.desc(),
-                EducationExamArrangement.updated_at.desc().nullslast(),
-                EducationExamArrangement.id.desc(),
-            )
-            .first()
-        )
+        matched = identity_index.get((id_card, direction, level))
+        if matched is None:
+            reason = "未找到身份证号、职业方向、鉴定级别对应的报名订单"
+            unmatched_rows.append({**raw_row, "未匹配原因": reason})
+            result_rows.append({**display_row, "status": "FAILED", "reason": reason})
+            continue
+        matched_pairs.append((row_no, raw_row, matched))
+
+    arrangement_map = _latest_pre_registration_arrangements(db, [order.id for _row_no, _raw_row, order in matched_pairs])
+    for row_no, raw_row, matched in matched_pairs:
+        display_row = {
+            "rowNo": row_no,
+            "idCardNo": raw_row.get("idCardNo") or raw_row.get("身份证号") or raw_row.get("身份证"),
+            "workDirection": raw_row.get("workDirection") or raw_row.get("职业方向"),
+            "workLevel": raw_row.get("workLevel") or raw_row.get("鉴定级别"),
+        }
+        arrangement = arrangement_map.get(matched.id)
         if arrangement is None:
-            unmatched_rows.append({**raw_row, "未匹配原因": "系统内未找到当前预报名考试记录"})
+            reason = "系统内未找到当前预报名考试记录"
+            unmatched_rows.append({**raw_row, "未匹配原因": reason})
+            result_rows.append({**display_row, "status": "FAILED", "reason": reason})
             continue
         arrangement.is_shortlisted = True
         arrangement.shortlisted_at = datetime.now(UTC)
@@ -2669,6 +2764,7 @@ def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: li
         matched.updated_by = current_user.id
         matched.updated_at = datetime.now(UTC)
         matched_order_ids.append(matched.id)
+        result_rows.append({**display_row, "status": "SUCCESS", "reason": "导入成功", "orderId": matched.id})
 
     db.commit()
     set_audit_target("education_exam_shortlist_import", 0, "鉴定站入围名单导入")
@@ -2679,6 +2775,7 @@ def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: li
         "unmatchedCount": len(unmatched_rows),
         "matchedOrderIds": matched_order_ids,
         "unmatchedRows": unmatched_rows,
+        "resultRows": sorted(result_rows, key=lambda item: item["rowNo"]),
     }
 
 
