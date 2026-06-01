@@ -12,6 +12,7 @@ from app.models.business import (
     BiddingLibrary,
     COrder,
     Contract,
+    ContractEntity,
     ContractProduct,
     EnterpriseContact,
     EnterpriseCustomer,
@@ -157,6 +158,44 @@ def _generate_b_contract_channel_code(db: Session, contract_id: int) -> str:
     while True:
         count += 1
         candidate = f"QDBCB{count:06d}"
+        exists = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code == candidate).first()
+        if exists is None:
+            return candidate
+
+
+def _generate_contract_entity_code(db: Session, entity_type: str) -> str:
+    """Generate one readable contract entity code."""
+    prefix_map = {
+        "ENTERPRISE": "QDSJENT",
+        "SOCIAL_ORGANIZATION": "QDSJSO",
+        "INDIVIDUAL": "QDSJIND",
+    }
+    prefix = prefix_map.get((entity_type or "").upper(), "QDSJGEN")
+    count = db.query(ContractEntity.id).filter(ContractEntity.entity_code.like(f"{prefix}%")).count()
+    while True:
+        count += 1
+        candidate = f"{prefix}{count:06d}"
+        exists = db.query(ContractEntity.id).filter(ContractEntity.entity_code == candidate).first()
+        if exists is None:
+            return candidate
+
+
+def _generate_contract_entity_channel_code(db: Session, entity: ContractEntity) -> str:
+    """Generate one channel code for a signed contract entity."""
+    prefix_map = {
+        "ENTERPRISE": "QDENTC",
+        "SOCIAL_ORGANIZATION": "QDSOC",
+        "INDIVIDUAL": "QDINDC",
+    }
+    prefix = prefix_map.get((entity.entity_type or "").upper(), "QDGENC")
+    candidate = f"{prefix}{entity.id:06d}"
+    exists = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code == candidate).first()
+    if exists is None:
+        return candidate
+    count = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code.like(f"{prefix}%")).count()
+    while True:
+        count += 1
+        candidate = f"{prefix}{count:06d}"
         exists = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code == candidate).first()
         if exists is None:
             return candidate
@@ -753,6 +792,7 @@ def serialize_contract(
     owner_name: str | None = None,
     approval_summary: dict | None = None,
     products: list[ContractProduct] | None = None,
+    entity: ContractEntity | None = None,
 ) -> dict:
     """Serialize contract records for API responses."""
     return {
@@ -760,6 +800,10 @@ def serialize_contract(
         "contractNo": item.contract_no,
         "contractName": item.contract_name,
         "contractType": item.contract_type,
+        "subjectType": item.contract_subject_type,
+        "entityId": item.entity_id,
+        "entityName": item.entity_name_snapshot,
+        "entity": serialize_contract_entity(entity),
         "enterpriseId": item.enterprise_id,
         "enterpriseName": enterprise_name,
         "opportunityId": item.opportunity_id,
@@ -775,6 +819,7 @@ def serialize_contract(
         "signDate": item.sign_date,
         "startDate": item.start_date,
         "endDate": item.end_date,
+        "validityYears": item.validity_years,
         "autoRenew": item.auto_renew,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
@@ -792,6 +837,9 @@ def _contract_audit_payload(item: Contract) -> dict[str, object]:
     return {
         "contractId": item.id,
         "contractNo": item.contract_no,
+        "entityId": item.entity_id,
+        "subjectType": item.contract_subject_type,
+        "entityName": item.entity_name_snapshot,
         "enterpriseId": item.enterprise_id,
         "opportunityId": item.opportunity_id,
         "projectId": item.project_id,
@@ -800,6 +848,259 @@ def _contract_audit_payload(item: Contract) -> dict[str, object]:
         "status": item.status,
         "attachmentsCount": len(item.attachments or []) if isinstance(item.attachments, list) else 0,
     }
+
+
+def serialize_contract_entity(item: ContractEntity | None) -> dict | None:
+    """Serialize one contract entity."""
+    if item is None:
+        return None
+    return {
+        "id": item.id,
+        "entityCode": item.entity_code,
+        "entityType": item.entity_type,
+        "entityName": item.entity_name,
+        "enterpriseId": item.enterprise_id,
+        "personName": item.person_name,
+        "personPhone": item.person_phone,
+        "personIdType": item.person_id_type,
+        "organizationName": item.organization_name,
+        "organizationCreditCode": item.organization_credit_code,
+        "contactName": item.contact_name,
+        "contactPhone": item.contact_phone,
+        "sourceType": item.source_type,
+        "legacyChannelId": item.legacy_channel_id,
+        "status": item.status,
+        "ownerId": item.owner_id,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def _contract_entity_snapshot(item: ContractEntity) -> tuple[str, dict]:
+    """Return entity name and contact snapshot for one contract."""
+    contact = {
+        "contactName": item.contact_name,
+        "contactPhone": item.contact_phone,
+        "personName": item.person_name,
+        "personPhone": item.person_phone,
+        "organizationName": item.organization_name,
+        "organizationCreditCode": item.organization_credit_code,
+    }
+    return item.entity_name, {key: value for key, value in contact.items() if value}
+
+
+def _resolve_contract_entity(db: Session, payload: ContractCreateRequest, current_user: UnifiedUser) -> ContractEntity:
+    """Resolve or create the signing entity for one channel contract."""
+    subject_type = (payload.subject_type or "ENTERPRISE").strip().upper()
+    if payload.entity_id:
+        item = (
+            db.query(ContractEntity)
+            .filter(ContractEntity.id == payload.entity_id, ContractEntity.is_deleted.is_(False))
+            .first()
+        )
+        if item is None:
+            raise AppError("CRM-CONTRACT-ENTITY-404", "签约实体不存在", 404)
+        if item.entity_type != subject_type:
+            raise AppError("CRM-CONTRACT-ENTITY-TYPE-001", "签约实体类型与合同签约对象类型不一致", 400)
+        return item
+    if subject_type == "ENTERPRISE":
+        if payload.enterprise_id is None:
+            raise AppError("CRM-CONTRACT-ENTITY-ENTERPRISE-001", "企业渠道合同请选择企业客户", 400)
+        enterprise = _get_enterprise_or_404(db, payload.enterprise_id)
+        item = (
+            db.query(ContractEntity)
+            .filter(
+                ContractEntity.enterprise_id == enterprise.id,
+                ContractEntity.entity_type == "ENTERPRISE",
+                ContractEntity.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if item is None:
+            item = ContractEntity(
+                entity_code=_generate_contract_entity_code(db, "ENTERPRISE"),
+                entity_type="ENTERPRISE",
+                entity_name=enterprise.enterprise_name,
+                enterprise_id=enterprise.id,
+                contact_name=enterprise.contact_name,
+                contact_phone=enterprise.contact_phone,
+                source_type="CRM_CONTRACT",
+                status="ACTIVE",
+                owner_id=enterprise.owner_id or payload.owner_id or current_user.id,
+                created_by=current_user.id,
+                updated_by=current_user.id,
+            )
+        else:
+            item.entity_name = enterprise.enterprise_name
+            item.contact_name = enterprise.contact_name
+            item.contact_phone = enterprise.contact_phone
+            item.status = "ACTIVE"
+            item.updated_by = current_user.id
+        db.add(item)
+        db.flush()
+        return item
+
+    entity_payload = payload.entity_payload
+    if entity_payload is None:
+        raise AppError("CRM-CONTRACT-ENTITY-PAYLOAD-001", "请填写签约实体信息", 400)
+    if subject_type == "SOCIAL_ORGANIZATION":
+        organization_name = _normalize_text(entity_payload.organization_name or entity_payload.entity_name)
+        if not organization_name:
+            raise AppError("CRM-CONTRACT-ENTITY-ORG-001", "请填写社会组织名称", 400)
+        item = ContractEntity(
+            entity_code=_generate_contract_entity_code(db, "SOCIAL_ORGANIZATION"),
+            entity_type="SOCIAL_ORGANIZATION",
+            entity_name=organization_name,
+            organization_name=organization_name,
+            organization_credit_code=_normalize_text(entity_payload.organization_credit_code),
+            contact_name=_normalize_text(entity_payload.contact_name),
+            contact_phone=_normalize_text(entity_payload.contact_phone),
+            source_type="CRM_CONTRACT",
+            status="ACTIVE",
+            owner_id=payload.owner_id or current_user.id,
+            remark=_normalize_text(entity_payload.remark),
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+        db.add(item)
+        db.flush()
+        return item
+    if subject_type == "INDIVIDUAL":
+        person_name = _normalize_text(entity_payload.person_name or entity_payload.entity_name)
+        if not person_name:
+            raise AppError("CRM-CONTRACT-ENTITY-PERSON-001", "请填写个人签约实体姓名", 400)
+        person_phone = _normalize_text(entity_payload.person_phone)
+        item = None
+        if person_phone:
+            item = (
+                db.query(ContractEntity)
+                .filter(
+                    ContractEntity.entity_type == "INDIVIDUAL",
+                    ContractEntity.person_phone == person_phone,
+                    ContractEntity.is_deleted.is_(False),
+                )
+                .first()
+            )
+        if item is None:
+            item = ContractEntity(
+                entity_code=_generate_contract_entity_code(db, "INDIVIDUAL"),
+                entity_type="INDIVIDUAL",
+                entity_name=person_name,
+                person_name=person_name,
+                person_phone=person_phone,
+                person_id_type=_normalize_text(entity_payload.person_id_type),
+                person_id_no=_normalize_text(entity_payload.person_id_no),
+                contact_name=person_name,
+                contact_phone=person_phone,
+                source_type="CRM_CONTRACT",
+                status="ACTIVE",
+                owner_id=payload.owner_id or current_user.id,
+                remark=_normalize_text(entity_payload.remark),
+                created_by=current_user.id,
+                updated_by=current_user.id,
+            )
+        else:
+            item.entity_name = person_name
+            item.person_name = person_name
+            item.person_id_type = _normalize_text(entity_payload.person_id_type) or item.person_id_type
+            item.person_id_no = _normalize_text(entity_payload.person_id_no) or item.person_id_no
+            item.contact_name = person_name
+            item.contact_phone = person_phone
+            item.status = "ACTIVE"
+            item.updated_by = current_user.id
+        db.add(item)
+        db.flush()
+        return item
+    raise AppError("CRM-CONTRACT-ENTITY-TYPE-002", "签约对象类型不支持", 400)
+
+
+def list_contract_entities(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    entity_type: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int]:
+    """List contract signing entities for channel contract selection."""
+    _ = current_user
+    query = db.query(ContractEntity).filter(ContractEntity.is_deleted.is_(False), ContractEntity.status == "ACTIVE")
+    if entity_type:
+        query = query.filter(ContractEntity.entity_type == entity_type.strip().upper())
+    if keyword:
+        like = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                ContractEntity.entity_code.ilike(like),
+                ContractEntity.entity_name.ilike(like),
+                ContractEntity.person_phone.ilike(like),
+                ContractEntity.contact_phone.ilike(like),
+                ContractEntity.organization_credit_code.ilike(like),
+            )
+        )
+    total = query.count()
+    rows = query.order_by(ContractEntity.updated_at.desc(), ContractEntity.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return [serialize_contract_entity(row) for row in rows], total
+
+
+def create_contract_entity(db: Session, payload, current_user: UnifiedUser) -> dict:
+    """Create one non-enterprise signing entity from channel contract form."""
+    entity_type = (payload.entity_type or "").strip().upper()
+    if entity_type == "ENTERPRISE":
+        raise AppError("CRM-CONTRACT-ENTITY-CREATE-001", "企业签约实体请通过企业客户自动生成", 400)
+    if entity_type == "SOCIAL_ORGANIZATION":
+        organization_name = _normalize_text(payload.organization_name or payload.entity_name)
+        if not organization_name:
+            raise AppError("CRM-CONTRACT-ENTITY-ORG-001", "请填写社会组织名称", 400)
+        entity = ContractEntity(
+            entity_code=_generate_contract_entity_code(db, "SOCIAL_ORGANIZATION"),
+            entity_type="SOCIAL_ORGANIZATION",
+            entity_name=organization_name,
+            organization_name=organization_name,
+            organization_credit_code=_normalize_text(payload.organization_credit_code),
+            contact_name=_normalize_text(payload.contact_name),
+            contact_phone=_normalize_text(payload.contact_phone),
+            source_type="CRM_CONTRACT",
+            status="ACTIVE",
+            owner_id=current_user.id,
+            remark=_normalize_text(payload.remark),
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+    elif entity_type == "INDIVIDUAL":
+        person_name = _normalize_text(payload.person_name or payload.entity_name)
+        if not person_name:
+            raise AppError("CRM-CONTRACT-ENTITY-PERSON-001", "请填写个人签约实体姓名", 400)
+        person_phone = _normalize_text(payload.person_phone)
+        entity = ContractEntity(
+            entity_code=_generate_contract_entity_code(db, "INDIVIDUAL"),
+            entity_type="INDIVIDUAL",
+            entity_name=person_name,
+            person_name=person_name,
+            person_phone=person_phone,
+            person_id_type=_normalize_text(payload.person_id_type),
+            person_id_no=_normalize_text(payload.person_id_no),
+            contact_name=person_name,
+            contact_phone=person_phone,
+            source_type="CRM_CONTRACT",
+            status="ACTIVE",
+            owner_id=current_user.id,
+            remark=_normalize_text(payload.remark),
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+    else:
+        raise AppError("CRM-CONTRACT-ENTITY-TYPE-002", "签约对象类型不支持", 400)
+    db.add(entity)
+    db.flush()
+    db.commit()
+    db.refresh(entity)
+    set_audit_target("contract_entity", entity.id, entity.entity_name)
+    set_audit_content(f"新增签约实体【{entity.entity_name}】")
+    set_audit_diff(serialize_contract_entity(entity) or {})
+    return serialize_contract_entity(entity) or {}
 
 
 def serialize_contract_product(item: ContractProduct) -> dict:
@@ -850,6 +1151,7 @@ def _sync_contract_products(db: Session, contract: Contract, payload_products: l
             raise AppError("CRM-CONTRACT-PRODUCT-404", "签约产品不存在", 404)
         product_price = _as_float(product.sale_price)
         contract_price = _as_float(payload.contract_price)
+        channel_base_price = _as_float(payload.channel_base_price if payload.channel_base_price is not None else payload.contract_price)
         if product_price is not None and contract_price is not None and contract_price > product_price:
             raise AppError("CRM-CONTRACT-PRODUCT-PRICE-001", f"产品【{product.product_name}】合同价不能高于产品价格", 400)
         normalized_rows.append(
@@ -857,7 +1159,7 @@ def _sync_contract_products(db: Session, contract: Contract, payload_products: l
                 "product": product,
                 "product_price": product_price,
                 "contract_price": contract_price,
-                "channel_base_price": contract_price,
+                "channel_base_price": channel_base_price,
                 "remark": _normalize_text(payload.remark),
                 "sort": index,
             }
@@ -932,11 +1234,11 @@ def _serialize_contract_channel(channel: SystemOrderChannel | None, prices: list
 
 def get_contract_b_channel(db: Session, contract_id: int) -> tuple[SystemOrderChannel | None, list[SystemOrderChannelProductPrice]]:
     """Return the auto-created B-end contract channel and its prices."""
+    contract = db.query(Contract).filter(Contract.id == contract_id, Contract.is_deleted.is_(False)).first()
     channel = (
         db.query(SystemOrderChannel)
         .filter(
-            SystemOrderChannel.source_type == "B_CONTRACT",
-            SystemOrderChannel.source_id == contract_id,
+            SystemOrderChannel.entity_id == contract.entity_id if contract and contract.entity_id else SystemOrderChannel.source_id == contract_id,
             SystemOrderChannel.is_deleted.is_(False),
         )
         .first()
@@ -989,42 +1291,43 @@ def _contract_related_orders(db: Session, channel: SystemOrderChannel | None) ->
 
 
 def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | None) -> SystemOrderChannel:
-    """Create or update the locked order channel generated by an approved B-end contract."""
+    """Create or update the locked order channel generated by an approved channel contract."""
     products = _get_contract_products(db, contract.id)
     if not products:
-        raise AppError("CRM-CONTRACT-B-CHANNEL-PRODUCT-001", "合同未配置签约产品，无法生成B端合同渠道", 400)
-    if any(product.contract_price is None or _as_float(product.contract_price) is None or _as_float(product.contract_price) < 0 for product in products):
-        raise AppError("CRM-CONTRACT-B-CHANNEL-PRICE-001", "合同产品价格不完整，无法生成B端合同渠道", 400)
-
-    enterprise_name = None
-    if contract.enterprise_id:
-        enterprise = (
-            db.query(EnterpriseCustomer.enterprise_name)
-            .filter(EnterpriseCustomer.id == contract.enterprise_id, EnterpriseCustomer.is_deleted.is_(False))
+        raise AppError("CRM-CONTRACT-B-CHANNEL-PRODUCT-001", "合同未配置签约产品，无法生成渠道", 400)
+    if any(product.channel_base_price is None or _as_float(product.channel_base_price) is None or _as_float(product.channel_base_price) < 0 for product in products):
+        raise AppError("CRM-CONTRACT-B-CHANNEL-PRICE-001", "合同产品渠道底价不完整，无法生成渠道", 400)
+    entity = None
+    if contract.entity_id:
+        entity = (
+            db.query(ContractEntity)
+            .filter(ContractEntity.id == contract.entity_id, ContractEntity.is_deleted.is_(False))
             .first()
         )
-        enterprise_name = enterprise[0] if enterprise else None
-    channel_name = f"{enterprise_name or contract.contract_name or 'B端合同'} {contract.contract_no}".strip()
+    if entity is None:
+        raise AppError("CRM-CONTRACT-ENTITY-CHANNEL-001", "合同缺少签约实体，无法生成渠道", 400)
+    channel_name = entity.entity_name
+    channel_type = entity.entity_type
     channel = (
         db.query(SystemOrderChannel)
         .filter(
-            SystemOrderChannel.source_type == "B_CONTRACT",
-            SystemOrderChannel.source_id == contract.id,
+            SystemOrderChannel.entity_id == entity.id,
             SystemOrderChannel.is_deleted.is_(False),
         )
         .first()
     )
     if channel is None:
         channel = SystemOrderChannel(
-            channel_code=_generate_b_contract_channel_code(db, contract.id),
+            channel_code=_generate_contract_entity_channel_code(db, entity),
+            entity_id=entity.id,
             channel_name=channel_name,
-            channel_type="B_CONTRACT",
-            source_type="B_CONTRACT",
-            source_id=contract.id,
+            channel_type=channel_type,
+            source_type="CONTRACT_ENTITY",
+            source_id=entity.id,
             is_system=True,
             approval_status="APPROVED",
             status="ACTIVE",
-            remark=f"企业合同审批通过自动生成：{contract.contract_no}",
+            remark=f"渠道合同审批通过自动生成：{contract.contract_no}",
             created_by=operator_id,
             updated_by=operator_id,
         )
@@ -1032,9 +1335,10 @@ def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | 
         db.flush()
     else:
         channel.channel_name = channel_name
-        channel.channel_type = "B_CONTRACT"
-        channel.source_type = "B_CONTRACT"
-        channel.source_id = contract.id
+        channel.channel_type = channel_type
+        channel.source_type = "CONTRACT_ENTITY"
+        channel.source_id = entity.id
+        channel.entity_id = entity.id
         channel.is_system = True
         channel.approval_status = "APPROVED"
         channel.status = "ACTIVE"
@@ -1059,9 +1363,12 @@ def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | 
         if price is None:
             price = SystemOrderChannelProductPrice(
                 channel_id=channel.id,
+                entity_id=entity.id,
+                contract_id=contract.id,
+                contract_product_id=product.id,
                 product_id=product.product_id,
                 product_name_snapshot=product.product_name_snapshot,
-                base_price=product.contract_price,
+                base_price=product.channel_base_price,
                 source_type="B_CONTRACT_PRODUCT",
                 source_id=product.id,
                 status="ACTIVE",
@@ -1069,8 +1376,11 @@ def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | 
                 updated_by=operator_id,
             )
         else:
+            price.entity_id = entity.id
+            price.contract_id = contract.id
+            price.contract_product_id = product.id
             price.product_name_snapshot = product.product_name_snapshot
-            price.base_price = product.contract_price
+            price.base_price = product.channel_base_price
             price.source_type = "B_CONTRACT_PRODUCT"
             price.source_id = product.id
             price.status = "ACTIVE"
@@ -1404,6 +1714,7 @@ def list_contracts(
                 Contract.contract_no.ilike(f"%{keyword}%"),
                 Contract.contract_name.ilike(f"%{keyword}%"),
                 Contract.enterprise_id.in_(enterprise_ids or [-1]),
+                Contract.entity_name_snapshot.ilike(f"%{keyword}%"),
             )
         )
         summary_query = summary_query.filter(
@@ -1411,6 +1722,7 @@ def list_contracts(
                 Contract.contract_no.ilike(f"%{keyword}%"),
                 Contract.contract_name.ilike(f"%{keyword}%"),
                 Contract.enterprise_id.in_(enterprise_ids or [-1]),
+                Contract.entity_name_snapshot.ilike(f"%{keyword}%"),
             )
         )
     if status:
@@ -1455,6 +1767,12 @@ def list_contracts(
         .all()
     }
     owner_map = _get_user_profile_map(db, {item.owner_id for item in rows if item.owner_id})
+    entity_map = {
+        row.id: row
+        for row in db.query(ContractEntity)
+        .filter(ContractEntity.id.in_([item.entity_id for item in rows if item.entity_id] or [-1]), ContractEntity.is_deleted.is_(False))
+        .all()
+    }
     approval_summary_map = _get_contract_latest_approval_summary(db, [item.id for item in rows])
     product_rows = (
         db.query(ContractProduct)
@@ -1474,6 +1792,7 @@ def list_contracts(
             owner_map.get(row.owner_id, {}).get("name"),
             approval_summary_map.get(row.id),
             product_map.get(row.id, []),
+            entity_map.get(row.entity_id),
         )
         for row in rows
     ]
@@ -1547,6 +1866,7 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
             owner_map.get(item.owner_id, {}).get("name"),
             approval_summary,
             contract_products,
+            db.query(ContractEntity).filter(ContractEntity.id == item.entity_id, ContractEntity.is_deleted.is_(False)).first() if item.entity_id else None,
         ),
         "enterprise": serialize_enterprise(enterprise, owner_map.get(enterprise.owner_id, {}).get("name")) if enterprise else None,
         "opportunity": serialize_opportunity(
@@ -3016,6 +3336,7 @@ def create_contract(
 ) -> Contract:
     """Create one contract record."""
     sign_method = "纸质合同"
+    entity = _resolve_contract_entity(db, payload, current_user)
     if payload.enterprise_id is not None:
         enterprise = _get_enterprise_or_404(db, payload.enterprise_id)
         _assert_record_access(
@@ -3052,17 +3373,22 @@ def create_contract(
         contract_no=contract_no,
         contract_name=payload.contract_name.strip(),
         contract_type=payload.contract_type.strip(),
+        entity_id=entity.id,
+        contract_subject_type=entity.entity_type,
+        entity_name_snapshot=_contract_entity_snapshot(entity)[0],
+        entity_contact_snapshot=_contract_entity_snapshot(entity)[1],
         enterprise_id=payload.enterprise_id,
         opportunity_id=payload.opportunity_id,
         project_id=payload.project_id,
         amount=payload.amount,
         paid_amount=payload.paid_amount or 0,
-        currency=(payload.currency or "CNY").strip(),
+        currency="CNY",
         sign_method=sign_method,
-        status=payload.status,
+        status="DRAFT",
         sign_date=_normalize_text(payload.sign_date),
-        start_date=_normalize_text(payload.start_date),
-        end_date=_normalize_text(payload.end_date),
+        start_date=None,
+        end_date=None,
+        validity_years=payload.validity_years,
         auto_renew=payload.auto_renew,
         owner_id=payload.owner_id,
         attachments=payload.attachments,
@@ -3105,6 +3431,8 @@ def update_contract(
     )
     if latest_instance is not None and latest_instance.status == "RUNNING":
         raise AppError("CRM-CONTRACT-APPROVAL-001", "合同审批中不可编辑", 409)
+    if latest_instance is not None and latest_instance.status == "APPROVED":
+        raise AppError("CRM-CONTRACT-APPROVAL-002", "已审批通过的渠道合同不可直接编辑，请通过新合同或合同变更处理", 409)
     _assert_record_access(
         db=db,
         current_user=current_user,
@@ -3144,20 +3472,27 @@ def update_contract(
     previous_snapshot = _contract_audit_payload(item)
     if not payload.attachments:
         raise AppError("CRM-CONTRACT-FILE-001", "请上传纸质合同文件", 400)
+    entity = _resolve_contract_entity(db, payload, current_user)
+    entity_name, entity_contact = _contract_entity_snapshot(entity)
     item.contract_name = payload.contract_name.strip()
     item.contract_type = payload.contract_type.strip()
+    item.entity_id = entity.id
+    item.contract_subject_type = entity.entity_type
+    item.entity_name_snapshot = entity_name
+    item.entity_contact_snapshot = entity_contact
     item.enterprise_id = payload.enterprise_id
     item.opportunity_id = payload.opportunity_id
     item.project_id = payload.project_id
     item.amount = payload.amount
     if payload.paid_amount is not None:
         item.paid_amount = payload.paid_amount
-    item.currency = (payload.currency or "CNY").strip()
+    item.currency = "CNY"
     item.sign_method = "纸质合同"
-    item.status = payload.status
+    item.status = "DRAFT"
     item.sign_date = _normalize_text(payload.sign_date)
-    item.start_date = _normalize_text(payload.start_date)
-    item.end_date = _normalize_text(payload.end_date)
+    item.start_date = None
+    item.end_date = None
+    item.validity_years = payload.validity_years
     item.auto_renew = payload.auto_renew
     item.owner_id = payload.owner_id
     item.attachments = payload.attachments

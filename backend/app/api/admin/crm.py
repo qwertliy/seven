@@ -13,6 +13,7 @@ from app.schemas.crm import (
     BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
     ContractCreateRequest,
+    ContractEntityPayload,
     ContractUpdateRequest,
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
@@ -145,6 +146,7 @@ from app.services.crm import (
     create_bidding_library,
     create_bidding_library_from_bidding,
     create_contract,
+    create_contract_entity,
     create_enterprise,
     create_enterprise_contact,
     create_opportunity,
@@ -161,6 +163,7 @@ from app.services.crm import (
     list_contact_options,
     list_bidding_library,
     list_biddings,
+    list_contract_entities,
     list_contracts,
     list_crm_meta_options,
     list_enterprise_options,
@@ -1606,6 +1609,38 @@ def list_contracts_route(
         {"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats},
         get_request_id(),
     )
+
+
+@router.get("/crm/contract-entities")
+def list_contract_entities_route(
+    keyword: str | None = Query(default=None),
+    entity_type: str | None = Query(default=None, alias="entityType"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+):
+    """List signing entities for channel contracts."""
+    items, total = list_contract_entities(
+        db,
+        current_user,
+        keyword=keyword,
+        entity_type=entity_type,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/crm/contract-entities")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:entity:create", default_content="新增签约实体")
+def create_contract_entity_route(
+    payload: ContractEntityPayload,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract:create")),
+):
+    """Create one non-enterprise signing entity."""
+    return success_response(create_contract_entity(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.post("/crm/contracts")

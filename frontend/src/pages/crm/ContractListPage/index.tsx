@@ -141,8 +141,6 @@ function ContractListPage() {
       opportunityId: opportunityParam ? Number(opportunityParam) : undefined,
       opportunityName: nameParam || undefined,
       amount: amountParam ? Number(amountParam) : undefined,
-      currency: "CNY",
-      status: "DRAFT",
       ownerId: searchParams.get("ownerId")
         ? Number(searchParams.get("ownerId"))
         : undefined,
@@ -368,7 +366,7 @@ function ContractListPage() {
     <div className="prototype-page-shell">
       {contextHolder}
       <PageHeader
-        title="合同管理"
+        title="渠道合同"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button icon={<i className="bi bi-download" />}>导出</Button>
@@ -382,7 +380,7 @@ function ContractListPage() {
                   setModalOpen(true);
                 }}
               >
-                新增合同
+                新增渠道合同
               </Button>
             </PermissionControl>
           </div>
@@ -460,7 +458,7 @@ function ContractListPage() {
               options={[
                 { label: "培训合同", value: "培训合同" },
                 { label: "服务合同", value: "服务合同" },
-                { label: "企业合同", value: "企业合同" },
+                { label: "渠道合同", value: "渠道合同" },
                 { label: "补充协议", value: "补充协议" },
               ]}
             />

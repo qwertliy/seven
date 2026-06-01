@@ -1211,6 +1211,10 @@ export type ContractItem = {
   contractNo: string;
   contractName?: string;
   contractType?: string;
+  subjectType?: string;
+  entityId?: number;
+  entityName?: string;
+  entity?: ContractEntityItem | null;
   enterpriseId?: number;
   enterpriseName?: string;
   opportunityId?: number;
@@ -1226,6 +1230,7 @@ export type ContractItem = {
   signDate?: string;
   startDate?: string;
   endDate?: string;
+  validityYears?: number;
   autoRenew: boolean;
   ownerId?: number;
   ownerName?: string;
@@ -1259,6 +1264,35 @@ export type ContractItem = {
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type ContractEntityPayload = {
+  entityType: string;
+  entityName?: string;
+  personName?: string;
+  personPhone?: string;
+  personIdType?: string;
+  personIdNo?: string;
+  organizationName?: string;
+  organizationCreditCode?: string;
+  contactName?: string;
+  contactPhone?: string;
+  remark?: string;
+};
+
+export type ContractEntityItem = {
+  id: number;
+  entityCode: string;
+  entityType: string;
+  entityName: string;
+  enterpriseId?: number;
+  personName?: string;
+  personPhone?: string;
+  organizationName?: string;
+  organizationCreditCode?: string;
+  contactName?: string;
+  contactPhone?: string;
+  status: string;
 };
 
 export type FollowSummaryItem = {
@@ -1819,17 +1853,21 @@ export type ContractFormPayload = {
   contractNo?: string;
   contractName: string;
   contractType: string;
+  subjectType?: string;
+  entityId?: number;
+  entityPayload?: ContractEntityPayload;
   enterpriseId?: number;
   opportunityId?: number;
   opportunityName?: string;
   projectId?: number;
   amount?: number;
   paidAmount?: number;
-  currency: string;
-  status: string;
+  currency?: string;
+  status?: string;
   signDate?: string;
   startDate?: string;
   endDate?: string;
+  validityYears?: number;
   autoRenew: boolean;
   ownerId?: number;
   attachments?: FileAsset[];
@@ -3320,10 +3358,43 @@ export async function fetchContracts(params?: {
   return response.data.data;
 }
 
+export async function fetchContractEntities(params?: {
+  keyword?: string;
+  entityType?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: ContractEntityItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/crm/contract-entities", { params });
+  return response.data.data;
+}
+
+export async function createContractEntity(payload: ContractEntityPayload) {
+  const response = await apiClient.post<ApiResponse<ContractEntityItem>>(
+    "/api/admin/crm/contract-entities",
+    payload,
+  );
+  return response.data.data;
+}
+
+function normalizeContractPayload(payload: ContractFormPayload): ContractFormPayload {
+  return {
+    ...payload,
+    status: "DRAFT",
+    currency: "CNY",
+    startDate: undefined,
+    endDate: undefined,
+  };
+}
+
 export async function createContract(payload: ContractFormPayload) {
   const response = await apiClient.post<ApiResponse<ContractItem>>(
     "/api/admin/crm/contracts",
-    payload,
+    normalizeContractPayload(payload),
   );
   return response.data.data;
 }
@@ -3331,7 +3402,7 @@ export async function createContract(payload: ContractFormPayload) {
 export async function updateContract(id: number, payload: ContractFormPayload) {
   const response = await apiClient.put<ApiResponse<ContractItem>>(
     `/api/admin/crm/contracts/${id}`,
-    payload,
+    normalizeContractPayload(payload),
   );
   return response.data.data;
 }

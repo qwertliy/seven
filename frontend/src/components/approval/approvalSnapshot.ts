@@ -229,6 +229,8 @@ const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   start_date: "开始日期",
   endDate: "结束日期",
   end_date: "结束日期",
+  validityYears: "合同有效时间（年）",
+  validity_years: "合同有效时间（年）",
   ownerName: "负责人",
   owner_name: "负责人",
   attachmentCount: "附件数量",

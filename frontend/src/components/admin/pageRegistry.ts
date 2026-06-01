@@ -58,7 +58,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "招标库管理",
   },
   "/crm/contracts": {
-    title: "合同管理",
+    title: "渠道合同",
   },
   "/auth/departments": {
     title: "组织管理",

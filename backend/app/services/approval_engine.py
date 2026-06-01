@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func
@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, Contract, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -1406,10 +1406,20 @@ def _build_contract_snapshot(db: Session, item: Contract, applicant: UnifiedUser
         owner_name = owner[0] if owner else None
 
     attachment_count = len(item.attachments or []) if isinstance(item.attachments, list) else None
+    entity = db.query(ContractEntity).filter(ContractEntity.id == item.entity_id, ContractEntity.is_deleted.is_(False)).first() if item.entity_id else None
+    products = (
+        db.query(ContractProduct)
+        .filter(ContractProduct.contract_id == item.id, ContractProduct.is_deleted.is_(False))
+        .order_by(ContractProduct.sort.asc(), ContractProduct.id.asc())
+        .all()
+    )
     return {
         "contractNo": item.contract_no,
         "contractName": item.contract_name,
         "contractType": item.contract_type,
+        "subjectType": item.contract_subject_type,
+        "entityName": item.entity_name_snapshot or (entity.entity_name if entity else None),
+        "entityType": entity.entity_type if entity else item.contract_subject_type,
         "enterpriseName": enterprise_name,
         "projectName": project_name,
         "amount": float(item.amount) if item.amount is not None else None,
@@ -1418,8 +1428,20 @@ def _build_contract_snapshot(db: Session, item: Contract, applicant: UnifiedUser
         "signDate": item.sign_date,
         "startDate": item.start_date,
         "endDate": item.end_date,
+        "validityYears": item.validity_years,
         "ownerName": owner_name,
         "attachmentCount": attachment_count,
+        "attachments": item.attachments if isinstance(item.attachments, list) else [],
+        "products": [
+            {
+                "productNameSnapshot": product.product_name_snapshot,
+                "productPrice": float(product.product_price) if product.product_price is not None else None,
+                "contractPrice": float(product.contract_price) if product.contract_price is not None else None,
+                "channelBasePrice": float(product.channel_base_price) if product.channel_base_price is not None else None,
+                "remark": product.remark,
+            }
+            for product in products
+        ],
         "remark": item.remark,
         "applicantName": applicant.real_name,
     }
@@ -1430,6 +1452,8 @@ def _build_contract_variables(item: Contract, applicant: UnifiedUser) -> dict[st
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
         "contractType": item.contract_type,
+        "entityId": item.entity_id,
+        "subjectType": item.contract_subject_type,
         "enterpriseId": item.enterprise_id,
         "projectId": item.project_id,
         "ownerId": item.owner_id,
@@ -2607,6 +2631,22 @@ def submit_c_order_fund_ledger_for_approval(
     return instance
 
 
+def _add_contract_validity_years(start: date, years: int) -> date:
+    """Return the inclusive contract end date after adding validity years."""
+    try:
+        return start.replace(year=start.year + years) - timedelta(days=1)
+    except ValueError:
+        return start.replace(month=2, day=28, year=start.year + years) - timedelta(days=1)
+
+
+def _activate_approved_contract_period(contract: Contract) -> None:
+    """Set contract effective dates when approval is completed."""
+    effective_date = datetime.now(UTC).date()
+    contract.start_date = effective_date.isoformat()
+    if contract.validity_years:
+        contract.end_date = _add_contract_validity_years(effective_date, int(contract.validity_years)).isoformat()
+
+
 def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
     """Apply final business state after contract approval finishes."""
     if instance.biz_type == "finance_refund":
@@ -2702,6 +2742,7 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
     )
     if target_status == "APPROVED":
         contract.status = "APPROVED"
+        _activate_approved_contract_period(contract)
         from app.services.crm import sync_b_contract_channel
 
         sync_b_contract_channel(db, contract, operator.id)
