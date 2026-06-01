@@ -554,6 +554,36 @@ class Student(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class StudentChangeApplication(AuditMixin, Base):
+    """Store one pending or finished student profile change approval."""
+
+    __tablename__ = "student_change_applications"
+    __table_args__ = (UniqueConstraint("application_no", name="uq_student_change_applications_no"),)
+
+    application_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
+    student_no_snapshot: Mapped[str | None] = mapped_column(String(64))
+    student_name_snapshot: Mapped[str | None] = mapped_column(String(64))
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32))
+    id_card_no_snapshot: Mapped[str | None] = mapped_column(String(32))
+    application_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    approval_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
+    approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
+    before_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    after_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    diff_items: Mapped[list[dict]] = mapped_column(JSON, default=list, nullable=False)
+    change_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    conflict_reason: Mapped[str | None] = mapped_column(Text)
+    applied_at: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[str | None] = mapped_column(String(64))
+    rejected_at: Mapped[str | None] = mapped_column(String(64))
+    canceled_at: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class CContract(AuditMixin, Base):
     __tablename__ = "c_contracts"
 

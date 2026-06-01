@@ -121,6 +121,16 @@ type ProductChangeFeeDiffItem = {
   payable_required?: boolean;
 };
 
+type StudentChangeDiffItem = {
+  field?: string;
+  fieldName?: string;
+  field_name?: string;
+  oldValue?: string;
+  old_value?: string;
+  newValue?: string;
+  new_value?: string;
+};
+
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> = [
   {
     title: "产品",
@@ -164,6 +174,14 @@ function isAppraisalFeeItemList(value: unknown): value is AppraisalFeeSnapshotIt
 
 function isProductChangeFeeDiffItemList(value: unknown): value is ProductChangeFeeDiffItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("diffAmount" in item || "diff_amount" in item || "sourceAmount" in item || "source_amount" in item || "targetAmount" in item || "target_amount" in item));
+}
+
+function isStudentChangeApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement";
+}
+
+function isStudentChangeDiffItemList(value: unknown): value is StudentChangeDiffItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("fieldName" in item || "field_name" in item || "oldValue" in item || "newValue" in item));
 }
 
 function appraisalFeeSourceLabel(value?: string) {
@@ -288,6 +306,13 @@ function ApprovalDetailDrawer({
     () => {
       const value = instance?.snapshotJson?.feeDiffItems || instance?.snapshotJson?.fee_diff_items;
       return isProductChangeFeeDiffItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const studentChangeDiffItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.diffItems || instance?.snapshotJson?.diff_items;
+      return isStudentChangeDiffItemList(value) ? value : [];
     },
     [instance]
   );
@@ -510,6 +535,30 @@ function ApprovalDetailDrawer({
     ],
     []
   );
+  const studentChangeDiffColumns = useMemo<TableColumnsType<StudentChangeDiffItem>>(
+    () => [
+      {
+        title: "字段",
+        dataIndex: "fieldName",
+        width: 150,
+        fixed: "left",
+        render: (value: string | undefined, record) => value || record.field_name || "-",
+      },
+      {
+        title: "变更前",
+        dataIndex: "oldValue",
+        width: 260,
+        render: (value: string | undefined, record) => value || record.old_value || "空",
+      },
+      {
+        title: "变更后",
+        dataIndex: "newValue",
+        width: 260,
+        render: (value: string | undefined, record) => value || record.new_value || "空",
+      },
+    ],
+    []
+  );
   const channelProductPrices = useMemo(() => {
     const value = instance?.snapshotJson?.productPrices;
     return isChannelProductPriceSnapshotList(value) ? value : [];
@@ -697,6 +746,13 @@ function ApprovalDetailDrawer({
                             "appraisal_fee_items",
                             "feeDiffItems",
                             "fee_diff_items",
+                            "changeSummary",
+                            "diffItems",
+                            "diff_items",
+                            "beforeSnapshot",
+                            "before_snapshot",
+                            "afterSnapshot",
+                            "after_snapshot",
                           ].includes(item.key)
                       )
                       .map((item) => (
@@ -757,6 +813,22 @@ function ApprovalDetailDrawer({
                         dataSource={productChangeFeeDiffItems}
                         pagination={false}
                         scroll={{ x: 1010 }}
+                      />
+                    </div>
+                  ) : null}
+                  {isStudentChangeApproval(instance) && studentChangeDiffItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">变更明细</span>
+                        <span className="text-xs text-slate-400">{studentChangeDiffItems.length} 项</span>
+                      </div>
+                      <DataTable<StudentChangeDiffItem>
+                        rowKey={(record, index) => `${record.field || record.fieldName || record.field_name || "student-change"}-${index}`}
+                        size="small"
+                        columns={studentChangeDiffColumns}
+                        dataSource={studentChangeDiffItems}
+                        pagination={false}
+                        scroll={{ x: 670 }}
                       />
                     </div>
                   ) : null}

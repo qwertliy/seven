@@ -22,6 +22,18 @@ export const STUDENT_EDUCATION_OPTIONS = [
   { label: "其他", value: "其他" },
 ];
 
+export const STUDENT_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "在学",
+  PENDING: "待确认",
+  COMPLETED: "已完成",
+  REFUNDED: "已退费",
+};
+
+export const STUDENT_CHANGE_APPLICATION_TYPE_LABELS: Record<string, string> = {
+  BASIC_INFO_CHANGE: "学员基础信息变更",
+  STUDENT_REPLACEMENT: "学员换人",
+};
+
 export function normalizeStudentGenderValue(value?: string | null) {
   if (!value) return "0";
   if (value === "MALE" || value === "1") return "1";
