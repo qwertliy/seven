@@ -1758,6 +1758,7 @@ def _new_order_ledger_suppression() -> dict[str, set[Any]]:
         "refund_application_ids": set(),
         "fund_ledger_ids": set(),
         "fund_ledger_sources": set(),
+        "fund_ledger_payment_nos": set(),
     }
 
 
@@ -1771,6 +1772,12 @@ def _suppress_order_ledger_ref(suppression: dict[str, set[Any]], bucket: str, re
     """Suppress order-ledger related records by business reference."""
     if ref_type and ref_id:
         suppression[bucket].add((ref_type, int(ref_id)))
+
+
+def _suppress_order_ledger_value_pair(suppression: dict[str, set[Any]], bucket: str, first: object | None, second: object | None) -> None:
+    """Suppress order-ledger related records by two stable string values."""
+    if first and second:
+        suppression[bucket].add((str(first), str(second)))
 
 
 def _is_order_ledger_suppressed(
@@ -1866,6 +1873,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     for row in payment_records:
         if _is_order_ledger_suppressed(suppression, "payment_record_ids", row.id, "payment_record_refs", row.target_type, row.target_id):
             continue
+        _suppress_order_ledger_value_pair(suppression, "fund_ledger_payment_nos", row.transaction_no, row.payment_no)
         record_order = order_map.get(row.order_id, order)
         advance = next((item for item in advance_payments if row.target_type == "APPRAISAL_FEE_ADVANCE" and row.target_id == item.id), None)
         items.append(
@@ -2096,6 +2104,8 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     )
     for row in fund_ledgers:
         if _is_order_ledger_suppressed(suppression, "fund_ledger_ids", row.id, "fund_ledger_sources", row.source_table, row.source_id):
+            continue
+        if row.direction == "INCOME" and (str(row.transaction_no), str(row.source_no)) in suppression["fund_ledger_payment_nos"]:
             continue
         allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
         display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)
