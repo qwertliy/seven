@@ -41,6 +41,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/auth/permissions", permission: "auth:permission" },
   { path: "/ai-phone/employees", permission: "ai-phone:employee:list" },
   { path: "/ai-phone/devices", permission: "ai-phone:device:list" },
+  { path: "/ai-phone/customers", permission: "ai-phone:customer:menu" },
   { path: "/ai-phone/messages/calls", permission: "ai-phone:message:call:list" },
   { path: "/ai-phone/messages/sms", permission: "ai-phone:message:sms:list" },
   {

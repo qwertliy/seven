@@ -49,6 +49,8 @@ from app.models.business import (
     LeadAssignmentRecord,
     Student,
     SystemReceiptAccount,
+    SystemTag,
+    SystemTagGroup,
     SystemOrderChannel,
     SystemSupplier,
     SystemSupplierProductPrice,
@@ -89,6 +91,11 @@ from app.schemas.crm import (
     SystemReceiptAccountCreateRequest,
     SystemReceiptAccountStatusRequest,
     SystemReceiptAccountUpdateRequest,
+    SystemTagCreateRequest,
+    SystemTagGroupCreateRequest,
+    SystemTagGroupStatusRequest,
+    SystemTagGroupUpdateRequest,
+    SystemTagUpdateRequest,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
 from app.services.notifications import create_notification, send_feishu_notification
@@ -3528,6 +3535,256 @@ def update_receipt_account_status(
         {"beforeStatus": before_status, "afterStatus": status},
     )
     return serialize_receipt_account(item)
+
+
+TAG_MODULE_LABELS = {
+    "ALL": "全部",
+    "LEAD": "线索",
+    "CUSTOMER": "客户",
+    "SCRIPT": "话术",
+}
+
+
+def _normalize_tag_module(module: str | None) -> str:
+    """Normalize and validate one tag module code."""
+    normalized = (module or "CUSTOMER").strip().upper()
+    if normalized not in TAG_MODULE_LABELS:
+        raise AppError("SETTINGS-TAG-MODULE-001", "标签适用对象不合法", 400)
+    return normalized
+
+
+def _validate_tag_status(status: str | None) -> str:
+    """Normalize and validate one tag status code."""
+    normalized = (status or "ACTIVE").strip().upper()
+    if normalized not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-TAG-STATUS-001", "标签状态不合法", 400)
+    return normalized
+
+
+def _validate_tag_color(color: str | None) -> str:
+    """Normalize and validate one hexadecimal tag color."""
+    normalized = (color or "#3D96FF").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", normalized):
+        raise AppError("SETTINGS-TAG-COLOR-001", "标签颜色格式不合法", 400)
+    return normalized.upper()
+
+
+def serialize_tag(item: SystemTag) -> dict:
+    """Serialize one tag row for settings management."""
+    return {
+        "id": item.id,
+        "groupId": item.tag_group_id,
+        "legacyId": item.legacy_id,
+        "tagName": item.tag_name,
+        "color": item.color,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_tag_group(item: SystemTagGroup, tag_count: int = 0) -> dict:
+    """Serialize one tag group row for settings management."""
+    return {
+        "id": item.id,
+        "legacyId": item.legacy_id,
+        "groupName": item.group_name,
+        "module": item.module,
+        "moduleLabel": TAG_MODULE_LABELS.get(item.module, item.module),
+        "sort": item.sort,
+        "status": item.status,
+        "tagCount": tag_count,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def list_tag_groups(db: Session, *, keyword: str | None = None, module: str | None = None) -> list[dict]:
+    """List tag groups ordered by sort and creation time."""
+    query = db.query(SystemTagGroup).filter(SystemTagGroup.is_deleted.is_(False))
+    if keyword:
+        query = query.filter(SystemTagGroup.group_name.ilike(f"%{keyword.strip()}%"))
+    if module:
+        query = query.filter(SystemTagGroup.module == _normalize_tag_module(module))
+    rows = query.order_by(SystemTagGroup.sort.asc(), SystemTagGroup.created_at.desc(), SystemTagGroup.id.desc()).all()
+    counts = dict(
+        db.query(SystemTag.tag_group_id, func.count(SystemTag.id))
+        .filter(SystemTag.is_deleted.is_(False))
+        .group_by(SystemTag.tag_group_id)
+        .all()
+    )
+    return [serialize_tag_group(item, int(counts.get(item.id, 0))) for item in rows]
+
+
+def get_tag_group_or_404(db: Session, group_id: int) -> SystemTagGroup:
+    """Return one non-deleted tag group or raise a 404 error."""
+    item = (
+        db.query(SystemTagGroup)
+        .filter(SystemTagGroup.id == group_id, SystemTagGroup.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("SETTINGS-TAG-GROUP-404", "标签分组不存在", 404)
+    return item
+
+
+def list_tags(db: Session, group_id: int, *, keyword: str | None = None) -> list[dict]:
+    """List tags in one group."""
+    get_tag_group_or_404(db, group_id)
+    query = db.query(SystemTag).filter(SystemTag.tag_group_id == group_id, SystemTag.is_deleted.is_(False))
+    if keyword:
+        query = query.filter(SystemTag.tag_name.ilike(f"%{keyword.strip()}%"))
+    rows = query.order_by(SystemTag.sort.asc(), SystemTag.created_at.desc(), SystemTag.id.desc()).all()
+    return [serialize_tag(item) for item in rows]
+
+
+def _ensure_tag_group_name_unique(db: Session, group_name: str, module: str, *, exclude_id: int | None = None) -> None:
+    """Ensure one tag group name is unique within the same module."""
+    query = db.query(SystemTagGroup).filter(
+        SystemTagGroup.group_name == group_name,
+        SystemTagGroup.module == module,
+        SystemTagGroup.is_deleted.is_(False),
+    )
+    if exclude_id is not None:
+        query = query.filter(SystemTagGroup.id != exclude_id)
+    if query.first() is not None:
+        raise AppError("SETTINGS-TAG-GROUP-DUPLICATE", "同一适用对象下已存在同名标签分组", 400)
+
+
+def _ensure_tag_name_unique(db: Session, group_id: int, tag_name: str, *, exclude_id: int | None = None) -> None:
+    """Ensure one tag name is unique within the same group."""
+    query = db.query(SystemTag).filter(
+        SystemTag.tag_group_id == group_id,
+        SystemTag.tag_name == tag_name,
+        SystemTag.is_deleted.is_(False),
+    )
+    if exclude_id is not None:
+        query = query.filter(SystemTag.id != exclude_id)
+    if query.first() is not None:
+        raise AppError("SETTINGS-TAG-DUPLICATE", "当前分组下已存在同名标签", 400)
+
+
+def create_tag_group(db: Session, payload: SystemTagGroupCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one tag group."""
+    group_name = payload.group_name.strip()
+    module = _normalize_tag_module(payload.module)
+    status = _validate_tag_status(payload.status)
+    _ensure_tag_group_name_unique(db, group_name, module)
+    item = SystemTagGroup(
+        group_name=group_name,
+        module=module,
+        sort=payload.sort,
+        status=status,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_tag_group",
+        item.id,
+        item.group_name,
+        f"新增标签分组【{item.group_name}】",
+        {"groupName": item.group_name, "module": TAG_MODULE_LABELS.get(item.module), "status": item.status},
+    )
+    return serialize_tag_group(item, 0)
+
+
+def update_tag_group(db: Session, group_id: int, payload: SystemTagGroupUpdateRequest, current_user: UnifiedUser) -> dict:
+    """Update one tag group."""
+    item = get_tag_group_or_404(db, group_id)
+    before = serialize_tag_group(item)
+    group_name = payload.group_name.strip()
+    module = _normalize_tag_module(payload.module)
+    status = _validate_tag_status(payload.status)
+    _ensure_tag_group_name_unique(db, group_name, module, exclude_id=item.id)
+    item.group_name = group_name
+    item.module = module
+    item.sort = payload.sort
+    item.status = status
+    item.updated_by = current_user.id
+    item.remark = _normalize_text(payload.remark)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    after = serialize_tag_group(item)
+    _audit_target("system_tag_group", item.id, item.group_name, f"编辑标签分组【{item.group_name}】", {"before": before, "after": after})
+    return after
+
+
+def update_tag_group_status(db: Session, group_id: int, payload: SystemTagGroupStatusRequest, current_user: UnifiedUser) -> dict:
+    """Enable or disable one tag group."""
+    item = get_tag_group_or_404(db, group_id)
+    before_status = item.status
+    item.status = _validate_tag_status(payload.status)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_tag_group",
+        item.id,
+        item.group_name,
+        f"{'启用' if item.status == 'ACTIVE' else '停用'}标签分组【{item.group_name}】",
+        {"beforeStatus": before_status, "afterStatus": item.status},
+    )
+    return serialize_tag_group(item)
+
+
+def create_tag(db: Session, group_id: int, payload: SystemTagCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one tag in a group."""
+    group = get_tag_group_or_404(db, group_id)
+    tag_name = payload.tag_name.strip()
+    _ensure_tag_name_unique(db, group.id, tag_name)
+    item = SystemTag(
+        tag_group_id=group.id,
+        tag_name=tag_name,
+        color=_validate_tag_color(payload.color),
+        sort=payload.sort,
+        status=_validate_tag_status(payload.status),
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_tag",
+        item.id,
+        item.tag_name,
+        f"在分组【{group.group_name}】新增标签【{item.tag_name}】",
+        {"groupId": group.id, "groupName": group.group_name, "tagName": item.tag_name, "color": item.color},
+    )
+    return serialize_tag(item)
+
+
+def update_tag(db: Session, tag_id: int, payload: SystemTagUpdateRequest, current_user: UnifiedUser) -> dict:
+    """Update one tag."""
+    item = db.query(SystemTag).filter(SystemTag.id == tag_id, SystemTag.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("SETTINGS-TAG-404", "标签不存在", 404)
+    group = get_tag_group_or_404(db, item.tag_group_id)
+    before = serialize_tag(item)
+    tag_name = payload.tag_name.strip()
+    _ensure_tag_name_unique(db, item.tag_group_id, tag_name, exclude_id=item.id)
+    item.tag_name = tag_name
+    item.color = _validate_tag_color(payload.color)
+    item.sort = payload.sort
+    item.status = _validate_tag_status(payload.status)
+    item.updated_by = current_user.id
+    item.remark = _normalize_text(payload.remark)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    after = serialize_tag(item)
+    _audit_target("system_tag", item.id, item.tag_name, f"编辑分组【{group.group_name}】标签【{item.tag_name}】", {"before": before, "after": after})
+    return after
 
 
 def serialize_field_option(item: FieldOption) -> dict:

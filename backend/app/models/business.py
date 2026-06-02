@@ -375,6 +375,37 @@ class SystemReceiptAccount(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class SystemTagGroup(AuditMixin, Base):
+    __tablename__ = "system_tag_groups"
+    __table_args__ = (UniqueConstraint("group_name", "module", name="uq_system_tag_groups_name_module"),)
+
+    legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    group_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    module: Mapped[str] = mapped_column(String(32), default="CUSTOMER", index=True, nullable=False)
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class SystemTag(AuditMixin, Base):
+    __tablename__ = "system_tags"
+    __table_args__ = (UniqueConstraint("tag_group_id", "tag_name", name="uq_system_tags_group_name"),)
+
+    legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    tag_group_id: Mapped[int] = mapped_column(ForeignKey("system_tag_groups.id"), index=True, nullable=False)
+    tag_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    color: Mapped[str] = mapped_column(String(32), default="#3D96FF", nullable=False)
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class SystemOrderChannel(AuditMixin, Base):
     __tablename__ = "system_order_channels"
     __table_args__ = (UniqueConstraint("channel_code", name="uq_system_order_channels_channel_code"),)

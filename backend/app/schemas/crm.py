@@ -218,6 +218,34 @@ class SystemReceiptAccountStatusRequest(BaseModel):
     status: str = Field(min_length=1, max_length=32)
 
 
+class SystemTagGroupCreateRequest(BaseModel):
+    group_name: str = Field(alias="groupName", min_length=1, max_length=128)
+    module: str = Field(default="CUSTOMER", max_length=32)
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemTagGroupUpdateRequest(SystemTagGroupCreateRequest):
+    pass
+
+
+class SystemTagGroupStatusRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=32)
+
+
+class SystemTagCreateRequest(BaseModel):
+    tag_name: str = Field(alias="tagName", min_length=1, max_length=128)
+    color: str = Field(default="#3D96FF", min_length=4, max_length=32)
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemTagUpdateRequest(SystemTagCreateRequest):
+    pass
+
+
 class CContractTemplateSaveRequest(BaseModel):
     template_name: str = Field(alias="templateName", min_length=1, max_length=128)
     template_code: str | None = Field(default=None, alias="templateCode", max_length=64)

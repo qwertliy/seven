@@ -1629,6 +1629,49 @@ export type ReceiptAccountListResponse = {
   total: number;
 };
 
+export type SystemTagGroup = {
+  id: number;
+  legacyId?: number;
+  groupName: string;
+  module: string;
+  moduleLabel?: string;
+  sort: number;
+  status: string;
+  tagCount: number;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemTag = {
+  id: number;
+  groupId: number;
+  legacyId?: number;
+  tagName: string;
+  color: string;
+  sort: number;
+  status: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemTagGroupPayload = {
+  groupName: string;
+  module: string;
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
+export type SystemTagPayload = {
+  tagName: string;
+  color: string;
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
 export type FieldManagementOption = {
   id: number;
   fieldDefinitionId: number;
@@ -3065,6 +3108,65 @@ export async function updateReceiptAccountStatus(id: number, status: string) {
   const response = await apiClient.patch<ApiResponse<ReceiptAccountItem>>(
     `/api/admin/settings/receipt-accounts/${id}/status`,
     { status },
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemTagGroups(params?: {
+  keyword?: string;
+  module?: string;
+}) {
+  const response = await apiClient.get<ApiResponse<SystemTagGroup[]>>(
+    "/api/admin/settings/tag-groups",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createSystemTagGroup(payload: SystemTagGroupPayload) {
+  const response = await apiClient.post<ApiResponse<SystemTagGroup>>(
+    "/api/admin/settings/tag-groups",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemTagGroup(id: number, payload: SystemTagGroupPayload) {
+  const response = await apiClient.put<ApiResponse<SystemTagGroup>>(
+    `/api/admin/settings/tag-groups/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemTagGroupStatus(id: number, status: string) {
+  const response = await apiClient.patch<ApiResponse<SystemTagGroup>>(
+    `/api/admin/settings/tag-groups/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemTags(groupId: number, params?: { keyword?: string }) {
+  const response = await apiClient.get<ApiResponse<SystemTag[]>>(
+    `/api/admin/settings/tag-groups/${groupId}/tags`,
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createSystemTag(groupId: number, payload: SystemTagPayload) {
+  const response = await apiClient.post<ApiResponse<SystemTag>>(
+    `/api/admin/settings/tag-groups/${groupId}/tags`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemTag(id: number, payload: SystemTagPayload) {
+  const response = await apiClient.put<ApiResponse<SystemTag>>(
+    `/api/admin/settings/tags/${id}`,
+    payload,
   );
   return response.data.data;
 }
