@@ -893,6 +893,9 @@ def create_or_bind_student_from_free_service_order(db: Session, order: COrder, c
     from app.services.supplier_finance import create_supplier_expense_for_order
 
     create_supplier_expense_for_order(db, order, current_user)
+    from app.services.booking import trigger_auto_class_assignment_for_order
+
+    trigger_auto_class_assignment_for_order(db, order, current_user, source="FREE_SERVICE_APPROVED")
     return student
 
 
@@ -4954,6 +4957,9 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
         from app.services.supplier_finance import create_supplier_expense_for_order
 
         create_supplier_expense_for_order(db, order, current_user)
+        from app.services.booking import trigger_auto_class_assignment_for_order
+
+        trigger_auto_class_assignment_for_order(db, order, current_user, source="PAYMENT_RECORD")
     db.commit()
     db.refresh(item)
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)

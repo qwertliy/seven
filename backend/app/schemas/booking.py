@@ -156,6 +156,106 @@ class EducationTeacherUpdateRequest(EducationTeacherBaseRequest):
     pass
 
 
+class EducationClassBaseRequest(BaseModel):
+    class_name: str = Field(alias="className", min_length=1, max_length=128)
+    generation_method: str = Field(default="MANUAL", alias="generationMethod", max_length=32)
+    head_teacher_id: int = Field(alias="headTeacherId")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("class_name")
+    @classmethod
+    def strip_class_name(cls, value: str) -> str:
+        """Strip required class name."""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("不能为空")
+        return normalized
+
+
+class EducationClassCreateRequest(EducationClassBaseRequest):
+    pass
+
+
+class EducationClassUpdateRequest(EducationClassBaseRequest):
+    pass
+
+
+class EducationClassPullStudentsRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=500)
+
+    @field_validator("order_ids")
+    @classmethod
+    def normalize_order_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected order IDs."""
+        return list(dict.fromkeys(value))
+
+
+class EducationClassRuleTeacherRequest(BaseModel):
+    teacher_id: int = Field(alias="teacherId")
+    weight: int = Field(default=1, ge=1, le=10000)
+
+
+class EducationClassRuleBaseRequest(BaseModel):
+    rule_name: str = Field(alias="ruleName", min_length=1, max_length=128)
+    certificate_id: int = Field(alias="certificateId")
+    product_ids: list[int] = Field(alias="productIds", min_length=1, max_length=200)
+    teachers: list[EducationClassRuleTeacherRequest] = Field(min_length=1, max_length=50)
+    default_capacity: int = Field(default=50, alias="defaultCapacity", ge=1, le=100000)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("rule_name")
+    @classmethod
+    def strip_rule_name(cls, value: str) -> str:
+        """Strip required class rule name."""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("不能为空")
+        return normalized
+
+    @field_validator("product_ids")
+    @classmethod
+    def normalize_product_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected product IDs."""
+        return list(dict.fromkeys(value))
+
+
+class EducationClassRuleCreateRequest(EducationClassRuleBaseRequest):
+    pass
+
+
+class EducationClassRuleUpdateRequest(EducationClassRuleBaseRequest):
+    pass
+
+
+class EducationClassAssignmentBatchRetryRequest(BaseModel):
+    record_ids: list[int] = Field(alias="recordIds", min_length=1, max_length=100)
+
+    @field_validator("record_ids")
+    @classmethod
+    def normalize_record_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected automatic assignment record IDs."""
+        return list(dict.fromkeys(value))
+
+
+class EducationClassAssignmentIgnoreRequest(BaseModel):
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class EducationClassAssignmentBackfillRequest(BaseModel):
+    limit: int = Field(default=100, ge=1, le=1000)
+    order_ids: list[int] | None = Field(default=None, alias="orderIds", max_length=1000)
+
+    @field_validator("order_ids")
+    @classmethod
+    def normalize_order_ids(cls, value: list[int] | None) -> list[int] | None:
+        """Normalize selected backfill order IDs."""
+        if value is None:
+            return None
+        return list(dict.fromkeys(value))
+
+
 class EducationAutoScheduleTimeSlot(BaseModel):
     start_time: str = Field(alias="startTime", pattern=r"^\d{2}:\d{2}$")
     end_time: str = Field(alias="endTime", pattern=r"^\d{2}:\d{2}$")

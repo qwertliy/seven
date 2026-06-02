@@ -101,6 +101,9 @@ const TeachingPlanPage = lazy(
 const CheckinRecordPage = lazy(
   () => import("@/pages/education/CheckinRecordPage")
 );
+const ClassListPage = lazy(() => import("@/pages/education/ClassListPage"));
+const ClassRulePage = lazy(() => import("@/pages/education/ClassRulePage"));
+const ClassAssignmentPage = lazy(() => import("@/pages/education/ClassAssignmentPage"));
 const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
 );
@@ -459,6 +462,18 @@ function AppRouter() {
             {
               path: "education/auto-schedules",
               element: renderPage(<AutoScheduleManagementPage />),
+            },
+            {
+              path: "education/classes",
+              element: renderPage(<ClassListPage />),
+            },
+            {
+              path: "education/class-rules",
+              element: renderPage(<ClassRulePage />),
+            },
+            {
+              path: "education/class-assignments",
+              element: renderPage(<ClassAssignmentPage />),
             },
             {
               path: "education/teachers",

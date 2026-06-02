@@ -225,6 +225,18 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "education:auto-schedule:menu");
   }
 
+  if (normalizedPath.startsWith("/education/classes")) {
+    return hasPermission(user, "education:class:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/class-rules")) {
+    return hasPermission(user, "education:class-rule:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/class-assignments")) {
+    return hasPermission(user, "education:class-assignment:menu");
+  }
+
   if (normalizedPath.startsWith("/education/students")) {
     return hasPermission(user, "education:student:menu");
   }

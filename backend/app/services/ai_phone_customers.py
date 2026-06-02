@@ -235,27 +235,30 @@ def sync_ai_phone_customers(
     _enrich_customer_employee_bindings(db, upserted_ids)
     db.flush()
 
+    detail_scope_ids = [] if consistency_mode else upserted_ids
     basic_targets = _detail_target_ids(
         db,
         AiPhoneCustomer.basic_detail_synced_at,
         AiPhoneCustomerBasicDetail.customer_id,
-        upserted_ids,
+        detail_scope_ids,
         basic_detail_limit,
         detail_ttl_hours,
+        include_fallback=consistency_mode,
     )
     follow_targets = _detail_target_ids(
         db,
         AiPhoneCustomer.follow_detail_synced_at,
         AiPhoneCustomerFollowRecord.customer_id,
-        upserted_ids,
+        detail_scope_ids,
         follow_detail_limit,
         detail_ttl_hours,
+        include_fallback=consistency_mode,
     )
     basic_result = sync_customer_basic_details(basic_targets, detail_concurrency)
     follow_result = sync_customer_follow_details(follow_targets, follow_concurrency or detail_concurrency)
     crm_delivery_result = (
         deliver_ai_phone_customers_to_crm(db, customer_ids=upserted_ids, operator_id=operator_id)
-        if deliver_to_crm
+        if deliver_to_crm and upserted_ids
         else {
             "targetCount": 0,
             "customerCreatedCount": 0,
@@ -554,6 +557,8 @@ def _detail_target_ids(
     priority_ids: list[int],
     limit: int,
     ttl_hours: int,
+    *,
+    include_fallback: bool = True,
 ) -> list[int]:
     """Return customer ids requiring detail completion."""
     if limit <= 0:
@@ -569,10 +574,12 @@ def _detail_target_ids(
     )
     if priority_ids:
         priority = [row[0] for row in base_query.filter(AiPhoneCustomer.id.in_(priority_ids)).limit(limit).all()]
-        if len(priority) >= limit:
+        if len(priority) >= limit or not include_fallback:
             return priority
         rest = [row[0] for row in base_query.filter(~AiPhoneCustomer.id.in_(priority)).limit(limit - len(priority)).all()]
         return priority + rest
+    if not include_fallback:
+        return []
     return [row[0] for row in base_query.limit(limit).all()]
 
 

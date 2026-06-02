@@ -10,6 +10,14 @@ from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
+    EducationClassAssignmentBatchRetryRequest,
+    EducationClassAssignmentBackfillRequest,
+    EducationClassAssignmentIgnoreRequest,
+    EducationClassCreateRequest,
+    EducationClassPullStudentsRequest,
+    EducationClassRuleCreateRequest,
+    EducationClassRuleUpdateRequest,
+    EducationClassUpdateRequest,
     EducationScheduleConfirmRequest,
     EducationScheduleCreateRequest,
     EducationScheduleResetPendingRequest,
@@ -24,21 +32,34 @@ from app.schemas.booking import (
 )
 from app.services.booking import (
     confirm_schedules,
+    backfill_unassigned_effective_orders,
     create_auto_schedule_rule,
+    create_class,
+    create_class_rule,
     create_schedule,
     create_site,
     create_teacher,
     delete_auto_schedule_rule,
+    delete_class_rule,
     delete_schedule,
     delete_site,
     delete_teacher,
     generate_auto_schedule_plan,
     get_auto_schedule_rule_detail,
+    get_class_detail,
+    get_class_rule_detail,
     get_schedule_stats,
     get_teacher_sites,
     get_teacher_stats,
     get_teaching_plan_detail,
+    ignore_class_assignment_record,
+    batch_retry_class_assignment_records,
     list_teaching_plan_operation_logs,
+    list_class_assignment_records,
+    list_class_eligible_students,
+    list_class_operation_logs,
+    list_class_rules,
+    list_classes,
     list_checkin_records,
     list_auto_schedule_rules,
     list_schedules,
@@ -47,14 +68,22 @@ from app.services.booking import (
     list_teachers,
     list_teaching_plans,
     pull_teaching_plan_students,
+    pull_class_students,
+    remove_class_student,
     reset_auto_generated_pending_schedules,
+    retry_class_assignment_record,
     serialize_auto_schedule_rule,
+    serialize_class_assignment_record,
+    serialize_class,
+    serialize_class_rule,
     serialize_schedule,
     serialize_site,
     serialize_teacher,
     save_teaching_plan_paper_sheet,
     update_teaching_plan_student_attendance,
     update_auto_schedule_rule,
+    update_class,
+    update_class_rule,
     update_schedule,
     update_site,
     update_teacher,
@@ -355,6 +384,45 @@ def list_teacher_system_users_route(
     )
 
 
+@router.get("/education/classes/head-teachers/options")
+def list_class_head_teacher_options_route(
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+):
+    """List active system users for education class head teacher selectors."""
+    query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+    if keyword and keyword.strip():
+        like = f"%{keyword.strip()}%"
+        query = query.filter(
+            UnifiedUser.real_name.ilike(like)
+            | UnifiedUser.username.ilike(like)
+            | UnifiedUser.phone.ilike(like)
+            | UnifiedUser.email.ilike(like)
+        )
+    total = query.count()
+    users = query.order_by(UnifiedUser.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    department_map = {
+        item.id: item.name
+        for item in db.query(UnifiedDepartment.id, UnifiedDepartment.name).filter(UnifiedDepartment.is_deleted.is_(False)).all()
+    }
+    post_map = {
+        item.id: item.name
+        for item in db.query(UnifiedPost.id, UnifiedPost.name).filter(UnifiedPost.is_deleted.is_(False)).all()
+    }
+    return success_response(
+        {
+            "items": [_serialize_teacher_user_option(user, department_map, post_map) for user in users],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
+
+
 @router.get("/education/auto-schedule-rules")
 def list_auto_schedule_rules_route(
     keyword: str | None = Query(default=None),
@@ -403,6 +471,116 @@ def get_auto_schedule_rule_route(
     return success_response(get_auto_schedule_rule_detail(db, rule_id), get_request_id())
 
 
+@router.get("/education/classes")
+def list_classes_route(
+    keyword: str | None = Query(default=None),
+    head_teacher_id: int | None = Query(default=None, alias="headTeacherId"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+):
+    """List education classes with backend pagination."""
+    rows, total = list_classes(db, keyword=keyword, head_teacher_id=head_teacher_id, status=status, page=page, page_size=page_size)
+    return success_response({"items": [serialize_class(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/classes/{class_id}")
+def get_class_detail_route(
+    class_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+):
+    """Return one education class detail."""
+    return success_response(get_class_detail(db, class_id), get_request_id())
+
+
+@router.get("/education/classes/{class_id}/eligible-students")
+def list_class_eligible_students_route(
+    class_id: int,
+    keyword: str | None = Query(default=None),
+    product_id: int | None = Query(default=None, alias="productId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:add")),
+):
+    """List enrolled students eligible to be pulled into one class."""
+    rows, total = list_class_eligible_students(db, class_id, keyword=keyword, product_id=product_id, page=page, page_size=page_size)
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/classes/{class_id}/operation-logs")
+def list_class_operation_logs_route(
+    class_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+):
+    """Return operation logs for one education class."""
+    rows, total = list_class_operation_logs(db, class_id, page=page, page_size=page_size)
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/class-rules")
+def list_class_rules_route(
+    keyword: str | None = Query(default=None),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:menu")),
+):
+    """List education class assignment rules."""
+    rows, total, product_map, teacher_map = list_class_rules(db, keyword=keyword, certificate_id=certificate_id, status=status, page=page, page_size=page_size)
+    return success_response(
+        {
+            "items": [serialize_class_rule(item, product_map.get(item.id, []), teacher_map.get(item.id, [])) for item in rows],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
+
+
+@router.get("/education/class-rules/{rule_id}")
+def get_class_rule_detail_route(
+    rule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:menu")),
+):
+    """Return one education class assignment rule detail."""
+    return success_response(get_class_rule_detail(db, rule_id), get_request_id())
+
+
+@router.get("/education/class-assignments")
+def list_class_assignment_records_route(
+    keyword: str | None = Query(default=None),
+    product_id: int | None = Query(default=None, alias="productId"),
+    rule_id: int | None = Query(default=None, alias="ruleId"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:menu")),
+):
+    """List automatic education class assignment records."""
+    rows, total = list_class_assignment_records(
+        db,
+        keyword=keyword,
+        product_id=product_id,
+        rule_id=rule_id,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": [serialize_class_assignment_record(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
 @router.post("/education/schedules")
 @audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:schedule:create", default_content="新增排课")
 def create_schedule_route(
@@ -427,6 +605,85 @@ def create_auto_schedule_rule_route(
         get_request_id(),
         status_code=201,
     )
+
+
+@router.post("/education/classes")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:class:create", default_content="新增班级")
+def create_class_route(
+    payload: EducationClassCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:create")),
+):
+    """Create one education class."""
+    return success_response(serialize_class(create_class(db, payload, current_user.id)), get_request_id(), status_code=201)
+
+
+@router.post("/education/classes/{class_id}/students")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:class:student:add", default_content="拉取班级学员")
+def pull_class_students_route(
+    class_id: int,
+    payload: EducationClassPullStudentsRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:add")),
+):
+    """Pull enrolled students into one education class."""
+    return success_response(pull_class_students(db, class_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/class-rules")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:class-rule:create", default_content="新增分班规则")
+def create_class_rule_route(
+    payload: EducationClassRuleCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:create")),
+):
+    """Create one education class assignment rule."""
+    return success_response(get_class_rule_detail(db, create_class_rule(db, payload, current_user.id).id), get_request_id(), status_code=201)
+
+
+@router.post("/education/class-assignments/{record_id}/retry")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:retry", default_content="重试自动分班")
+def retry_class_assignment_record_route(
+    record_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:retry")),
+):
+    """Retry one failed automatic class assignment record."""
+    return success_response(serialize_class_assignment_record(retry_class_assignment_record(db, record_id, current_user)), get_request_id())
+
+
+@router.post("/education/class-assignments/batch-retry")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:retry", default_content="批量重试自动分班")
+def batch_retry_class_assignment_records_route(
+    payload: EducationClassAssignmentBatchRetryRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:retry")),
+):
+    """Retry multiple failed automatic class assignment records."""
+    return success_response(batch_retry_class_assignment_records(db, payload, current_user), get_request_id())
+
+
+@router.post("/education/class-assignments/backfill")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:backfill", default_content="补偿未分班订单")
+def backfill_class_assignment_records_route(
+    payload: EducationClassAssignmentBackfillRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:backfill")),
+):
+    """Backfill paid effective C-end orders that have not joined a class."""
+    return success_response(backfill_unassigned_effective_orders(db, payload, current_user), get_request_id())
+
+
+@router.post("/education/class-assignments/{record_id}/ignore")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:ignore", default_content="忽略自动分班")
+def ignore_class_assignment_record_route(
+    record_id: int,
+    payload: EducationClassAssignmentIgnoreRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:ignore")),
+):
+    """Ignore one failed automatic class assignment record."""
+    return success_response(serialize_class_assignment_record(ignore_class_assignment_record(db, record_id, payload, current_user)), get_request_id())
 
 
 @router.post("/education/teachers")
@@ -538,6 +795,30 @@ def update_auto_schedule_rule_route(
     )
 
 
+@router.put("/education/classes/{class_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class:update", default_content="修改班级")
+def update_class_route(
+    class_id: int,
+    payload: EducationClassUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:update")),
+):
+    """Update one education class."""
+    return success_response(serialize_class(update_class(db, class_id, payload, current_user.id)), get_request_id())
+
+
+@router.put("/education/class-rules/{rule_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-rule:update", default_content="修改分班规则")
+def update_class_rule_route(
+    rule_id: int,
+    payload: EducationClassRuleUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:update")),
+):
+    """Update one education class assignment rule."""
+    return success_response(get_class_rule_detail(db, update_class_rule(db, rule_id, payload, current_user.id).id), get_request_id())
+
+
 @router.put("/education/teachers/{teacher_id}")
 @audit_log(module="education", module_name="课程管理", operation_type="UPDATE", action="education:teacher:update", default_content="修改讲师")
 def update_teacher_route(
@@ -572,6 +853,30 @@ def delete_auto_schedule_rule_route(
 ):
     """Delete one auto schedule rule."""
     delete_auto_schedule_rule(db, rule_id, current_user.id)
+    return success_response({"deleted": True}, get_request_id())
+
+
+@router.delete("/education/classes/{class_id}/students/{class_student_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:class:student:remove", default_content="移除班级学员")
+def remove_class_student_route(
+    class_id: int,
+    class_student_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:remove")),
+):
+    """Remove one student from an education class."""
+    return success_response(remove_class_student(db, class_id, class_student_id, current_user.id), get_request_id())
+
+
+@router.delete("/education/class-rules/{rule_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:class-rule:delete", default_content="删除分班规则")
+def delete_class_rule_route(
+    rule_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:delete")),
+):
+    """Delete one education class assignment rule."""
+    delete_class_rule(db, rule_id, current_user.id)
     return success_response({"deleted": True}, get_request_id())
 
 

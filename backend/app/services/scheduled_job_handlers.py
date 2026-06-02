@@ -212,6 +212,7 @@ def _write_station_log(
         level=level,
         message=content,
         detail=snapshot,
+        commit=True,
     )
 
 
@@ -265,6 +266,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
                 f"自动创建线索{call_result.get('autoCreatedLeadCount', 0)}条"
             ),
             detail=call_result,
+            commit=True,
         )
         detail_snapshot = (call_result.get("snapshot") or {}).get("detail") if isinstance(call_result.get("snapshot"), dict) else {}
         append_scheduled_job_run_log(
@@ -278,6 +280,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
                 f"成功{call_result.get('detailBackfillSyncedCount', 0)}条，失败{call_result.get('detailFailedCount', 0)}条"
             ),
             detail=detail_snapshot,
+            commit=True,
         )
     if sync_type == "VERIFY":
         verify_result = sync_ai_phone_call_consistency(
@@ -302,6 +305,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
                 f"新增{verify_result.get('createdCount', 0)}条"
             ),
             detail=verify_result,
+            commit=True,
         )
         detail_snapshot = (verify_result.get("snapshot") or {}).get("detail") if isinstance(verify_result.get("snapshot"), dict) else {}
         append_scheduled_job_run_log(
@@ -315,6 +319,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
                 f"成功{verify_result.get('detailBackfillSyncedCount', 0)}条，失败{verify_result.get('detailFailedCount', 0)}条"
             ),
             detail=detail_snapshot,
+            commit=True,
         )
     if sync_type in {"SMS", "WECHAT_CALL", "VISIT"}:
         if consistency_mode:
@@ -347,6 +352,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
                 f"更新{message_result.get('updatedCount', 0)}条"
             ),
             detail=message_result,
+            commit=True,
         )
     unsupported_types = {"DEPARTMENT"}
     if sync_type in unsupported_types:
@@ -358,6 +364,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
             level="WARN",
             message=f"当前处理器暂未执行{sync_type}同步，本次仅支持通话记录同步",
             detail={"syncType": sync_type, "mode": mode, "settings": _jsonable(settings)},
+            commit=True,
         )
     scanned_count = sum(int(item.get("scannedCount") or 0) for item in results)
     queued_count = sum(int(item.get("queuedCount") or 0) for item in results)
@@ -443,6 +450,7 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
             f"新增{result.get('createdCount', 0)}条，更新{result.get('updatedCount', 0)}条"
         ),
         detail=result,
+        commit=True,
     )
     append_scheduled_job_run_log(
         db,
@@ -455,6 +463,7 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
             f"成功{result.get('basicDetailSyncedCount', 0)}条，失败{result.get('basicDetailFailedCount', 0)}条"
         ),
         detail=(result.get("snapshot") or {}).get("basicDetail") if isinstance(result.get("snapshot"), dict) else {},
+        commit=True,
     )
     append_scheduled_job_run_log(
         db,
@@ -467,6 +476,7 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
             f"成功{result.get('followDetailSyncedCount', 0)}条，失败{result.get('followDetailFailedCount', 0)}条"
         ),
         detail=(result.get("snapshot") or {}).get("followDetail") if isinstance(result.get("snapshot"), dict) else {},
+        commit=True,
     )
     append_scheduled_job_run_log(
         db,
@@ -480,6 +490,7 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
             f"新增跟进{result.get('crmFollowCreatedCount', 0)}条，跳过跟进{result.get('crmFollowSkippedCount', 0)}条"
         ),
         detail=(result.get("snapshot") or {}).get("crmDelivery") if isinstance(result.get("snapshot"), dict) else {},
+        commit=True,
     )
     summary = {
         "jobCode": job.job_code,
@@ -549,6 +560,7 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
             level="ERROR" if failed_count else "INFO",
             message=f"扫描到{len(rows)}条待同步目标，成功{success_count}条，失败{failed_count}条",
             detail={"taskType": task_type, "businessTaskType": business_task_type, "targets": rows, "taskResults": task_results},
+            commit=True,
         )
     snapshot = {
         "stationPassword": _station_password(job),
@@ -637,6 +649,7 @@ class AiPhoneEmployeeSyncHandler:
             level="INFO",
             message=f"同步AI手机员工信息，新增{snapshot.get('createdCount', 0)}条，更新{snapshot.get('updatedCount', 0)}条，未绑定{snapshot.get('unboundCount', 0)}条",
             detail=snapshot,
+            commit=True,
         )
         return snapshot
 

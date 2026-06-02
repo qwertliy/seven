@@ -105,6 +105,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/auto-schedules": {
     title: "自动排课管理",
   },
+  "/education/classes": {
+    title: "班级列表",
+  },
+  "/education/class-rules": {
+    title: "分班规则",
+  },
+  "/education/class-assignments": {
+    title: "自动分班记录",
+  },
   "/education/teachers": {
     title: "讲师列表",
   },

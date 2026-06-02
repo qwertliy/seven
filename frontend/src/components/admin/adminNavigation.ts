@@ -186,6 +186,15 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "班级管理",
+        icon: "bi-people",
+        children: [
+          { label: "班级列表", path: "/education/classes" },
+          { label: "分班规则", path: "/education/class-rules" },
+          { label: "自动分班记录", path: "/education/class-assignments" },
+        ],
+      },
+      {
         label: "考试管理",
         icon: "bi-clipboard-check",
         children: [
