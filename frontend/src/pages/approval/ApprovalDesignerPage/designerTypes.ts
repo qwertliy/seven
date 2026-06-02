@@ -48,6 +48,7 @@ export type ApprovalDesignerApprovalStep = ApprovalDesignerStepBase & {
   actions: {
     allowTransfer: boolean;
     allowReject: boolean;
+    autoApproveWhenSubmitterIsApprover: boolean;
   };
 };
 

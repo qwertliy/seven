@@ -18,6 +18,7 @@ from app.models.auth import (
 )
 from app.models.business import FieldDefinition, FieldOption
 from app.models.scheduled_job import ScheduledJob
+from app.models.business import SystemOrderChannel
 
 
 LEGACY_PERMISSION_CODE_MAPPING = {
@@ -43,7 +44,11 @@ def align_postgres_sequences(db: Session) -> None:
 
     db.execute(text("SET LOCAL statement_timeout = '3000ms'"))
     db.execute(text("SET LOCAL lock_timeout = '1000ms'"))
-    for table in Base.metadata.sorted_tables:
+    tables = sorted(
+        Base.metadata.tables.values(),
+        key=lambda table: (table.schema or "", table.name),
+    )
+    for table in tables:
         id_column = table.columns.get("id")
         if id_column is None:
             continue
@@ -58,10 +63,25 @@ def align_postgres_sequences(db: Session) -> None:
             continue
 
         max_id = db.execute(select(func.max(id_column))).scalar_one_or_none() or 0
-        db.execute(
-            text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, false)"),
-            {"sequence_name": sequence_name, "next_value": max_id + 1},
-        )
+        sequence_state = db.execute(
+            text(
+                """
+                SELECT last_value
+                FROM pg_sequences
+                WHERE schemaname = split_part(:sequence_name, '.', 1)
+                  AND sequencename = split_part(:sequence_name, '.', 2)
+                """
+            ),
+            {"sequence_name": sequence_name},
+        ).mappings().first()
+        if sequence_state is None:
+            continue
+        last_value = int(sequence_state["last_value"] or 0)
+        if last_value < max_id:
+            db.execute(
+                text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, true)"),
+                {"sequence_name": sequence_name, "next_value": max_id},
+            )
 
 
 def seed_initial_data(db: Session) -> None:
@@ -257,16 +277,66 @@ def seed_initial_data(db: Session) -> None:
             21,
         ),
         ("finance:menu", "财务管理", "MENU", "/finance", None, None, 32),
-        ("finance:special:menu", "专项处理", "MENU", "/finance/special", None, "finance:menu", 10),
+        ("finance:fund:menu", "资金管理", "MENU", "/finance/funds", None, "finance:menu", 10),
         (
-            "finance:refund-application:menu",
-            "退费申请",
+            "finance:fund-ledger:menu",
+            "资金流水",
             "MENU",
-            "/finance/special/refund-applications",
-            "FinanceRefundApplications",
-            "finance:special:menu",
+            "/finance/funds/ledgers",
+            "FinanceFundLedgers",
+            "finance:fund:menu",
             1,
         ),
+        ("finance:fund-ledger:detail", "查看资金流水详情", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
+        ("finance:fund-ledger:create-income", "添加收款流水", "BUTTON", None, None, "finance:fund-ledger:menu", 2),
+        ("finance:fund-ledger:allocate", "分配资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 3),
+        (
+            "finance:receivable:menu",
+            "应收账款",
+            "MENU",
+            "/finance/funds/receivables",
+            "FinanceReceivables",
+            "finance:fund:menu",
+            2,
+        ),
+        ("finance:receivable:detail", "查看应收详情", "BUTTON", None, None, "finance:receivable:menu", 1),
+        ("finance:receivable:confirm-income", "确认应收收入", "BUTTON", None, None, "finance:receivable:menu", 7),
+        ("finance:supplier-refund-receivable:confirm", "确认供应商退款", "BUTTON", None, None, "finance:receivable:menu", 8),
+        ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
+        ("finance:payable:menu", "应付账款", "MENU", "/finance/payables", None, "finance:menu", 11),
+        (
+            "finance:refund-application:menu",
+            "退费支出",
+            "MENU",
+            "/finance/payables/refund-applications",
+            "FinanceRefundApplications",
+            "finance:payable:menu",
+            1,
+        ),
+        ("finance:rebate-application:menu", "返费支出", "MENU", "/finance/payables/rebate-applications", None, "finance:payable:menu", 2),
+        ("finance:appraisal-fee-application:menu", "鉴定费支出", "MENU", "/finance/payables/appraisal-fee-applications", None, "finance:payable:menu", 3),
+        ("finance:supplier-expense:menu", "供应商支出", "MENU", "/finance/payables/supplier-expenses", "FinanceSupplierExpenses", "finance:payable:menu", 4),
+        ("finance:supplier-expense:detail", "查看供应商支出详情", "BUTTON", None, None, "finance:supplier-expense:menu", 1),
+        ("finance:supplier-expense:pay", "确认供应商付款", "BUTTON", None, None, "finance:supplier-expense:menu", 2),
+        ("finance:supplier-expense:export", "导出供应商支出", "BUTTON", None, None, "finance:supplier-expense:menu", 3),
+        ("system:order-channel:menu", "渠道管理", "MENU", "/system/order-channels", "SystemOrderChannels", None, 91),
+        ("system:order-channel:create", "新增渠道", "BUTTON", None, None, "system:order-channel:menu", 1),
+        ("system:order-channel:update", "编辑渠道", "BUTTON", None, None, "system:order-channel:menu", 2),
+        ("system:order-channel:price", "配置渠道底价", "BUTTON", None, None, "system:order-channel:menu", 3),
+        ("system:order-channel:disable", "删除渠道", "BUTTON", None, None, "system:order-channel:menu", 4),
+        ("system:order-channel:submit-approval", "提交渠道审核", "BUTTON", None, None, "system:order-channel:menu", 5),
+        ("system:order-channel:price-approval", "提交底价审核", "BUTTON", None, None, "system:order-channel:menu", 6),
+        ("system:order-channel:request-history", "查看渠道审核记录", "BUTTON", None, None, "system:order-channel:menu", 7),
+        ("system:order-channel:orders", "查看渠道订单", "BUTTON", None, None, "system:order-channel:menu", 8),
+        ("system:supplier:menu", "供应商管理", "MENU", "/system/suppliers", "SystemSuppliers", None, 92),
+        ("system:supplier:detail", "查看供应商详情", "BUTTON", None, None, "system:supplier:menu", 1),
+        ("system:supplier:create", "新增供应商", "BUTTON", None, None, "system:supplier:menu", 2),
+        ("system:supplier:update", "编辑供应商", "BUTTON", None, None, "system:supplier:menu", 3),
+        ("system:supplier:enable", "启用供应商", "BUTTON", None, None, "system:supplier:menu", 4),
+        ("system:supplier:disable", "停用供应商", "BUTTON", None, None, "system:supplier:menu", 5),
+        ("system:supplier-product:manage", "管理供应产品价格", "BUTTON", None, None, "system:supplier:menu", 6),
+        ("finance:rebate-application:detail", "查看返费支出详情", "BUTTON", None, None, "finance:rebate-application:menu", 1),
+        ("finance:appraisal-fee-application:detail", "查看鉴定费支出详情", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("approval:center",     "审批中心",   "MENU",   None,                  None,          None,              35),
         (
             "approval:definition",
@@ -353,6 +423,15 @@ def seed_initial_data(db: Session) -> None:
             "settings:crm-lead-rule",
             54,
         ),
+        (
+            "settings:receipt-account",
+            "收款账户",
+            "MENU",
+            "/settings?tab=receipt-account",
+            "SystemReceiptAccount",
+            "settings:crm-lead-rule",
+            55,
+        ),
         ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
         (
             "ai-phone:employee:list",
@@ -382,13 +461,49 @@ def seed_initial_data(db: Session) -> None:
             1,
         ),
         (
+            "ai-phone:customer:menu",
+            "AI客户管理",
+            "MENU",
+            "/ai-phone/customers",
+            "AiPhoneCustomers",
+            "ai-phone:menu",
+            3,
+        ),
+        (
+            "ai-phone:customer:list",
+            "AI客户列表",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:customer:menu",
+            1,
+        ),
+        (
+            "ai-phone:customer:detail",
+            "查看AI客户详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:customer:menu",
+            2,
+        ),
+        (
+            "ai-phone:customer:sync-crm",
+            "同步AI客户到CRM",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:customer:menu",
+            3,
+        ),
+        (
             "ai-phone:message:menu",
             "AI消息管理",
             "MENU",
             None,
             "AiPhoneMessages",
             "ai-phone:menu",
-            3,
+            4,
         ),
         (
             "ai-phone:message:call:list",
@@ -576,6 +691,34 @@ def seed_initial_data(db: Session) -> None:
             "education:teaching:group",
             4,
         ),
+        ("education:class:group", "班级管理", "MENU", None, None, "education:menu", 17),
+        (
+            "education:class:menu",
+            "班级列表",
+            "MENU",
+            "/education/classes",
+            "EducationClassList",
+            "education:class:group",
+            1,
+        ),
+        (
+            "education:class-rule:menu",
+            "分班规则",
+            "MENU",
+            "/education/class-rules",
+            "EducationClassRuleList",
+            "education:class:group",
+            2,
+        ),
+        (
+            "education:class-assignment:menu",
+            "自动分班记录",
+            "MENU",
+            "/education/class-assignments",
+            "EducationClassAssignmentList",
+            "education:class:group",
+            3,
+        ),
         ("education:lifecycle:menu", "工种生命周期", "MENU", "/education/lifecycle", "WorkLifecycle", "education:menu", 20),
         (
             "education:lifecycle:fire-operator:menu",
@@ -691,6 +834,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-deal:refund-apply", "申请退款", "BUTTON", None, None, "crm:c-deal:list", 5),
         ("crm:c-deal:refund-apply-batch", "批量申请退款", "BUTTON", None, None, "crm:c-deal:list", 6),
         ("crm:c-deal:refund-history", "查看退款记录", "BUTTON", None, None, "crm:c-deal:list", 7),
+        ("crm:c-deal:ledger-records", "查看订单流水", "BUTTON", None, None, "crm:c-deal:list", 8),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),
@@ -712,6 +856,9 @@ def seed_initial_data(db: Session) -> None:
         ("settings:site:create", "新增站点", "BUTTON", None, None, "settings:site:menu", 1),
         ("settings:site:update", "编辑站点", "BUTTON", None, None, "settings:site:menu", 2),
         ("settings:site:delete", "删除站点", "BUTTON", None, None, "settings:site:menu", 3),
+        ("settings:receipt-account:create", "新增收款账户", "BUTTON", None, None, "settings:receipt-account", 1),
+        ("settings:receipt-account:update", "编辑收款账户", "BUTTON", None, None, "settings:receipt-account", 2),
+        ("settings:receipt-account:status", "启停收款账户", "BUTTON", None, None, "settings:receipt-account", 3),
         ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "dashboard:view", 20),
         ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "dashboard:view", 21),
         ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "dashboard:view", 22),
@@ -851,6 +998,16 @@ def seed_initial_data(db: Session) -> None:
         ("education:auto-schedule:generate", "生成自动排课计划", "BUTTON", None, None, "education:auto-schedule:menu", 4),
         ("education:auto-schedule:confirm", "确认排班", "BUTTON", None, None, "education:auto-schedule:menu", 5),
         ("education:auto-schedule:reset", "重置待确认排课", "BUTTON", None, None, "education:auto-schedule:menu", 6),
+        ("education:class:create", "新增班级", "BUTTON", None, None, "education:class:menu", 1),
+        ("education:class:update", "编辑班级", "BUTTON", None, None, "education:class:menu", 2),
+        ("education:class:student:add", "拉取班级学员", "BUTTON", None, None, "education:class:menu", 3),
+        ("education:class:student:remove", "移除班级学员", "BUTTON", None, None, "education:class:menu", 4),
+        ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
+        ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
+        ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
+        ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
+        ("education:class-assignment:ignore", "忽略自动分班", "BUTTON", None, None, "education:class-assignment:menu", 2),
+        ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
         ("education:student-material:menu", "学员资料配置", "BUTTON", None, None, "settings:crm-lead-rule", 20),
         ("education:student-material-field:manage", "资料字段管理", "BUTTON", None, None, "education:student-material:menu", 1),
         ("education:work-material-template:manage", "工种资料模板管理", "BUTTON", None, None, "education:student-material:menu", 2),
@@ -1022,6 +1179,31 @@ def seed_initial_data(db: Session) -> None:
     seed_builtin_approval_definitions(db)
     seed_ai_phone_field_options(db)
 
+    special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
+    if special_channel is None:
+        special_channel = SystemOrderChannel(
+            channel_code="SPECIAL",
+            channel_name="特殊渠道",
+            channel_type="SPECIAL",
+            source_type="SYSTEM",
+            is_system=True,
+            approval_status="APPROVED",
+            status="ACTIVE",
+            remark="系统内置特殊渠道",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(special_channel)
+    else:
+        special_channel.channel_name = "特殊渠道"
+        special_channel.channel_type = "SPECIAL"
+        special_channel.source_type = "SYSTEM"
+        special_channel.is_system = True
+        special_channel.approval_status = "APPROVED"
+        special_channel.status = "ACTIVE"
+        special_channel.updated_by = 1
+        db.add(special_channel)
+
     default_jobs = [
         {
             "job_code": "AI_PHONE_MESSAGE_SYNC_DEFAULT",
@@ -1031,7 +1213,15 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 30,
             "lookback_minutes": 35,
             "enabled": True,
-            "settings": {"syncType": "ALL"},
+            "settings": {
+                "syncType": "CALL",
+                "mode": "INCREMENTAL",
+                "pageSize": 100,
+                "maxPages": 200,
+                "detailSyncEnabled": True,
+                "detailConcurrency": 5,
+                "detailLimit": 200,
+            },
         },
         {
             "job_code": "AI_PHONE_EMPLOYEE_SYNC_DAILY",
@@ -1045,14 +1235,122 @@ def seed_initial_data(db: Session) -> None:
             "settings": {"runAt": "00:00", "pageSize": 100, "maxPages": 200},
         },
         {
-            "job_code": "AI_PHONE_MESSAGE_VERIFY_DAILY",
-            "job_name": "AI消息同步完整性校验",
+            "job_code": "ai_phone_message_sync",
+            "job_name": "AI手机通话一致性补全",
             "category": "AI_PHONE",
             "handler_key": "ai_phone_message_sync",
             "interval_minutes": 1440,
             "lookback_minutes": 2880,
             "enabled": True,
-            "settings": {"syncType": "VERIFY", "pageSize": 100, "maxPages": 200, "detailLimit": 5000},
+            "settings": {
+                "syncType": "VERIFY",
+                "mode": "CONSISTENCY",
+                "pageSize": 100,
+                "maxPages": 500,
+                "detailSyncEnabled": True,
+                "detailConcurrency": 5,
+                "detailLimit": 5000,
+            },
+        },
+        {
+            "job_code": "AI_PHONE_SMS_INCREMENTAL",
+            "job_name": "AI手机短信增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "SMS", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "AI_PHONE_SMS_CONSISTENCY_DAILY",
+            "job_name": "AI手机短信全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "SMS", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500},
+        },
+        {
+            "job_code": "AI_PHONE_WECHAT_CALL_INCREMENTAL",
+            "job_name": "AI微信语音增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "WECHAT_CALL", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "AI_PHONE_WECHAT_CALL_CONSISTENCY_DAILY",
+            "job_name": "AI微信语音全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "WECHAT_CALL", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500},
+        },
+        {
+            "job_code": "AI_PHONE_VISIT_INCREMENTAL",
+            "job_name": "AI面谈拜访增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "VISIT", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "AI_PHONE_VISIT_CONSISTENCY_DAILY",
+            "job_name": "AI面谈拜访全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "VISIT", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500},
+        },
+        {
+            "job_code": "AI_PHONE_CUSTOMER_INCREMENTAL",
+            "job_name": "AI客户增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_customer_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {
+                "mode": "INCREMENTAL",
+                "pageSize": 100,
+                "maxPages": 200,
+                "detailConcurrency": 5,
+                "basicDetailLimit": 500,
+                "followConcurrency": 5,
+                "followDetailLimit": 500,
+                "detailTtlHours": 24,
+                "deliverToCrm": True,
+            },
+        },
+        {
+            "job_code": "AI_PHONE_CUSTOMER_CONSISTENCY_DAILY",
+            "job_name": "AI客户全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_customer_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {
+                "mode": "CONSISTENCY",
+                "pageSize": 100,
+                "maxPages": 1000,
+                "detailConcurrency": 5,
+                "basicDetailLimit": 500,
+                "followConcurrency": 5,
+                "followDetailLimit": 500,
+                "detailTtlHours": 24,
+                "deliverToCrm": True,
+            },
         },
         {
             "job_code": "fire_operator_audit_status_sync",
@@ -1155,6 +1453,15 @@ def seed_initial_data(db: Session) -> None:
         legacy_ai_phone_job.updated_by = 1
         legacy_ai_phone_job.remark = "历史兼容任务，已由AI_PHONE_MESSAGE_SYNC_DEFAULT接管"
         db.add(legacy_ai_phone_job)
+
+    legacy_verify_job = db.query(ScheduledJob).filter(ScheduledJob.job_code == "AI_PHONE_MESSAGE_VERIFY_DAILY").first()
+    current_verify_job = db.query(ScheduledJob).filter(ScheduledJob.job_code == "ai_phone_message_sync").first()
+    if legacy_verify_job is not None and current_verify_job is not None:
+        legacy_verify_job.enabled = False
+        legacy_verify_job.status = "INACTIVE"
+        legacy_verify_job.updated_by = 1
+        legacy_verify_job.remark = "历史重复任务，已由ai_phone_message_sync接管"
+        db.add(legacy_verify_job)
 
     db.commit()
 

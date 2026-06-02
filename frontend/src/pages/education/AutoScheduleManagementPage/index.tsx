@@ -130,7 +130,6 @@ const SCHEDULE_STATUS_OPTIONS = [
 const CALENDAR_PAGE_SIZE = 100;
 const DEFAULT_MORNING_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("07:30:00", "HH:mm:ss"), dayjs("12:00:00", "HH:mm:ss")];
 const DEFAULT_AFTERNOON_SIGN_RANGE: [Dayjs, Dayjs] = [dayjs("12:01:00", "HH:mm:ss"), dayjs("19:00:00", "HH:mm:ss")];
-const DEFAULT_DAILY_TIME_RANGE: [Dayjs, Dayjs] = [dayjs("09:00", "HH:mm"), dayjs("17:00", "HH:mm")];
 const COURSE_DATE_SUFFIX_PATTERN = /-\d{8}$/;
 
 const COURSE_NAME_COLOR_PALETTE = [

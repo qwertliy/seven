@@ -8,6 +8,7 @@ from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.product import (
     CourseProductCreateRequest,
+    CourseProductFeeComponentsReplaceRequest,
     CourseProductSkuReplaceRequest,
     CourseProductUpdateRequest,
 )
@@ -17,12 +18,17 @@ from app.services.course_products import (
     copy_product,
     create_product,
     delivery_preview,
+    fee_component_map,
     get_product_or_404,
+    get_fee_component_or_404,
     get_product_stats,
     list_products as list_products_service,
+    list_fee_components,
     product_sku_map,
     replace_product_skus,
+    replace_fee_components,
     serialize_product,
+    serialize_fee_component,
     update_product,
     update_product_status,
 )
@@ -38,7 +44,7 @@ def list_products(
     sales_channel: str | None = Query(default=None, alias="salesChannel"),
     status: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
 ):
@@ -54,10 +60,19 @@ def list_products(
         page_size=page_size,
     )
     sku_map = product_sku_map(db, [item.id for item in rows])
+    fee_component_map_result = fee_component_map(db, [item.id for item in rows])
     name_map = certificate_name_map(db, {item.certificate_id for item in rows})
     return success_response(
         {
-            "items": [serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])) for item in rows],
+            "items": [
+                serialize_product(
+                    item,
+                    name_map.get(item.certificate_id),
+                    sku_map.get(item.id, []),
+                    fee_component_map_result.get(item.id, []),
+                )
+                for item in rows
+            ],
             "page": page,
             "pageSize": page_size,
             "total": total,
@@ -93,8 +108,12 @@ def get_product_detail_route(
     """Fetch one product detail."""
     item = get_product_or_404(db, product_id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
-    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+    )
 
 
 @router.post("/course-products")
@@ -113,9 +132,10 @@ def create_product_route(
     """Create a course product."""
     item = create_product(db, payload, current_user.id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
     return success_response(
-        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])),
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
         get_request_id(),
         status_code=201,
     )
@@ -138,8 +158,12 @@ def update_product_route(
     """Update course product base information."""
     item = update_product(db, product_id, payload, current_user.id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
-    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+    )
 
 
 @router.put("/course-products/{product_id}/skus")
@@ -159,8 +183,12 @@ def replace_product_skus_route(
     """Replace course product SKU combination."""
     item = replace_product_skus(db, product_id, payload, current_user.id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
-    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+    )
 
 
 @router.post("/course-products/{product_id}/copy")
@@ -179,8 +207,13 @@ def copy_product_route(
     """Copy one course product into a draft."""
     item = copy_product(db, product_id, current_user.id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
-    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id(), status_code=201)
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+        status_code=201,
+    )
 
 
 @router.post("/course-products/{product_id}/delivery-preview")
@@ -209,8 +242,12 @@ def on_shelf_product_route(
     """Put a course product on shelf."""
     item = update_product_status(db, product_id, "ON_SHELF", current_user.id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
-    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+    )
 
 
 @router.put("/course-products/{product_id}/off-shelf")
@@ -229,5 +266,45 @@ def off_shelf_product_route(
     """Take a course product off shelf."""
     item = update_product_status(db, product_id, "OFF_SHELF", current_user.id)
     sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
     name_map = certificate_name_map(db, {item.certificate_id})
-    return success_response(serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, [])), get_request_id())
+    return success_response(
+        serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+    )
+
+
+@router.get("/course-products/{product_id}/fee-components")
+def list_product_fee_components_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+):
+    """List fee components under one product."""
+    return success_response([serialize_fee_component(item) for item in list_fee_components(db, product_id)], get_request_id())
+
+
+@router.put("/course-products/{product_id}/fee-components")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:update-fee-components",
+    default_content="修改产品费用构成",
+)
+def replace_product_fee_components_route(
+    product_id: int,
+    payload: CourseProductFeeComponentsReplaceRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:fee-component:update")),
+):
+    """Replace product fee components."""
+    items = replace_fee_components(db, product_id, payload, current_user.id)
+    product = get_product_or_404(db, product_id)
+    return success_response(
+        {
+            "items": [serialize_fee_component(item) for item in items],
+            "salePrice": str(product.sale_price) if product.sale_price is not None else None,
+        },
+        get_request_id(),
+    )

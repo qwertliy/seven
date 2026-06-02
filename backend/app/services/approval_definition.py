@@ -226,3 +226,26 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         remark="C端订单退费申请默认提交审批",
         category="finance",
     )
+    _seed_default_definition(
+        db,
+        code="SYSTEM_ORDER_CHANNEL_APPROVAL",
+        name="渠道审核",
+        biz_type="system_order_channel",
+        remark="渠道新增和渠道底价变更提交审批",
+        category="system",
+    )
+    _seed_default_definition(
+        db,
+        code="CRM_C_FREE_SERVICE_APPROVAL",
+        name="免费服务审批",
+        biz_type="crm_c_free_service",
+        remark="C端免费服务订单创建后提交审批",
+    )
+    _seed_default_definition(
+        db,
+        code="CRM_C_ORDER_FUND_LEDGER_APPROVAL",
+        name="订单流水确认审批",
+        biz_type="crm_c_order_fund_ledger",
+        remark="C端订单关联收款流水后提交财务确认审批",
+        category="finance",
+    )

@@ -484,7 +484,7 @@ function ProductSkuPage() {
   const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [modal, setModal] = useState<ModalState>({ type: "none" });
 

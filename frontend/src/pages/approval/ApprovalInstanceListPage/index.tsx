@@ -14,6 +14,16 @@ import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 
+const DEFAULT_PAGE_SIZE = 10;
+
+type ApprovalInstanceQuery = {
+  keyword: string;
+  bizType?: string;
+  status?: string;
+  page: number;
+  pageSize: number;
+};
+
 /**
  * Render approval instance list page.
  */
@@ -31,23 +41,29 @@ function ApprovalInstanceListPage() {
   const [keyword, setKeyword] = useState("");
   const [bizType, setBizType] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
   const [detailInstanceId, setDetailInstanceId] = useState<number>();
   const [detailOpen, setDetailOpen] = useState(false);
 
-  async function loadData() {
+  async function loadData(query: ApprovalInstanceQuery) {
     setLoading(true);
     try {
       const [response, statsResponse] = await Promise.all([
         fetchApprovalInstances({
-          keyword: keyword || undefined,
-          bizType,
-          status,
-          page: 1,
-          pageSize: 100,
+          keyword: query.keyword || undefined,
+          bizType: query.bizType,
+          status: query.status,
+          page: query.page,
+          pageSize: query.pageSize,
         }),
         fetchApprovalInstanceStats(),
       ]);
       setItems(response.items);
+      setPage(response.page);
+      setPageSize(response.pageSize);
+      setTotal(response.total);
       setStats(statsResponse);
     } catch (error) {
       messageApi.error(
@@ -59,8 +75,35 @@ function ApprovalInstanceListPage() {
   }
 
   useEffect(() => {
-    void loadData();
+    void loadData({
+      keyword: "",
+      bizType: undefined,
+      status: undefined,
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+    });
   }, []);
+
+  function handleSearch() {
+    const query = { keyword, bizType, status, page: 1, pageSize };
+    setPage(1);
+    void loadData(query);
+  }
+
+  function handleReset() {
+    const query = {
+      keyword: "",
+      bizType: undefined,
+      status: undefined,
+      page: 1,
+      pageSize,
+    };
+    setKeyword("");
+    setBizType(undefined);
+    setStatus(undefined);
+    setPage(1);
+    void loadData(query);
+  }
 
   const columns: TableColumnsType<ApprovalInstanceItem> = [
     { title: "审批标题", dataIndex: "title", width: 280 },
@@ -183,6 +226,7 @@ function ApprovalInstanceListPage() {
               options={[
                 { label: "合同审批", value: "crm_contract" },
                 { label: "C端合同审批", value: "crm_c_contract" },
+                { label: "免费服务审批", value: "crm_c_free_service" },
                 { label: "费用审批", value: "finance_expense" },
               ]}
             />
@@ -203,19 +247,10 @@ function ApprovalInstanceListPage() {
             />
           </div>
           <div className="flex items-end gap-3">
-            <Button type="primary" onClick={() => void loadData()}>
+            <Button type="primary" onClick={handleSearch}>
               查询
             </Button>
-            <Button
-              onClick={() => {
-                setKeyword("");
-                setBizType(undefined);
-                setStatus(undefined);
-                void loadData();
-              }}
-            >
-              重置
-            </Button>
+            <Button onClick={handleReset}>重置</Button>
           </div>
         </div>
       </div>
@@ -227,8 +262,21 @@ function ApprovalInstanceListPage() {
           columns={columns}
           dataSource={items}
           loading={loading}
-          pagination={false}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           scroll={{ x: 1280 }}
+          onChange={(pagination) => {
+            const nextPage = pagination.current || 1;
+            const nextPageSize = pagination.pageSize || DEFAULT_PAGE_SIZE;
+            setPage(nextPage);
+            setPageSize(nextPageSize);
+            void loadData({
+              keyword,
+              bizType,
+              status,
+              page: nextPage,
+              pageSize: nextPageSize,
+            });
+          }}
         />
       </div>
       <ApprovalDetailDrawer

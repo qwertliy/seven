@@ -255,199 +255,237 @@ def _apply_comments(connection) -> None:
 
 def upgrade() -> None:
     """Create AI phone message tables and seed permissions."""
-    op.create_table(
-        "ai_phone_departments",
-        sa.Column("external_id", sa.String(128), nullable=False),
-        sa.Column("parent_external_id", sa.String(128), nullable=True),
-        sa.Column("department_name", sa.String(128), nullable=False),
-        sa.Column("department_path", sa.String(500), nullable=True),
-        sa.Column("sort", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("status", sa.String(32), nullable=False, server_default="ACTIVE"),
-        sa.Column("raw_payload", sa.JSON(), nullable=True),
-        sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_by", sa.Integer(), nullable=True),
-        sa.Column("updated_by", sa.Integer(), nullable=True),
-        sa.Column("remark", sa.Text(), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("external_id", name="uq_ai_phone_departments_external_id"),
-    )
-    op.create_index("ix_ai_phone_departments_parent_external_id", "ai_phone_departments", ["parent_external_id"])
-    op.create_index("ix_ai_phone_departments_last_synced_at", "ai_phone_departments", ["last_synced_at"])
+    connection = op.get_bind()
+    inspector = sa.inspect(connection)
 
-    op.create_table(
-        "ai_phone_sync_jobs",
-        sa.Column("job_code", sa.String(64), nullable=False),
-        sa.Column("job_name", sa.String(128), nullable=False),
-        sa.Column("sync_type", sa.String(32), nullable=False),
-        sa.Column("interval_minutes", sa.Integer(), nullable=False, server_default="30"),
-        sa.Column("lookback_minutes", sa.Integer(), nullable=False, server_default="35"),
-        sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
-        sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("next_run_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("last_success_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("last_error", sa.Text(), nullable=True),
-        sa.Column("settings", sa.JSON(), nullable=True),
-        sa.Column("status", sa.String(32), nullable=False, server_default="ACTIVE"),
-        sa.Column("created_by", sa.Integer(), nullable=True),
-        sa.Column("updated_by", sa.Integer(), nullable=True),
-        sa.Column("remark", sa.Text(), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("job_code", name="uq_ai_phone_sync_jobs_job_code"),
-    )
-    op.create_index("ix_ai_phone_sync_jobs_sync_type", "ai_phone_sync_jobs", ["sync_type"])
-    op.create_index("ix_ai_phone_sync_jobs_enabled", "ai_phone_sync_jobs", ["enabled"])
-    op.create_index("ix_ai_phone_sync_jobs_next_run_at", "ai_phone_sync_jobs", ["next_run_at"])
+    if not inspector.has_table("ai_phone_departments"):
+        op.create_table(
+            "ai_phone_departments",
+            sa.Column("external_id", sa.String(128), nullable=False),
+            sa.Column("parent_external_id", sa.String(128), nullable=True),
+            sa.Column("department_name", sa.String(128), nullable=False),
+            sa.Column("department_path", sa.String(500), nullable=True),
+            sa.Column("sort", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("status", sa.String(32), nullable=False, server_default="ACTIVE"),
+            sa.Column("raw_payload", sa.JSON(), nullable=True),
+            sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("external_id", name="uq_ai_phone_departments_external_id"),
+        )
+    if "ix_ai_phone_departments_parent_external_id" not in {index["name"] for index in inspector.get_indexes("ai_phone_departments")}:
+        op.create_index("ix_ai_phone_departments_parent_external_id", "ai_phone_departments", ["parent_external_id"])
+    if "ix_ai_phone_departments_last_synced_at" not in {index["name"] for index in inspector.get_indexes("ai_phone_departments")}:
+        op.create_index("ix_ai_phone_departments_last_synced_at", "ai_phone_departments", ["last_synced_at"])
 
-    op.create_table(
-        "ai_phone_sync_runs",
-        sa.Column("job_id", sa.Integer(), sa.ForeignKey("ai_phone_sync_jobs.id"), nullable=True),
-        sa.Column("sync_type", sa.String(32), nullable=False),
-        sa.Column("window_start", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("window_end", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("status", sa.String(32), nullable=False, server_default="RUNNING"),
-        sa.Column("fetched_count", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("created_count", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("updated_count", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("failed_count", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("error_message", sa.Text(), nullable=True),
-        sa.Column("request_payload", sa.JSON(), nullable=True),
-        sa.Column("response_summary", sa.JSON(), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-    )
-    op.create_index("ix_ai_phone_sync_runs_job_id", "ai_phone_sync_runs", ["job_id"])
-    op.create_index("ix_ai_phone_sync_runs_sync_type", "ai_phone_sync_runs", ["sync_type"])
-    op.create_index("ix_ai_phone_sync_runs_status", "ai_phone_sync_runs", ["status"])
-    op.create_index("ix_ai_phone_sync_runs_started_at", "ai_phone_sync_runs", ["started_at"])
+    if not inspector.has_table("ai_phone_sync_jobs"):
+        op.create_table(
+            "ai_phone_sync_jobs",
+            sa.Column("job_code", sa.String(64), nullable=False),
+            sa.Column("job_name", sa.String(128), nullable=False),
+            sa.Column("sync_type", sa.String(32), nullable=False),
+            sa.Column("interval_minutes", sa.Integer(), nullable=False, server_default="30"),
+            sa.Column("lookback_minutes", sa.Integer(), nullable=False, server_default="35"),
+            sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
+            sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("next_run_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("last_success_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("last_error", sa.Text(), nullable=True),
+            sa.Column("settings", sa.JSON(), nullable=True),
+            sa.Column("status", sa.String(32), nullable=False, server_default="ACTIVE"),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("remark", sa.Text(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("job_code", name="uq_ai_phone_sync_jobs_job_code"),
+        )
+    sync_job_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_sync_jobs")} if inspector.has_table("ai_phone_sync_jobs") else set()
+    if "ix_ai_phone_sync_jobs_sync_type" not in sync_job_indexes:
+        op.create_index("ix_ai_phone_sync_jobs_sync_type", "ai_phone_sync_jobs", ["sync_type"])
+    if "ix_ai_phone_sync_jobs_enabled" not in sync_job_indexes:
+        op.create_index("ix_ai_phone_sync_jobs_enabled", "ai_phone_sync_jobs", ["enabled"])
+    if "ix_ai_phone_sync_jobs_next_run_at" not in sync_job_indexes:
+        op.create_index("ix_ai_phone_sync_jobs_next_run_at", "ai_phone_sync_jobs", ["next_run_at"])
 
-    op.create_table(
-        "ai_phone_call_records",
-        sa.Column("external_id", sa.String(128), nullable=False),
-        sa.Column("employee_external_id", sa.String(128), nullable=True),
-        sa.Column("employee_name", sa.String(128), nullable=True),
-        sa.Column("department_external_id", sa.String(128), nullable=True),
-        sa.Column("department_name", sa.String(128), nullable=True),
-        sa.Column("local_user_id", sa.Integer(), nullable=True),
-        sa.Column("customer_name", sa.String(128), nullable=True),
-        sa.Column("self_number", sa.String(32), nullable=True),
-        sa.Column("peer_number", sa.String(32), nullable=True),
-        sa.Column("call_type", sa.String(32), nullable=True),
-        sa.Column("duration_seconds", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("recording_url", sa.String(1000), nullable=True),
-        sa.Column("detail_synced", sa.Boolean(), nullable=False, server_default=sa.false()),
-        sa.Column("transcript_status", sa.String(32), nullable=True),
-        sa.Column("insight_status", sa.String(32), nullable=True),
-        sa.Column("raw_payload", sa.JSON(), nullable=True),
-        sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("external_id", name="uq_ai_phone_call_records_external_id"),
-    )
+    if not inspector.has_table("ai_phone_sync_runs"):
+        op.create_table(
+            "ai_phone_sync_runs",
+            sa.Column("job_id", sa.Integer(), sa.ForeignKey("ai_phone_sync_jobs.id"), nullable=True),
+            sa.Column("sync_type", sa.String(32), nullable=False),
+            sa.Column("window_start", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("window_end", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("status", sa.String(32), nullable=False, server_default="RUNNING"),
+            sa.Column("fetched_count", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("created_count", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("updated_count", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("failed_count", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("error_message", sa.Text(), nullable=True),
+            sa.Column("request_payload", sa.JSON(), nullable=True),
+            sa.Column("response_summary", sa.JSON(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        )
+    sync_run_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_sync_runs")} if inspector.has_table("ai_phone_sync_runs") else set()
+    if "ix_ai_phone_sync_runs_job_id" not in sync_run_indexes:
+        op.create_index("ix_ai_phone_sync_runs_job_id", "ai_phone_sync_runs", ["job_id"])
+    if "ix_ai_phone_sync_runs_sync_type" not in sync_run_indexes:
+        op.create_index("ix_ai_phone_sync_runs_sync_type", "ai_phone_sync_runs", ["sync_type"])
+    if "ix_ai_phone_sync_runs_status" not in sync_run_indexes:
+        op.create_index("ix_ai_phone_sync_runs_status", "ai_phone_sync_runs", ["status"])
+    if "ix_ai_phone_sync_runs_started_at" not in sync_run_indexes:
+        op.create_index("ix_ai_phone_sync_runs_started_at", "ai_phone_sync_runs", ["started_at"])
+
+    if not inspector.has_table("ai_phone_call_records"):
+        op.create_table(
+            "ai_phone_call_records",
+            sa.Column("external_id", sa.String(128), nullable=False),
+            sa.Column("employee_external_id", sa.String(128), nullable=True),
+            sa.Column("employee_name", sa.String(128), nullable=True),
+            sa.Column("department_external_id", sa.String(128), nullable=True),
+            sa.Column("department_name", sa.String(128), nullable=True),
+            sa.Column("local_user_id", sa.Integer(), nullable=True),
+            sa.Column("customer_name", sa.String(128), nullable=True),
+            sa.Column("self_number", sa.String(32), nullable=True),
+            sa.Column("peer_number", sa.String(32), nullable=True),
+            sa.Column("call_type", sa.String(32), nullable=True),
+            sa.Column("duration_seconds", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("recording_url", sa.String(1000), nullable=True),
+            sa.Column("detail_synced", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("transcript_status", sa.String(32), nullable=True),
+            sa.Column("insight_status", sa.String(32), nullable=True),
+            sa.Column("raw_payload", sa.JSON(), nullable=True),
+            sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("external_id", name="uq_ai_phone_call_records_external_id"),
+        )
+    call_record_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_call_records")} if inspector.has_table("ai_phone_call_records") else set()
     for column in ("employee_external_id", "department_external_id", "local_user_id", "self_number", "peer_number", "call_type", "started_at", "last_synced_at"):
-        op.create_index(f"ix_ai_phone_call_records_{column}", "ai_phone_call_records", [column])
+        index_name = f"ix_ai_phone_call_records_{column}"
+        if index_name not in call_record_indexes:
+            op.create_index(index_name, "ai_phone_call_records", [column])
 
-    op.create_table(
-        "ai_phone_call_record_details",
-        sa.Column("call_record_id", sa.Integer(), sa.ForeignKey("ai_phone_call_records.id"), nullable=False),
-        sa.Column("external_id", sa.String(128), nullable=False),
-        sa.Column("transcript_segments", sa.JSON(), nullable=True),
-        sa.Column("transcript_text", sa.Text(), nullable=True),
-        sa.Column("ai_insight", sa.Text(), nullable=True),
-        sa.Column("ai_insight_json", sa.JSON(), nullable=True),
-        sa.Column("generated_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("raw_payload", sa.JSON(), nullable=True),
-        sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("call_record_id", name="uq_ai_phone_call_record_details_call_record_id"),
-    )
-    op.create_index("ix_ai_phone_call_record_details_call_record_id", "ai_phone_call_record_details", ["call_record_id"])
-    op.create_index("ix_ai_phone_call_record_details_external_id", "ai_phone_call_record_details", ["external_id"])
-    op.create_index("ix_ai_phone_call_record_details_last_synced_at", "ai_phone_call_record_details", ["last_synced_at"])
+    if not inspector.has_table("ai_phone_call_record_details"):
+        op.create_table(
+            "ai_phone_call_record_details",
+            sa.Column("call_record_id", sa.Integer(), sa.ForeignKey("ai_phone_call_records.id"), nullable=False),
+            sa.Column("external_id", sa.String(128), nullable=False),
+            sa.Column("transcript_segments", sa.JSON(), nullable=True),
+            sa.Column("transcript_text", sa.Text(), nullable=True),
+            sa.Column("ai_insight", sa.Text(), nullable=True),
+            sa.Column("ai_insight_json", sa.JSON(), nullable=True),
+            sa.Column("generated_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("raw_payload", sa.JSON(), nullable=True),
+            sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("call_record_id", name="uq_ai_phone_call_record_details_call_record_id"),
+        )
+    call_detail_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_call_record_details")} if inspector.has_table("ai_phone_call_record_details") else set()
+    if "ix_ai_phone_call_record_details_call_record_id" not in call_detail_indexes:
+        op.create_index("ix_ai_phone_call_record_details_call_record_id", "ai_phone_call_record_details", ["call_record_id"])
+    if "ix_ai_phone_call_record_details_external_id" not in call_detail_indexes:
+        op.create_index("ix_ai_phone_call_record_details_external_id", "ai_phone_call_record_details", ["external_id"])
+    if "ix_ai_phone_call_record_details_last_synced_at" not in call_detail_indexes:
+        op.create_index("ix_ai_phone_call_record_details_last_synced_at", "ai_phone_call_record_details", ["last_synced_at"])
 
-    op.create_table(
-        "ai_phone_sms_records",
-        sa.Column("external_id", sa.String(128), nullable=False),
-        sa.Column("employee_external_id", sa.String(128), nullable=True),
-        sa.Column("employee_name", sa.String(128), nullable=True),
-        sa.Column("department_external_id", sa.String(128), nullable=True),
-        sa.Column("department_name", sa.String(128), nullable=True),
-        sa.Column("local_user_id", sa.Integer(), nullable=True),
-        sa.Column("sender_number", sa.String(32), nullable=True),
-        sa.Column("receiver_number", sa.String(32), nullable=True),
-        sa.Column("content", sa.Text(), nullable=True),
-        sa.Column("direction", sa.String(32), nullable=True),
-        sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("raw_payload", sa.JSON(), nullable=True),
-        sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("external_id", name="uq_ai_phone_sms_records_external_id"),
-    )
+    if not inspector.has_table("ai_phone_sms_records"):
+        op.create_table(
+            "ai_phone_sms_records",
+            sa.Column("external_id", sa.String(128), nullable=False),
+            sa.Column("employee_external_id", sa.String(128), nullable=True),
+            sa.Column("employee_name", sa.String(128), nullable=True),
+            sa.Column("department_external_id", sa.String(128), nullable=True),
+            sa.Column("department_name", sa.String(128), nullable=True),
+            sa.Column("local_user_id", sa.Integer(), nullable=True),
+            sa.Column("sender_number", sa.String(32), nullable=True),
+            sa.Column("receiver_number", sa.String(32), nullable=True),
+            sa.Column("content", sa.Text(), nullable=True),
+            sa.Column("direction", sa.String(32), nullable=True),
+            sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("raw_payload", sa.JSON(), nullable=True),
+            sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("external_id", name="uq_ai_phone_sms_records_external_id"),
+        )
+    sms_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_sms_records")} if inspector.has_table("ai_phone_sms_records") else set()
     for column in ("employee_external_id", "department_external_id", "local_user_id", "sender_number", "receiver_number", "direction", "sent_at", "last_synced_at"):
-        op.create_index(f"ix_ai_phone_sms_records_{column}", "ai_phone_sms_records", [column])
+        index_name = f"ix_ai_phone_sms_records_{column}"
+        if index_name not in sms_indexes:
+            op.create_index(index_name, "ai_phone_sms_records", [column])
 
-    op.create_table(
-        "ai_phone_wechat_call_records",
-        sa.Column("external_id", sa.String(128), nullable=False),
-        sa.Column("employee_external_id", sa.String(128), nullable=True),
-        sa.Column("employee_name", sa.String(128), nullable=True),
-        sa.Column("department_external_id", sa.String(128), nullable=True),
-        sa.Column("department_name", sa.String(128), nullable=True),
-        sa.Column("local_user_id", sa.Integer(), nullable=True),
-        sa.Column("wechat_nickname", sa.String(255), nullable=True),
-        sa.Column("wechat_account", sa.String(128), nullable=True),
-        sa.Column("duration_seconds", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("recording_url", sa.String(1000), nullable=True),
-        sa.Column("raw_payload", sa.JSON(), nullable=True),
-        sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("external_id", name="uq_ai_phone_wechat_call_records_external_id"),
-    )
+    if not inspector.has_table("ai_phone_wechat_call_records"):
+        op.create_table(
+            "ai_phone_wechat_call_records",
+            sa.Column("external_id", sa.String(128), nullable=False),
+            sa.Column("employee_external_id", sa.String(128), nullable=True),
+            sa.Column("employee_name", sa.String(128), nullable=True),
+            sa.Column("department_external_id", sa.String(128), nullable=True),
+            sa.Column("department_name", sa.String(128), nullable=True),
+            sa.Column("local_user_id", sa.Integer(), nullable=True),
+            sa.Column("wechat_nickname", sa.String(255), nullable=True),
+            sa.Column("wechat_account", sa.String(128), nullable=True),
+            sa.Column("duration_seconds", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("recording_url", sa.String(1000), nullable=True),
+            sa.Column("raw_payload", sa.JSON(), nullable=True),
+            sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("external_id", name="uq_ai_phone_wechat_call_records_external_id"),
+        )
+    wechat_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_wechat_call_records")} if inspector.has_table("ai_phone_wechat_call_records") else set()
     for column in ("employee_external_id", "department_external_id", "local_user_id", "wechat_account", "started_at", "last_synced_at"):
-        op.create_index(f"ix_ai_phone_wechat_call_records_{column}", "ai_phone_wechat_call_records", [column])
+        index_name = f"ix_ai_phone_wechat_call_records_{column}"
+        if index_name not in wechat_indexes:
+            op.create_index(index_name, "ai_phone_wechat_call_records", [column])
 
-    op.create_table(
-        "ai_phone_visit_records",
-        sa.Column("external_id", sa.String(128), nullable=False),
-        sa.Column("employee_external_id", sa.String(128), nullable=True),
-        sa.Column("employee_name", sa.String(128), nullable=True),
-        sa.Column("department_external_id", sa.String(128), nullable=True),
-        sa.Column("department_name", sa.String(128), nullable=True),
-        sa.Column("local_user_id", sa.Integer(), nullable=True),
-        sa.Column("customer_name", sa.String(128), nullable=True),
-        sa.Column("customer_phone", sa.String(32), nullable=True),
-        sa.Column("checkin_status", sa.String(32), nullable=True),
-        sa.Column("bind_status", sa.String(32), nullable=True),
-        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("start_location", sa.String(500), nullable=True),
-        sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("end_location", sa.String(500), nullable=True),
-        sa.Column("face_image_url", sa.String(1000), nullable=True),
-        sa.Column("audio_items", sa.JSON(), nullable=True),
-        sa.Column("raw_payload", sa.JSON(), nullable=True),
-        sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("external_id", name="uq_ai_phone_visit_records_external_id"),
-    )
+    if not inspector.has_table("ai_phone_visit_records"):
+        op.create_table(
+            "ai_phone_visit_records",
+            sa.Column("external_id", sa.String(128), nullable=False),
+            sa.Column("employee_external_id", sa.String(128), nullable=True),
+            sa.Column("employee_name", sa.String(128), nullable=True),
+            sa.Column("department_external_id", sa.String(128), nullable=True),
+            sa.Column("department_name", sa.String(128), nullable=True),
+            sa.Column("local_user_id", sa.Integer(), nullable=True),
+            sa.Column("customer_name", sa.String(128), nullable=True),
+            sa.Column("customer_phone", sa.String(32), nullable=True),
+            sa.Column("checkin_status", sa.String(32), nullable=True),
+            sa.Column("bind_status", sa.String(32), nullable=True),
+            sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("start_location", sa.String(500), nullable=True),
+            sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("end_location", sa.String(500), nullable=True),
+            sa.Column("face_image_url", sa.String(1000), nullable=True),
+            sa.Column("audio_items", sa.JSON(), nullable=True),
+            sa.Column("raw_payload", sa.JSON(), nullable=True),
+            sa.Column("last_synced_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.UniqueConstraint("external_id", name="uq_ai_phone_visit_records_external_id"),
+        )
+    visit_indexes = {index["name"] for index in inspector.get_indexes("ai_phone_visit_records")} if inspector.has_table("ai_phone_visit_records") else set()
     for column in ("employee_external_id", "department_external_id", "local_user_id", "customer_phone", "checkin_status", "bind_status", "started_at", "last_synced_at"):
-        op.create_index(f"ix_ai_phone_visit_records_{column}", "ai_phone_visit_records", [column])
+        index_name = f"ix_ai_phone_visit_records_{column}"
+        if index_name not in visit_indexes:
+            op.create_index(index_name, "ai_phone_visit_records", [column])
 
     connection = op.get_bind()
     _seed_permissions(connection)

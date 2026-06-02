@@ -86,7 +86,7 @@ work_type_id + work_level_id + work_direction_id
 | 字段 | 规则 |
 |------|------|
 | `certificate_name` | `{工种}{等级}{方向}`，等级或方向为空时自动跳过 |
-| `certificate_code` | `CERT_{work_type_legacy_id}_{level_legacy_id or 0}_{direction_legacy_id or 0}` |
+| `certificate_code` | 统一业务编码格式 `ZS000001`，按证书主键生成；旧 `CERT_{work_type_legacy_id}_{level_legacy_id or 0}_{direction_legacy_id or 0}` 仅作为历史兼容查找 |
 | `certificate_category` | 可先置空 |
 | `status` | `ACTIVE` |
 | `remark` | `由老班级迁移配置自动生成` |
@@ -105,8 +105,8 @@ class_class.deleted_at IS NULL
 
 | 老字段 | 新字段 | 规则 |
 |--------|--------|------|
-| `id` | `product_code` | `LEGACY_CLASS_{id}` |
-| `name` | `product_name` | `{目标工种}{目标等级}{目标方向}-{班级名称}` |
+| `id` | `product_code` | 统一业务编码格式 `TC000001`，按产品主键生成；老班级 ID 不再写入产品编码 |
+| `name` | `product_name` | `{目标工种}{目标等级}{目标方向}-{班级名称}`；同一目标证书下老班级名称重复时，自动追加金额/班型规则后缀避免页面重名 |
 | `money` | `sale_price` | 原值迁移 |
 | `money` | `original_price` | 原值迁移 |
 | `class_rule_id` | `class_rule_id` | 新增字段保存，不写入备注 |
@@ -120,10 +120,10 @@ class_class.deleted_at IS NULL
 产品幂等规则：
 
 ```text
-product_code = LEGACY_CLASS_{class_class.id}
+product_name/base_product_name + certificate_id + product_type + sales_channel + class_rule_id + sale_price
 ```
 
-重复执行迁移时，按产品编码更新，不重复插入。
+重复执行迁移时，优先按产品名称、证书、产品类型、销售渠道、班型规则和金额匹配更新；历史旧编码 `LEGACY_CLASS_{id}` 仅用于兼容查找，不再作为新编码写入。已迁移但仍挂在禁用/删除证书上的历史产品会自动下架并软删除，避免产品列表出现同名脏数据。
 
 ## 八、表结构调整
 
@@ -145,7 +145,8 @@ class_rule_id INTEGER NULL
 
 ```text
 class_id
-  -> course_products.product_code = LEGACY_CLASS_{class_id}
+  -> class_dimension_mapping.json + class_class.json 计算目标证书和产品名称
+  -> course_products 按产品名称、证书、班型规则、金额匹配
   -> course_products.id
   -> course_products.certificate_id
 ```
@@ -206,4 +207,4 @@ missing_count = 0
 6. 基于干净维度生成证书。
 7. 迁移 `class_class.json` 为产品套餐。
 8. 输出迁移报告并抽查产品、证书、维度关联。
-9. 后续学员和订单迁移使用 `LEGACY_CLASS_{class_id}` 关联产品套餐。
+9. 后续学员和订单迁移使用本地班级映射计划计算产品名称、证书、班型规则和金额后关联产品套餐。

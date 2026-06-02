@@ -84,6 +84,11 @@ def _validate_student_payload(db: Session, payload: StudentSaveRequest, student_
         duplicated_query = duplicated_query.filter(Student.id != student_id)
     if duplicated_query.first() is not None:
         raise AppError("STUDENT-PHONE-DUPLICATED", "手机号已被其他学员使用", 400)
+    id_card_query = db.query(Student.id).filter(Student.id_card_no == id_card_no, Student.is_deleted.is_(False))
+    if student_id is not None:
+        id_card_query = id_card_query.filter(Student.id != student_id)
+    if id_card_query.first() is not None:
+        raise AppError("STUDENT-ID-CARD-DUPLICATED", "身份证号已被其他学员使用", 400)
     return normalized_phone
 
 

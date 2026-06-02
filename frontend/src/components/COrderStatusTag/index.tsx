@@ -15,6 +15,8 @@ function orderStatusVariant(status?: string | null, refundedAmount?: number | nu
     return "info" as const;
   }
   if (status === "PAID") return "success" as const;
+  if (status === "FREE_SERVICE") return "info" as const;
+  if (status === "EFFECTIVE_PENDING_PAYMENT") return "warning" as const;
   if (status === "PARTIAL_REFUNDED") return "warning" as const;
   if (status === "REFUNDED") return "info" as const;
   if (status === "CANCELLED" || status === "CANCELED") return "danger" as const;
@@ -27,6 +29,9 @@ function refundProgressTag(refundStatus?: string | null) {
   }
   if (["PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"].includes(refundStatus || "")) {
     return <StatusTag variant="warning" label="退费中" />;
+  }
+  if (refundStatus === "SUPPLIER_REFUND_PENDING") {
+    return <StatusTag variant="warning" label="待确认供应商退款" />;
   }
   return null;
 }

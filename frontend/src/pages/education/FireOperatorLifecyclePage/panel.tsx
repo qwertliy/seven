@@ -9,6 +9,7 @@ import FileUploader from "@/components/FileUploader";
 import StatusTag from "@/components/StatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import PermissionControl from "@/components/auth/PermissionControl";
 import type { FileAsset } from "@/api/storage";
 import {
   advanceFireOperatorLifecycle,
@@ -17,6 +18,7 @@ import {
   fetchFireOperatorLifecycles,
   fetchFireOperatorLifecycleOverview,
   saveFireOperatorCertificateReceive,
+  updateFireOperatorExamArrangement,
   type LifecycleOverview,
   type LifecycleListResponse,
   type LifecycleNode,
@@ -37,6 +39,16 @@ type CertificateReceiveFormValues = {
   receivedAt?: dayjs.Dayjs;
   certificateNumber?: string;
   receiveFile?: FileAsset[];
+};
+
+type ExamArrangementFormValues = {
+  preselectedExamTime?: dayjs.Dayjs | null;
+  admissionExamTime?: dayjs.Dayjs | null;
+  admissionTicketNo?: string;
+  examSite?: string;
+  examAddress?: string;
+  paymentMethod?: string;
+  remark?: string;
 };
 
 type LifecycleScopedFilters = {
@@ -143,6 +155,11 @@ function examStatusTag(record: LifecycleStudent) {
   return <StatusTag variant="info" label={record.examStatusName} />;
 }
 
+/** Render one exam time value with unified datetime formatting. */
+function examTimeText(value?: string | null) {
+  return value ? formatDateTime(value) : "-";
+}
+
 function FireOperatorLifecyclePanel() {
   const [form] = Form.useForm<FilterValues>();
   const [data, setData] = useState<LifecycleListResponse>({
@@ -172,6 +189,10 @@ function FireOperatorLifecyclePanel() {
   const [certificateReceiveOpen, setCertificateReceiveOpen] = useState(false);
   const [certificateReceiveMode, setCertificateReceiveMode] = useState<"view" | "edit">("edit");
   const [certificateReceiveRecord, setCertificateReceiveRecord] = useState<LifecycleStudent | null>(null);
+  const [examArrangementForm] = Form.useForm<ExamArrangementFormValues>();
+  const [examArrangementOpen, setExamArrangementOpen] = useState(false);
+  const [examArrangementSaving, setExamArrangementSaving] = useState(false);
+  const [examArrangementRecord, setExamArrangementRecord] = useState<LifecycleStudent | null>(null);
   const [syncLoadingKey, setSyncLoadingKey] = useState<string | null>(null);
   const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
   const [syncHistoryRecord, setSyncHistoryRecord] = useState<LifecycleStudent | null>(null);
@@ -419,6 +440,20 @@ function FireOperatorLifecyclePanel() {
     setCertificateReceiveOpen(true);
   }
 
+  function openExamArrangementModal(record: LifecycleStudent) {
+    setExamArrangementRecord(record);
+    examArrangementForm.setFieldsValue({
+      preselectedExamTime: record.preselectedExamTime ? dayjs(record.preselectedExamTime) : null,
+      admissionExamTime: record.admissionExamTime ? dayjs(record.admissionExamTime) : null,
+      admissionTicketNo: record.admissionTicketNo || undefined,
+      examSite: record.examSite || undefined,
+      examAddress: record.examAddress || undefined,
+      paymentMethod: record.paymentMethod || undefined,
+      remark: record.examArrangementRemark || undefined,
+    });
+    setExamArrangementOpen(true);
+  }
+
   async function submitCertificateReceive() {
     if (!certificateReceiveRecord) return;
     const values = await certificateReceiveForm.validateFields();
@@ -433,6 +468,31 @@ function FireOperatorLifecyclePanel() {
     setCertificateReceiveOpen(false);
     loadData(page, pageSize, activeNode);
     loadOverview();
+  }
+
+  async function submitExamArrangement() {
+    if (!examArrangementRecord) return;
+    const values = await examArrangementForm.validateFields();
+    setExamArrangementSaving(true);
+    try {
+      await updateFireOperatorExamArrangement(examArrangementRecord.orderId || examArrangementRecord.id, {
+        preselectedExamTime: values.preselectedExamTime ? values.preselectedExamTime.toISOString() : null,
+        admissionExamTime: values.admissionExamTime ? values.admissionExamTime.toISOString() : null,
+        admissionTicketNo: values.admissionTicketNo?.trim() || null,
+        examSite: values.examSite?.trim() || null,
+        examAddress: values.examAddress?.trim() || null,
+        paymentMethod: values.paymentMethod?.trim() || null,
+        remark: values.remark?.trim() || null,
+      });
+      message.success("考试时间已保存");
+      setExamArrangementOpen(false);
+      loadData(page, pageSize, activeNode, currentScopedFilters());
+      loadOverview();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "考试时间保存失败");
+    } finally {
+      setExamArrangementSaving(false);
+    }
   }
 
   function handleAdvance(record: LifecycleStudent) {
@@ -562,14 +622,30 @@ function FireOperatorLifecyclePanel() {
         ...studentColumns(),
         { title: "考试批次", dataIndex: "roundNo", width: 90 },
         { title: "预报名号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
-        { title: "最新考试时间", dataIndex: "latestExamTime", width: 140, render: (value) => (value ? formatDate(value) : "-") },
+        { title: "预选时间", dataIndex: "preselectedExamTime", width: 170, render: (value) => examTimeText(value) },
+        {
+          title: "准考证时间",
+          dataIndex: "admissionExamTime",
+          width: 190,
+          render: (value, record) => (
+            <Space size={4} wrap>
+              <span>{examTimeText(value)}</span>
+              {value ? <Tag color="green">最终</Tag> : null}
+              {record.timeMismatch ? (
+                <Tooltip title={`预选时间：${examTimeText(record.preselectedExamTime)}；准考证时间：${examTimeText(record.admissionExamTime)}。最终以准考证时间为准。`}>
+                  <Tag color="warning">时间变更</Tag>
+                </Tooltip>
+              ) : null}
+            </Space>
+          ),
+        },
         {
           title: "考试时间状态",
           dataIndex: "examTimeStageName",
           width: 160,
           render: (value, record) =>
             record.examTimeStage === "TO_CONFIRM" && record.timeMismatch ? (
-              <Tooltip title={`选择时间：${record.preselectedExamTime ? formatDate(record.preselectedExamTime) : "-"}`}>
+              <Tooltip title={`预选时间：${examTimeText(record.preselectedExamTime)}；准考证时间：${examTimeText(record.admissionExamTime)}`}>
                 <StatusTag variant="warning" label={value || "-"} />
               </Tooltip>
             ) : (
@@ -577,7 +653,22 @@ function FireOperatorLifecyclePanel() {
             ),
         },
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "操作", key: "actions", width: 360, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>维护时间</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC")} onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button></div> },
+        {
+          title: "操作",
+          key: "actions",
+          width: 380,
+          fixed: "right",
+          render: (_, record) => (
+            <div className="prototype-table-actions">
+              <PermissionControl permission="education:lifecycle:fire-operator:exam-time:update">
+                <Button size="small" color="primary" variant="filled" onClick={() => openExamArrangementModal(record)}>维护时间</Button>
+              </PermissionControl>
+              <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
+              {syncHistoryButton(record)}
+              <Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC")} onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button>
+            </div>
+          ),
+        },
       ];
     }
 
@@ -754,6 +845,43 @@ function FireOperatorLifecyclePanel() {
         record={syncHistoryRecord}
         onClose={() => setSyncHistoryOpen(false)}
       />
+      <Modal
+        title="维护考试时间"
+        open={examArrangementOpen}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={examArrangementSaving}
+        onOk={submitExamArrangement}
+        onCancel={() => setExamArrangementOpen(false)}
+        destroyOnClose
+      >
+        <div className="mb-4 rounded border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+          准考证时间为最终考试时间；未取得准考证时间时，系统使用预选时间作为临时展示。
+        </div>
+        <Form form={examArrangementForm} layout="vertical">
+          <Form.Item name="preselectedExamTime" label="预选时间">
+            <DatePicker showTime className="w-full" placeholder="选择预选时间" />
+          </Form.Item>
+          <Form.Item name="admissionExamTime" label="准考证时间">
+            <DatePicker showTime className="w-full" placeholder="选择准考证时间" />
+          </Form.Item>
+          <Form.Item name="admissionTicketNo" label="准考证号" rules={[{ max: 100, message: "准考证号不能超过 100 个字符" }]}>
+            <Input placeholder="请输入准考证号" />
+          </Form.Item>
+          <Form.Item name="examSite" label="考点" rules={[{ max: 255, message: "考点不能超过 255 个字符" }]}>
+            <Input placeholder="请输入考点" />
+          </Form.Item>
+          <Form.Item name="examAddress" label="考试地址" rules={[{ max: 500, message: "考试地址不能超过 500 个字符" }]}>
+            <Input.TextArea rows={2} placeholder="请输入考试地址" />
+          </Form.Item>
+          <Form.Item name="paymentMethod" label="缴费方式" rules={[{ max: 32, message: "缴费方式不能超过 32 个字符" }]}>
+            <Input placeholder="请输入缴费方式" />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过 500 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
       <ExcelImportModal
         open={examImportOpen}
         title="导入鉴定站名单"

@@ -78,6 +78,116 @@ class EducationTeacherSite(AuditMixin, Base):
     site_name: Mapped[str] = mapped_column(String(128), nullable=False)
 
 
+class EducationClass(AuditMixin, Base):
+    __tablename__ = "education_classes"
+    __table_args__ = (UniqueConstraint("class_no", name="uq_education_classes_class_no"),)
+
+    class_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True, comment="班级名称")
+    class_no: Mapped[str] = mapped_column(String(64), nullable=False, comment="班级号")
+    generation_method: Mapped[str] = mapped_column(String(32), default="MANUAL", nullable=False, index=True, comment="生成方式")
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("education_class_rules.id"), index=True, comment="分班规则ID")
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True, comment="证书ID")
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True, comment="产品ID")
+    head_teacher_id: Mapped[int] = mapped_column(ForeignKey("unified_users.id"), nullable=False, index=True, comment="班主任ID")
+    head_teacher_name: Mapped[str] = mapped_column(String(64), nullable=False, comment="班主任姓名")
+    student_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="学员总数")
+    capacity: Mapped[int | None] = mapped_column(Integer, comment="班级容量")
+    auto_assign_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True, comment="是否启用自动分班")
+    source_order_id: Mapped[int | None] = mapped_column(ForeignKey("c_orders.id"), index=True, comment="来源订单ID")
+    source_batch_no: Mapped[str | None] = mapped_column(String(64), index=True, comment="来源批次号")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, index=True, comment="状态")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
+class EducationClassStudent(AuditMixin, Base):
+    __tablename__ = "education_class_students"
+    __table_args__ = (UniqueConstraint("class_id", "student_id", name="uq_education_class_students_class_student"),)
+
+    class_id: Mapped[int] = mapped_column(ForeignKey("education_classes.id"), nullable=False, index=True, comment="班级ID")
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True, comment="学员ID")
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("c_orders.id"), index=True, comment="订单ID")
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True, comment="产品ID")
+    product_name_snapshot: Mapped[str | None] = mapped_column(String(200), comment="产品名称快照")
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True, comment="证书ID")
+    certificate_name_snapshot: Mapped[str | None] = mapped_column(String(200), comment="证书名称快照")
+    student_name_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, comment="学员姓名快照")
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32), comment="手机号快照")
+    joined_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, comment="加入时间")
+    join_method: Mapped[str] = mapped_column(String(32), default="MANUAL", nullable=False, index=True, comment="加入方式")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, index=True, comment="状态")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
+class EducationClassRule(AuditMixin, Base):
+    __tablename__ = "education_class_rules"
+
+    rule_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True, comment="规则名称")
+    certificate_id: Mapped[int] = mapped_column(ForeignKey("certificates.id"), nullable=False, index=True, comment="证书ID")
+    certificate_name_snapshot: Mapped[str] = mapped_column(String(200), nullable=False, comment="证书名称快照")
+    default_capacity: Mapped[int] = mapped_column(Integer, default=50, nullable=False, comment="默认班级容量")
+    assignment_cursor: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="分班轮询游标")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, index=True, comment="状态")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
+class EducationClassRuleProduct(AuditMixin, Base):
+    __tablename__ = "education_class_rule_products"
+    __table_args__ = (UniqueConstraint("rule_id", "product_id", name="uq_education_class_rule_products_rule_product"),)
+
+    rule_id: Mapped[int] = mapped_column(ForeignKey("education_class_rules.id"), nullable=False, index=True, comment="分班规则ID")
+    product_id: Mapped[int] = mapped_column(ForeignKey("course_products.id"), nullable=False, index=True, comment="产品ID")
+    product_name_snapshot: Mapped[str] = mapped_column(String(200), nullable=False, comment="产品名称快照")
+
+
+class EducationClassRuleTeacher(AuditMixin, Base):
+    __tablename__ = "education_class_rule_teachers"
+    __table_args__ = (UniqueConstraint("rule_id", "teacher_id", name="uq_education_class_rule_teachers_rule_teacher"),)
+
+    rule_id: Mapped[int] = mapped_column(ForeignKey("education_class_rules.id"), nullable=False, index=True, comment="分班规则ID")
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("unified_users.id"), nullable=False, index=True, comment="班主任ID")
+    teacher_name_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, comment="班主任姓名快照")
+    weight: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="权重")
+
+
+class EducationClassAssignmentRecord(AuditMixin, Base):
+    __tablename__ = "education_class_assignment_records"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), nullable=False, index=True, comment="订单ID")
+    order_no: Mapped[str | None] = mapped_column(String(64), index=True, comment="订单号快照")
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True, comment="学员ID")
+    student_name_snapshot: Mapped[str | None] = mapped_column(String(64), comment="学员姓名快照")
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32), comment="手机号快照")
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True, comment="产品ID")
+    product_name_snapshot: Mapped[str | None] = mapped_column(String(200), comment="产品名称快照")
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True, comment="证书ID")
+    certificate_name_snapshot: Mapped[str | None] = mapped_column(String(200), comment="证书名称快照")
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("education_class_rules.id"), index=True, comment="命中分班规则ID")
+    rule_name_snapshot: Mapped[str | None] = mapped_column(String(128), comment="分班规则名称快照")
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("education_classes.id"), index=True, comment="目标班级ID")
+    class_name_snapshot: Mapped[str | None] = mapped_column(String(128), comment="目标班级名称快照")
+    head_teacher_id: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"), index=True, comment="班主任ID")
+    head_teacher_name_snapshot: Mapped[str | None] = mapped_column(String(64), comment="班主任姓名快照")
+    status: Mapped[str] = mapped_column(String(32), default="FAILED", nullable=False, index=True, comment="状态")
+    failure_reason: Mapped[str | None] = mapped_column(Text, comment="失败原因")
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="重试次数")
+    handled_by: Mapped[int | None] = mapped_column(Integer, comment="处理人ID")
+    handled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="处理时间")
+    source: Mapped[str] = mapped_column(String(32), default="ORDER_EFFECTIVE", nullable=False, index=True, comment="触发来源")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class EducationScheduleStudent(AuditMixin, Base):
     __tablename__ = "education_schedule_students"
     __table_args__ = (UniqueConstraint("schedule_id", "student_id", name="uq_education_schedule_students_schedule_student"),)

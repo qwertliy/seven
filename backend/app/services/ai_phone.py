@@ -31,6 +31,9 @@ CALL_RECORD_DETAIL_PATH = "/user/getCallRecordDetailForAdmin"
 SMS_LIST_PATH = "/user/getSmsList"
 WECHAT_CALL_LIST_PATH = "/wechat/getWxCallList"
 VISIT_RECORD_LIST_PATH = "/user/getVisitRecordList"
+CUSTOMER_LIST_PATH = "/enterprise/getAdminAssignedCustomerList"
+CUSTOMER_BASIC_DETAIL_PATH = "/enterprise/getAdminCallCustomerBasicInfo"
+CUSTOMER_FOLLOW_DETAIL_PATH = "/enterprise/getAdminCallCustomerFollowDetail"
 DEVICE_SN_LIST_PATH = "/device/getEnterpriseBoundSnList"
 DEVICE_DETAIL_PATH = "/device/loadDeviceDetail"
 DEVICE_APP_LIST_PATH = "/device/loadDeviceAppList"
@@ -550,6 +553,61 @@ class AiPhoneClient:
         if not external_id:
             raise AppError("AI-PHONE-CALL-DETAIL-001", "AI 手机通话详情缺少第三方通话ID", 400)
         return self._post_with_auth_refresh(CALL_RECORD_DETAIL_PATH, {"callRecordAutoId": external_id})
+
+    def list_sms_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone SMS records."""
+        response = self._post_with_auth_refresh(SMS_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-SMS-LIST-001", "AI 手机短信记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_wechat_call_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone WeChat call records."""
+        response = self._post_with_auth_refresh(WECHAT_CALL_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-WECHAT-CALL-LIST-001", "AI 手机微信语音记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_visit_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone visit records."""
+        response = self._post_with_auth_refresh(VISIT_RECORD_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-VISIT-LIST-001", "AI 手机面谈拜访记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_assigned_customers(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of assigned AI phone customers."""
+        response = self._post_with_auth_refresh(CUSTOMER_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-LIST-001", "AI 手机客户列表返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def get_customer_basic_detail(self, external_id: str) -> dict[str, Any]:
+        """Fetch one AI phone customer basic detail by third-party customer id."""
+        payload = _customer_detail_payload(external_id)
+        return self._post_with_auth_refresh(CUSTOMER_BASIC_DETAIL_PATH, payload)
+
+    def get_customer_follow_detail(self, external_id: str, page: int = 1, page_size: int = 100) -> dict[str, Any]:
+        """Fetch one AI phone customer follow detail by third-party customer id."""
+        payload = _customer_detail_payload(external_id)
+        payload.update({"pageNo": page, "pageSize": page_size})
+        return self._post_with_auth_refresh(CUSTOMER_FOLLOW_DETAIL_PATH, payload)
 
     def list_devices(
         self,
@@ -1455,6 +1513,14 @@ def _extract_total(response: dict[str, Any], fallback: int) -> int:
             except (TypeError, ValueError):
                 continue
     return fallback
+
+
+def _customer_detail_payload(external_id: str) -> dict[str, Any]:
+    """Build third-party customer detail request payload."""
+    normalized = str(external_id or "").strip()
+    if not normalized:
+        raise AppError("AI-PHONE-CUSTOMER-DETAIL-001", "AI 手机客户详情缺少第三方客户ID", 400)
+    return {"customerId": normalized}
 
 
 def _extract_count(data: dict[str, Any], fallback: int) -> int:

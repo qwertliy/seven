@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.admin.ai_phone import router as ai_phone_router
+from app.api.admin.ai_phone_customers import router as ai_phone_customers_router
 from app.api.admin.ai_phone_messages import router as ai_phone_messages_router
 from app.api.admin.badge_counts import router as badge_counts_router
 from app.api.admin.booking import router as booking_router
@@ -23,12 +24,14 @@ from app.api.admin.scheduled_jobs import router as scheduled_jobs_router
 from app.api.admin.roles import router as roles_router
 from app.api.admin.storage import router as storage_router
 from app.api.admin.students import router as students_router
+from app.api.admin.system import router as system_router
 from app.api.admin.users import router as users_router
 from app.api.admin.work_dimensions import router as work_dimensions_router
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
 router.include_router(ai_phone_router)
+router.include_router(ai_phone_customers_router)
 router.include_router(ai_phone_messages_router)
 router.include_router(badge_counts_router)
 router.include_router(booking_router)
@@ -51,5 +54,6 @@ router.include_router(product_skus_router)
 router.include_router(course_products_router)
 router.include_router(question_banks_router)
 router.include_router(students_router)
+router.include_router(system_router)
 router.include_router(education_lifecycle_router)
 router.include_router(finance_router)

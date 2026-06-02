@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from multiprocessing import get_context
+from multiprocessing.queues import Queue
+from queue import Empty
 import time
+import traceback
+from typing import Any
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import AppError
 from app.core.request_context import set_request_id
 from app.db.session import SessionLocal
 from app.models.auth import SystemLog
@@ -52,7 +58,7 @@ def cleanup_stale_running_scheduled_jobs(db: Session) -> dict[str, int]:
         started_at = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
         timeout_seconds = max(1, int(job.timeout_seconds or 120))
         elapsed_seconds = max(0, int((now - started_at).total_seconds()))
-        if elapsed_seconds < timeout_seconds + 60:
+        if elapsed_seconds < timeout_seconds:
             continue
         message = f"定时任务超过超时时间{timeout_seconds}秒未完成，系统自动结束"
         append_scheduled_job_run_log(
@@ -127,16 +133,67 @@ def dispatch_due_scheduled_jobs(db: Session, batch_size: int = 10) -> dict[str, 
     return {"scanned": scanned, "sent": sent, "failed": failed, "staleClosed": cleanup_result["closed"]}
 
 
+def _run_scheduled_job_child(job_id: int, trigger_type: str, operator_id: int | None, result_queue: Queue) -> None:
+    """Run one scheduled job in an isolated child process."""
+    from app.db.session import engine
+
+    engine.dispose(close=False)
+    child_db = SessionLocal()
+    try:
+        set_request_id()
+        result = _run_scheduled_job_inline(child_db, job_id, trigger_type=trigger_type, operator_id=operator_id)
+        result_queue.put({"ok": True, "result": result})
+    except Exception as exc:  # pragma: no cover - child process transport guard.
+        result_queue.put({"ok": False, "error": str(exc), "traceback": traceback.format_exc()})
+    finally:
+        child_db.close()
+
+
 def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL", operator_id: int | None = None) -> dict[str, int]:
     """Run one scheduled job immediately."""
-    from app.services.scheduled_job_handlers import get_scheduled_job_handler
-
     job = db.query(ScheduledJob).filter(ScheduledJob.id == job_id).first()
     if job is None:
-        raise ValueError("scheduled job not found")
+        raise AppError("SCHEDULED-JOB-NOT-FOUND", "定时任务不存在", 404)
+    timeout_seconds = max(1, int(job.timeout_seconds or 120))
+    process_context = get_context("fork")
+    result_queue: Queue = process_context.Queue(maxsize=1)
+    process = process_context.Process(target=_run_scheduled_job_child, args=(job_id, trigger_type, operator_id, result_queue), daemon=True)
+    process.start()
+    process.join(timeout_seconds)
+    if process.is_alive():
+        process.terminate()
+        process.join(5)
+        if process.is_alive():
+            process.kill()
+            process.join(5)
+        _mark_scheduled_job_timeout(db, job_id, trigger_type=trigger_type, operator_id=operator_id, timeout_seconds=timeout_seconds)
+        raise AppError("SCHEDULED-JOB-TIMEOUT", f"定时任务执行超过{timeout_seconds}秒，已自动结束", 504)
+    try:
+        payload = result_queue.get_nowait()
+    except Empty:
+        raise AppError("SCHEDULED-JOB-FAILED", "定时任务执行进程未返回结果", 500)
+    if payload.get("ok"):
+        return payload.get("result") or {}
+    raise AppError("SCHEDULED-JOB-FAILED", payload.get("error") or "定时任务执行失败", 500, {"traceback": payload.get("traceback")})
+
+
+def _run_scheduled_job_inline(db: Session, job_id: int, *, trigger_type: str = "MANUAL", operator_id: int | None = None) -> dict[str, Any]:
+    """Run one scheduled job inside the current process."""
+    from app.services.scheduled_job_handlers import get_scheduled_job_handler
+
+    job = db.query(ScheduledJob).filter(ScheduledJob.id == job_id).with_for_update().first()
+    if job is None:
+        raise AppError("SCHEDULED-JOB-NOT-FOUND", "定时任务不存在", 404)
+    running_run = (
+        db.query(ScheduledJobRun.id)
+        .filter(ScheduledJobRun.job_id == job.id, ScheduledJobRun.status == "RUNNING")
+        .first()
+    )
+    if job.running_status == "RUNNING" or running_run is not None:
+        raise AppError("SCHEDULED-JOB-RUNNING", "定时任务正在执行中，请勿重复执行", 409)
     handler = get_scheduled_job_handler(job.handler_key)
     if handler is None:
-        raise ValueError(f"unsupported handler: {job.handler_key}")
+        raise AppError("SCHEDULED-JOB-HANDLER-INVALID", f"不支持的任务处理器：{job.handler_key}", 400)
     job.running_status = "RUNNING"
     db.add(job)
     db.flush()
@@ -157,10 +214,11 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         message=f"开始执行定时任务【{job.job_name}】",
         detail={"jobCode": job.job_code, "handlerKey": job.handler_key, "triggerType": trigger_type},
     )
+    db.commit()
     try:
         run_result = handler.run(db, job, run, operator_id=operator_id)
         now = _now()
-        next_run_at = now + timedelta(minutes=max(1, job.interval_minutes))
+        next_run_at = _next_run_at(job, now)
         snapshot = run_result.get("snapshot") if isinstance(run_result, dict) else {}
         summary = {key: value for key, value in run_result.items() if key != "snapshot"} if isinstance(run_result, dict) else {"result": run_result}
         run_status = _scheduled_job_result_status(summary)
@@ -181,7 +239,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             job.id,
             last_run_at=now,
             last_success_at=now if run_status in {"SUCCESS", "PARTIAL_SUCCESS", "SKIPPED"} else None,
-            next_run_at=_next_run_at(job, now),
+            next_run_at=next_run_at,
             last_error=None,
             last_run_status=run_status,
             last_run_summary={
@@ -205,7 +263,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         return run_result
     except Exception as exc:
         now = _now()
-        next_run_at = now + timedelta(minutes=max(1, job.interval_minutes))
+        next_run_at = _next_run_at(job, now)
         append_scheduled_job_run_log(
             db,
             run=run,
@@ -235,7 +293,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             job.id,
             last_run_at=now,
             last_success_at=None,
-            next_run_at=_next_run_at(job, now),
+            next_run_at=next_run_at,
             last_error=str(exc),
             last_run_status="FAILED",
             last_run_summary={
@@ -257,6 +315,94 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         )
         db.commit()
         raise
+
+
+def _mark_scheduled_job_timeout(
+    db: Session,
+    job_id: int,
+    *,
+    trigger_type: str,
+    operator_id: int | None,
+    timeout_seconds: int,
+) -> None:
+    """Mark one timed-out scheduled job run as failed."""
+    now = _now()
+    job = db.query(ScheduledJob).filter(ScheduledJob.id == job_id).first()
+    if job is None:
+        return
+    run = (
+        db.query(ScheduledJobRun)
+        .filter(ScheduledJobRun.job_id == job_id, ScheduledJobRun.status == "RUNNING")
+        .order_by(ScheduledJobRun.started_at.desc(), ScheduledJobRun.id.desc())
+        .first()
+    )
+    message = f"定时任务执行超过{timeout_seconds}秒，已自动结束"
+    duration_ms = timeout_seconds * 1000
+    if run is None:
+        run = create_scheduled_job_run(
+            db,
+            job=job,
+            trigger_type=trigger_type,
+            operator_id=operator_id,
+            request_payload={
+                "jobId": job.id,
+                "jobCode": job.job_code,
+                "triggerType": trigger_type,
+                "operatorId": operator_id,
+                "timeoutMarkedByParent": True,
+            },
+        )
+    if run is not None:
+        started_at = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
+        duration_ms = max(duration_ms, int((now - started_at).total_seconds() * 1000))
+        append_scheduled_job_run_log(
+            db,
+            run=run,
+            job=job,
+            stage="TIMEOUT",
+            level="ERROR",
+            message=message,
+            detail={"timeoutSeconds": timeout_seconds, "triggerType": trigger_type, "operatorId": operator_id},
+        )
+        finalize_scheduled_job_run(
+            db,
+            run=run,
+            status="FAILED",
+            duration_ms=duration_ms,
+            failed_count=max(run.failed_count or 0, 1),
+            error_message=message,
+            response_summary={
+                "triggerType": trigger_type,
+                "operatorId": operator_id,
+                "durationMs": duration_ms,
+                "timeoutSeconds": timeout_seconds,
+                "error": message,
+            },
+            response_snapshot={},
+        )
+    job.running_status = "IDLE"
+    job.last_run_at = now
+    job.last_run_status = "FAILED"
+    job.last_error = message
+    job.last_run_summary = {
+        "triggerType": trigger_type,
+        "operatorId": operator_id,
+        "durationMs": duration_ms,
+        "timeoutSeconds": timeout_seconds,
+        "error": message,
+    }
+    job.next_run_at = _next_run_at(job, now)
+    db.add(job)
+    _write_scheduled_job_log(
+        db,
+        job=job,
+        trigger_type=trigger_type,
+        operator_id=operator_id,
+        success=False,
+        duration_ms=duration_ms,
+        result_message=message,
+    )
+    db.commit()
 
 
 def _scheduled_job_result_status(summary: dict[str, object]) -> str:

@@ -1,15 +1,19 @@
 from app.reconciliation.certificate_migrator import sync_certificate_dimensions
 from app.reconciliation.class_product_migrator import print_class_product_plan, sync_class_products
+from app.reconciliation.channel_migrator import (
+    get_channel_source_counts,
+    sync_legacy_student_order_channels,
+    sync_order_channels,
+    verify_channel_migration,
+)
 from app.reconciliation.c_crm_migrator import (
     clear_c_crm_data,
     get_c_crm_source_counts,
-    sync_legacy_course_order_cleanup,
     sync_legacy_order_student_links,
     sync_c_crm_customers,
     sync_c_crm_fields,
     sync_c_crm_follow,
     sync_c_crm_leads,
-    sync_c_crm_orders,
     verify_c_crm_migration,
 )
 from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync_legacy_exams
@@ -73,6 +77,46 @@ def run_class_product_sync() -> None:
     print(f"- products upserted: {result.products_upserted}")
 
 
+def print_channel_summary() -> None:
+    """Print legacy order channel source counts."""
+    counts = get_channel_source_counts()
+    print("Legacy channel source summary:")
+    print(f"- channels: {counts.source_channels}")
+    print(f"- prices: {counts.source_prices}")
+
+
+def run_channel_sync() -> None:
+    """Sync legacy order channels and channel product prices."""
+    result = sync_order_channels()
+    print("Legacy channel migration completed.")
+    print(f"- source channels: {result.source_channels}")
+    print(f"- source prices: {result.source_prices}")
+    print(f"- channels upserted: {result.channels_upserted}")
+    print(f"- prices upserted: {result.prices_upserted}")
+    print(f"- missing products: {len(result.missing_products)}")
+    print(f"- missing channels: {len(result.missing_channels)}")
+
+
+def run_student_order_channel_sync(force: bool = False) -> None:
+    """Backfill migrated student orders with legacy channel ids."""
+    result = sync_legacy_student_order_channels(force=force)
+    print("Legacy student order channel backfill completed.")
+    print(f"- orders linked: {result.orders_linked}")
+    print(f"- missing channels: {len(result.missing_channels)}")
+
+
+def print_channel_verify() -> None:
+    """Print channel migration verification counts."""
+    result = verify_channel_migration()
+    print("Channel migration verification:")
+    print(f"- source channels: {result['source']['channels']}")
+    print(f"- target channels: {result['target']['channels']}")
+    print(f"- source prices: {result['source']['prices']}")
+    print(f"- target prices: {result['target']['prices']}")
+    print(f"- source student channel rows: {result['source']['studentChannelRows']}")
+    print(f"- linked legacy student orders: {result['target']['linkedOrders']}")
+
+
 def print_c_crm_summary() -> None:
     counts = get_c_crm_source_counts()
     print("Legacy C CRM source summary:")
@@ -80,8 +124,6 @@ def print_c_crm_summary() -> None:
     print(f"- dictionary items: {counts.dictionary_items}")
     print(f"- customers: {counts.customers}")
     print(f"- leads: {counts.leads}")
-    print(f"- orders: {counts.orders}")
-    print(f"- payments: {counts.payments}")
     print(f"- clue operation logs: {counts.clue_logs}")
     print(f"- latest follow records: {counts.clue_latest_follow}")
     print(f"- visit records: {counts.visit_records}")
@@ -110,8 +152,6 @@ def run_c_crm_sync() -> None:
     print("C CRM lead sync completed.")
     sync_c_crm_follow()
     print("C CRM follow sync completed.")
-    sync_c_crm_orders()
-    print("C CRM order/payment sync completed.")
 
 
 def run_c_crm_customer_sync() -> None:
@@ -129,26 +169,11 @@ def run_c_crm_follow_sync() -> None:
     print("C CRM follow sync completed.")
 
 
-def run_c_crm_order_sync() -> None:
-    """Sync C-end orders, generated electronic contracts and payment records."""
-    sync_c_crm_orders()
-    print("C CRM order/payment sync completed.")
-
-
 def run_order_student_link_sync() -> None:
     """Bind migrated old-system orders to normalized students by phone."""
     linked_count = sync_legacy_order_student_links()
     print("Legacy order student link sync completed.")
     print(f"- orders linked by phone: {linked_count}")
-
-
-def run_legacy_course_order_cleanup() -> None:
-    """Backfill products, deduplicate and relink migrated legacy course orders."""
-    result = sync_legacy_course_order_cleanup()
-    print("Legacy course order cleanup completed.")
-    print(f"- products linked: {result['linkedProducts']}")
-    print(f"- duplicate orders removed: {result['deduplicatedOrders']}")
-    print(f"- student links refreshed: {result['linkedStudents']}")
 
 
 def print_c_crm_verify() -> None:
@@ -158,10 +183,6 @@ def print_c_crm_verify() -> None:
     print(f"- target customers: {result['target']['customers']}")
     print(f"- source leads: {result['source']['leads']}")
     print(f"- target leads: {result['target']['leads']}")
-    print(f"- source orders: {result['source']['orders']}")
-    print(f"- target orders: {result['target']['orders']}")
-    print(f"- source payments: {result['source']['payments']}")
-    print(f"- target payments: {result['target']['payments']}")
     print(f"- source dictionary items: {result['source']['dictionaryItems']}")
     print(f"- target field options: {result['target']['fieldOptions']}")
     print(f"- source follow records: {result['source']['followRecords']}")

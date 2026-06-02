@@ -122,6 +122,18 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     return hasPermission(user, "system:operation-log");
   }
 
+  if (normalizedPath.startsWith("/system/order-channels")) {
+    return hasPermission(user, "system:order-channel:menu");
+  }
+
+  if (normalizedPath.startsWith("/system/suppliers")) {
+    return hasPermission(user, "system:supplier:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/payables/supplier-expenses")) {
+    return hasPermission(user, "finance:supplier-expense:menu");
+  }
+
   if (
     normalizedPath === "/settings" ||
     normalizedPath.startsWith("/settings/")
@@ -134,8 +146,23 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
     ]);
   }
 
-  if (normalizedPath.startsWith("/finance/special/refund-applications")) {
+  if (
+    normalizedPath.startsWith("/finance/payables/refund-applications") ||
+    normalizedPath.startsWith("/finance/special/refund-applications")
+  ) {
     return hasPermission(user, "finance:refund-application:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/payables/rebate-applications")) {
+    return hasPermission(user, "finance:rebate-application:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/funds/ledgers")) {
+    return hasPermission(user, "finance:fund-ledger:menu");
+  }
+
+  if (normalizedPath.startsWith("/finance/funds/receivables")) {
+    return hasPermission(user, "finance:receivable:menu");
   }
 
   if (normalizedPath.startsWith("/notifications")) {
@@ -196,6 +223,18 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
 
   if (normalizedPath.startsWith("/education/auto-schedules")) {
     return hasPermission(user, "education:auto-schedule:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/classes")) {
+    return hasPermission(user, "education:class:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/class-rules")) {
+    return hasPermission(user, "education:class-rule:menu");
+  }
+
+  if (normalizedPath.startsWith("/education/class-assignments")) {
+    return hasPermission(user, "education:class-assignment:menu");
   }
 
   if (normalizedPath.startsWith("/education/students")) {

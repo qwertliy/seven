@@ -488,6 +488,7 @@ def _sync_exam_arrangements(
             "makeup_type": str(attempt_payloads[0].get("makeup_type") or "NORMAL"),
             "registration_status": _registration_status_for_attempt(attempt_payloads),
             "pre_registration_no": pre_registration_no,
+            "preselected_exam_time": admission_exam_time,
             "admission_exam_time": admission_exam_time,
             "is_shortlisted": is_shortlisted,
             "remark": _attempt_remark(attempt_payloads),
@@ -514,13 +515,13 @@ def _sync_exam_arrangements(
                         INSERT INTO education_exam_arrangements (
                             order_id, student_id, round_no, payment_no, attempt_no,
                             makeup_type, registration_status, pre_registration_no, is_shortlisted, shortlisted_at,
-                            admission_exam_time, time_mismatch, created_by, updated_by, remark
+                            preselected_exam_time, admission_exam_time, time_mismatch, created_by, updated_by, remark
                         )
                         VALUES (
                             :order_id, :student_id, :round_no, :payment_no, :attempt_no,
                             :makeup_type, :registration_status, :pre_registration_no, :is_shortlisted,
                             CASE WHEN :is_shortlisted THEN NOW() ELSE NULL END,
-                            :admission_exam_time, FALSE, 1, 1, :remark
+                            :preselected_exam_time, :admission_exam_time, FALSE, 1, 1, :remark
                         )
                         RETURNING id
                         """
@@ -544,6 +545,7 @@ def _sync_exam_arrangements(
                             WHEN NOT :is_shortlisted THEN NULL
                             ELSE shortlisted_at
                         END,
+                        preselected_exam_time = COALESCE(preselected_exam_time, :preselected_exam_time),
                         admission_exam_time = :admission_exam_time,
                         time_mismatch = FALSE,
                         updated_by = 1,
@@ -625,16 +627,18 @@ def _free_makeup_count(connection: Connection, work_type_id: int | None) -> int:
     """Return configured free makeup count for one work type."""
     if not work_type_id:
         return 0
-    return _scalar(
-        connection,
-        """
-        SELECT COALESCE(free_makeup_count, 0)
-        FROM education_exam_rules
-        WHERE work_type_id = :work_type_id AND status = 'ACTIVE' AND is_deleted = FALSE
-        LIMIT 1
-        """,
+    value = connection.execute(
+        text(
+            """
+            SELECT COALESCE(free_makeup_count, 0)
+            FROM education_exam_rules
+            WHERE work_type_id = :work_type_id AND status = 'ACTIVE' AND is_deleted = FALSE
+            LIMIT 1
+            """
+        ),
         {"work_type_id": work_type_id},
-    )
+    ).scalar_one_or_none()
+    return int(value or 0)
 
 
 def _delete_legacy_scores(connection: Connection, order_id: int, legacy_exam_id: int) -> None:

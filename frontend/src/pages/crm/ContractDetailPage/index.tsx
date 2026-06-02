@@ -9,8 +9,12 @@ import DataTable from "@/components/DataTable";
 import {
   Button,
   Empty,
+  Form,
+  Input,
+  Modal,
   Progress,
   Spin,
+  Tag,
   message,
   type TableColumnsType,
 } from "antd";
@@ -26,7 +30,13 @@ import {
 import { Link, useParams } from "react-router-dom";
 import { submitBizApproval } from "@/api/approval";
 import {
+  allocateContractFundLedger,
+  fetchContractFundLedgerAllocations,
   fetchContractDetail,
+  fetchContractMatchableFundLedgers,
+  type FinanceFundLedgerAllocationItem,
+  type FinanceFundLedgerItem,
+  type COrderItem,
   type ContractDetailResponse,
   type ContractItem,
 } from "@/api/crm";
@@ -37,6 +47,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency, formatDateTime } from "@/components/crm/crmShared";
 import FilePreviewModal from "@/components/FilePreviewModal";
+import Select from "@/components/Select";
 import "@/styles/common.css";
 import "../detail.css";
 
@@ -189,6 +200,12 @@ function ContractDetailPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<ContractDetailResponse | null>(null);
+  const [fundAllocations, setFundAllocations] = useState<FinanceFundLedgerAllocationItem[]>([]);
+  const [allocateOpen, setAllocateOpen] = useState(false);
+  const [allocateLoading, setAllocateLoading] = useState(false);
+  const [matchableLedgers, setMatchableLedgers] = useState<FinanceFundLedgerItem[]>([]);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [allocateForm] = Form.useForm<{ ledgerId?: number; remark?: string }>();
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
@@ -197,6 +214,10 @@ function ContractDetailPage() {
   const enterprise = detail?.enterprise;
   const primaryContact = detail?.primaryContact;
   const project = detail?.project;
+  const products = detail?.products || [];
+  const relatedOrders = detail?.relatedOrders || [];
+  const relatedOrderTotal = detail?.relatedOrderTotal || 0;
+  const channel = detail?.channel;
   const paidAmount = contract?.paidAmount || 0;
   const totalAmount = contract?.amount || 0;
   const pendingAmount = Math.max(0, totalAmount - paidAmount);
@@ -207,8 +228,12 @@ function ContractDetailPage() {
     }
     setLoading(true);
     try {
-      const response = await fetchContractDetail(contractId);
+      const [response, allocationResponse] = await Promise.all([
+        fetchContractDetail(contractId),
+        fetchContractFundLedgerAllocations(contractId),
+      ]);
       setDetail(response);
+      setFundAllocations(allocationResponse);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载合同详情失败"
@@ -222,82 +247,142 @@ function ContractDetailPage() {
     void loadData();
   }, [loadData]);
 
-  const paymentRows = useMemo(() => {
-    if (!contract || paidAmount <= 0) {
-      return [];
-    }
-    return [
-      {
-        id: "paid-summary",
-        paymentNo: `${contract.contractNo}-已收`,
-        amount: paidAmount,
-        method: "按合同累计收款",
-        paidAt: contract.updatedAt || contract.createdAt,
-        status: "已记录",
-      },
-    ];
-  }, [contract, paidAmount]);
+  const paymentRows = useMemo(() => fundAllocations, [fundAllocations]);
 
-  const paymentColumns: TableColumnsType<(typeof paymentRows)[number]> = [
-    { title: "收款单号", dataIndex: "paymentNo" },
+  const paymentColumns: TableColumnsType<FinanceFundLedgerAllocationItem> = [
+    { title: "流水号", dataIndex: "ledgerNo", width: 160 },
+    { title: "关联订单", dataIndex: "sourceSnapshot", width: 150, render: (value?: Record<string, unknown>) => String(value?.orderNo || "-") },
     {
-      title: "收款金额",
-      dataIndex: "amount",
+      title: "已匹配金额",
+      dataIndex: "allocatedAmount",
+      width: 140,
       render: (value?: number) => (
         <span className="font-semibold text-emerald-600">
           {formatCurrency(value)}
         </span>
       ),
     },
-    { title: "收款方式", dataIndex: "method" },
+    { title: "流水金额", dataIndex: "ledgerAmount", width: 120, render: (value?: number) => formatCurrency(value) },
+    { title: "剩余可匹配", dataIndex: "ledgerUnsettledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
+    { title: "到账账户", dataIndex: "accountName", width: 160 },
+    { title: "交易对方", dataIndex: "counterpartyName", width: 160 },
+    { title: "来源", dataIndex: "sourceSnapshot", width: 150, render: (value?: Record<string, unknown>) => value?.orderNo ? "订单成交匹配" : "渠道关联流水" },
     {
       title: "收款时间",
-      dataIndex: "paidAt",
+      dataIndex: "occurredAt",
+      width: 170,
       render: (value?: string) => formatDateTime(value),
-    },
-    {
-      title: "状态",
-      dataIndex: "status",
-      render: (value: string) => <StageTag label={value} tone="success" />,
     },
   ];
 
-  const trainingColumns: TableColumnsType<
-    NonNullable<ContractDetailResponse["project"]>
-  > = [
+  const openAllocateModal = async () => {
+    try {
+      const response = await fetchContractMatchableFundLedgers(contractId, { page: 1, pageSize: 10 });
+      setMatchableLedgers(response.items);
+      setAllocateOpen(true);
+      allocateForm.resetFields();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载可关联流水失败");
+    }
+  };
+
+  const submitAllocate = async () => {
+    const values = await allocateForm.validateFields();
+    if (!values.ledgerId) {
+      messageApi.warning("请选择收款流水");
+      return;
+    }
+    setAllocateLoading(true);
+    try {
+      await allocateContractFundLedger(contractId, values.ledgerId, {
+        targetType: "CHANNEL",
+        targetId: channel?.id || contractId,
+        remark: values.remark,
+      });
+      messageApi.success("收款流水已关联到合同渠道");
+      setAllocateOpen(false);
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "关联收款流水失败");
+    } finally {
+      setAllocateLoading(false);
+    }
+  };
+
+  const orderColumns: TableColumnsType<COrderItem> = [
     {
-      title: "培训项目",
-      dataIndex: "projectName",
+      title: "订单编号",
+      dataIndex: "orderNo",
+      width: 160,
       render: (value?: string) => value || "-",
     },
     {
-      title: "培训人数",
-      dataIndex: "actualPeople",
-      render: (_, record) =>
-        `${record.actualPeople || record.estimatedPeople || 0}人`,
+      title: "学员",
+      dataIndex: "customerName",
+      width: 140,
+      render: (value?: string) => value || "-",
     },
     {
-      title: "培训时间",
-      render: (_, record) =>
-        record.startDate || record.plannedEndDate
-          ? `${dateOrDash(record.startDate)} ~ ${dateOrDash(
-              record.plannedEndDate
-            )}`
-          : "-",
+      title: "手机号",
+      dataIndex: "phone",
+      width: 130,
+      render: (value?: string) => value || "-",
     },
     {
-      title: "通过人数",
-      dataIndex: "actualPeople",
-      render: (value?: number) => (value ? `${value}人` : "-"),
+      title: "产品",
+      dataIndex: "productName",
+      width: 180,
+      render: (value?: string) => value || "-",
     },
     {
-      title: "状态",
-      render: (_, record) => (
-        <StageTag
-          label={record.projectStageLabel || record.projectStage}
-          tone="info"
-        />
+      title: "成交金额",
+      dataIndex: "amount",
+      width: 120,
+      render: (value?: number) => formatCurrency(value),
+    },
+    {
+      title: "支付状态",
+      dataIndex: "paymentStatus",
+      width: 120,
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "创建时间",
+      dataIndex: "createdAt",
+      width: 170,
+      render: (value?: string) => formatDateTime(value),
+    },
+  ];
+
+  const productColumns: TableColumnsType<(typeof products)[number]> = [
+    {
+      title: "产品",
+      dataIndex: "productNameSnapshot",
+      width: 220,
+      fixed: "left",
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "产品价格",
+      dataIndex: "productPrice",
+      width: 130,
+      render: (value?: number) => formatCurrency(value),
+    },
+    {
+      title: "合同价",
+      dataIndex: "contractPrice",
+      width: 130,
+      render: (value?: number) => (
+        <span className="font-semibold text-emerald-600">
+          {formatCurrency(value)}
+        </span>
       ),
+    },
+    {
+      title: "备注",
+      dataIndex: "remark",
+      width: 180,
+      render: (value?: string) => value || "-",
     },
   ];
 
@@ -371,15 +456,16 @@ function ContractDetailPage() {
           <div className="crm-contract-hero-actions">
             <ContractStatusTag contract={contract} />
             {contract?.approvalSummary?.instance?.id ? (
-              <Button
-                ghost
+              <button
+                type="button"
+                className="inline-flex cursor-pointer border-0 bg-transparent p-0"
                 onClick={() => {
                   setApprovalInstanceId(contract.approvalSummary!.instance!.id);
                   setApprovalOpen(true);
                 }}
               >
-                审批详情
-              </Button>
+                <ApprovalStatusTag status={contract.approvalSummary.instance.status} />
+              </button>
             ) : null}
             <PermissionControl permission="crm:contract:submit-approval">
               {contract && contract.approvalSummary?.canSubmit !== false ? (
@@ -443,6 +529,13 @@ function ContractDetailPage() {
 
             <DetailCard
               title="收款记录"
+              action={(
+                <PermissionControl permission="crm:contract:receive-payment">
+                  <Button type="primary" onClick={() => void openAllocateModal()}>
+                    关联渠道流水
+                  </Button>
+                </PermissionControl>
+              )}
             >
               {paymentRows.length ? (
                 <DataTable
@@ -451,31 +544,53 @@ function ContractDetailPage() {
                   columns={paymentColumns}
                   dataSource={paymentRows}
                   pagination={false}
-                  scroll={{ x: 760 }}
+                  scroll={{ x: 1220 }}
                 />
               ) : (
                 <Empty
                   description={
                     pendingAmount > 0
-                      ? `暂无收款记录，待收款 ${formatCurrency(pendingAmount)}`
+                      ? `暂无渠道收款流水，待收款 ${formatCurrency(pendingAmount)}`
                       : "暂无收款记录"
                   }
                 />
               )}
             </DetailCard>
 
-            <DetailCard title="培训执行记录">
-              {project ? (
+            <DetailCard
+              title="关联订单学员"
+              action={relatedOrderTotal > relatedOrders.length ? (
+                <Button type="link" onClick={() => setOrderModalOpen(true)}>
+                  还有 {relatedOrderTotal - relatedOrders.length} 条，查看全部
+                </Button>
+              ) : null}
+            >
+              {relatedOrders.length ? (
                 <DataTable
                   rowKey="id"
                   className="prototype-ant-table"
-                  columns={trainingColumns}
-                  dataSource={[project]}
+                  columns={orderColumns}
+                  dataSource={relatedOrders}
                   pagination={false}
-                  scroll={{ x: 780 }}
+                  scroll={{ x: 920 }}
                 />
               ) : (
-                <Empty description="暂无关联培训项目" />
+                <Empty description="暂无关联订单学员" />
+              )}
+            </DetailCard>
+
+            <DetailCard title="签约产品">
+              {products.length ? (
+                <DataTable
+                  rowKey="id"
+                  className="prototype-ant-table"
+                  columns={productColumns}
+                  dataSource={products}
+                  pagination={false}
+                  scroll={{ x: 760 }}
+                />
+              ) : (
+                <Empty description="暂无签约产品" />
               )}
             </DetailCard>
 
@@ -609,6 +724,41 @@ function ContractDetailPage() {
               />
             </DetailCard>
 
+            <DetailCard title="关联渠道">
+              {channel ? (
+                <DetailGrid
+                  items={[
+                    {
+                      label: "渠道名称",
+                      value: (
+                        <Link
+                          className="prototype-link"
+                          to={`/system/order-channels?id=${channel.id}`}
+                        >
+                          {channel.channelName}
+                        </Link>
+                      ),
+                    },
+                    { label: "渠道编码", value: channel.channelCode },
+                    {
+                      label: "渠道类型",
+                      value: <Tag color="blue">B端合同</Tag>,
+                    },
+                    {
+                      label: "产品底价",
+                      value: `${channel.productPrices?.length || 0} 个产品`,
+                    },
+                    {
+                      label: "状态",
+                      value: channel.status === "ACTIVE" ? "启用" : channel.status,
+                    },
+                  ]}
+                />
+              ) : (
+                <Empty description="审批通过后自动生成渠道" />
+              )}
+            </DetailCard>
+
             <DetailCard title="审批记录">
               {approvalItems.length ? (
                 <DetailGrid items={approvalItems} />
@@ -655,6 +805,76 @@ function ContractDetailPage() {
           setApprovalInstanceId(undefined);
         }}
       />
+      <Modal
+        open={allocateOpen}
+        width={860}
+        title="关联渠道收款流水"
+        confirmLoading={allocateLoading}
+        onCancel={() => setAllocateOpen(false)}
+        onOk={submitAllocate}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm md:grid-cols-4">
+            <div>
+              <div className="text-xs text-slate-500">合同编号</div>
+              <div className="mt-1 font-medium text-slate-800">{contract?.contractNo || "-"}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">企业名称</div>
+              <div className="mt-1 font-medium text-slate-800">{contract?.enterpriseName || enterprise?.enterpriseName || "-"}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">当前渠道</div>
+              <div className="mt-1 font-medium text-slate-800">{channel?.channelName || "-"}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">待收款</div>
+              <div className="mt-1 font-medium text-slate-800">{formatCurrency(pendingAmount)}</div>
+            </div>
+          </div>
+          <Form form={allocateForm} layout="vertical">
+            <Form.Item label="收款流水" name="ledgerId" rules={[{ required: true, message: "请选择收款流水" }]}>
+              <Select
+                showSearch
+                searchMode="remote"
+                placeholder="请选择未关联渠道或当前渠道流水"
+                onSearch={(keyword) => {
+                  fetchContractMatchableFundLedgers(contractId, {
+                    keyword,
+                    page: 1,
+                    pageSize: 10,
+                  })
+                    .then((response) => setMatchableLedgers(response.items))
+                    .catch(() => setMatchableLedgers([]));
+                }}
+                options={matchableLedgers.map((item) => ({
+                  value: item.id,
+                  label: `${item.ledgerNo} / ${item.counterpartyName || "未知对方"} / 剩余 ${formatCurrency(item.unsettledAmount)}`,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item label="备注" name="remark">
+              <Input.TextArea rows={3} placeholder="可填写关联说明" />
+            </Form.Item>
+          </Form>
+        </div>
+      </Modal>
+      <Modal
+        open={orderModalOpen}
+        width={980}
+        title="关联订单学员"
+        footer={null}
+        onCancel={() => setOrderModalOpen(false)}
+      >
+        <DataTable<COrderItem>
+          rowKey="id"
+          className="prototype-ant-table"
+          columns={orderColumns}
+          dataSource={relatedOrders}
+          pagination={false}
+          scroll={{ x: 920 }}
+        />
+      </Modal>
     </div>
   );
 }

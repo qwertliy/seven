@@ -99,10 +99,21 @@ export const navigationSections: NavigationSection[] = [
     title: "财务管理",
     items: [
       {
-        label: "专项处理",
+        label: "资金管理",
+        icon: "bi-wallet2",
+        children: [
+          { label: "资金流水", path: "/finance/funds/ledgers" },
+          { label: "应收账款", path: "/finance/funds/receivables" },
+        ],
+      },
+      {
+        label: "应付账款",
         icon: "bi-kanban",
         children: [
-          { label: "退费申请", path: "/finance/special/refund-applications" },
+          { label: "退费支出", path: "/finance/payables/refund-applications" },
+          { label: "返费支出", path: "/finance/payables/rebate-applications" },
+          { label: "鉴定费支出", path: "/finance/payables/appraisal-fee-applications" },
+          { label: "供应商支出", path: "/finance/payables/supplier-expenses" },
         ],
       },
     ],
@@ -175,6 +186,15 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "班级管理",
+        icon: "bi-people",
+        children: [
+          { label: "班级列表", path: "/education/classes" },
+          { label: "分班规则", path: "/education/class-rules" },
+          { label: "自动分班记录", path: "/education/class-assignments" },
+        ],
+      },
+      {
         label: "考试管理",
         icon: "bi-clipboard-check",
         children: [
@@ -220,6 +240,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "AI手机员工", path: "/ai-phone/employees", badge: "0" },
           { label: "手机管控", path: "/ai-phone/devices" },
+          { label: "AI客户管理", path: "/ai-phone/customers" },
         ],
       },
       {
@@ -243,6 +264,8 @@ export const navigationSections: NavigationSection[] = [
       { label: "用户管理", icon: "bi-people-fill", path: "/auth/users" },
       { label: "权限管理", icon: "bi-shield-lock", path: "/auth/permissions" },
       { label: "定时任务管理", icon: "bi-clock", path: "/system/scheduled-jobs" },
+      { label: "渠道管理", icon: "bi-diagram-3", path: "/system/order-channels" },
+      { label: "供应商管理", icon: "bi-building-gear", path: "/system/suppliers" },
       {
         label: "系统设置",
         icon: "bi-gear",

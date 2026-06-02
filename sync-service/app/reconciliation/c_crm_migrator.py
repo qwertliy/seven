@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
 
 from sqlalchemy import bindparam, create_engine, text
@@ -23,44 +22,12 @@ CONFIGURABLE_FIELD_CODES = {
     "CUSTOMER_LIFECYCLE",
 }
 
-LEGACY_COURSE_PRODUCT_ALIASES = {
-    "消防设施操作员-中级监控-基础班": "消防设施操作员中级监控-基础班",
-    "消防设施操作员中级监控公共班": "消防设施操作员中级监控-公共学校班",
-    "消防设施操作员 - 中级（合场）-  监控 - 基础班": "消防设施操作员中级监控-中级监控合场",
-    "消防设施操作员-中级监控-同生原班": "消防设施操作员中级监控-同生原班",
-    "消防设施操作员中级维保-普惠班": "消防设施操作员中级维保-普惠班",
-    "消防设施操作员-中级维保-同生原班": "消防设施操作员中级维保-同生原班",
-    "消防设施操作员-初级监控-基础班": "消防设施操作员初级监控-基础班",
-    "消防设施操作员-初级监控-公共班": "消防设施操作员初级监控-公共学校班",
-    "消防设施操作员-初级监控-同生原班": "消防设施操作员初级监控-同生原班",
-    "应急救援员-初级-基础班": "应急救援员初级应急救援-基础班",
-    "应急救援员初级理论班": "应急救援员初级应急救援-单科理论",
-    "初级保安证-基础班": "保安证初级保安-基础班",
-    "低压电工-基础班": "低压电工操作证-基础班",
-    "高压电工-基础班": "高压电工操作证-基础班",
-    "高处作业-操作证-基础班": "高处作业和高处安装维护拆除操作证-基础班",
-    "高处作业-操作证-复审班": "高处作业和高处安装维护拆除操作证-复审班",
-    "焊接与热切割-操作证-基础班": "焊接与热切割操作证-基础班",
-    "特种设备-安全管理A证-基础班": "特种设备安全管理（A证）-基础班",
-    "一级注册消防工程师-基础班": "一级注册消防工程师-基础班",
-    "注册安全工程师-初级-基础班": "注册安全工程师初级-基础班1",
-    "注册安全工程师-中级-基础班": "注册安全工程师中级-基础班1",
-    "消防设施操作员-中级（理论）-监控-单独题库": "消防设施操作员中级监控-单独题库",
-    "消防设施操作员-中级（理论）-维保-单独购买题库": "消防设施操作员中级维保-单独购买题库",
-    "消防设施操作员监控代报名": "消防设施操作员中级监控-代报抢号",
-    "消防控制室技能培训班-不考证": "消防设施操作员初级监控-培训不考证",
-    "消防安全管理员高级基础班-贵阳": "高级消防安全管理员-基础班贵阳",
-}
-
-
 @dataclass
 class CCrmSourceCounts:
     dictionaries: int
     dictionary_items: int
     customers: int
     leads: int
-    orders: int
-    payments: int
     clue_logs: int
     clue_latest_follow: int
     visit_records: int
@@ -97,11 +64,6 @@ def _normalize_phone(value: str | None) -> str | None:
         return None
     digits = "".join(ch for ch in str(value) if ch.isdigit())
     return digits or str(value).strip() or None
-
-
-def _normalize_product_name(value: str | None) -> str:
-    """Normalize product text for legacy course order product matching."""
-    return re.sub(r"[^0-9A-Za-z一-龥]", "", str(value or "")).lower()
 
 
 def _json_or_extra(value: str | None) -> dict | None:
@@ -172,23 +134,6 @@ def _lead_id_map(target: Connection) -> dict[int, int]:
     }
 
 
-def _customer_phone_id_map(target: Connection) -> dict[str, int]:
-    """Return new customer ids keyed by normalized phone."""
-    return {
-        str(row["phone"]): int(row["id"])
-        for row in target.execute(
-            text(
-                """
-                SELECT id, phone
-                FROM customers
-                WHERE phone IS NOT NULL AND phone <> '' AND is_deleted = FALSE
-                """
-            )
-        ).mappings()
-        if row["phone"]
-    }
-
-
 def _certificate_name_id_map(target: Connection) -> dict[str, int]:
     """Return certificate ids keyed by certificate names."""
     return {
@@ -208,54 +153,6 @@ def _certificate_name_id_map(target: Connection) -> dict[str, int]:
     }
 
 
-def _legacy_course_product_map(target: Connection) -> dict[str, dict]:
-    """Return product mappings for legacy course orders keyed by names and aliases."""
-    rows = _fetchall(
-        target,
-        """
-        SELECT cp.id,
-               cp.product_code,
-               cp.product_name,
-               cp.certificate_id,
-               c.certificate_name,
-               cp.sale_price
-        FROM course_products cp
-        LEFT JOIN certificates c ON c.id = cp.certificate_id AND c.is_deleted = FALSE
-        WHERE cp.is_deleted = FALSE
-        ORDER BY
-            CASE WHEN cp.product_code LIKE 'LEGACY_CLASS_%' THEN 0 ELSE 1 END,
-            cp.id
-        """,
-    )
-    by_name: dict[str, dict] = {}
-    by_normalized: dict[str, dict] = {}
-    for row in rows:
-        name = str(row["product_name"] or "").strip()
-        if not name:
-            continue
-        by_name.setdefault(name, row)
-        by_normalized.setdefault(_normalize_product_name(name), row)
-
-    result = dict(by_name)
-    for legacy_name, product_name in LEGACY_COURSE_PRODUCT_ALIASES.items():
-        product = by_name.get(product_name) or by_normalized.get(_normalize_product_name(product_name))
-        if product:
-            result[legacy_name] = product
-            result[_normalize_product_name(legacy_name)] = product
-
-    for name, product in by_name.items():
-        result[_normalize_product_name(name)] = product
-    return result
-
-
-def _match_legacy_course_product(product_map: dict[str, dict], legacy_name: str | None) -> dict | None:
-    """Match one legacy course name to a migrated product package."""
-    name = str(legacy_name or "").strip()
-    if not name:
-        return None
-    return product_map.get(name) or product_map.get(_normalize_product_name(name))
-
-
 def get_c_crm_source_counts() -> CCrmSourceCounts:
     """Return source row counts for C-end CRM migration."""
     settings = get_settings()
@@ -266,8 +163,6 @@ def get_c_crm_source_counts() -> CCrmSourceCounts:
             dictionary_items=_scalar(source, "SELECT COUNT(*) FROM za_dictionary_item WHERE deleted = 0"),
             customers=_scalar(source, "SELECT COUNT(*) FROM za_customer_info WHERE deleted = 0"),
             leads=_scalar(source, "SELECT COUNT(*) FROM za_clue_basic_info WHERE deleted = 0"),
-            orders=_scalar(source, "SELECT COUNT(*) FROM course_order WHERE deleted = 0"),
-            payments=_scalar(source, "SELECT COUNT(*) FROM wechat_payment_records WHERE deleted = 0"),
             clue_logs=_scalar(source, "SELECT COUNT(*) FROM za_clue_operation_log WHERE deleted = 0"),
             clue_latest_follow=_scalar(
                 source,
@@ -329,41 +224,12 @@ def sync_c_crm_follow() -> None:
         _upsert_lead_operation_logs(source, target)
 
 
-def sync_c_crm_orders() -> None:
-    """Sync legacy course orders into C-end orders, contracts and payment records."""
-    settings = get_settings()
-    source_engine = create_engine(settings.source_mysql_url, future=True)
-    target_engine = create_engine(settings.target_postgres_url, future=True)
-    with source_engine.connect() as source, target_engine.begin() as target:
-        _upsert_course_orders(source, target)
-        _upsert_wechat_payments(source, target)
-        _refresh_c_order_paid_amounts(target)
-        link_legacy_course_orders_to_products(target)
-        deduplicate_legacy_course_orders(target)
-        link_legacy_orders_to_students(target)
-
-
 def sync_legacy_order_student_links() -> int:
-    """Bind migrated legacy orders to normalized students by phone without resyncing sources."""
+    """Bind migrated legacy student orders to normalized students by phone."""
     settings = get_settings()
     target_engine = create_engine(settings.target_postgres_url, future=True)
     with target_engine.begin() as target:
         return link_legacy_orders_to_students(target)
-
-
-def sync_legacy_course_order_cleanup() -> dict[str, int]:
-    """Backfill legacy course order products, deduplicate orders, then refresh student links."""
-    settings = get_settings()
-    target_engine = create_engine(settings.target_postgres_url, future=True)
-    with target_engine.begin() as target:
-        linked_products = link_legacy_course_orders_to_products(target)
-        deduplicated_orders = deduplicate_legacy_course_orders(target)
-        linked_students = link_legacy_orders_to_students(target)
-        return {
-            "linkedProducts": linked_products,
-            "deduplicatedOrders": deduplicated_orders,
-            "linkedStudents": linked_students,
-        }
 
 
 def clear_c_crm_data() -> None:
@@ -371,9 +237,6 @@ def clear_c_crm_data() -> None:
     settings = get_settings()
     target_engine = create_engine(settings.target_postgres_url, future=True)
     with target_engine.begin() as target:
-        target.execute(text("DELETE FROM c_payment_records"))
-        target.execute(text("DELETE FROM c_contracts"))
-        target.execute(text("DELETE FROM c_orders"))
         target.execute(text("DELETE FROM lead_assignment_records"))
         target.execute(text("DELETE FROM follow_records WHERE biz_type IN ('lead', 'customer')"))
         target.execute(text("DELETE FROM leads"))
@@ -403,8 +266,6 @@ def verify_c_crm_migration() -> dict:
             "source": {
                 "customers": _scalar(source, "SELECT COUNT(*) FROM za_customer_info WHERE deleted = 0"),
                 "leads": _scalar(source, "SELECT COUNT(*) FROM za_clue_basic_info WHERE deleted = 0"),
-                "orders": _scalar(source, "SELECT COUNT(*) FROM course_order WHERE deleted = 0"),
-                "payments": _scalar(source, "SELECT COUNT(*) FROM wechat_payment_records WHERE deleted = 0"),
                 "dictionaryItems": _scalar(
                     source,
                     """
@@ -459,18 +320,6 @@ def verify_c_crm_migration() -> dict:
                 "followRecords": _scalar(
                     target,
                     "SELECT COUNT(*) FROM follow_records WHERE record_type IN ('legacy_latest', 'legacy_visit', 'legacy_call')",
-                ),
-                "orders": _scalar(
-                    target,
-                    "SELECT COUNT(*) FROM c_orders WHERE source_type = 'legacy_course_order' AND is_deleted = FALSE",
-                ),
-                "payments": _scalar(
-                    target,
-                    """
-                    SELECT COUNT(*)
-                    FROM c_payment_records
-                    WHERE transaction_no LIKE 'legacy:%' AND is_deleted = FALSE
-                    """,
                 ),
             },
         }
@@ -848,228 +697,8 @@ def _upsert_lead_operation_logs(source: Connection, target: Connection) -> None:
             target.execute(text(_UPDATE_ASSIGNMENT_SQL), payload)
 
 
-def _upsert_course_orders(source: Connection, target: Connection) -> None:
-    """Upsert legacy course orders and generate default electronic contracts."""
-    customer_map = _customer_phone_id_map(target)
-    product_map = _legacy_course_product_map(target)
-    template_id = _ensure_default_c_contract_template(target)
-    rows = _fetchall(source, _SELECT_COURSE_ORDERS_SQL)
-    for row in rows:
-        phone = _normalize_phone(row["tel"])
-        product = _match_legacy_course_product(product_map, row["course_name"])
-        if phone and phone not in customer_map:
-            customer_id = _insert_order_customer(target, row, phone)
-            customer_map[phone] = customer_id
-        customer_id = customer_map.get(phone or "") or _insert_order_customer(target, row, phone)
-        payload = {
-            "order_no": row["order_no"],
-            "customer_id": customer_id,
-            "owner_id": 1,
-            "customer_name": row["user_name"] or row["tel"] or f"学员{row['student_id'] or row['user_id']}",
-            "phone": phone,
-            "product_id": product.get("id") if product else None,
-            "product_name": row["course_name"] or f"课程{row['course_id']}",
-            "course_name": row["course_name"],
-            "certificate_type": product.get("certificate_name") if product else None,
-            "certificate_id": product.get("certificate_id") if product else None,
-            "certificate_name": product.get("certificate_name") if product else None,
-            "amount": row["pay_amount"] or row["detail_pay_amount"] or row["total_amount"] or 0,
-            "paid_amount": _legacy_order_paid_amount(row),
-            "payment_status": _legacy_payment_status(row["pay_status"], row["order_status"]),
-            "status": _legacy_order_status(row["order_status"]),
-            "source_id": row["id"],
-            "remark": row["mark"],
-            "created_at": row["create_time"],
-            "updated_at": row["update_time"],
-        }
-        existing_id = target.execute(
-            text(
-                """
-                SELECT id
-                FROM c_orders
-                WHERE source_type = 'legacy_course_order' AND source_id = :source_id
-                """
-            ),
-            {"source_id": row["id"]},
-        ).scalar_one_or_none()
-        if existing_id is None:
-            order_id = target.execute(text(_INSERT_C_ORDER_SQL), payload).scalar_one()
-        else:
-            payload["id"] = existing_id
-            target.execute(text(_UPDATE_C_ORDER_SQL), payload)
-            order_id = existing_id
-        _upsert_legacy_contract(target, row, payload, order_id, customer_id, template_id)
-
-
-def _upsert_wechat_payments(source: Connection, target: Connection) -> None:
-    """Upsert legacy WeChat payment records into C-end payment records."""
-    rows = _fetchall(
-        source,
-        """
-        SELECT id, order_id, payment_no, amount, status, pay_time, create_time, update_time
-        FROM wechat_payment_records
-        WHERE deleted = 0
-        ORDER BY id
-        """,
-    )
-    for row in rows:
-        order = target.execute(
-            text(
-                """
-                SELECT id, customer_id, owner_id
-                FROM c_orders
-                WHERE source_type = 'legacy_course_order' AND source_id = :source_id AND is_deleted = FALSE
-                """
-            ),
-            {"source_id": row["order_id"]},
-        ).mappings().first()
-        if order is None:
-            continue
-        contract_id = target.execute(
-            text("SELECT id FROM c_contracts WHERE order_id = :order_id AND is_deleted = FALSE LIMIT 1"),
-            {"order_id": order["id"]},
-        ).scalar_one_or_none()
-        payload = {
-            "payment_no": row["payment_no"],
-            "order_id": order["id"],
-            "customer_id": order["customer_id"],
-            "contract_id": contract_id,
-            "owner_id": order["owner_id"],
-            "amount": row["amount"] or 0,
-            "transaction_no": f"legacy:wechat_payment_records:{row['id']}",
-            "paid_at": _dt_text(row["pay_time"] or row["create_time"]),
-            "status": "PAID" if row["status"] == 1 else ("FAILED" if row["status"] == 2 else "UNPAID"),
-            "created_at": row["create_time"],
-            "updated_at": row["update_time"],
-        }
-        existing_id = target.execute(
-            text("SELECT id FROM c_payment_records WHERE transaction_no = :transaction_no"),
-            {"transaction_no": payload["transaction_no"]},
-        ).scalar_one_or_none()
-        if existing_id is None:
-            target.execute(text(_INSERT_C_PAYMENT_SQL), payload)
-        else:
-            payload["id"] = existing_id
-            target.execute(text(_UPDATE_C_PAYMENT_SQL), payload)
-
-
-def _refresh_c_order_paid_amounts(target: Connection) -> None:
-    """Recompute paid amount and payment status for migrated orders from payment records."""
-    target.execute(
-        text(
-            """
-            UPDATE c_orders co
-            SET paid_amount = payment_summary.paid_amount,
-                payment_status = CASE
-                    WHEN payment_summary.paid_amount >= co.amount THEN 'PAID'
-                    WHEN payment_summary.paid_amount > 0 THEN 'PARTIAL'
-                    ELSE co.payment_status
-                END,
-                status = CASE
-                    WHEN payment_summary.paid_amount >= co.amount THEN 'PAID'
-                    WHEN payment_summary.paid_amount > 0 THEN 'PARTIAL_PAID'
-                    ELSE co.status
-                END,
-                updated_at = NOW()
-            FROM (
-                SELECT order_id, COALESCE(SUM(amount), 0) AS paid_amount
-                FROM c_payment_records
-                WHERE status = 'PAID' AND is_deleted = FALSE
-                GROUP BY order_id
-            ) payment_summary
-            WHERE co.id = payment_summary.order_id
-              AND co.source_type = 'legacy_course_order'
-            """
-        )
-    )
-
-
-def link_legacy_course_orders_to_products(target: Connection) -> int:
-    """Backfill product and certificate links for migrated legacy course orders."""
-    product_map = _legacy_course_product_map(target)
-    rows = _fetchall(
-        target,
-        """
-        SELECT id, product_name, course_name
-        FROM c_orders
-        WHERE source_type = 'legacy_course_order'
-          AND is_deleted = FALSE
-        """,
-    )
-    linked_count = 0
-    for row in rows:
-        product = _match_legacy_course_product(product_map, row["course_name"] or row["product_name"])
-        if not product:
-            continue
-        result = target.execute(
-            text(
-                """
-                UPDATE c_orders
-                SET product_id = :product_id,
-                    certificate_type = :certificate_name,
-                    certificate_id = :certificate_id,
-                    certificate_name = :certificate_name,
-                    updated_at = NOW()
-                WHERE id = :id
-                  AND (
-                    product_id IS DISTINCT FROM :product_id
-                    OR certificate_id IS DISTINCT FROM :certificate_id
-                    OR certificate_name IS DISTINCT FROM :certificate_name
-                  )
-                """
-            ),
-            {
-                "id": row["id"],
-                "product_id": product["id"],
-                "certificate_id": product.get("certificate_id"),
-                "certificate_name": product.get("certificate_name"),
-            },
-        )
-        linked_count += int(result.rowcount or 0)
-    return linked_count
-
-
-def deduplicate_legacy_course_orders(target: Connection) -> int:
-    """Soft-delete duplicate legacy course orders, keeping the best record in each group."""
-    result = target.execute(
-        text(
-            """
-            WITH ranked AS (
-                SELECT id,
-                       row_number() OVER (
-                           PARTITION BY phone, product_name, amount, payment_status
-                           ORDER BY
-                               CASE
-                                   WHEN status IN ('PAID', 'COMPLETED') THEN 0
-                                   WHEN status = 'PARTIAL_PAID' THEN 1
-                                   WHEN status = 'CANCELED' THEN 3
-                                   ELSE 2
-                               END,
-                               CASE WHEN student_id IS NULL THEN 1 ELSE 0 END,
-                               created_at DESC,
-                               id DESC
-                       ) AS rn
-                FROM c_orders
-                WHERE source_type = 'legacy_course_order'
-                  AND is_deleted = FALSE
-                  AND phone IS NOT NULL
-                  AND phone <> ''
-            )
-            UPDATE c_orders co
-            SET is_deleted = TRUE,
-                updated_at = NOW(),
-                remark = CONCAT_WS(E'\n', NULLIF(co.remark, ''), 'legacy_course_order duplicate removed by migration cleanup')
-            FROM ranked
-            WHERE co.id = ranked.id
-              AND ranked.rn > 1
-            """
-        )
-    )
-    return int(result.rowcount or 0)
-
-
 def link_legacy_orders_to_students(target: Connection) -> int:
-    """Bind all migrated old-system orders to students by normalized phone."""
+    """Bind migrated student orders to students by normalized phone."""
     result = target.execute(
         text(
             """
@@ -1079,7 +708,7 @@ def link_legacy_orders_to_students(target: Connection) -> int:
             FROM students s
             WHERE co.is_deleted = FALSE
               AND s.is_deleted = FALSE
-              AND co.source_type IN ('legacy_student', 'legacy_course_order')
+              AND co.source_type = 'legacy_student'
               AND co.phone IS NOT NULL
               AND co.phone <> ''
               AND regexp_replace(co.phone, '\\D', '', 'g') = s.phone
@@ -1131,101 +760,6 @@ def _refresh_student_aggregates(target: Connection) -> None:
             """
         )
     )
-
-
-def _insert_order_customer(target: Connection, row: dict, phone: str | None) -> int:
-    """Create a minimal customer for a legacy order without matching CRM customer."""
-    return target.execute(
-        text(
-            """
-            INSERT INTO customers (
-                customer_name, owner_id, phone, status, source_code, is_deleted,
-                created_by, updated_by, remark, created_at, updated_at
-            )
-            VALUES (
-                :customer_name, 1, :phone, 'DEAL', 'legacy_course_order', FALSE,
-                1, 1, :remark, :created_at, :updated_at
-            )
-            RETURNING id
-            """
-        ),
-        {
-            "customer_name": row["user_name"] or phone or f"学员{row['student_id'] or row['user_id']}",
-            "phone": phone,
-            "remark": "由旧系统课程订单补建客户",
-            "created_at": row["create_time"],
-            "updated_at": row["update_time"],
-        },
-    ).scalar_one()
-
-
-def _ensure_default_c_contract_template(target: Connection) -> int:
-    """Ensure the default C-end electronic contract template exists."""
-    existing_id = target.execute(
-        text(
-            """
-            SELECT id
-            FROM c_contract_templates
-            WHERE template_code = 'DEFAULT_C_E_CONTRACT' AND is_deleted = FALSE
-            LIMIT 1
-            """
-        )
-    ).scalar_one_or_none()
-    if existing_id is not None:
-        return int(existing_id)
-    return target.execute(
-        text(
-            """
-            INSERT INTO c_contract_templates (
-                template_code, template_name, content, is_default, status, is_deleted,
-                created_by, updated_by, remark
-            )
-            VALUES (
-                'DEFAULT_C_E_CONTRACT', 'C端电子合同默认模板',
-                '甲方：{{customerName}}\n手机号：{{phone}}\n报名项目：{{productName}}\n课程/证书：{{courseName}}\n合同金额：{{amount}}元\n{{specialTerms}}\n本合同为系统生成电子合同。',
-                TRUE, 'ACTIVE', FALSE, 1, 1, '迁移脚本初始化默认模板'
-            )
-            RETURNING id
-            """
-        )
-    ).scalar_one()
-
-
-def _upsert_legacy_contract(target: Connection, row: dict, order_payload: dict, order_id: int, customer_id: int, template_id: int) -> None:
-    """Create or update the generated electronic contract for one migrated order."""
-    contract_no = f"CC{row['order_no']}"
-    content = (
-        f"甲方：{order_payload['customer_name']}\n"
-        f"手机号：{order_payload['phone'] or '-'}\n"
-        f"报名项目：{order_payload['product_name']}\n"
-        f"课程/证书：{order_payload['course_name'] or order_payload['product_name']}\n"
-        f"合同金额：{float(order_payload['amount'] or 0):.2f}元\n"
-        "本合同由旧系统课程订单迁移生成。"
-    )
-    payload = {
-        "contract_no": contract_no,
-        "contract_name": f"{order_payload['customer_name']}-{order_payload['product_name']}电子合同",
-        "order_id": order_id,
-        "customer_id": customer_id,
-        "template_id": template_id,
-        "owner_id": order_payload["owner_id"],
-        "amount": order_payload["amount"],
-        "content": content,
-        "status": "ACTIVE" if order_payload["status"] == "PAID" else "APPROVED",
-        "sign_status": "SIGNED" if order_payload["status"] == "PAID" else "UNSIGNED",
-        "signed_at": _dt_text(row["pay_time"]) if order_payload["status"] == "PAID" else None,
-        "created_at": order_payload["created_at"],
-        "updated_at": order_payload["updated_at"],
-    }
-    existing_id = target.execute(
-        text("SELECT id FROM c_contracts WHERE contract_no = :contract_no"),
-        {"contract_no": contract_no},
-    ).scalar_one_or_none()
-    if existing_id is None:
-        target.execute(text(_INSERT_C_CONTRACT_SQL), payload)
-    else:
-        payload["id"] = existing_id
-        target.execute(text(_UPDATE_C_CONTRACT_SQL), payload)
 
 
 def _insert_follow_record_if_missing(
@@ -1390,34 +924,6 @@ def _call_record_content(row: dict) -> str:
     return "\n".join(parts)
 
 
-def _legacy_payment_status(pay_status: str | None, order_status: str | None) -> str:
-    """Map legacy order pay status to C-end payment status."""
-    if pay_status == "SUCCESS" or order_status == "HAS_PAID":
-        return "PAID"
-    if order_status == "HAS_REFUND" or pay_status == "REFUND":
-        return "REFUNDED"
-    return "UNPAID"
-
-
-def _legacy_order_status(order_status: str | None) -> str:
-    """Map legacy course order status to C-end order status."""
-    mapping = {
-        "HAS_PAID": "PAID",
-        "NOT_PAID": "PENDING_PAY",
-        "HAS_CANCELLED": "CANCELED",
-        "HAS_EXPIRED": "CANCELED",
-        "HAS_REFUND": "CANCELED",
-    }
-    return mapping.get(order_status or "", "PENDING_PAY")
-
-
-def _legacy_order_paid_amount(row: dict) -> float:
-    """Return the paid amount recorded on the legacy order."""
-    if _legacy_payment_status(row["pay_status"], row["order_status"]) == "PAID":
-        return float(row["pay_amount"] or row["detail_pay_amount"] or 0)
-    return 0.0
-
-
 _SELECT_LEADS_SQL = """
 SELECT b.id, b.name, b.phone, b.sex, b.age, b.education, b.wechat, b.type, b.city,
        b.phone_location, b.address, b.remark AS base_remark, b.qq, b.email,
@@ -1431,17 +937,6 @@ FROM za_clue_basic_info b
 LEFT JOIN za_clue_analysis a ON a.clue_id = b.id AND a.deleted = 0
 WHERE b.deleted = 0
 ORDER BY b.id
-"""
-
-_SELECT_COURSE_ORDERS_SQL = """
-SELECT o.id, o.order_no, o.user_id, o.course_id, o.student_id, o.pay_amount,
-       o.pay_status, o.order_status, o.pay_time, o.create_time, o.update_time,
-       d.user_name, d.tel, d.id_card, d.course_name, d.course_price,
-       d.pay_amount AS detail_pay_amount, d.total_amount, d.pay_type, d.mark
-FROM course_order o
-LEFT JOIN course_order_detail d ON d.order_id = o.id AND d.deleted = 0
-WHERE o.deleted = 0
-ORDER BY o.id
 """
 
 _INSERT_CUSTOMER_SQL = """
@@ -1573,107 +1068,6 @@ SET
     content = :content,
     operator_id = :operator_id,
     operator_name = :operator_name,
-    updated_by = 1,
-    updated_at = :updated_at
-WHERE id = :id
-"""
-
-_INSERT_C_ORDER_SQL = """
-INSERT INTO c_orders (
-    order_no, customer_id, owner_id, customer_name, phone, product_id, product_name,
-    course_name, certificate_type, certificate_id, certificate_name,
-    amount, paid_amount, payment_status, status, source_type, source_id,
-    is_deleted, created_by, updated_by, remark, created_at, updated_at
-)
-VALUES (
-    :order_no, :customer_id, :owner_id, :customer_name, :phone, :product_id, :product_name,
-    :course_name, :certificate_type, :certificate_id, :certificate_name,
-    :amount, :paid_amount, :payment_status, :status, 'legacy_course_order', :source_id,
-    FALSE, 1, 1, :remark, :created_at, :updated_at
-)
-RETURNING id
-"""
-
-_UPDATE_C_ORDER_SQL = """
-UPDATE c_orders
-SET customer_id = :customer_id,
-    owner_id = :owner_id,
-    customer_name = :customer_name,
-    phone = :phone,
-    product_id = :product_id,
-    product_name = :product_name,
-    course_name = :course_name,
-    certificate_type = :certificate_type,
-    certificate_id = :certificate_id,
-    certificate_name = :certificate_name,
-    amount = :amount,
-    paid_amount = :paid_amount,
-    payment_status = :payment_status,
-    status = :status,
-    is_deleted = FALSE,
-    updated_by = 1,
-    remark = :remark,
-    updated_at = :updated_at
-WHERE id = :id
-"""
-
-_INSERT_C_CONTRACT_SQL = """
-INSERT INTO c_contracts (
-    contract_no, contract_name, order_id, customer_id, template_id, owner_id,
-    amount, standard_amount, has_special_terms, content, sign_method, sign_status,
-    status, approved_at, signed_at, is_deleted, created_by, updated_by, created_at, updated_at
-)
-VALUES (
-    :contract_no, :contract_name, :order_id, :customer_id, :template_id, :owner_id,
-    :amount, :amount, FALSE, :content, 'E_SIGN', :sign_status,
-    :status, :created_at, :signed_at, FALSE, 1, 1, :created_at, :updated_at
-)
-"""
-
-_UPDATE_C_CONTRACT_SQL = """
-UPDATE c_contracts
-SET contract_name = :contract_name,
-    order_id = :order_id,
-    customer_id = :customer_id,
-    template_id = :template_id,
-    owner_id = :owner_id,
-    amount = :amount,
-    standard_amount = :amount,
-    has_special_terms = FALSE,
-    content = :content,
-    sign_method = 'E_SIGN',
-    sign_status = :sign_status,
-    status = :status,
-    approved_at = :created_at,
-    signed_at = :signed_at,
-    is_deleted = FALSE,
-    updated_by = 1,
-    updated_at = :updated_at
-WHERE id = :id
-"""
-
-_INSERT_C_PAYMENT_SQL = """
-INSERT INTO c_payment_records (
-    payment_no, order_id, customer_id, contract_id, owner_id, amount, pay_method,
-    transaction_no, paid_at, status, is_deleted, created_by, updated_by, created_at, updated_at
-)
-VALUES (
-    :payment_no, :order_id, :customer_id, :contract_id, :owner_id, :amount, 'wechat',
-    :transaction_no, :paid_at, :status, FALSE, 1, 1, :created_at, :updated_at
-)
-"""
-
-_UPDATE_C_PAYMENT_SQL = """
-UPDATE c_payment_records
-SET order_id = :order_id,
-    customer_id = :customer_id,
-    contract_id = :contract_id,
-    owner_id = :owner_id,
-    amount = :amount,
-    pay_method = 'wechat',
-    paid_at = :paid_at,
-    status = :status,
-    is_deleted = FALSE,
     updated_by = 1,
     updated_at = :updated_at
 WHERE id = :id

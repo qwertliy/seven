@@ -19,6 +19,7 @@ DEFAULT_SCHEDULE_TIMEZONE = ZoneInfo("Asia/Shanghai")
 HANDLER_LABELS = {
     "ai_phone_message_sync": "AI消息同步",
     "ai_phone_employee_sync": "AI手机员工同步",
+    "ai_phone_customer_sync": "AI客户同步",
     "fire_operator_station_sync": "鉴定站同步",
 }
 
@@ -260,6 +261,7 @@ def append_scheduled_job_run_log(
     level: str,
     message: str,
     detail: dict[str, Any] | list[Any] | str | None = None,
+    commit: bool = False,
 ) -> ScheduledJobRunLog:
     """Append one execution log entry for a scheduled job run."""
     log_row = ScheduledJobRunLog(
@@ -275,6 +277,8 @@ def append_scheduled_job_run_log(
     )
     db.add(log_row)
     db.flush()
+    if commit:
+        db.commit()
     return log_row
 
 

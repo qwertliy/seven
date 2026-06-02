@@ -10,7 +10,9 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.auth import UnifiedUser
 from app.models.business import (
     BiddingLibrary,
+    COrder,
     Contract,
+    ContractProduct,
     EnterpriseContact,
     EnterpriseCustomer,
     FollowRecord,
@@ -19,7 +21,11 @@ from app.models.business import (
     OpportunityContact,
     OpportunityProjectRelation,
     Project,
+    Student,
+    SystemOrderChannel,
+    SystemOrderChannelProductPrice,
 )
+from app.models.product import CourseProduct
 from app.models.approval import ApprovalInstance
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
@@ -116,10 +122,44 @@ def _now_iso() -> str:
 
 
 def _normalize_text(value: str | None) -> str | None:
+    """Return stripped text or None for blank values."""
     if value is None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+def _generate_contract_no(db: Session) -> str:
+    """Generate one readable B-end contract number."""
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d")
+    like_pattern = f"HT{today}%"
+    count = db.query(Contract.id).filter(Contract.contract_no.like(like_pattern)).count()
+    while True:
+        count += 1
+        candidate = f"HT{today}{count:04d}"
+        exists = (
+            db.query(Contract.id)
+            .filter(Contract.contract_no == candidate, Contract.is_deleted.is_(False))
+            .first()
+        )
+        if exists is None:
+            return candidate
+
+
+def _generate_b_contract_channel_code(db: Session, contract_id: int) -> str:
+    """Generate one stable channel code for a B-end contract."""
+    candidate = f"QDBCB{contract_id:06d}"
+    exists = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code == candidate).first()
+    if exists is None:
+        return candidate
+    like_pattern = "QDBCB%"
+    count = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code.like(like_pattern)).count()
+    while True:
+        count += 1
+        candidate = f"QDBCB{count:06d}"
+        exists = db.query(SystemOrderChannel.id).filter(SystemOrderChannel.channel_code == candidate).first()
+        if exists is None:
+            return candidate
 
 
 def _normalize_region_codes(value: list[str] | None) -> list[str] | None:
@@ -607,6 +647,9 @@ def serialize_follow_record(
         "nextAction": item.next_action,
         "nextFollowTime": item.next_follow_time,
         "attachments": _normalize_list(item.attachments),
+        "externalSource": item.external_source,
+        "externalId": item.external_id,
+        "externalPayload": item.external_payload,
         "fromStage": item.from_stage,
         "toStage": item.to_stage,
         "createdBy": item.created_by,
@@ -712,6 +755,7 @@ def serialize_contract(
     opportunity_name: str | None = None,
     owner_name: str | None = None,
     approval_summary: dict | None = None,
+    products: list[ContractProduct] | None = None,
 ) -> dict:
     """Serialize contract records for API responses."""
     return {
@@ -738,6 +782,7 @@ def serialize_contract(
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "attachments": _normalize_list(item.attachments),
+        "products": [serialize_contract_product(product) for product in (products or [])],
         "approvalSummary": approval_summary,
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
@@ -758,6 +803,284 @@ def _contract_audit_payload(item: Contract) -> dict[str, object]:
         "status": item.status,
         "attachmentsCount": len(item.attachments or []) if isinstance(item.attachments, list) else 0,
     }
+
+
+def serialize_contract_product(item: ContractProduct) -> dict:
+    """Serialize one B-end contract product row."""
+    return {
+        "id": item.id,
+        "contractId": item.contract_id,
+        "productId": item.product_id,
+        "productNameSnapshot": item.product_name_snapshot,
+        "productPrice": _as_float(item.product_price),
+        "contractPrice": _as_float(item.contract_price),
+        "channelBasePrice": _as_float(item.channel_base_price),
+        "quantity": item.quantity,
+        "sort": item.sort,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def _get_contract_products(db: Session, contract_id: int) -> list[ContractProduct]:
+    """Return active product rows for one B-end contract."""
+    return (
+        db.query(ContractProduct)
+        .filter(ContractProduct.contract_id == contract_id, ContractProduct.is_deleted.is_(False))
+        .order_by(ContractProduct.sort.asc(), ContractProduct.id.asc())
+        .all()
+    )
+
+
+def _sync_contract_products(db: Session, contract: Contract, payload_products: list, operator_id: int | None) -> list[ContractProduct]:
+    """Replace one contract's product rows with validated payload rows."""
+    if not payload_products:
+        raise AppError("CRM-CONTRACT-PRODUCT-EMPTY-001", "请至少添加一个签约产品", 400)
+    seen_product_ids: set[int] = set()
+    normalized_rows: list[dict[str, object]] = []
+    for index, payload in enumerate(payload_products):
+        product_id = int(payload.product_id)
+        if product_id in seen_product_ids:
+            raise AppError("CRM-CONTRACT-PRODUCT-DUP-001", "同一合同产品不能重复添加", 409)
+        seen_product_ids.add(product_id)
+        product = (
+            db.query(CourseProduct)
+            .filter(CourseProduct.id == product_id, CourseProduct.is_deleted.is_(False))
+            .first()
+        )
+        if product is None:
+            raise AppError("CRM-CONTRACT-PRODUCT-404", "签约产品不存在", 404)
+        product_price = _as_float(product.sale_price)
+        contract_price = _as_float(payload.contract_price)
+        if product_price is not None and contract_price is not None and contract_price > product_price:
+            raise AppError("CRM-CONTRACT-PRODUCT-PRICE-001", f"产品【{product.product_name}】合同价不能高于产品价格", 400)
+        normalized_rows.append(
+            {
+                "product": product,
+                "product_price": product_price,
+                "contract_price": contract_price,
+                "channel_base_price": contract_price,
+                "remark": _normalize_text(payload.remark),
+                "sort": index,
+            }
+        )
+
+    existing_rows = (
+        db.query(ContractProduct)
+        .filter(ContractProduct.contract_id == contract.id)
+        .order_by(ContractProduct.sort.asc(), ContractProduct.id.asc())
+        .all()
+    )
+    existing_by_product = {row.product_id: row for row in existing_rows}
+    next_product_ids = {int(row["product"].id) for row in normalized_rows}
+    for row in existing_rows:
+        if row.product_id not in next_product_ids:
+            row.is_deleted = True
+            row.updated_by = operator_id
+            db.add(row)
+
+    created_rows: list[ContractProduct] = []
+    for row in normalized_rows:
+        product = row["product"]
+        item = existing_by_product.get(product.id)
+        if item is None:
+            item = ContractProduct(
+                contract_id=contract.id,
+                product_id=product.id,
+                created_by=operator_id,
+            )
+        item.product_name_snapshot = product.product_name
+        item.product_price = row["product_price"]
+        item.contract_price = row["contract_price"]
+        item.channel_base_price = row["channel_base_price"]
+        item.quantity = None
+        item.sort = int(row["sort"])
+        item.remark = row["remark"]
+        item.is_deleted = False
+        item.updated_by = operator_id
+        db.add(item)
+        created_rows.append(item)
+    db.flush()
+    return created_rows
+
+
+def _serialize_contract_channel(channel: SystemOrderChannel | None, prices: list[SystemOrderChannelProductPrice] | None = None) -> dict | None:
+    """Serialize the B-end contract channel and its product prices."""
+    if channel is None:
+        return None
+    return {
+        "id": channel.id,
+        "channelCode": channel.channel_code,
+        "channelName": channel.channel_name,
+        "channelType": channel.channel_type,
+        "sourceType": channel.source_type,
+        "sourceId": channel.source_id,
+        "approvalStatus": channel.approval_status,
+        "status": channel.status,
+        "productPrices": [
+            {
+                "id": price.id,
+                "productId": price.product_id,
+                "productNameSnapshot": price.product_name_snapshot,
+                "basePrice": _as_float(price.base_price),
+                "sourceType": price.source_type,
+                "sourceId": price.source_id,
+                "status": price.status,
+            }
+            for price in (prices or [])
+        ],
+    }
+
+
+def get_contract_b_channel(db: Session, contract_id: int) -> tuple[SystemOrderChannel | None, list[SystemOrderChannelProductPrice]]:
+    """Return the auto-created B-end contract channel and its prices."""
+    channel = (
+        db.query(SystemOrderChannel)
+        .filter(
+            SystemOrderChannel.source_type == "B_CONTRACT",
+            SystemOrderChannel.source_id == contract_id,
+            SystemOrderChannel.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if channel is None:
+        return None, []
+    prices = (
+        db.query(SystemOrderChannelProductPrice)
+        .filter(
+            SystemOrderChannelProductPrice.channel_id == channel.id,
+            SystemOrderChannelProductPrice.is_deleted.is_(False),
+        )
+        .order_by(SystemOrderChannelProductPrice.id.asc())
+        .all()
+    )
+    return channel, prices
+
+
+def _serialize_contract_related_order(order: COrder, student: Student | None) -> dict:
+    """Serialize one C-end order related to a B-end contract channel."""
+    return {
+        "id": order.id,
+        "orderNo": order.order_no,
+        "studentId": order.student_id,
+        "studentName": student.student_name if student else order.customer_name,
+        "phone": student.phone if student else order.phone,
+        "productName": order.product_name,
+        "amount": _as_float(order.amount),
+        "paidAmount": _as_float(order.paid_amount),
+        "paymentStatus": order.payment_status,
+        "status": order.status,
+        "createdAt": order.created_at.isoformat() if order.created_at else None,
+    }
+
+
+def _contract_related_orders(db: Session, channel: SystemOrderChannel | None) -> tuple[list[dict], int]:
+    """Return latest C-end orders brought by one B-end contract channel."""
+    if channel is None:
+        return [], 0
+    query = db.query(COrder).filter(COrder.channel_id == channel.id, COrder.is_deleted.is_(False))
+    total = query.count()
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(5).all()
+    student_map = {
+        row.id: row
+        for row in db.query(Student)
+        .filter(Student.id.in_([order.student_id for order in rows if order.student_id] or [-1]), Student.is_deleted.is_(False))
+        .all()
+    }
+    return [_serialize_contract_related_order(order, student_map.get(order.student_id)) for order in rows], total
+
+
+def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | None) -> SystemOrderChannel:
+    """Create or update the locked order channel generated by an approved B-end contract."""
+    products = _get_contract_products(db, contract.id)
+    if not products:
+        raise AppError("CRM-CONTRACT-B-CHANNEL-PRODUCT-001", "合同未配置签约产品，无法生成B端合同渠道", 400)
+    if any(product.contract_price is None or _as_float(product.contract_price) is None or _as_float(product.contract_price) < 0 for product in products):
+        raise AppError("CRM-CONTRACT-B-CHANNEL-PRICE-001", "合同产品价格不完整，无法生成B端合同渠道", 400)
+
+    enterprise_name = None
+    if contract.enterprise_id:
+        enterprise = (
+            db.query(EnterpriseCustomer.enterprise_name)
+            .filter(EnterpriseCustomer.id == contract.enterprise_id, EnterpriseCustomer.is_deleted.is_(False))
+            .first()
+        )
+        enterprise_name = enterprise[0] if enterprise else None
+    channel_name = f"{enterprise_name or contract.contract_name or 'B端合同'} {contract.contract_no}".strip()
+    channel = (
+        db.query(SystemOrderChannel)
+        .filter(
+            SystemOrderChannel.source_type == "B_CONTRACT",
+            SystemOrderChannel.source_id == contract.id,
+            SystemOrderChannel.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if channel is None:
+        channel = SystemOrderChannel(
+            channel_code=_generate_b_contract_channel_code(db, contract.id),
+            channel_name=channel_name,
+            channel_type="B_CONTRACT",
+            source_type="B_CONTRACT",
+            source_id=contract.id,
+            is_system=True,
+            approval_status="APPROVED",
+            status="ACTIVE",
+            remark=f"企业合同审批通过自动生成：{contract.contract_no}",
+            created_by=operator_id,
+            updated_by=operator_id,
+        )
+        db.add(channel)
+        db.flush()
+    else:
+        channel.channel_name = channel_name
+        channel.channel_type = "B_CONTRACT"
+        channel.source_type = "B_CONTRACT"
+        channel.source_id = contract.id
+        channel.is_system = True
+        channel.approval_status = "APPROVED"
+        channel.status = "ACTIVE"
+        channel.updated_by = operator_id
+        db.add(channel)
+        db.flush()
+
+    existing_prices = {
+        price.product_id: price
+        for price in db.query(SystemOrderChannelProductPrice)
+        .filter(SystemOrderChannelProductPrice.channel_id == channel.id, SystemOrderChannelProductPrice.is_deleted.is_(False))
+        .all()
+    }
+    product_ids = {item.product_id for item in products}
+    for product_id, price in existing_prices.items():
+        if product_id not in product_ids:
+            price.is_deleted = True
+            price.updated_by = operator_id
+            db.add(price)
+    for product in products:
+        price = existing_prices.get(product.product_id)
+        if price is None:
+            price = SystemOrderChannelProductPrice(
+                channel_id=channel.id,
+                product_id=product.product_id,
+                product_name_snapshot=product.product_name_snapshot,
+                base_price=product.contract_price,
+                source_type="B_CONTRACT_PRODUCT",
+                source_id=product.id,
+                status="ACTIVE",
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+        else:
+            price.product_name_snapshot = product.product_name_snapshot
+            price.base_price = product.contract_price
+            price.source_type = "B_CONTRACT_PRODUCT"
+            price.source_id = product.id
+            price.status = "ACTIVE"
+            price.updated_by = operator_id
+        db.add(price)
+    db.flush()
+    return channel
 
 
 def _get_latest_contract_by_opportunity(db: Session, opportunity_id: int) -> Contract | None:
@@ -1136,6 +1459,15 @@ def list_contracts(
     }
     owner_map = _get_user_profile_map(db, {item.owner_id for item in rows if item.owner_id})
     approval_summary_map = _get_contract_latest_approval_summary(db, [item.id for item in rows])
+    product_rows = (
+        db.query(ContractProduct)
+        .filter(ContractProduct.contract_id.in_([item.id for item in rows] or [-1]), ContractProduct.is_deleted.is_(False))
+        .order_by(ContractProduct.sort.asc(), ContractProduct.id.asc())
+        .all()
+    )
+    product_map: dict[int, list[ContractProduct]] = {}
+    for product in product_rows:
+        product_map.setdefault(product.contract_id, []).append(product)
     items = [
         serialize_contract(
             row,
@@ -1144,6 +1476,7 @@ def list_contracts(
             opportunity_map.get(row.opportunity_id),
             owner_map.get(row.owner_id, {}).get("name"),
             approval_summary_map.get(row.id),
+            product_map.get(row.id, []),
         )
         for row in rows
     ]
@@ -1195,6 +1528,9 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
         owner_ids.add(opportunity.owner_id)
     owner_map = _get_user_profile_map(db, owner_ids)
     approval_summary = _get_contract_latest_approval_summary(db, [item.id]).get(item.id)
+    contract_products = _get_contract_products(db, item.id)
+    b_channel, b_channel_prices = get_contract_b_channel(db, item.id)
+    related_orders, related_order_total = _contract_related_orders(db, b_channel)
     approval_records = (
         db.query(ApprovalInstance)
         .filter(
@@ -1213,6 +1549,7 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
             opportunity.opportunity_name if opportunity else None,
             owner_map.get(item.owner_id, {}).get("name"),
             approval_summary,
+            contract_products,
         ),
         "enterprise": serialize_enterprise(enterprise, owner_map.get(enterprise.owner_id, {}).get("name")) if enterprise else None,
         "opportunity": serialize_opportunity(
@@ -1226,6 +1563,10 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
             enterprise.enterprise_name if enterprise else None,
             owner_map.get(project.owner_id, {}).get("name") if project else None,
         ) if project else None,
+        "products": [serialize_contract_product(product) for product in contract_products],
+        "channel": _serialize_contract_channel(b_channel, b_channel_prices),
+        "relatedOrders": related_orders,
+        "relatedOrderTotal": related_order_total,
         "approvalRecords": [
             {
                 "id": approval.id,
@@ -2707,24 +3048,18 @@ def create_contract(
         )
         if opportunity.stage != "won":
             raise AppError("CRM-CONTRACT-OPPORTUNITY-001", "只有赢单商机才能签合同", 400)
-    exists = (
-        db.query(Contract)
-        .filter(Contract.contract_no == payload.contract_no.strip(), Contract.is_deleted.is_(False))
-        .first()
-    )
-    if exists is not None:
-        raise AppError("CRM-CONTRACT-CONFLICT-001", "合同编号已存在", 409)
     if not payload.attachments:
         raise AppError("CRM-CONTRACT-FILE-001", "请上传纸质合同文件", 400)
+    contract_no = _generate_contract_no(db)
     item = Contract(
-        contract_no=payload.contract_no.strip(),
+        contract_no=contract_no,
         contract_name=payload.contract_name.strip(),
         contract_type=payload.contract_type.strip(),
         enterprise_id=payload.enterprise_id,
         opportunity_id=payload.opportunity_id,
         project_id=payload.project_id,
         amount=payload.amount,
-        paid_amount=payload.paid_amount,
+        paid_amount=payload.paid_amount or 0,
         currency=(payload.currency or "CNY").strip(),
         sign_method=sign_method,
         status=payload.status,
@@ -2740,12 +3075,13 @@ def create_contract(
     )
     db.add(item)
     db.flush()
+    contract_products = _sync_contract_products(db, item, payload.products, current_user.id)
     set_audit_target("crm_contract", item.id, item.contract_no)
     set_audit_content(
         f"新增合同【{item.contract_no}】"
         + (f"，关联商机【{opportunity.opportunity_name}】" if payload.opportunity_id is not None else "")
     )
-    set_audit_diff(_contract_audit_payload(item))
+    set_audit_diff({**_contract_audit_payload(item), "productCount": len(contract_products)})
     db.commit()
     trigger_contract_auto_submit(db, contract_id=item.id, operator=current_user)
     db.refresh(item)
@@ -2809,27 +3145,16 @@ def update_contract(
         if opportunity.stage != "won":
             raise AppError("CRM-CONTRACT-OPPORTUNITY-001", "只有赢单商机才能签合同", 400)
     previous_snapshot = _contract_audit_payload(item)
-    exists = (
-        db.query(Contract)
-        .filter(
-            Contract.contract_no == payload.contract_no.strip(),
-            Contract.id != contract_id,
-            Contract.is_deleted.is_(False),
-        )
-        .first()
-    )
-    if exists is not None:
-        raise AppError("CRM-CONTRACT-CONFLICT-002", "合同编号已存在", 409)
     if not payload.attachments:
         raise AppError("CRM-CONTRACT-FILE-001", "请上传纸质合同文件", 400)
-    item.contract_no = payload.contract_no.strip()
     item.contract_name = payload.contract_name.strip()
     item.contract_type = payload.contract_type.strip()
     item.enterprise_id = payload.enterprise_id
     item.opportunity_id = payload.opportunity_id
     item.project_id = payload.project_id
     item.amount = payload.amount
-    item.paid_amount = payload.paid_amount
+    if payload.paid_amount is not None:
+        item.paid_amount = payload.paid_amount
     item.currency = (payload.currency or "CNY").strip()
     item.sign_method = "纸质合同"
     item.status = payload.status
@@ -2843,9 +3168,10 @@ def update_contract(
     item.updated_by = current_user.id
     db.add(item)
     db.flush()
+    contract_products = _sync_contract_products(db, item, payload.products, current_user.id)
     set_audit_target("crm_contract", item.id, item.contract_no)
     set_audit_content(f"修改合同【{item.contract_no}】")
-    set_audit_diff({"before": previous_snapshot, "after": _contract_audit_payload(item)})
+    set_audit_diff({"before": previous_snapshot, "after": {**_contract_audit_payload(item), "productCount": len(contract_products)}})
     db.commit()
     db.refresh(item)
     return item

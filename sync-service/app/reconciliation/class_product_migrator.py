@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection
 
 from app.config import get_settings
@@ -13,6 +13,8 @@ from app.config import get_settings
 
 SYNC_ROOT = Path(__file__).resolve().parents[2]
 JSON_ROOT = SYNC_ROOT / "json"
+PRODUCT_CODE_PREFIX = "TC"
+PRODUCT_CODE_DIGITS = 6
 
 WORK_TYPE_NAME_OVERRIDES = {
     41: "特种设备",
@@ -75,6 +77,7 @@ def sync_class_products() -> ClassProductMigrationSummary:
         work_level_map = _upsert_work_levels(connection, plan, work_type_map)
         work_direction_map = _upsert_work_directions(connection, plan, work_type_map, work_level_map)
         certificate_map = _upsert_certificates(connection, plan, work_type_map, work_level_map, work_direction_map)
+        _deactivate_legacy_migration_products_on_inactive_certificates(connection)
         _upsert_course_products(connection, plan, certificate_map)
 
     return ClassProductMigrationSummary(
@@ -199,6 +202,125 @@ def _ensure_course_product_columns(connection: Connection) -> None:
     )
 
 
+def _product_code(product_id: int) -> str:
+    """Build the readable course product code from the product primary key."""
+    return f"{PRODUCT_CODE_PREFIX}{int(product_id) % (10**PRODUCT_CODE_DIGITS):0{PRODUCT_CODE_DIGITS}d}"
+
+
+def _business_code(prefix: str, item_id: int) -> str:
+    """Build a readable fixed-width business code from one primary key."""
+    return f"{prefix}{int(item_id) % (10**PRODUCT_CODE_DIGITS):0{PRODUCT_CODE_DIGITS}d}"
+
+
+def _work_type_code(item_id: int) -> str:
+    """Build the readable work type code."""
+    return _business_code("GZ", item_id)
+
+
+def _work_level_code(item_id: int) -> str:
+    """Build the readable work level code."""
+    return _business_code("DJ", item_id)
+
+
+def _work_direction_code(item_id: int) -> str:
+    """Build the readable work direction code."""
+    return _business_code("FX", item_id)
+
+
+def _certificate_code(certificate_id: int) -> str:
+    """Build the readable certificate code."""
+    return _business_code("ZS", certificate_id)
+
+
+def _product_base_name(prefix: str, class_name: str) -> str:
+    """Build the base migrated product name before duplicate disambiguation."""
+    return _truncate(f"{prefix}-{class_name}", 100)
+
+
+def _money_label(value: object | None) -> str | None:
+    """Format one amount for product name duplicate suffixes."""
+    money = _money_key(value)
+    if money is None:
+        return None
+    normalized = money.normalize()
+    text_value = format(normalized, "f")
+    return f"{text_value}元"
+
+
+def _product_variant_label(legacy_class: dict[str, Any]) -> str:
+    """Build a compact suffix for naturally duplicated legacy class names."""
+    labels: list[str] = []
+    money_label = _money_label(legacy_class.get("money"))
+    if money_label:
+        labels.append(money_label)
+    class_rule_id = legacy_class.get("class_rule_id")
+    if class_rule_id not in (None, "", 0, "0"):
+        labels.append(f"规则{class_rule_id}")
+    if not labels:
+        labels.append(f"班级{legacy_class['id']}")
+    return "".join(labels)
+
+
+def _append_product_variant(base_name: str, label: str) -> str:
+    """Append a duplicate-disambiguation label while respecting product name length."""
+    suffix = f"（{label}）"
+    return f"{base_name[: 100 - len(suffix)]}{suffix}"
+
+
+def _class_product_names(plan: dict[str, Any]) -> dict[int, dict[str, str]]:
+    """Return base and final product names keyed by legacy class id."""
+    class_by_id = {item["id"]: item for item in plan["classes"]}
+    names = _load_target_dimension_names(plan)
+    grouped: dict[tuple[tuple[int, int | None, int | None], str], list[dict[str, Any]]] = {}
+    result: dict[int, dict[str, str]] = {}
+    for mapping in plan["mappings"]:
+        target_tuple = (
+            mapping["target"]["workTypeLegacyId"],
+            mapping["target"].get("levelLegacyId"),
+            mapping["target"].get("directionLegacyId"),
+        )
+        prefix = _certificate_name(names[target_tuple])
+        for class_id in mapping["classIds"]:
+            legacy_class = class_by_id[class_id]
+            base_name = _product_base_name(prefix, legacy_class["name"])
+            grouped.setdefault((target_tuple, base_name), []).append(legacy_class)
+            result[int(class_id)] = {"base_name": base_name, "product_name": base_name}
+
+    for (_target_tuple, base_name), legacy_classes in grouped.items():
+        if len(legacy_classes) <= 1:
+            continue
+        used_names: set[str] = set()
+        for legacy_class in sorted(legacy_classes, key=lambda item: int(item["id"])):
+            label = _product_variant_label(legacy_class)
+            product_name = _append_product_variant(base_name, label)
+            if product_name in used_names:
+                product_name = _append_product_variant(base_name, f"{label}班级{legacy_class['id']}")
+            used_names.add(product_name)
+            result[int(legacy_class["id"])]["product_name"] = product_name
+    return result
+
+
+def _deactivate_legacy_migration_products_on_inactive_certificates(connection: Connection) -> None:
+    """Soft-delete migrated products that still point to inactive or deleted certificates."""
+    connection.execute(
+        text(
+            """
+            UPDATE course_products cp
+            SET status = 'OFF_SHELF',
+                is_deleted = TRUE,
+                updated_by = 1,
+                updated_at = NOW(),
+                remark = '历史迁移产品已由干净证书产品替代'
+            FROM certificates c
+            WHERE cp.certificate_id = c.id
+              AND cp.is_deleted = FALSE
+              AND cp.remark = '由老系统班级迁移生成'
+              AND (c.is_deleted = TRUE OR c.status <> 'ACTIVE')
+            """
+        )
+    )
+
+
 def _deactivate_non_target_dimensions(connection: Connection, plan: dict[str, Any]) -> None:
     """Hide dimensions and certificates not used by the clean class product mapping."""
     connection.execute(
@@ -254,28 +376,31 @@ def _upsert_work_types(connection: Connection, plan: dict[str, Any]) -> dict[int
         source = plan["work_types"][legacy_id]
         payload = {
             "legacy_id": legacy_id,
-            "code": f"LEGACY_TYPE_{legacy_id}",
+            "legacy_code": f"LEGACY_TYPE_{legacy_id}",
             "name": WORK_TYPE_NAME_OVERRIDES.get(legacy_id, source["name"]),
             "sort": sort,
         }
         row_id = _find_row_id(connection, "work_types", payload["legacy_id"], payload["name"])
         if row_id is None:
-            row_id = connection.execute(
+            row_id = int(connection.execute(text("SELECT nextval('work_types_id_seq')")).scalar_one())
+            payload["id"] = row_id
+            payload["code"] = _work_type_code(row_id)
+            connection.execute(
                 text(
                     """
                     INSERT INTO work_types (
-                        legacy_id, code, name, sort, status, is_deleted, created_by, updated_by
+                        id, legacy_id, code, name, sort, status, is_deleted, created_by, updated_by
                     )
                     VALUES (
-                        :legacy_id, :code, :name, :sort, 'ACTIVE', FALSE, 1, 1
+                        :id, :legacy_id, :code, :name, :sort, 'ACTIVE', FALSE, 1, 1
                     )
-                    RETURNING id
                     """
                 ),
                 payload,
-            ).scalar_one()
+            )
         else:
-            payload["id"] = row_id
+            payload["id"] = int(row_id)
+            payload["code"] = _work_type_code(int(row_id))
             connection.execute(
                 text(
                     """
@@ -309,28 +434,31 @@ def _upsert_work_levels(
         payload = {
             "legacy_id": legacy_id,
             "work_type_id": work_type_id,
-            "code": f"LEGACY_LEVEL_{legacy_id}",
+            "legacy_code": f"LEGACY_LEVEL_{legacy_id}",
             "name": source["name"],
             "sort": sort,
         }
         row_id = _find_work_level_id(connection, payload)
         if row_id is None:
-            row_id = connection.execute(
+            row_id = int(connection.execute(text("SELECT nextval('work_levels_id_seq')")).scalar_one())
+            payload["id"] = row_id
+            payload["code"] = _work_level_code(row_id)
+            connection.execute(
                 text(
                     """
                     INSERT INTO work_levels (
-                        legacy_id, work_type_id, code, name, sort, status, is_deleted, created_by, updated_by
+                        id, legacy_id, work_type_id, code, name, sort, status, is_deleted, created_by, updated_by
                     )
                     VALUES (
-                        :legacy_id, :work_type_id, :code, :name, :sort, 'ACTIVE', FALSE, 1, 1
+                        :id, :legacy_id, :work_type_id, :code, :name, :sort, 'ACTIVE', FALSE, 1, 1
                     )
-                    RETURNING id
                     """
                 ),
                 payload,
-            ).scalar_one()
+            )
         else:
-            payload["id"] = row_id
+            payload["id"] = int(row_id)
+            payload["code"] = _work_level_code(int(row_id))
             connection.execute(
                 text(
                     """
@@ -368,31 +496,34 @@ def _upsert_work_directions(
             "legacy_id": legacy_id,
             "work_type_id": work_type_id,
             "work_level_id": work_level_map.get(level_legacy_id),
-            "code": f"LEGACY_DIRECTION_{legacy_id}",
+            "legacy_code": f"LEGACY_DIRECTION_{legacy_id}",
             "name": WORK_DIRECTION_NAME_OVERRIDES.get(legacy_id, source["name"]),
             "short_name": WORK_DIRECTION_NAME_OVERRIDES.get(legacy_id),
             "sort": sort,
         }
         row_id = _find_row_id(connection, "work_directions", payload["legacy_id"], None)
         if row_id is None:
-            row_id = connection.execute(
+            row_id = int(connection.execute(text("SELECT nextval('work_directions_id_seq')")).scalar_one())
+            payload["id"] = row_id
+            payload["code"] = _work_direction_code(row_id)
+            connection.execute(
                 text(
                     """
                     INSERT INTO work_directions (
-                        legacy_id, work_type_id, work_level_id, code, name, short_name,
+                        id, legacy_id, work_type_id, work_level_id, code, name, short_name,
                         sort, status, is_deleted, created_by, updated_by
                     )
                     VALUES (
-                        :legacy_id, :work_type_id, :work_level_id, :code, :name, :short_name,
+                        :id, :legacy_id, :work_type_id, :work_level_id, :code, :name, :short_name,
                         :sort, 'ACTIVE', FALSE, 1, 1
                     )
-                    RETURNING id
                     """
                 ),
                 payload,
-            ).scalar_one()
+            )
         else:
-            payload["id"] = row_id
+            payload["id"] = int(row_id)
+            payload["code"] = _work_direction_code(int(row_id))
             connection.execute(
                 text(
                     """
@@ -429,7 +560,7 @@ def _upsert_certificates(
     for target_tuple in sorted(plan["target_tuples"], key=lambda item: (item[0], item[1] or 0, item[2] or 0)):
         work_type_legacy_id, level_legacy_id, direction_legacy_id = target_tuple
         payload = {
-            "code": _certificate_code(target_tuple),
+            "legacy_code": _legacy_certificate_code(target_tuple),
             "name": _certificate_name(names[target_tuple]),
             "work_type_id": work_type_map[work_type_legacy_id],
             "work_level_id": work_level_map.get(level_legacy_id),
@@ -438,28 +569,31 @@ def _upsert_certificates(
         }
         certificate_id = _find_certificate_id(connection, payload)
         if certificate_id is None:
-            certificate_id = connection.execute(
+            certificate_id = int(connection.execute(text("SELECT nextval('certificates_id_seq')")).scalar_one())
+            payload["id"] = certificate_id
+            payload["code"] = _certificate_code(certificate_id)
+            connection.execute(
                 text(
                     """
                     INSERT INTO certificates (
-                        certificate_name, certificate_code, certificate_category,
+                        id, certificate_name, certificate_code, certificate_category,
                         work_type_id, work_level_id, work_direction_id,
                         renewal_required, status, description, is_deleted,
                         created_by, updated_by, remark
                     )
                     VALUES (
-                        :name, :code, NULL,
+                        :id, :name, :code, NULL,
                         :work_type_id, :work_level_id, :work_direction_id,
                         FALSE, 'ACTIVE', NULL, FALSE,
                         1, 1, :remark
                     )
-                    RETURNING id
                     """
                 ),
                 payload,
-            ).scalar_one()
+            )
         else:
-            payload["id"] = certificate_id
+            payload["id"] = int(certificate_id)
+            payload["code"] = _certificate_code(int(certificate_id))
             connection.execute(
                 text(
                     """
@@ -489,9 +623,9 @@ def _upsert_course_products(
     certificate_map: dict[tuple[int, int | None, int | None], int],
 ) -> None:
     """Upsert course products from legacy classes."""
-    class_name_by_id = {item["id"]: item["name"] for item in plan["classes"]}
+    legacy_product_codes: list[str] = []
     class_by_id = {item["id"]: item for item in plan["classes"]}
-    names = _load_target_dimension_names(plan)
+    product_names = _class_product_names(plan)
     for mapping in plan["mappings"]:
         target_tuple = (
             mapping["target"]["workTypeLegacyId"],
@@ -499,16 +633,18 @@ def _upsert_course_products(
             mapping["target"].get("directionLegacyId"),
         )
         certificate_id = certificate_map[target_tuple]
-        prefix = _certificate_name(names[target_tuple])
         for class_id in mapping["classIds"]:
             legacy_class = class_by_id[class_id]
-            product_name = _truncate(f"{prefix}-{class_name_by_id[class_id]}", 100)
+            name_info = product_names[int(class_id)]
+            legacy_product_code = f"LEGACY_CLASS_{class_id}"
+            legacy_product_codes.append(legacy_product_code)
             payload = {
-                "product_code": f"LEGACY_CLASS_{class_id}",
-                "product_name": product_name,
+                "legacy_product_code": legacy_product_code,
+                "base_product_name": name_info["base_name"],
+                "product_name": name_info["product_name"],
                 "certificate_id": certificate_id,
                 "product_type": "STANDARD_CLASS",
-                "class_tag": _class_tag_for_name(product_name),
+                "class_tag": _class_tag_for_name(name_info["base_name"]),
                 "class_rule_id": legacy_class.get("class_rule_id"),
                 "sales_channel": "TO_C",
                 "sale_price": _decimal_or_none(legacy_class.get("money")),
@@ -528,25 +664,73 @@ def _upsert_course_products(
                     """
                     SELECT id
                     FROM course_products
-                    WHERE product_code = :product_code
+                    WHERE is_deleted = FALSE
+                      AND (
+                        (
+                          product_name IN (:product_name, :base_product_name)
+                          AND certificate_id = :certificate_id
+                          AND product_type = :product_type
+                          AND sales_channel = :sales_channel
+                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
+                          AND sale_price IS NOT DISTINCT FROM :sale_price
+                        )
+                        OR (
+                          product_name IN (:product_name, :base_product_name)
+                          AND product_type = :product_type
+                          AND sales_channel = :sales_channel
+                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
+                          AND sale_price IS NOT DISTINCT FROM :sale_price
+                        )
+                      )
+                      AND product_code NOT LIKE 'LEGACY_CLASS_%'
+                    ORDER BY
+                      CASE
+                        WHEN product_name = :product_name
+                          AND certificate_id = :certificate_id
+                          AND product_type = :product_type
+                          AND sales_channel = :sales_channel
+                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
+                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 0
+                        WHEN product_name = :base_product_name
+                          AND certificate_id = :certificate_id
+                          AND product_type = :product_type
+                          AND sales_channel = :sales_channel
+                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
+                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 1
+                        WHEN product_name = :product_name
+                          AND product_type = :product_type
+                          AND sales_channel = :sales_channel
+                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
+                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 2
+                        WHEN product_name = :base_product_name
+                          AND product_type = :product_type
+                          AND sales_channel = :sales_channel
+                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
+                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 3
+                        ELSE 3
+                      END,
+                      id
                     LIMIT 1
                     """
                 ),
                 payload,
             ).scalar_one_or_none()
             if product_id is None:
+                product_id = connection.execute(text("SELECT nextval('course_products_id_seq')")).scalar_one()
+                payload["id"] = int(product_id)
+                payload["product_code"] = _product_code(int(product_id))
                 connection.execute(
                     text(
                         """
                         INSERT INTO course_products (
-                            product_code, product_name, certificate_id, product_type, class_tag,
+                            id, product_code, product_name, certificate_id, product_type, class_tag,
                             class_rule_id, sales_channel, sale_price, original_price,
                             is_agreement_price, validity_type, validity_days, sale_scope,
                             delivery_summary, status, owner_id, is_deleted, created_by,
                             updated_by, remark, created_at, updated_at
                         )
                         VALUES (
-                            :product_code, :product_name, :certificate_id, :product_type, :class_tag,
+                            :id, :product_code, :product_name, :certificate_id, :product_type, :class_tag,
                             :class_rule_id, :sales_channel, :sale_price, :original_price,
                             :is_agreement_price, :validity_type, :validity_days, CAST(:sale_scope AS JSON),
                             :delivery_summary, :status, NULL, FALSE, 1,
@@ -558,12 +742,14 @@ def _upsert_course_products(
                     payload,
                 )
             else:
-                payload["id"] = product_id
+                payload["id"] = int(product_id)
+                payload["product_code"] = _product_code(int(product_id))
                 connection.execute(
                     text(
                         """
                         UPDATE course_products
-                        SET product_name = :product_name,
+                        SET product_code = :product_code,
+                            product_name = :product_name,
                             certificate_id = :certificate_id,
                             product_type = :product_type,
                             class_tag = :class_tag,
@@ -586,6 +772,111 @@ def _upsert_course_products(
                     ),
                     payload,
                 )
+    if legacy_product_codes:
+        connection.execute(
+            text(
+                """
+                UPDATE course_products
+                SET status = 'OFF_SHELF',
+                    is_deleted = TRUE,
+                    updated_by = 1,
+                    updated_at = NOW(),
+                    remark = COALESCE(NULLIF(remark, ''), '历史旧班级编码产品已由 TC 编码产品替代')
+                WHERE product_code IN :legacy_product_codes
+                  AND is_deleted = FALSE
+                """
+            ).bindparams(bindparam("legacy_product_codes", expanding=True)),
+            {"legacy_product_codes": sorted(set(legacy_product_codes))},
+        )
+
+
+def _money_key(value: object | None) -> Decimal | None:
+    """Normalize nullable money values for matching old classes to products."""
+    if value is None or value == "":
+        return None
+    return Decimal(str(value)).quantize(Decimal("0.01"))
+
+
+def legacy_class_product_map(connection: Connection) -> dict[int, dict[str, Any]]:
+    """Return migrated course products keyed by old class id without depending on product_code."""
+    plan = _build_plan_from_data(_load_source_data())
+    class_by_id = {item["id"]: item for item in plan["classes"]}
+    product_names = _class_product_names(plan)
+    names = _load_target_dimension_names(plan)
+    expected: list[dict[str, Any]] = []
+    for mapping in plan["mappings"]:
+        target_tuple = (
+            mapping["target"]["workTypeLegacyId"],
+            mapping["target"].get("levelLegacyId"),
+            mapping["target"].get("directionLegacyId"),
+        )
+        certificate_name = _certificate_name(names[target_tuple])
+        for class_id in mapping["classIds"]:
+            legacy_class = class_by_id[class_id]
+            name_info = product_names[int(class_id)]
+            expected.append(
+                {
+                    "class_id": int(class_id),
+                    "product_name": name_info["product_name"],
+                    "base_product_name": name_info["base_name"],
+                    "certificate_name": certificate_name,
+                    "class_rule_id": legacy_class.get("class_rule_id"),
+                    "money": _money_key(legacy_class.get("money")),
+                }
+            )
+
+    rows = connection.execute(
+        text(
+            """
+            SELECT cp.id, cp.product_code, cp.product_name, cp.certificate_id, c.certificate_name,
+                   cp.class_rule_id, cp.sale_price, cp.original_price
+            FROM course_products cp
+            LEFT JOIN certificates c ON c.id = cp.certificate_id AND c.is_deleted = FALSE
+            WHERE cp.is_deleted = FALSE
+            """
+        )
+    ).mappings().all()
+    by_legacy_code: dict[int, dict[str, Any]] = {}
+    candidates_by_name_and_certificate: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        item = dict(row)
+        product_code = str(item.get("product_code") or "")
+        if product_code.startswith("LEGACY_CLASS_"):
+            class_id_text = product_code.removeprefix("LEGACY_CLASS_")
+            if class_id_text.isdigit():
+                by_legacy_code[int(class_id_text)] = item
+        product_name = str(item.get("product_name") or "")
+        certificate_name = str(item.get("certificate_name") or "")
+        candidates_by_name_and_certificate.setdefault((product_name, certificate_name), []).append(item)
+
+    result: dict[int, dict[str, Any]] = {}
+    for item in expected:
+        class_id = item["class_id"]
+        product_name = item["product_name"]
+        base_product_name = item["base_product_name"]
+        certificate_name = item["certificate_name"]
+        product = None
+        candidates = [
+            *candidates_by_name_and_certificate.get((product_name, certificate_name), []),
+            *candidates_by_name_and_certificate.get((base_product_name, certificate_name), []),
+        ]
+        if candidates:
+            exact_candidates = [
+                candidate
+                for candidate in candidates
+                if candidate.get("class_rule_id") == item.get("class_rule_id")
+                and _money_key(candidate.get("sale_price")) == item.get("money")
+                and not str(candidate.get("product_code") or "").startswith("LEGACY_CLASS_")
+            ]
+            if exact_candidates:
+                product = sorted(exact_candidates, key=lambda candidate: int(candidate["id"]))[0]
+            elif len(candidates) == 1:
+                product = candidates[0]
+        if product is None:
+            product = by_legacy_code.get(class_id)
+        if product is not None:
+            result[class_id] = product
+    return result
 
 
 def _find_row_id(
@@ -629,7 +920,7 @@ def _find_work_level_id(connection: Connection, payload: dict[str, Any]) -> int 
 def _find_certificate_id(connection: Connection, payload: dict[str, Any]) -> int | None:
     """Find one certificate by code or by business dimension tuple."""
     certificate_id = connection.execute(
-        text("SELECT id FROM certificates WHERE certificate_code = :code LIMIT 1"),
+        text("SELECT id FROM certificates WHERE certificate_code = :legacy_code LIMIT 1"),
         payload,
     ).scalar_one_or_none()
     if certificate_id is not None:
@@ -685,8 +976,8 @@ def _certificate_name(parts: tuple[str, str | None, str | None]) -> str:
     return "".join(part for part in parts if part)
 
 
-def _certificate_code(target_tuple: tuple[int, int | None, int | None]) -> str:
-    """Build a deterministic certificate code for one target dimension tuple."""
+def _legacy_certificate_code(target_tuple: tuple[int, int | None, int | None]) -> str:
+    """Build the previous migration certificate code for compatibility lookups."""
     work_type_id, level_id, direction_id = target_tuple
     return f"CERT_{work_type_id}_{level_id or 0}_{direction_id or 0}"
 

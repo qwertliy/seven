@@ -257,15 +257,35 @@ function renderFaceImage(url?: string | null, size = 56) {
 }
 
 function renderVisitStatus(status?: string | null) {
-  const text = status || "已结束";
-  const color = text.includes("未") || text.includes("异常") ? "orange" : "green";
-  return <Tag color={color}>{text}</Tag>;
+  const normalized = String(status || "").trim().toLowerCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    "0": { text: "未打卡", color: "default" },
+    "1": { text: "已打卡", color: "blue" },
+    "2": { text: "已结束", color: "green" },
+    pending: { text: "未打卡", color: "default" },
+    checked: { text: "已打卡", color: "blue" },
+    checkin: { text: "已打卡", color: "blue" },
+    checked_in: { text: "已打卡", color: "blue" },
+    finished: { text: "已结束", color: "green" },
+    completed: { text: "已结束", color: "green" },
+    abnormal: { text: "异常", color: "orange" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color || "default"}>{item?.text || displayText(status)}</Tag>;
 }
 
 function renderVisitBindStatus(status?: string | null) {
-  const text = status || "未绑定";
-  const color = text.includes("已") ? "blue" : "orange";
-  return <Tag color={color}>{text}</Tag>;
+  const normalized = String(status || "").trim().toLowerCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    binded: { text: "已绑定", color: "blue" },
+    bound: { text: "已绑定", color: "blue" },
+    "1": { text: "已绑定", color: "blue" },
+    unbinded: { text: "未绑定", color: "orange" },
+    unbound: { text: "未绑定", color: "orange" },
+    "0": { text: "未绑定", color: "orange" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color || "default"}>{item?.text || displayText(status)}</Tag>;
 }
 
 function renderCallBindStatus(status?: string | null, record?: AiPhoneCallRecordItem) {
@@ -684,13 +704,12 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
   };
 
   const syncTypeOptions = [
-    { label: "全量同步", value: "ALL" },
-    { label: "组织架构同步", value: "DEPARTMENT" },
     { label: "手机通话记录", value: "CALL" },
+    { label: "组织架构同步", value: "DEPARTMENT" },
     { label: "手机短信记录", value: "SMS" },
     { label: "微信语音记录", value: "WECHAT_CALL" },
     { label: "面谈拜访记录", value: "VISIT" },
-    { label: "完整性校验", value: "VERIFY" },
+    { label: "通话一致性补全", value: "VERIFY" },
   ];
 
   function parseSettings(raw?: string) {
@@ -885,7 +904,7 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
       form.setFieldsValue({
         jobCode: detail.jobCode || "",
         jobName: detail.jobName || "",
-        syncType: detail.syncType || "ALL",
+        syncType: detail.syncType === "ALL" ? "CALL" : detail.syncType || "CALL",
         handlerKey: detail.handlerKey || "ai_phone_message_sync",
         intervalMinutes: detail.intervalMinutes || 30,
         lookbackMinutes: detail.lookbackMinutes || 35,
@@ -898,12 +917,24 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
       form.setFieldsValue({
         jobCode: "",
         jobName: "",
-        syncType: "ALL",
+        syncType: "CALL",
         handlerKey: "ai_phone_message_sync",
         intervalMinutes: 30,
         lookbackMinutes: 35,
         enabled: true,
-        settings: "",
+        settings: JSON.stringify(
+          {
+            syncType: "CALL",
+            mode: "INCREMENTAL",
+            pageSize: 100,
+            maxPages: 200,
+            detailSyncEnabled: true,
+            detailConcurrency: 5,
+            detailLimit: 200,
+          },
+          null,
+          2
+        ),
       });
     }
     setJobDrawerOpen(true);

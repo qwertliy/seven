@@ -8,7 +8,7 @@ import secrets
 import time
 from urllib.parse import urlencode
 
-from sqlalchemy import String, and_, cast, func, inspect, or_
+from sqlalchemy import String, and_, cast, func, inspect, or_, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -24,6 +24,7 @@ from app.models.business import (
     CContractTemplate,
     CContractTemplateVersion,
     COrder,
+    COrderFeeItem,
     COrderRefundApplication,
     CPaymentOrder,
     CPaymentRecord,
@@ -33,14 +34,30 @@ from app.models.business import (
     FieldDefinition,
     FieldOption,
     FollowRecord,
+    FinanceFundLedger,
+    FinanceFundLedgerAllocation,
+    FinanceRebateApplication,
+    FinanceRebateApplicationItem,
+    FinanceReceivable,
+    FinanceSupplierExpense,
     Lead,
     LeadAssignmentRecord,
     Student,
+    SystemReceiptAccount,
+    SystemOrderChannel,
+    SystemSupplier,
+    SystemSupplierProductPrice,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
 from app.services.ai_phone_openapi import AiPhoneOpenApiClient
-from app.services.course_products import product_sku_map, serialize_product
+from app.services.course_products import (
+    ensure_product_fee_snapshot,
+    fee_component_map,
+    order_fee_item_map,
+    product_sku_map,
+    serialize_product,
+)
 from app.schemas.crm import (
     CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
@@ -64,6 +81,9 @@ from app.schemas.crm import (
     FieldOptionSortRequest,
     FieldOptionUpdateRequest,
     FollowRecordCreateRequest,
+    SystemReceiptAccountCreateRequest,
+    SystemReceiptAccountStatusRequest,
+    SystemReceiptAccountUpdateRequest,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
 from app.services.notifications import create_notification, send_feishu_notification
@@ -78,6 +98,22 @@ CRM_C_SCOPE_MODULES = {
     "contract": "crm:c-contract:list",
     "payment": "crm:c-payment:list",
 }
+
+C_ORDER_APPROVAL_BIZ_TYPES = (
+    "crm_c_free_service",
+    "crm_c_service_first",
+    "crm_c_order_fund_ledger",
+)
+C_ORDER_RELATED_APPROVAL_LABELS = {
+    "crm_c_contract": "C端合同审批",
+    "finance_refund": "退费审批",
+    "finance_rebate": "返费审批",
+    "crm_c_free_service": "免费服务审批",
+    "crm_c_service_first": "先服务后收费审批",
+    "crm_c_order_fund_ledger": "订单流水确认审批",
+}
+
+DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
 
 STUDENT_REGION_LABELS = {
     "MAIN_CITY": "主城",
@@ -293,6 +329,11 @@ def _money(value: object | None) -> float:
     return float(value or 0)
 
 
+def _safe_float(value: object | None) -> float:
+    """Convert a nullable amount into float while preserving zero defaults."""
+    return float(value or 0)
+
+
 def _serialize_timestamp(value: object | None) -> str | None:
     """Serialize database timestamps into strings."""
     if value is None:
@@ -336,6 +377,19 @@ def _student_region_label(value: str) -> str:
     return STUDENT_REGION_LABELS[value]
 
 
+def _student_region_value_from_label(value: str | None) -> str | None:
+    """Return a region option value by its stored value or Chinese label."""
+    normalized = _normalize_text(value)
+    if not normalized:
+        return None
+    if normalized in STUDENT_REGION_LABELS:
+        return normalized
+    for code, label in STUDENT_REGION_LABELS.items():
+        if normalized == label:
+            return code
+    return None
+
+
 def _sex_label(value: str | None) -> str:
     """Return the Chinese label for one sex code."""
     normalized = (value or "").strip()
@@ -360,11 +414,36 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _mask_account_no(value: str | None) -> str | None:
+    """Mask one receipt account number for list and snapshot display."""
+    normalized = re.sub(r"\s+", "", value or "")
+    if not normalized:
+        return None
+    if len(normalized) <= 8:
+        return normalized[:1] + "*" * max(len(normalized) - 2, 0) + normalized[-1:]
+    return f"{normalized[:4]}{'*' * (len(normalized) - 8)}{normalized[-4:]}"
+
+
+def _receipt_account_snapshot(item: SystemReceiptAccount) -> dict[str, Any]:
+    """Build an immutable receipt account snapshot for one order."""
+    return {
+        "id": item.id,
+        "accountName": item.account_name,
+        "bankName": item.bank_name,
+        "accountNoMasked": item.account_no_masked or _mask_account_no(item.account_no),
+        "accountType": item.account_type,
+    }
+
+
 def _order_is_effective(order: COrder) -> bool:
     """Return whether one order should be treated as an effective enrolled order."""
     if order.is_deleted:
         return False
-    if order.payment_status != "PAID":
+    if (
+        order.payment_status != "PAID"
+        and not (order.payment_status == "FREE_SERVICE" and order.free_service_approval_status == "APPROVED")
+        and not (order.service_first and order.service_first_approval_status == "APPROVED")
+    ):
         return False
     if order.refund_status in {"REFUNDING", "REFUNDED"}:
         return False
@@ -406,6 +485,132 @@ def _check_student_certificate_conflict(db: Session, phone: str, certificate_id:
                     "certificateId": certificate_id,
                 },
             )
+
+
+def _student_related_certificate_ids(db: Session, student_id: int) -> set[int]:
+    """Return certificate ids from existing related orders for one student."""
+    rows = (
+        _c_order_query(db)
+        .filter(
+            COrder.student_id == student_id,
+            COrder.is_deleted.is_(False),
+            COrder.certificate_id.is_not(None),
+            COrder.status.notin_(["CANCELED", "CANCELLED"]),
+            or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(["REFUNDED", "REFUND_SUCCESS"])),
+        )
+        .with_entities(COrder.certificate_id)
+        .all()
+    )
+    return {int(row[0]) for row in rows if row[0]}
+
+
+def _check_existing_student_product_conflict(db: Session, student: Student, product: CourseProduct) -> None:
+    """Raise when an existing student already has an order for the product certificate."""
+    if product.certificate_id is None:
+        return
+    if int(product.certificate_id) not in _student_related_certificate_ids(db, student.id):
+        return
+    certificate_name = (
+        db.query(Certificate.certificate_name)
+        .filter(Certificate.id == product.certificate_id, Certificate.is_deleted.is_(False))
+        .scalar()
+    )
+    raise AppError(
+        "CRM-C-DEAL-STUDENT-CERTIFICATE-EXISTS",
+        f"该学员已有{certificate_name or '该证书'}相关订单，不能再次成交对应产品",
+        409,
+        details={"studentId": student.id, "certificateId": product.certificate_id},
+    )
+
+
+def _serialize_student_match_item(student: Student) -> dict:
+    """Serialize a minimal student record for deal binding."""
+    return {
+        "id": student.id,
+        "studentNo": student.student_no,
+        "studentName": student.student_name,
+        "phone": student.phone,
+        "idCardNo": student.id_card_no,
+        "gender": student.gender,
+        "region": student.region,
+        "isEmployed": student.is_employed,
+        "ownerId": student.owner_id,
+    }
+
+
+def _find_student_by_phone_or_id_card(db: Session, phone: str | None, id_card_no: str | None = None) -> tuple[Student | None, Student | None]:
+    """Find active students by normalized phone and ID card number."""
+    phone_student = None
+    id_card_student = None
+    if phone:
+        phone_student = db.query(Student).filter(Student.phone == phone, Student.is_deleted.is_(False)).first()
+    if id_card_no:
+        id_card_student = db.query(Student).filter(Student.id_card_no == id_card_no, Student.is_deleted.is_(False)).first()
+    return phone_student, id_card_student
+
+
+def match_c_deal_student(db: Session, phone: str | None = None, id_card_no: str | None = None) -> dict:
+    """Return the existing student matched by phone or ID card for a C-end deal."""
+    normalized_phone = _normalize_phone(phone)
+    normalized_id_card = (id_card_no or "").strip().upper() or None
+    if normalized_id_card and not re.fullmatch(r"(^\d{15}$)|(^\d{17}[\dX]$)", normalized_id_card):
+        normalized_id_card = None
+    if not normalized_phone and not normalized_id_card:
+        return {"matched": False, "conflict": False, "student": None, "matchType": None}
+    phone_student, id_card_student = _find_student_by_phone_or_id_card(db, normalized_phone, normalized_id_card)
+    if phone_student and id_card_student and phone_student.id != id_card_student.id:
+        return {
+            "matched": False,
+            "conflict": True,
+            "message": "手机号和身份证号分别匹配到不同学员，请人工核对",
+            "phoneStudent": _serialize_student_match_item(phone_student),
+            "idCardStudent": _serialize_student_match_item(id_card_student),
+            "matchType": "CONFLICT",
+        }
+    student = phone_student or id_card_student
+    if student is None:
+        return {"matched": False, "conflict": False, "student": None, "matchType": None}
+    match_type = "PHONE_AND_ID_CARD" if phone_student and id_card_student else "PHONE" if phone_student else "ID_CARD"
+    return {
+        "matched": True,
+        "conflict": False,
+        "student": _serialize_student_match_item(student),
+        "matchType": match_type,
+    }
+
+
+def _get_existing_student_for_deal(db: Session, student_id: int | None, current_user: UnifiedUser) -> Student:
+    """Return an existing student selected for a C-end deal."""
+    if student_id is None:
+        raise AppError("CRM-C-DEAL-STUDENT-001", "请选择已有学员", 400)
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("CRM-C-DEAL-STUDENT-002", "选择的学员不存在", 404)
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    if visible_user_ids is not None:
+        related_ids = {student.owner_id, student.source_owner_id, student.recruiter_id, student.created_by}
+        if not ({candidate for candidate in related_ids if candidate is not None} & visible_user_ids):
+            raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+    return student
+
+
+def _ensure_new_student_not_duplicated(db: Session, phone: str, id_card_no: str) -> None:
+    """Prevent creating a duplicate student from the C-end deal form."""
+    phone_student, id_card_student = _find_student_by_phone_or_id_card(db, phone, id_card_no)
+    if phone_student:
+        raise AppError(
+            "CRM-C-DEAL-STUDENT-PHONE-EXISTS",
+            "该手机号已存在学员，请绑定已有学员后成交",
+            409,
+            details={"student": _serialize_student_match_item(phone_student)},
+        )
+    if id_card_student:
+        raise AppError(
+            "CRM-C-DEAL-STUDENT-IDCARD-EXISTS",
+            "该身份证号已存在学员，请绑定已有学员后成交",
+            409,
+            details={"student": _serialize_student_match_item(id_card_student)},
+        )
 
 
 class _ContractHtmlSanitizer(HTMLParser):
@@ -624,7 +829,16 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
     normalized_phone = _normalize_phone(order.phone) or order.phone
     if not normalized_phone:
         raise AppError("CRM-C-DEAL-PAY-STUDENT-001", "订单缺少手机号，无法创建学员", 400)
-    student = db.query(Student).filter(Student.phone == normalized_phone, Student.is_deleted.is_(False)).first()
+    id_card_no = _normalize_text(snapshot.get("idCardNo"))
+    if order.student_id:
+        student = db.query(Student).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first()
+        if student is None:
+            raise AppError("CRM-C-DEAL-PAY-STUDENT-002", "订单绑定的学员不存在，无法更新学员", 400)
+    else:
+        phone_student, id_card_student = _find_student_by_phone_or_id_card(db, normalized_phone, id_card_no)
+        if phone_student and id_card_student and phone_student.id != id_card_student.id:
+            raise AppError("CRM-C-DEAL-PAY-STUDENT-003", "订单手机号和身份证号分别匹配到不同学员，无法自动建档", 409)
+        student = phone_student or id_card_student
     now = datetime.now(UTC)
     if student is None:
         operator_id = current_user.id if current_user else (order.created_by or 1)
@@ -632,7 +846,7 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
             student_no=_generate_biz_no(db, Student, "student_no", "STU"),
             student_name=order.customer_name,
             phone=normalized_phone,
-            id_card_no=_normalize_text(snapshot.get("idCardNo")),
+            id_card_no=id_card_no,
             gender=_student_gender_code(snapshot.get("sex")),
             education_level=_normalize_text(customer.education if customer else None),
             region=snapshot.get("studentRegionTypeLabel"),
@@ -655,6 +869,7 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
         db.add(student)
         db.flush()
         return student
+    already_counted = student.latest_order_id == order.id
     student.student_name = order.customer_name or student.student_name
     student.id_card_no = _normalize_text(snapshot.get("idCardNo")) or student.id_card_no
     student.gender = _student_gender_code(snapshot.get("sex")) if snapshot.get("sex") is not None else student.gender
@@ -663,12 +878,28 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
     student.is_employed = snapshot.get("isEmployed") if snapshot.get("isEmployed") is not None else student.is_employed
     student.latest_order_id = order.id
     student.last_enrolled_at = now
-    student.order_count = (student.order_count or 0) + (0 if order.student_id == student.id else 1)
+    student.order_count = (student.order_count or 0) + (0 if already_counted else 1)
     student.owner_id = student.owner_id or order.owner_id
     student.source_owner_id = student.source_owner_id or order.owner_id
     student.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     db.add(student)
     db.flush()
+    return student
+
+
+def create_or_bind_student_from_free_service_order(db: Session, order: COrder, current_user: UnifiedUser | None) -> Student:
+    """Create or bind the student after a free service order is approved."""
+    student = _create_or_update_student_from_paid_order(db, order, current_user)
+    order.student_id = student.id
+    order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
+    db.add(order)
+    db.flush()
+    from app.services.supplier_finance import create_supplier_expense_for_order
+
+    create_supplier_expense_for_order(db, order, current_user)
+    from app.services.booking import trigger_auto_class_assignment_for_order
+
+    trigger_auto_class_assignment_for_order(db, order, current_user, source="FREE_SERVICE_APPROVED")
     return student
 
 
@@ -1055,6 +1286,8 @@ def serialize_c_order(
     contract: CContract | None = None,
     owner_name: str | None = None,
     product_detail: dict | None = None,
+    fee_items: list[dict] | None = None,
+    channel: SystemOrderChannel | None = None,
 ) -> dict:
     """Serialize one C-end deal order."""
     return {
@@ -1069,16 +1302,46 @@ def serialize_c_order(
         "phone": item.phone,
         "productId": item.product_id,
         "productName": item.product_name,
+        "channelId": item.channel_id,
+        "channelName": channel.channel_name if channel else None,
+        "channelType": channel.channel_type if channel else None,
+        "channelAssignedAt": item.channel_assigned_at.isoformat() if item.channel_assigned_at else None,
+        "channelAssignedBy": item.channel_assigned_by,
+        "supplierId": item.supplier_id,
+        "supplierProductPriceId": item.supplier_product_price_id,
+        "supplierNameSnapshot": item.supplier_name_snapshot,
+        "supplierProductNameSnapshot": item.supplier_product_name_snapshot,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot),
+        "supplierPriceUnitSnapshot": item.supplier_price_unit_snapshot,
+        "supplierBoundAt": item.supplier_bound_at.isoformat() if item.supplier_bound_at else None,
+        "supplierBoundBy": item.supplier_bound_by,
         "courseName": item.course_name,
         "certificateType": item.certificate_type,
         "certificateId": item.certificate_id,
         "certificateName": item.certificate_name,
         "productDetail": product_detail,
+        "feeItems": fee_items or [],
         "amount": _money(item.amount),
         "paidAmount": _money(item.paid_amount),
+        "revenueAmount": _money(item.revenue_amount) if getattr(item, "revenue_amount", None) is not None else None,
+        "commissionBaseAmount": _money(item.commission_base_amount) if getattr(item, "commission_base_amount", None) is not None else None,
         "refundedAmount": _money(item.__dict__.get("refunded_amount", 0)),
         "paymentStatus": item.payment_status,
         "status": item.status,
+        "dealPayMethod": item.deal_pay_method,
+        "receiptAccountId": item.receipt_account_id,
+        "receiptAccountSnapshot": item.receipt_account_snapshot,
+        "fundLedgerId": item.fund_ledger_id,
+        "fundLedgerApprovalStatus": item.fund_ledger_approval_status,
+        "fundLedgerApprovalInstanceId": item.fund_ledger_approval_instance_id,
+        "fundLedgerSnapshot": item.fund_ledger_snapshot,
+        "freeServiceApprovalStatus": item.free_service_approval_status,
+        "freeServiceApprovalInstanceId": item.free_service_approval_instance_id,
+        "serviceFirst": item.service_first,
+        "serviceFirstApprovalStatus": item.service_first_approval_status,
+        "serviceFirstApprovalInstanceId": item.service_first_approval_instance_id,
+        "serviceFirstApprovedAt": _serialize_timestamp(item.service_first_approved_at),
+        "serviceFirstReason": item.service_first_reason,
         "refundStatus": item.refund_status,
         "orderEffectStatus": item.__dict__.get("order_effect_status", "VALID"),
         "orderEffectReason": item.__dict__.get("order_effect_reason"),
@@ -1092,6 +1355,154 @@ def serialize_c_order(
         "paidAt": item.paid_at,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def _serialize_c_order_approval_instance(instance: Any) -> dict[str, Any]:
+    """Serialize one order-related approval instance for the order view."""
+    return {
+        "id": instance.id,
+        "instanceNo": instance.instance_no,
+        "bizType": instance.biz_type,
+        "bizTypeLabel": C_ORDER_RELATED_APPROVAL_LABELS.get(instance.biz_type, instance.biz_type),
+        "bizId": instance.biz_id,
+        "bizCode": instance.biz_code,
+        "title": instance.title,
+        "status": instance.status,
+        "currentNodeName": instance.current_node_name,
+        "submittedAt": instance.submitted_at,
+        "finishedAt": instance.finished_at,
+        "createdAt": _serialize_timestamp(instance.created_at),
+        "updatedAt": _serialize_timestamp(instance.updated_at),
+    }
+
+
+def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list[Any]:
+    """Return all approval instances related to C-end orders."""
+    from app.models.approval import ApprovalInstance
+
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return []
+    related_pairs = {(biz_type, order_id) for order_id in normalized_order_ids for biz_type in C_ORDER_APPROVAL_BIZ_TYPES}
+
+    contract_ids = [
+        row[0]
+        for row in db.query(CContract.id)
+        .filter(CContract.order_id.in_(normalized_order_ids), CContract.is_deleted.is_(False))
+        .all()
+    ]
+    related_pairs.update(("crm_c_contract", contract_id) for contract_id in contract_ids)
+
+    refund_application_ids = [
+        row[0]
+        for row in db.query(COrderRefundApplication.id)
+        .filter(
+            COrderRefundApplication.order_id.in_(normalized_order_ids),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .all()
+    ]
+    related_pairs.update(("finance_refund", application_id) for application_id in refund_application_ids)
+
+    rebate_application_ids = [
+        row[0]
+        for row in db.query(FinanceRebateApplication.id)
+        .join(FinanceRebateApplicationItem, FinanceRebateApplicationItem.application_id == FinanceRebateApplication.id)
+        .filter(
+            FinanceRebateApplicationItem.order_id.in_(normalized_order_ids),
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+        )
+        .distinct()
+        .all()
+    ]
+    related_pairs.update(("finance_rebate", application_id) for application_id in rebate_application_ids)
+
+    if not related_pairs:
+        return []
+    return (
+        db.query(ApprovalInstance)
+        .filter(
+            tuple_(ApprovalInstance.biz_type, ApprovalInstance.biz_id).in_(list(related_pairs)),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+
+
+def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict | None]:
+    """Return latest related approval summary keyed by C-end order id."""
+    instances = _order_related_approval_instances(db, order_ids)
+    if not instances:
+        return {}
+    order_lookup: dict[tuple[str, int], set[int]] = {}
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    for order_id in normalized_order_ids:
+        for biz_type in C_ORDER_APPROVAL_BIZ_TYPES:
+            order_lookup.setdefault((biz_type, order_id), set()).add(order_id)
+
+    contract_rows = (
+        db.query(CContract.id, CContract.order_id)
+        .filter(CContract.order_id.in_(normalized_order_ids), CContract.is_deleted.is_(False))
+        .all()
+    )
+    for contract_id, order_id in contract_rows:
+        order_lookup.setdefault(("crm_c_contract", contract_id), set()).add(order_id)
+
+    refund_rows = (
+        db.query(COrderRefundApplication.id, COrderRefundApplication.order_id)
+        .filter(
+            COrderRefundApplication.order_id.in_(normalized_order_ids),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, order_id in refund_rows:
+        order_lookup.setdefault(("finance_refund", application_id), set()).add(order_id)
+
+    rebate_rows = (
+        db.query(FinanceRebateApplicationItem.application_id, FinanceRebateApplicationItem.order_id)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplicationItem.order_id.in_(normalized_order_ids),
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, order_id in rebate_rows:
+        order_lookup.setdefault(("finance_rebate", application_id), set()).add(order_id)
+
+    summary_map: dict[int, dict | None] = {}
+    for instance in instances:
+        for order_id in order_lookup.get((instance.biz_type, instance.biz_id), set()):
+            if order_id not in summary_map:
+                summary_map[order_id] = _serialize_c_order_approval_instance(instance)
+    return summary_map
+
+
+def list_c_order_approval_history(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """List all approval instances related to one C-end order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "latestApproval": None,
+        "items": [],
+    } | _build_c_order_approval_history_payload(db, order)
+
+
+def _build_c_order_approval_history_payload(db: Session, order: COrder) -> dict:
+    """Build the order approval history payload after access has been checked."""
+    items = [_serialize_c_order_approval_instance(instance) for instance in _order_related_approval_instances(db, [order.id])]
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "latestApproval": items[0] if items else None,
+        "items": items,
     }
 
 
@@ -1214,6 +1625,271 @@ def list_c_order_refund_history(db: Session, current_user: UnifiedUser, order_id
             for item in applications
         ],
     }
+
+
+def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """List all payment, refund, finance and supplier ledger records for one C-end order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    items: list[dict[str, Any]] = []
+    suppressed_fund_ledger_ids: set[int] = set()
+
+    payment_records = (
+        db.query(CPaymentRecord)
+        .filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+        .order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc())
+        .all()
+    )
+    for row in payment_records:
+        items.append(
+            {
+                "id": f"payment_record_{row.id}",
+                "recordType": "PAYMENT_RECORD",
+                "recordTypeLabel": "收款记录",
+                "recordNo": row.payment_no,
+                "direction": "INCOME",
+                "amount": _money(row.amount),
+                "status": row.status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": row.paid_at or _serialize_timestamp(row.created_at),
+                "sourceNo": order.order_no,
+                "remark": row.remark,
+            }
+        )
+
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order.id)
+        .order_by(CPaymentOrder.created_at.desc(), CPaymentOrder.id.desc())
+        .all()
+    )
+    payment_order_map = {row.id: row for row in payment_orders}
+    recorded_payment_order_ids = {
+        payment_order.id
+        for row in payment_records
+        for payment_order in payment_orders
+        if row.transaction_no and payment_order.pay_seq_id == row.transaction_no
+    }
+    for row in payment_orders:
+        if row.id in recorded_payment_order_ids:
+            continue
+        items.append(
+            {
+                "id": f"payment_order_{row.id}",
+                "recordType": "PAYMENT_ORDER",
+                "recordTypeLabel": "在线支付单",
+                "recordNo": row.payment_no,
+                "direction": "INCOME",
+                "amount": _money(Decimal(row.amount_cent) / Decimal("100")),
+                "status": row.status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": row.paid_at.isoformat() if row.paid_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.bill_no,
+                "remark": row.remark,
+            }
+        )
+
+    refund_applications = (
+        db.query(COrderRefundApplication)
+        .filter(COrderRefundApplication.order_id == order.id, COrderRefundApplication.is_deleted.is_(False))
+        .all()
+    )
+    rebate_items = (
+        db.query(FinanceRebateApplicationItem, FinanceRebateApplication)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplicationItem.order_id == order.id,
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc())
+        .all()
+    )
+    payment_refund_ids = {row.payment_refund_id for row in refund_applications if row.payment_refund_id}
+    payment_refunds = (
+        db.query(CPaymentRefund)
+        .filter(CPaymentRefund.payment_order_id.in_([row.id for row in payment_orders] or [-1]))
+        .order_by(CPaymentRefund.created_at.desc(), CPaymentRefund.id.desc())
+        .all()
+    )
+    for row in payment_refunds:
+        if row.id in payment_refund_ids:
+            continue
+        payment_order = payment_order_map.get(row.payment_order_id)
+        items.append(
+            {
+                "id": f"payment_refund_{row.id}",
+                "recordType": "PAYMENT_REFUND",
+                "recordTypeLabel": "在线退款单",
+                "recordNo": row.refund_no,
+                "direction": "EXPENSE",
+                "amount": _money(Decimal(row.refund_amount_cent) / Decimal("100")),
+                "status": row.refund_status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": _serialize_timestamp(row.created_at),
+                "sourceNo": payment_order.payment_no if payment_order else row.bill_no,
+                "remark": row.refund_reason or row.remark,
+            }
+        )
+
+    for row in refund_applications:
+        if row.refund_status in {"PENDING_APPROVAL", "APPROVING", "APPROVAL_REJECTED", "CANCELLED", "CANCELED"}:
+            continue
+        items.append(
+            {
+                "id": f"refund_application_{row.id}",
+                "recordType": "REFUND_APPLICATION",
+                "recordTypeLabel": "学员退费",
+                "recordNo": row.application_no,
+                "direction": "EXPENSE",
+                "amount": _money(row.refund_amount),
+                "status": row.refund_status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": row.finance_processed_at.isoformat() if row.finance_processed_at else _serialize_timestamp(row.updated_at or row.created_at),
+                "sourceNo": order.order_no,
+                "remark": row.refund_reason,
+            }
+        )
+
+    order_receivable_ids = [row.id for row in db.query(FinanceReceivable.id).filter(FinanceReceivable.order_id == order.id, FinanceReceivable.is_deleted.is_(False)).all()]
+    allocation_rows = (
+        db.query(FinanceFundLedgerAllocation)
+        .filter(
+            FinanceFundLedgerAllocation.is_deleted.is_(False),
+            or_(
+                FinanceFundLedgerAllocation.target_type == "C_ORDER",
+                FinanceFundLedgerAllocation.target_type == "FINANCE_RECEIVABLE",
+            ),
+            or_(
+                FinanceFundLedgerAllocation.target_id == order.id,
+                FinanceFundLedgerAllocation.target_id.in_(order_receivable_ids or [-1]),
+                FinanceFundLedgerAllocation.allocation_source_id == order.id,
+            ),
+        )
+        .all()
+    )
+    related_ledger_ids = {row.fund_ledger_id for row in allocation_rows if row.fund_ledger_id}
+    if order.fund_ledger_id:
+        related_ledger_ids.add(order.fund_ledger_id)
+    supplier_expenses = (
+        db.query(FinanceSupplierExpense)
+        .filter(FinanceSupplierExpense.order_id == order.id, FinanceSupplierExpense.is_deleted.is_(False))
+        .order_by(FinanceSupplierExpense.created_at.desc(), FinanceSupplierExpense.id.desc())
+        .all()
+    )
+    suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in supplier_expenses if row.fund_ledger_id)
+    suppressed_fund_ledger_ids.update(row.fund_ledger_id for row in refund_applications if row.fund_ledger_id)
+    suppressed_fund_ledger_ids.update(application.fund_ledger_id for _, application in rebate_items if application.fund_ledger_id)
+    direct_ledgers = (
+        db.query(FinanceFundLedger.id)
+        .filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False))
+        .all()
+    )
+    related_ledger_ids.update(row.id for row in direct_ledgers)
+    allocation_map: dict[int, list[FinanceFundLedgerAllocation]] = {}
+    for allocation in allocation_rows:
+        allocation_map.setdefault(allocation.fund_ledger_id, []).append(allocation)
+    fund_ledgers = (
+        db.query(FinanceFundLedger)
+        .filter(FinanceFundLedger.id.in_(related_ledger_ids or {-1}), FinanceFundLedger.is_deleted.is_(False))
+        .order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc())
+        .all()
+    )
+    for row in fund_ledgers:
+        if row.id in suppressed_fund_ledger_ids:
+            continue
+        allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
+        display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)
+        items.append(
+            {
+                "id": f"fund_ledger_{row.id}",
+                "recordType": "FUND_LEDGER",
+                "recordTypeLabel": "资金流水",
+                "recordNo": row.ledger_no,
+                "direction": row.direction,
+                "amount": display_amount,
+                "status": row.confirm_status or row.match_status,
+                "counterpartyName": row.counterparty_name,
+                "occurredAt": row.occurred_at.isoformat() if row.occurred_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.source_no,
+                "remark": row.remark or (f"分配到订单金额：{display_amount:.2f}" if allocation_amount > 0 else None),
+            }
+        )
+
+    for row in supplier_expenses:
+        items.append(
+            {
+                "id": f"supplier_expense_{row.id}",
+                "recordType": "SUPPLIER_EXPENSE",
+                "recordTypeLabel": "供应商支出",
+                "recordNo": row.expense_no,
+                "direction": "EXPENSE",
+                "amount": _money(row.actual_payable_amount),
+                "status": row.payment_status,
+                "counterpartyName": row.supplier_name_snapshot,
+                "occurredAt": row.paid_at.isoformat() if row.paid_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.order_no,
+                "remark": row.remark,
+            }
+        )
+
+    for item, application in rebate_items:
+        if application.approval_status != "APPROVED":
+            continue
+        items.append(
+            {
+                "id": f"rebate_application_{item.id}",
+                "recordType": "REBATE_APPLICATION",
+                "recordTypeLabel": "反费支出",
+                "recordNo": application.application_no,
+                "direction": "EXPENSE",
+                "amount": _money(item.rebate_amount),
+                "status": application.payment_status,
+                "counterpartyName": application.payee_name,
+                "occurredAt": (
+                    application.paid_at.isoformat()
+                    if application.paid_at
+                    else application.updated_at.isoformat()
+                    if application.updated_at
+                    else _serialize_timestamp(application.created_at)
+                ),
+                "sourceNo": order.order_no,
+                "remark": application.rebate_reason,
+            }
+        )
+
+    receivables = (
+        db.query(FinanceReceivable)
+        .filter(
+            FinanceReceivable.order_id == order.id,
+            FinanceReceivable.receivable_type == "SUPPLIER_REFUND",
+            FinanceReceivable.is_deleted.is_(False),
+        )
+        .order_by(FinanceReceivable.created_at.desc(), FinanceReceivable.id.desc())
+        .all()
+    )
+    for row in receivables:
+        display_amount = _money(row.received_amount if row.status == "SETTLED" else row.total_amount)
+        items.append(
+            {
+                "id": f"receivable_{row.id}",
+                "recordType": "RECEIVABLE",
+                "recordTypeLabel": "供应商退款应收",
+                "recordNo": row.receivable_no,
+                "direction": "INCOME",
+                "amount": display_amount,
+                "status": row.status,
+                "counterpartyName": row.payer_name,
+                "occurredAt": row.last_received_at.isoformat() if row.last_received_at else _serialize_timestamp(row.created_at),
+                "sourceNo": row.source_no,
+                "remark": row.remark,
+            }
+        )
+
+    def sort_key(item: dict[str, Any]) -> str:
+        return str(item.get("occurredAt") or "")
+
+    return {"orderId": order.id, "orderNo": order.order_no, "items": sorted(items, key=sort_key, reverse=True)}
 
 
 def serialize_c_contract_template(item: CContractTemplate) -> dict:
@@ -2008,7 +2684,10 @@ def list_c_customers(
         pattern = f"%{keyword}%"
         query = query.filter(or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
         summary_query = summary_query.filter(or_(Customer.customer_name.ilike(pattern), Customer.phone.ilike(pattern)))
-    if status:
+    if status == "PENDING_DEAL":
+        query = query.filter(Customer.status != "DEAL")
+        summary_query = summary_query.filter(Customer.status != "DEAL")
+    elif status:
         query = query.filter(Customer.status == status)
         summary_query = summary_query.filter(Customer.status == status)
     if owner_id:
@@ -2322,6 +3001,186 @@ def update_crm_lead_rule(db: Session, payload: CrmLeadRuleUpdateRequest, current
     db.commit()
     db.refresh(item)
     return serialize_crm_lead_rule(item)
+
+
+def serialize_receipt_account(item: SystemReceiptAccount) -> dict:
+    """Serialize one receipt account for settings and deal forms."""
+    return {
+        "id": item.id,
+        "accountName": item.account_name,
+        "bankName": item.bank_name,
+        "accountNoMasked": item.account_no_masked or _mask_account_no(item.account_no),
+        "accountType": item.account_type,
+        "isDefault": item.is_default,
+        "status": item.status,
+        "remark": item.remark,
+        "createdBy": item.created_by,
+        "updatedBy": item.updated_by,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def list_receipt_accounts(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int]:
+    """List receipt accounts with pagination."""
+    query = db.query(SystemReceiptAccount).filter(SystemReceiptAccount.is_deleted.is_(False))
+    if keyword:
+        pattern = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                SystemReceiptAccount.account_name.ilike(pattern),
+                SystemReceiptAccount.bank_name.ilike(pattern),
+                SystemReceiptAccount.account_no_masked.ilike(pattern),
+            )
+        )
+    if status:
+        query = query.filter(SystemReceiptAccount.status == status)
+    total = query.count()
+    rows = (
+        query.order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return [serialize_receipt_account(item) for item in rows], total
+
+
+def list_receipt_account_options(db: Session) -> list[dict]:
+    """List active receipt account options for bank transfer deals."""
+    rows = (
+        db.query(SystemReceiptAccount)
+        .filter(SystemReceiptAccount.is_deleted.is_(False), SystemReceiptAccount.status == "ACTIVE")
+        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
+        .all()
+    )
+    return [serialize_receipt_account(item) for item in rows]
+
+
+def _unset_other_default_receipt_accounts(db: Session, *, except_id: int | None = None) -> None:
+    """Keep only one active default receipt account."""
+    query = db.query(SystemReceiptAccount).filter(SystemReceiptAccount.is_deleted.is_(False), SystemReceiptAccount.is_default.is_(True))
+    if except_id is not None:
+        query = query.filter(SystemReceiptAccount.id != except_id)
+    query.update({"is_default": False}, synchronize_session=False)
+
+
+def _apply_receipt_account_payload(
+    item: SystemReceiptAccount,
+    payload: SystemReceiptAccountCreateRequest | SystemReceiptAccountUpdateRequest,
+    current_user: UnifiedUser,
+) -> None:
+    """Apply validated receipt account form values onto one model."""
+    status = payload.status.upper()
+    if status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-RECEIPT-ACCOUNT-STATUS-001", "收款账户状态不合法", 400)
+    account_type = payload.account_type.upper()
+    if account_type not in {"BANK"}:
+        raise AppError("SETTINGS-RECEIPT-ACCOUNT-TYPE-001", "收款账户类型不合法", 400)
+    account_no = payload.account_no.strip()
+    item.account_name = payload.account_name.strip()
+    item.bank_name = _normalize_text(payload.bank_name)
+    item.account_no = account_no
+    item.account_no_masked = _mask_account_no(account_no)
+    item.account_type = account_type
+    item.is_default = payload.is_default
+    item.status = status
+    item.updated_by = current_user.id
+    item.remark = _normalize_text(payload.remark)
+
+
+def create_receipt_account(db: Session, payload: SystemReceiptAccountCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one receipt account."""
+    item = SystemReceiptAccount(created_by=current_user.id)
+    _apply_receipt_account_payload(item, payload, current_user)
+    db.add(item)
+    db.flush()
+    if item.is_default:
+        _unset_other_default_receipt_accounts(db, except_id=item.id)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_receipt_account",
+        item.id,
+        item.account_name,
+        f"新增收款账户【{item.account_name}】",
+        {"accountName": item.account_name, "bankName": item.bank_name, "status": item.status},
+    )
+    return serialize_receipt_account(item)
+
+
+def update_receipt_account(
+    db: Session,
+    account_id: int,
+    payload: SystemReceiptAccountUpdateRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Update one receipt account."""
+    item = (
+        db.query(SystemReceiptAccount)
+        .filter(SystemReceiptAccount.id == account_id, SystemReceiptAccount.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("SETTINGS-RECEIPT-ACCOUNT-404", "收款账户不存在", 404)
+    before = serialize_receipt_account(item)
+    _apply_receipt_account_payload(item, payload, current_user)
+    db.add(item)
+    db.flush()
+    if item.is_default:
+        _unset_other_default_receipt_accounts(db, except_id=item.id)
+    db.commit()
+    db.refresh(item)
+    after = serialize_receipt_account(item)
+    _audit_target(
+        "system_receipt_account",
+        item.id,
+        item.account_name,
+        f"编辑收款账户【{item.account_name}】",
+        {"before": before, "after": after},
+    )
+    return after
+
+
+def update_receipt_account_status(
+    db: Session,
+    account_id: int,
+    payload: SystemReceiptAccountStatusRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Enable or disable one receipt account."""
+    status = payload.status.upper()
+    if status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-RECEIPT-ACCOUNT-STATUS-002", "收款账户状态不合法", 400)
+    item = (
+        db.query(SystemReceiptAccount)
+        .filter(SystemReceiptAccount.id == account_id, SystemReceiptAccount.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("SETTINGS-RECEIPT-ACCOUNT-404", "收款账户不存在", 404)
+    before_status = item.status
+    item.status = status
+    item.updated_by = current_user.id
+    if status == "DISABLED":
+        item.is_default = False
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_receipt_account",
+        item.id,
+        item.account_name,
+        f"{'启用' if status == 'ACTIVE' else '停用'}收款账户【{item.account_name}】",
+        {"beforeStatus": before_status, "afterStatus": status},
+    )
+    return serialize_receipt_account(item)
 
 
 def serialize_field_option(item: FieldOption) -> dict:
@@ -2726,8 +3585,19 @@ def _customer_deal_orders(db: Session, customer: Customer, current_user: Unified
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
+    fee_item_map = order_fee_item_map(db, [row.id for row in rows])
+    channel_map = _c_order_channel_map(db, rows)
+    approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     return [
-        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        serialize_c_order(
+            row,
+            contract_map.get(row.id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            product_map.get(row.product_id),
+            fee_item_map.get(row.id),
+            channel_map.get(row.channel_id),
+        )
+        | {"latestApproval": approval_summary_map.get(row.id)}
         for row in rows
     ]
 
@@ -2747,6 +3617,19 @@ def _c_order_product_detail_map(db: Session, rows: list[COrder]) -> dict[int, di
             sku_map.get(item.id, []),
         )
         for item in products
+    }
+
+
+def _c_order_channel_map(db: Session, rows: list[COrder]) -> dict[int, SystemOrderChannel]:
+    """Return order channels keyed by channel id for C-end orders."""
+    channel_ids = [row.channel_id for row in rows if row.channel_id]
+    if not channel_ids:
+        return {}
+    return {
+        item.id: item
+        for item in db.query(SystemOrderChannel)
+        .filter(SystemOrderChannel.id.in_(channel_ids), SystemOrderChannel.is_deleted.is_(False))
+        .all()
     }
 
 
@@ -2829,8 +3712,19 @@ def _lead_deal_orders(db: Session, lead: Lead, current_user: UnifiedUser) -> lis
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
+    fee_item_map = order_fee_item_map(db, [row.id for row in rows])
+    channel_map = _c_order_channel_map(db, rows)
+    approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     return [
-        serialize_c_order(row, contract_map.get(row.id), owner_map.get(row.owner_id, {}).get("name"), product_map.get(row.product_id))
+        serialize_c_order(
+            row,
+            contract_map.get(row.id),
+            owner_map.get(row.owner_id, {}).get("name"),
+            product_map.get(row.product_id),
+            fee_item_map.get(row.id),
+            channel_map.get(row.channel_id),
+        )
+        | {"latestApproval": approval_summary_map.get(row.id)}
         for row in rows
     ]
 
@@ -3135,14 +4029,14 @@ def _render_c_contract_content(
     student_snapshot = order.student_material_snapshot if order and isinstance(order.student_material_snapshot, dict) else {}
     replacements = {
         "contractNo": contract_no,
-        "contractName": f"{payload.customer_name.strip()}-{product.product_name}电子合同",
+        "contractName": f"{(payload.customer_name or '').strip()}-{product.product_name}电子合同",
         "signDate": date.today().isoformat(),
-        "customerName": payload.customer_name,
-        "idCardNo": payload.id_card_no,
+        "customerName": payload.customer_name or "",
+        "idCardNo": payload.id_card_no or "",
         "sex": _sex_label(payload.sex),
-        "studentRegionType": student_snapshot.get("studentRegionTypeLabel") or _student_region_label(payload.student_region_type),
+        "studentRegionType": student_snapshot.get("studentRegionTypeLabel") or _student_region_label(payload.student_region_type or "MAIN_CITY"),
         "isEmployed": "是" if payload.is_employed else "否",
-        "phone": payload.phone,
+        "phone": payload.phone or "",
         "wechat": payload.wechat or (customer.wechat if customer else "") or "",
         "address": payload.address or (customer.address if customer else "") or "",
         "education": payload.education or (customer.education if customer else "") or "",
@@ -3152,13 +4046,13 @@ def _render_c_contract_content(
         "courseName": order.course_name if order and order.course_name else certificate_name or "-",
         "certificateName": order.certificate_name if order and order.certificate_name else certificate_name or "",
         "certificateNumber": order.certificate_number if order and order.certificate_number else "",
-        "amount": f"{payload.amount:.2f}",
+        "amount": f"{float(order.amount):.2f}" if order else f"{payload.amount:.2f}",
         "standardAmount": f"{product.sale_price:.2f}" if product.sale_price is not None else "",
         "paidAmount": f"{float(order.paid_amount):.2f}" if order else "0.00",
         "unpaidAmount": (
             f"{float(order.unpaid_amount):.2f}"
             if order and order.unpaid_amount is not None
-            else f"{payload.amount:.2f}"
+            else f"{float(order.amount):.2f}" if order else f"{payload.amount:.2f}"
         ),
         "paymentStatus": order.payment_status if order else "未支付",
         "orderNo": order.order_no if order else "",
@@ -3221,13 +4115,22 @@ def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[C
     return product, certificate_name
 
 
-def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50) -> list[dict]:
+def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50, student_id: int | None = None) -> list[dict]:
     """List on-shelf product package options for C-end deal confirmation."""
     normalized = _normalize_text(keyword)
     query = db.query(CourseProduct).filter(
         CourseProduct.is_deleted.is_(False),
         CourseProduct.status == "ON_SHELF",
     )
+    if student_id:
+        excluded_certificate_ids = _student_related_certificate_ids(db, student_id)
+        if excluded_certificate_ids:
+            query = query.filter(
+                or_(
+                    CourseProduct.certificate_id.is_(None),
+                    CourseProduct.certificate_id.notin_(sorted(excluded_certificate_ids)),
+                )
+            )
     if normalized:
         like = f"%{normalized}%"
         query = query.filter(or_(CourseProduct.product_name.ilike(like), CourseProduct.product_code.ilike(like)))
@@ -3514,14 +4417,142 @@ def _assert_c_contract_access(db: Session, current_user: UnifiedUser, contract: 
 
 def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
-    if payload.source_type not in {"lead", "customer"}:
+    if payload.source_type not in {"lead", "customer", "manual"}:
         raise AppError("CRM-C-DEAL-SOURCE-001", "成交来源不合法", 400)
-    phone = _normalize_phone(payload.phone)
-    if not phone:
-        raise AppError("CRM-C-DEAL-PHONE-001", "手机号不能为空", 400)
-    id_card_no = _normalize_id_card_no(payload.id_card_no)
-    student_region_type_label = _student_region_label(payload.student_region_type)
+    if payload.source_type in {"lead", "customer"} and payload.source_id is None:
+        raise AppError("CRM-C-DEAL-SOURCE-002", "成交来源ID不能为空", 400)
+    student_deal_mode = (payload.student_deal_mode or "NEW").strip().upper()
+    if student_deal_mode not in {"NEW", "EXISTING"}:
+        raise AppError("CRM-C-DEAL-STUDENT-MODE-001", "学员成交类型不合法", 400)
+    existing_student = _get_existing_student_for_deal(db, payload.student_id, current_user) if student_deal_mode == "EXISTING" else None
+    if existing_student:
+        phone = _normalize_phone(existing_student.phone)
+        if not phone:
+            raise AppError("CRM-C-DEAL-PHONE-001", "已有学员缺少手机号，无法成交", 400)
+        customer_name = existing_student.student_name.strip()
+        id_card_no = _normalize_text(existing_student.id_card_no) or ""
+        if not id_card_no:
+            raise AppError("CRM-C-DEAL-STUDENT-IDCARD-001", "已有学员缺少身份证号，无法成交", 400)
+        sex = existing_student.gender or "0"
+        student_region_type = _student_region_value_from_label(existing_student.region) or "MAIN_CITY"
+        student_region_type_label = _normalize_text(existing_student.region) or _student_region_label(student_region_type)
+        is_employed = bool(existing_student.is_employed)
+    else:
+        customer_name = _normalize_text(payload.customer_name)
+        if not customer_name:
+            raise AppError("CRM-C-DEAL-CUSTOMER-NAME-001", "请输入真实姓名", 400)
+        phone = _normalize_phone(payload.phone)
+        if not phone:
+            raise AppError("CRM-C-DEAL-PHONE-001", "手机号不能为空", 400)
+        id_card_no = _normalize_id_card_no(payload.id_card_no)
+        sex = _normalize_text(payload.sex)
+        if not sex:
+            raise AppError("CRM-C-DEAL-SEX-001", "请选择性别", 400)
+        student_region_type = _normalize_text(payload.student_region_type)
+        if not student_region_type:
+            raise AppError("CRM-C-DEAL-STUDENT-REGION-002", "请选择所在地区", 400)
+        student_region_type_label = _student_region_label(student_region_type)
+        if payload.is_employed is None:
+            raise AppError("CRM-C-DEAL-EMPLOYED-001", "请选择是否在职", 400)
+        is_employed = bool(payload.is_employed)
+        _ensure_new_student_not_duplicated(db, phone, id_card_no)
+    payload.customer_name = customer_name
+    payload.phone = phone
+    payload.id_card_no = id_card_no
+    payload.sex = sex
+    payload.student_region_type = student_region_type
+    payload.is_employed = is_employed
     product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
+    if existing_student:
+        _check_existing_student_product_conflict(db, existing_student, product)
+    channel = None
+    supplier = None
+    supplier_price = None
+    deal_pay_method = None
+    receipt_account = None
+    if payload.channel_id:
+        channel = (
+            db.query(SystemOrderChannel)
+            .filter(
+                SystemOrderChannel.id == payload.channel_id,
+                SystemOrderChannel.is_deleted.is_(False),
+                SystemOrderChannel.status == "ACTIVE",
+                SystemOrderChannel.approval_status == "APPROVED",
+            )
+            .first()
+        )
+        if channel is None:
+            raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
+        deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
+        if deal_pay_method not in DEAL_PAY_METHODS:
+            raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
+        if deal_pay_method == "BANK_TRANSFER":
+            if payload.receipt_account_id is None:
+                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
+            receipt_account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == payload.receipt_account_id,
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
+            )
+            if receipt_account is None:
+                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+    if channel is None and payload.deal_pay_method:
+        raise AppError("CRM-C-DEAL-PAY-METHOD-002", "选择成交渠道后才能设置支付方式", 400)
+    if payload.supplier_product_price_id:
+        supplier_price = (
+            db.query(SystemSupplierProductPrice)
+            .filter(
+                SystemSupplierProductPrice.id == payload.supplier_product_price_id,
+                SystemSupplierProductPrice.is_deleted.is_(False),
+                SystemSupplierProductPrice.status == "ACTIVE",
+                SystemSupplierProductPrice.product_id == payload.product_id,
+            )
+            .first()
+        )
+        if supplier_price is None:
+            raise AppError("CRM-C-DEAL-SUPPLIER-PRICE-001", "请选择当前产品可用的供应商价格", 400)
+        supplier = (
+            db.query(SystemSupplier)
+            .filter(
+                SystemSupplier.id == supplier_price.supplier_id,
+                SystemSupplier.is_deleted.is_(False),
+                SystemSupplier.status == "ACTIVE",
+            )
+            .first()
+        )
+        if supplier is None:
+            raise AppError("CRM-C-DEAL-SUPPLIER-001", "请选择合作中的供应商", 400)
+    is_free_service = deal_pay_method == "FREE_SERVICE"
+    service_first = bool(payload.service_first)
+    service_first_reason = _normalize_text(payload.service_first_reason or payload.remark)
+    if is_free_service and not _normalize_text(payload.remark):
+        raise AppError("CRM-C-DEAL-FREE-SERVICE-REASON-001", "免费服务必须在备注中填写申请原因", 400)
+    if service_first:
+        if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "先服务后收费仅支持在线支付或对公转账", 400)
+        if not service_first_reason:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
+    if deal_pay_method == "BANK_TRANSFER" and payload.fund_ledger_id is None:
+        raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
+    if payload.fund_ledger_id is not None:
+        if deal_pay_method != "BANK_TRANSFER":
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-001", "只有对公转账可以选择收款流水", 400)
+        if service_first:
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-003", "已关联实际到账流水的订单不能同时选择先服务后收费", 400)
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+        if ledger is None:
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
+        if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
+        if _money(ledger.unsettled_amount) < _money(payload.amount):
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
+    order_amount = 0 if is_free_service else payload.amount
+    if not is_free_service and order_amount <= 0:
+        raise AppError("CRM-C-DEAL-AMOUNT-001", "成交金额必须大于0", 400)
     _check_student_certificate_conflict(db, phone, product.certificate_id)
 
     lead: Lead | None = None
@@ -3534,7 +4565,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             owner_id=lead.owner_id,
             created_by=lead.created_by,
         )
-    else:
+    elif payload.source_type == "customer":
         source_customer = _get_customer_or_404(db, payload.source_id)
         _assert_related_access(
             db=db,
@@ -3547,11 +4578,11 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
     if customer is None:
         customer = Customer(
-            customer_name=payload.customer_name.strip(),
+            customer_name=customer_name,
             phone=phone,
             owner_id=lead.owner_id if lead and lead.owner_id else current_user.id,
             customer_type=lead.customer_type if lead else None,
-            sex=payload.sex,
+            sex=sex,
             wechat=payload.wechat,
             city=_normalize_region_codes(payload.city),
             address=payload.address,
@@ -3566,9 +4597,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(customer)
         db.flush()
     else:
-        customer.customer_name = payload.customer_name.strip()
+        customer.customer_name = customer_name
         customer.phone = phone
-        customer.sex = payload.sex
+        customer.sex = sex
         customer.wechat = payload.wechat or customer.wechat
         customer.city = _normalize_region_codes(payload.city) or customer.city
         customer.address = payload.address or customer.address
@@ -3582,18 +4613,21 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
 
     owner_id = customer.owner_id or current_user.id
     student_material_snapshot = {
+        "studentDealMode": student_deal_mode,
+        "studentId": existing_student.id if existing_student else None,
         "idCardNo": id_card_no,
-        "sex": payload.sex,
-        "sexLabel": _sex_label(payload.sex),
-        "studentRegionType": payload.student_region_type,
+        "sex": sex,
+        "sexLabel": _sex_label(sex),
+        "studentRegionType": student_region_type,
         "studentRegionTypeLabel": student_region_type_label,
-        "isEmployed": payload.is_employed,
-        "isEmployedLabel": "是" if payload.is_employed else "否",
+        "isEmployed": is_employed,
+        "isEmployedLabel": "是" if is_employed else "否",
     }
     order = COrder(
         order_no=_generate_biz_no(db, COrder, "order_no", "CO"),
         customer_id=customer.id,
         lead_id=lead.id if lead else None,
+        student_id=existing_student.id if existing_student else None,
         owner_id=owner_id,
         customer_name=customer.customer_name,
         phone=customer.phone,
@@ -3603,12 +4637,35 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         certificate_type=certificate_name,
         certificate_id=product.certificate_id,
         certificate_name=certificate_name,
-        amount=payload.amount,
+        amount=order_amount,
         paid_amount=0,
-        payment_status="UNPAID",
-        status="PENDING_PAY",
+        receivable_amount=order_amount,
+        unpaid_amount=order_amount,
+        payment_status="FREE_SERVICE" if is_free_service else "UNPAID",
+        status="FREE_SERVICE" if is_free_service else "PENDING_PAY",
+        deal_pay_method=deal_pay_method,
+        receipt_account_id=receipt_account.id if receipt_account else None,
+        receipt_account_snapshot=_receipt_account_snapshot(receipt_account) if receipt_account else None,
+        fund_ledger_id=payload.fund_ledger_id,
+        fund_ledger_approval_status="PENDING_APPROVAL" if payload.fund_ledger_id is not None else None,
+        fund_ledger_snapshot=None,
+        free_service_approval_status="PENDING_APPROVAL" if is_free_service else None,
+        service_first=service_first,
+        service_first_approval_status="PENDING_APPROVAL" if service_first else None,
+        service_first_reason=service_first_reason if service_first else None,
         source_type=payload.source_type,
         source_id=payload.source_id,
+        channel_id=channel.id if channel else None,
+        channel_assigned_at=datetime.now(UTC) if channel else None,
+        channel_assigned_by=current_user.id if channel else None,
+        supplier_id=supplier.id if supplier else None,
+        supplier_product_price_id=supplier_price.id if supplier_price else None,
+        supplier_name_snapshot=supplier.supplier_name if supplier else None,
+        supplier_product_name_snapshot=supplier_price.product_name_snapshot if supplier_price else None,
+        supplier_price_snapshot=supplier_price.supply_price if supplier_price else None,
+        supplier_price_unit_snapshot=supplier_price.price_unit if supplier_price else None,
+        supplier_bound_at=datetime.now(UTC) if supplier else None,
+        supplier_bound_by=current_user.id if supplier else None,
         student_material_snapshot=student_material_snapshot,
         created_by=current_user.id,
         updated_by=current_user.id,
@@ -3616,6 +4673,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     db.add(order)
     db.flush()
+    ensure_product_fee_snapshot(db, order, current_user.id)
 
     template = (
         _get_c_contract_template_or_404(db, payload.contract_template_id)
@@ -3625,6 +4683,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     if template.status != "ACTIVE":
         raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
     requires_approval = _contract_requires_approval(payload, product)
+    if is_free_service or service_first:
+        requires_approval = False
     contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
     content = _render_c_contract_content(
         template,
@@ -3637,14 +4697,14 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     contract = CContract(
         contract_no=contract_no,
-        contract_name=f"{payload.customer_name.strip()}-{product.product_name}电子合同",
+        contract_name=f"{customer_name}-{product.product_name}电子合同",
         order_id=order.id,
         customer_id=customer.id,
         lead_id=lead.id if lead else None,
         template_id=template.id,
         owner_id=owner_id,
         product_id=product.id,
-        amount=payload.amount,
+        amount=order_amount,
         standard_amount=product.sale_price,
         has_special_terms=bool(_normalize_text(payload.special_terms)),
         special_terms=_normalize_text(payload.special_terms),
@@ -3674,16 +4734,104 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.commit()
     db.refresh(order)
     db.refresh(contract)
+    fund_allocation = None
+    fund_ledger_approval_instance = None
+    if payload.fund_ledger_id is not None:
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+        if ledger is None:
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
+        order.fund_ledger_snapshot = {
+            "id": ledger.id,
+            "ledgerNo": ledger.ledger_no,
+            "amount": _money(ledger.amount),
+            "unsettledAmount": _money(ledger.unsettled_amount),
+            "counterpartyName": ledger.counterparty_name,
+            "accountName": ledger.account_name,
+            "accountNoMasked": ledger.account_no_masked,
+            "transactionNo": ledger.transaction_no,
+            "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
+        }
+        db.add(order)
+        db.commit()
+        from app.services.approval_engine import submit_c_order_fund_ledger_for_approval
+
+        fund_ledger_approval_instance = submit_c_order_fund_ledger_for_approval(
+            db,
+            order_id=order.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="订单关联收款流水后自动提交财务确认审批",
+            trigger_type="ON_CREATE",
+        )
+        order = _get_c_order_or_404(db, order.id)
+        order.fund_ledger_approval_instance_id = fund_ledger_approval_instance.id
+        db.add(order)
+        db.commit()
+        db.refresh(order)
+    free_service_approval_instance = None
+    service_first_approval_instance = None
+    if is_free_service:
+        from app.services.approval_engine import submit_c_free_service_for_approval
+
+        free_service_approval_instance = submit_c_free_service_for_approval(
+            db,
+            order_id=order.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="免费服务订单创建后自动提交审批",
+            trigger_type="ON_CREATE",
+        )
+        order = _get_c_order_or_404(db, order.id)
+        order.free_service_approval_instance_id = free_service_approval_instance.id
+        db.add(order)
+        db.commit()
+        db.refresh(order)
+    elif service_first:
+        from app.services.approval_engine import submit_c_service_first_for_approval
+
+        service_first_approval_instance = submit_c_service_first_for_approval(
+            db,
+            order_id=order.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="先服务后收费订单创建后自动提交审批",
+            trigger_type="ON_CREATE",
+        )
+        order = _get_c_order_or_404(db, order.id)
+        order.service_first_approval_instance_id = service_first_approval_instance.id
+        db.add(order)
+        db.commit()
+        db.refresh(order)
     source_name = lead.lead_name if lead else customer.customer_name
+    source_type_label = "线索" if payload.source_type == "lead" else "客户" if payload.source_type == "customer" else "手动成交"
     _audit_target(
         "crm_c_deal",
         order.id,
         order.order_no,
-        f"{'线索' if lead else '客户'}【{source_name}】确认成交，生成订单【{order.order_no}】",
-        {"orderNo": order.order_no, "contractNo": contract.contract_no, "amount": str(order.amount)},
+        f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】",
+        {
+            "orderNo": order.order_no,
+            "contractNo": contract.contract_no,
+            "amount": str(order.amount),
+            "channelId": channel.id if channel else None,
+            "dealPayMethod": deal_pay_method,
+            "receiptAccountId": receipt_account.id if receipt_account else None,
+            "fundLedgerId": payload.fund_ledger_id,
+            "fundLedgerApprovalInstanceId": fund_ledger_approval_instance.id if fund_ledger_approval_instance else None,
+            "fundAllocationId": fund_allocation.id if fund_allocation else None,
+            "freeServiceApprovalInstanceId": free_service_approval_instance.id if free_service_approval_instance else None,
+            "serviceFirst": service_first,
+            "serviceFirstApprovalInstanceId": service_first_approval_instance.id if service_first_approval_instance else None,
+        },
     )
+    channel_map = _c_order_channel_map(db, [order])
     return {
-        "order": serialize_c_order(order, contract, current_user.real_name),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=current_user.real_name,
+            channel=channel_map.get(order.channel_id),
+        ),
         "contract": serialize_c_contract(contract, order, customer, current_user.real_name),
         "requiresApproval": requires_approval,
     }
@@ -3732,6 +4880,9 @@ def list_c_orders(
     }
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     product_map = _c_order_product_detail_map(db, rows)
+    fee_item_map = order_fee_item_map(db, [row.id for row in rows])
+    channel_map = _c_order_channel_map(db, rows)
+    approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     stats = {
         "total": summary_query.count(),
         "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
@@ -3745,7 +4896,12 @@ def list_c_orders(
             contract_map.get(row.id),
             owner_map.get(row.owner_id, {}).get("name"),
             product_map.get(row.product_id),
-        ) | {"paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at}
+            fee_item_map.get(row.id),
+            channel_map.get(row.channel_id),
+        ) | {
+            "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
+            "latestApproval": approval_summary_map.get(row.id),
+        }
         for row in rows
     ], total, stats
 
@@ -4056,6 +5212,13 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     order.updated_by = current_user.id
     db.add(item)
     db.add(order)
+    if order.payment_status == "PAID":
+        from app.services.supplier_finance import create_supplier_expense_for_order
+
+        create_supplier_expense_for_order(db, order, current_user)
+        from app.services.booking import trigger_auto_class_assignment_for_order
+
+        trigger_auto_class_assignment_for_order(db, order, current_user, source="PAYMENT_RECORD")
     db.commit()
     db.refresh(item)
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)
@@ -4082,11 +5245,40 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     )
     customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    channel_map = _c_order_channel_map(db, [order])
     return {
-        "order": serialize_c_order(order, contract, current_user.real_name),
+        "order": serialize_c_order(
+            order,
+            contract,
+            current_user.real_name,
+            fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+            channel=channel_map.get(order.channel_id),
+        ),
         "studentId": result["studentId"],
         "paymentId": result["paymentId"],
         "customer": serialize_c_customer(customer) if customer else None,
+    }
+
+
+def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+    """Return one C-end order detail with fee snapshots."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    channel_map = _c_order_channel_map(db, [order])
+    product_map = _c_order_product_detail_map(db, [order])
+    fee_item_map = order_fee_item_map(db, [order.id])
+    return {
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=current_user.real_name,
+            product_detail=product_map.get(order.product_id),
+            fee_items=fee_item_map.get(order.id),
+            channel=channel_map.get(order.channel_id),
+        ),
+        "feeItems": fee_item_map.get(order.id, []),
+        "productDetail": product_map.get(order.product_id),
     }
 
 
