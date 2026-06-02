@@ -106,7 +106,9 @@ class CLeadCreateRequest(BaseModel):
     clue_level: str | None = Field(default=None, alias="clueLevel", max_length=64)
     media_source: str | None = Field(default=None, alias="mediaSource", max_length=128)
     certificate_id: int | None = Field(default=None, alias="certificateId")
+    certificate_ids: list[int] = Field(default_factory=list, alias="certificateIds", max_length=20)
     profession: str | None = Field(default=None, max_length=255)
+    tags: list[dict] = Field(default_factory=list, max_length=50)
     remark: str | None = None
 
 
@@ -129,6 +131,16 @@ class CLeadAssignRequest(BaseModel):
 
 
 class CLeadBatchAssignRequest(CLeadAssignRequest):
+    lead_ids: list[int] = Field(alias="leadIds", min_length=1, max_length=100)
+
+
+class CLeadBatchReleaseRequest(BaseModel):
+    lead_ids: list[int] = Field(alias="leadIds", min_length=1, max_length=100)
+    reason: str = Field(min_length=1, max_length=500)
+    pool_method: str | None = Field(default=None, alias="poolMethod", max_length=64)
+
+
+class CLeadBatchClaimRequest(BaseModel):
     lead_ids: list[int] = Field(alias="leadIds", min_length=1, max_length=100)
 
 
@@ -157,6 +169,7 @@ class CCustomerCreateRequest(BaseModel):
     lifecycle_stage: str | None = Field(default=None, alias="lifecycleStage", max_length=64)
     source_code: str | None = Field(default=None, alias="sourceCode", max_length=64)
     status: str = Field(default="ACTIVE", max_length=32)
+    tags: list[dict] = Field(default_factory=list, max_length=50)
     remark: str | None = None
 
 
@@ -216,6 +229,34 @@ class SystemReceiptAccountUpdateRequest(BaseModel):
 
 class SystemReceiptAccountStatusRequest(BaseModel):
     status: str = Field(min_length=1, max_length=32)
+
+
+class SystemTagGroupCreateRequest(BaseModel):
+    group_name: str = Field(alias="groupName", min_length=1, max_length=128)
+    module: str | list[str] = Field(default="CUSTOMER")
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemTagGroupUpdateRequest(SystemTagGroupCreateRequest):
+    pass
+
+
+class SystemTagGroupStatusRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=32)
+
+
+class SystemTagCreateRequest(BaseModel):
+    tag_name: str = Field(alias="tagName", min_length=1, max_length=128)
+    color: str = Field(default="#3D96FF", min_length=4, max_length=32)
+    sort: int = 0
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemTagUpdateRequest(SystemTagCreateRequest):
+    pass
 
 
 class CContractTemplateSaveRequest(BaseModel):

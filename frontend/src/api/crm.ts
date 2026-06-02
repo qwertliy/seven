@@ -47,6 +47,13 @@ export type FieldOptionGroups = Record<string, FieldOption[]>;
 
 export type RegionCodePath = string[];
 
+export type CrmTagSnapshot = {
+  tagId: number;
+  tagName: string;
+  color: string;
+  groupId: number;
+};
+
 export type CLeadItem = {
   id: number;
   legacyId?: number;
@@ -81,14 +88,18 @@ export type CLeadItem = {
   recycleCount?: number;
   conversionStatus?: string;
   status: string;
+  dealStatus?: string;
+  dealStatusLabel?: string;
   followStatus?: string;
   followCount?: number;
   certificateId?: number;
   certificateName?: string;
+  certificateIds?: number[];
+  certificateNames?: string[];
   profession?: string;
   clueLevel?: string;
   mediaSource?: string;
-  tags: Array<Record<string, unknown>>;
+  tags: CrmTagSnapshot[];
   adInfo: Record<string, unknown>;
   lastFollowTime?: string;
   latestFollowRecord?: FollowRecordItem;
@@ -118,7 +129,7 @@ export type CCustomerItem = {
   companyName?: string;
   education?: string;
   lifecycleStage?: string;
-  tags: Array<Record<string, unknown>>;
+  tags: CrmTagSnapshot[];
   lastFollowTime?: string;
   nextFollowTime?: string;
   status: string;
@@ -1629,6 +1640,54 @@ export type ReceiptAccountListResponse = {
   total: number;
 };
 
+export type SystemTagGroup = {
+  id: number;
+  legacyId?: number;
+  groupName: string;
+  module: string;
+  modules?: string[];
+  moduleLabel?: string;
+  sort: number;
+  status: string;
+  tagCount: number;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemTag = {
+  id: number;
+  groupId: number;
+  legacyId?: number;
+  tagName: string;
+  color: string;
+  sort: number;
+  status: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SystemTagOptionGroup = SystemTagGroup & {
+  tags: SystemTag[];
+};
+
+export type SystemTagGroupPayload = {
+  groupName: string;
+  module: string[];
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
+export type SystemTagPayload = {
+  tagName: string;
+  color: string;
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
 export type FieldManagementOption = {
   id: number;
   fieldDefinitionId: number;
@@ -1964,7 +2023,9 @@ export type CLeadFormPayload = {
   clueLevel?: string;
   mediaSource?: string;
   certificateId?: number;
+  certificateIds?: number[];
   profession?: string;
+  tags?: CrmTagSnapshot[];
   remark?: string;
 };
 
@@ -1984,6 +2045,7 @@ export type CCustomerFormPayload = {
   lifecycleStage?: string;
   sourceCode?: string;
   status: string;
+  tags?: CrmTagSnapshot[];
   remark?: string;
 };
 
@@ -2076,6 +2138,7 @@ export async function fetchCLeads(params?: {
   keyword?: string;
   channel?: string;
   stage?: string;
+  dealStatus?: string;
   followStatus?: string;
   assignStatus?: string;
   ownerId?: number;
@@ -2085,6 +2148,7 @@ export async function fetchCLeads(params?: {
   workDirectionId?: number;
   createdFrom?: string;
   createdTo?: string;
+  tagIds?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2099,8 +2163,15 @@ export async function fetchCLeadPool(params?: {
   keyword?: string;
   channel?: string;
   stage?: string;
+  dealStatus?: string;
+  followStatus?: string;
+  city?: string;
+  workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
   createdFrom?: string;
   createdTo?: string;
+  tagIds?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2150,9 +2221,17 @@ export async function assignCLead(id: number, payload: { ownerId: number; reason
   return response.data.data;
 }
 
-export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: number; reason?: string }) {
+export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: number; reason: string }) {
   const response = await apiClient.post<ApiResponse<{ assignedCount: number }>>(
     "/api/admin/crm/c-leads/batch-assign",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function batchReleaseCLeads(payload: { leadIds: number[]; reason: string; poolMethod?: string }) {
+  const response = await apiClient.post<ApiResponse<{ releasedCount: number }>>(
+    "/api/admin/crm/c-leads/batch-release",
     payload,
   );
   return response.data.data;
@@ -2181,6 +2260,20 @@ export async function syncCLeadsToAiPhone(ids: number[]) {
 export async function claimCLead(id: number) {
   const response = await apiClient.post<ApiResponse<CLeadItem>>(
     `/api/admin/crm/c-leads/${id}/claim`,
+  );
+  return response.data.data;
+}
+
+export type BatchClaimCLeadsResult = {
+  claimedCount: number;
+  failedCount: number;
+  failedItems: Array<{ id: number; name: string; reason: string }>;
+};
+
+export async function batchClaimCLeads(leadIds: number[]) {
+  const response = await apiClient.post<ApiResponse<BatchClaimCLeadsResult>>(
+    "/api/admin/crm/c-leads/batch-claim",
+    { leadIds },
   );
   return response.data.data;
 }
@@ -2227,6 +2320,7 @@ export async function fetchCCustomers(params?: {
   status?: string;
   ownerId?: number;
   city?: string;
+  tagIds?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3065,6 +3159,73 @@ export async function updateReceiptAccountStatus(id: number, status: string) {
   const response = await apiClient.patch<ApiResponse<ReceiptAccountItem>>(
     `/api/admin/settings/receipt-accounts/${id}/status`,
     { status },
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemTagGroups(params?: {
+  keyword?: string;
+  module?: string;
+}) {
+  const response = await apiClient.get<ApiResponse<SystemTagGroup[]>>(
+    "/api/admin/settings/tag-groups",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createSystemTagGroup(payload: SystemTagGroupPayload) {
+  const response = await apiClient.post<ApiResponse<SystemTagGroup>>(
+    "/api/admin/settings/tag-groups",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemTagGroup(id: number, payload: SystemTagGroupPayload) {
+  const response = await apiClient.put<ApiResponse<SystemTagGroup>>(
+    `/api/admin/settings/tag-groups/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemTagGroupStatus(id: number, status: string) {
+  const response = await apiClient.patch<ApiResponse<SystemTagGroup>>(
+    `/api/admin/settings/tag-groups/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemTags(groupId: number, params?: { keyword?: string }) {
+  const response = await apiClient.get<ApiResponse<SystemTag[]>>(
+    `/api/admin/settings/tag-groups/${groupId}/tags`,
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createSystemTag(groupId: number, payload: SystemTagPayload) {
+  const response = await apiClient.post<ApiResponse<SystemTag>>(
+    `/api/admin/settings/tag-groups/${groupId}/tags`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateSystemTag(id: number, payload: SystemTagPayload) {
+  const response = await apiClient.put<ApiResponse<SystemTag>>(
+    `/api/admin/settings/tags/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemTagOptions(module: "LEAD" | "CUSTOMER") {
+  const response = await apiClient.get<ApiResponse<SystemTagOptionGroup[]>>(
+    "/api/admin/settings/tags/options",
+    { params: { module } },
   );
   return response.data.data;
 }

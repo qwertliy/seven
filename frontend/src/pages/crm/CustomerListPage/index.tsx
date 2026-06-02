@@ -8,12 +8,14 @@ import {
   fetchCCrmMetaOptions,
   fetchCCustomers,
   fetchCFieldOptions,
+  fetchSystemTagOptions,
   syncCCustomersToAiPhone,
   updateCCustomer,
   type CCustomerFormPayload,
   type CCustomerItem,
   type FieldOptionGroups,
   type OptionItem,
+  type SystemTagOptionGroup,
 } from "@/api/crm";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -28,8 +30,10 @@ import { type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
 import {
   CustomerFormModal,
+  TagChecklistPicker,
   dateTimeOrDash,
   enumLabel,
+  renderCrmTags,
   regionOrDash,
   textOrDash,
   userOptions,
@@ -44,6 +48,7 @@ function CustomerListPage() {
   const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [tagOptionGroups, setTagOptionGroups] = useState<SystemTagOptionGroup[]>([]);
   const [stats, setStats] = useState({
     total: 0,
     activeCount: 0,
@@ -59,6 +64,7 @@ function CustomerListPage() {
   const [status, setStatus] = useState<string>();
   const [ownerId, setOwnerId] = useState<number>();
   const [city, setCity] = useState<RegionCodePath>();
+  const [tagIds, setTagIds] = useState<number[]>([]);
   const [editingItem, setEditingItem] = useState<CCustomerItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [followCustomer, setFollowCustomer] = useState<CCustomerItem | null>(
@@ -68,14 +74,16 @@ function CustomerListPage() {
 
   const loadMeta = async () => {
     try {
-      const [meta, options] = await Promise.all([
+      const [meta, options, tagGroups] = await Promise.all([
         fetchCCrmMetaOptions(),
         fetchCFieldOptions(),
+        fetchSystemTagOptions("CUSTOMER"),
       ]);
       setUsers(meta.customerUsers);
       setCurrentUser(meta.currentUser);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
+      setTagOptionGroups(tagGroups);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败"
@@ -91,6 +99,7 @@ function CustomerListPage() {
         status,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         city: city?.at(-1),
+        tagIds: tagIds.length ? tagIds.join(",") : undefined,
         page,
         pageSize,
       });
@@ -140,6 +149,12 @@ function CustomerListPage() {
         width: 120,
         render: (value?: string) =>
           enumLabel(fieldOptions, "CUSTOMER_STATUS", value),
+      },
+      {
+        title: "客户标签",
+        dataIndex: "tags",
+        width: 220,
+        render: (_, record) => renderCrmTags(record.tags),
       },
       {
         title: "负责人",
@@ -230,6 +245,7 @@ function CustomerListPage() {
     setStatus(undefined);
     setOwnerId(undefined);
     setCity(undefined);
+    setTagIds([]);
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
@@ -326,6 +342,16 @@ function CustomerListPage() {
               ]}
             />
           </div>
+          <div>
+            <label className="prototype-filter-label">客户标签</label>
+            <TagChecklistPicker
+              value={tagIds}
+              onChange={setTagIds}
+              groups={tagOptionGroups}
+              title="筛选客户标签"
+              placeholder="全部标签"
+            />
+          </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">负责人</label>
@@ -386,6 +412,7 @@ function CustomerListPage() {
         currentUser={currentUser}
         ownerScopeType={ownerScopeType}
         fieldOptions={fieldOptions}
+        tagOptionGroups={tagOptionGroups}
         onCancel={() => {
           setModalOpen(false);
           setEditingItem(null);

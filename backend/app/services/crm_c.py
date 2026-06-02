@@ -9,7 +9,7 @@ import secrets
 import time
 from urllib.parse import urlencode
 
-from sqlalchemy import String, and_, cast, func, inspect, or_, tuple_
+from sqlalchemy import String, and_, cast, func, inspect, not_, or_, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -49,6 +49,8 @@ from app.models.business import (
     LeadAssignmentRecord,
     Student,
     SystemReceiptAccount,
+    SystemTag,
+    SystemTagGroup,
     SystemOrderChannel,
     SystemSupplier,
     SystemSupplierProductPrice,
@@ -73,6 +75,8 @@ from app.schemas.crm import (
     CContractTemplateVariableRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
+    CLeadBatchClaimRequest,
+    CLeadBatchReleaseRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
@@ -89,6 +93,11 @@ from app.schemas.crm import (
     SystemReceiptAccountCreateRequest,
     SystemReceiptAccountStatusRequest,
     SystemReceiptAccountUpdateRequest,
+    SystemTagCreateRequest,
+    SystemTagGroupCreateRequest,
+    SystemTagGroupStatusRequest,
+    SystemTagGroupUpdateRequest,
+    SystemTagUpdateRequest,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
 from app.services.notifications import create_notification, send_feishu_notification
@@ -841,6 +850,30 @@ def _resolve_certificate_name(db: Session, certificate_id: int | None) -> str | 
     return certificate.certificate_name
 
 
+def _resolve_lead_certificates(db: Session, certificate_ids: list[int] | None) -> tuple[list[int], list[str]]:
+    """Validate selected lead certificate ids and return ids with display names."""
+    ids: list[int] = []
+    for raw_id in certificate_ids or []:
+        try:
+            certificate_id = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if certificate_id > 0 and certificate_id not in ids:
+            ids.append(certificate_id)
+    if not ids:
+        return [], []
+    rows = (
+        db.query(Certificate)
+        .filter(Certificate.id.in_(ids), Certificate.is_deleted.is_(False))
+        .all()
+    )
+    certificate_map = {int(item.id): item.certificate_name for item in rows}
+    missing_ids = [item for item in ids if item not in certificate_map]
+    if missing_ids:
+        raise AppError("CRM-C-CERTIFICATE-NOT_FOUND-001", "意向证书不存在", 404)
+    return ids, [certificate_map[item] for item in ids]
+
+
 def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
     """Generate one readable business number using date and daily sequence."""
     today = _today_compact()
@@ -1183,6 +1216,7 @@ def serialize_c_lead(
     """Serialize one C-end lead for API responses."""
     labels = labels or {}
     latest_follow_payload = serialize_follow_record(latest_follow_record) if latest_follow_record else None
+    deal_status = "DEAL" if _is_deal_lead(item) else "PENDING_DEAL"
     return {
         "id": item.id,
         "legacyId": item.legacy_id,
@@ -1201,6 +1235,8 @@ def serialize_c_lead(
         "companyName": item.company_name,
         "certificateId": item.certificate_id,
         "certificateName": certificate.certificate_name if certificate else item.profession,
+        "certificateIds": item.certificate_ids or ([item.certificate_id] if item.certificate_id else []),
+        "certificateNames": item.profession.split("、") if item.profession else [],
         "profession": item.profession,
         "clueLevel": item.clue_level,
         "sourceCode": item.source_code,
@@ -1221,6 +1257,8 @@ def serialize_c_lead(
         "recycleCount": item.recycle_count,
         "conversionStatus": item.conversion_status,
         "status": item.status,
+        "dealStatus": deal_status,
+        "dealStatusLabel": "已成交线索" if deal_status == "DEAL" else "未成交线索",
         "followStatus": item.follow_status,
         "followCount": item.follow_count,
         "mediaSource": item.media_source,
@@ -2280,6 +2318,7 @@ def list_c_leads(
     keyword: str | None = None,
     channel: str | None = None,
     stage: str | None = None,
+    deal_status: str | None = None,
     follow_status: str | None = None,
     assign_status: str | None = None,
     owner_id: int | None = None,
@@ -2289,11 +2328,13 @@ def list_c_leads(
     work_direction_id: int | None = None,
     created_from: str | None = None,
     created_to: str | None = None,
+    tag_ids: str | None = None,
     in_public_pool: bool | None = False,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
     """List C-end leads with backend filters and pagination."""
+    parsed_tag_ids = _parse_tag_ids(tag_ids)
     query = db.query(Lead).filter(Lead.is_deleted.is_(False))
     summary_query = db.query(Lead).filter(Lead.is_deleted.is_(False))
     total_stats_query = db.query(Lead).filter(Lead.is_deleted.is_(False))
@@ -2308,13 +2349,14 @@ def list_c_leads(
         total_stats_query = _apply_related_scope(total_stats_query, Lead.owner_id, Lead.created_by, visible_user_ids)
     channel_stats_query = total_stats_query.enable_assertions(False)
     if channel:
-        channel_stats_query = channel_stats_query.filter(Lead.channel == channel)
+        channel_stats_query = _apply_lead_channel_filter(channel_stats_query, channel)
     query, summary_query = _apply_lead_filters(
         query,
         summary_query,
         keyword,
         channel,
         stage,
+        deal_status,
         follow_status,
         assign_status,
         owner_id,
@@ -2324,6 +2366,7 @@ def list_c_leads(
         work_direction_id,
         created_from,
         created_to,
+        parsed_tag_ids,
     )
     total = query.count()
     rows = (
@@ -2352,10 +2395,13 @@ def list_c_leads(
 def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: UnifiedUser) -> Lead:
     """Create one C-end lead."""
     data = payload.model_dump(by_alias=False)
+    tag_snapshots = _normalize_tag_snapshots(db, data.get("tags"), "LEAD")
     owner_id, _ = _resolve_lead_owner_for_payload(db, current_user, data.get("owner_id"))
     in_public_pool = owner_id is None
     now_text = _now_iso()
-    certificate_name = _resolve_certificate_name(db, data.get("certificate_id")) if data.get("certificate_id") else data.get("profession")
+    raw_certificate_ids = data.get("certificate_ids") or ([data.get("certificate_id")] if data.get("certificate_id") else [])
+    certificate_ids, certificate_names = _resolve_lead_certificates(db, raw_certificate_ids)
+    certificate_name = "、".join(certificate_names) if certificate_names else data.get("profession")
     item = Lead(
         lead_name=data["lead_name"],
         phone=_normalize_phone(data.get("phone")),
@@ -2373,7 +2419,8 @@ def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: Unifie
         owner_id=owner_id,
         clue_level=data.get("clue_level"),
         media_source=data.get("media_source"),
-        certificate_id=data.get("certificate_id"),
+        certificate_id=certificate_ids[0] if certificate_ids else None,
+        certificate_ids=certificate_ids,
         profession=certificate_name,
         assign_status="pooled" if in_public_pool else "assigned",
         in_public_pool=in_public_pool,
@@ -2381,6 +2428,7 @@ def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: Unifie
         last_pool_time=now_text if in_public_pool else None,
         follow_status="pending",
         status="ACTIVE",
+        tags=tag_snapshots,
         created_by=current_user.id,
         updated_by=current_user.id,
         remark=data.get("remark"),
@@ -2388,29 +2436,47 @@ def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: Unifie
     db.add(item)
     db.commit()
     db.refresh(item)
+    _audit_target(
+        "crm_c_lead",
+        item.id,
+        item.lead_name,
+        f"新增线索【{item.lead_name}】",
+        {"tags": _tag_names(item.tags)},
+    )
     return item
 
 
 def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, current_user: UnifiedUser) -> Lead:
     """Update one C-end lead."""
     item = _get_lead_or_404(db, lead_id)
-    _assert_related_access(
-        db=db,
-        current_user=current_user,
-        module=CRM_C_SCOPE_MODULES["lead"],
-        owner_id=item.owner_id,
-        created_by=item.created_by,
-    )
+    if item.in_public_pool:
+        _, visible_pool_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead_pool"])
+        if visible_pool_user_ids is not None and current_user.id not in visible_pool_user_ids:
+            raise AppError("AUTH-FORBIDDEN-003", "无权访问该线索", 403)
+    else:
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
     data = payload.model_dump(by_alias=False)
+    tag_snapshots = _normalize_tag_snapshots(db, data.get("tags"), "LEAD")
     before = {
         "leadName": item.lead_name,
         "phone": item.phone,
         "ownerId": item.owner_id,
         "stage": item.stage,
         "followStatus": item.follow_status,
+        "certificateIds": item.certificate_ids or ([item.certificate_id] if item.certificate_id else []),
+        "profession": item.profession,
+        "tags": _tag_names(item.tags),
     }
     owner_id, _ = _resolve_lead_owner_for_payload(db, current_user, data.get("owner_id"))
-    certificate_name = _resolve_certificate_name(db, data.get("certificate_id")) if data.get("certificate_id") else data.get("profession")
+    raw_certificate_ids = data.get("certificate_ids") or ([data.get("certificate_id")] if data.get("certificate_id") else [])
+    certificate_ids, certificate_names = _resolve_lead_certificates(db, raw_certificate_ids)
+    certificate_name = "、".join(certificate_names) if certificate_names else data.get("profession")
     for field in [
         "lead_name",
         "sex",
@@ -2429,7 +2495,8 @@ def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, curren
         "remark",
     ]:
         setattr(item, field, _normalize_region_codes(data.get(field)) if field == "city" else data.get(field))
-    item.certificate_id = data.get("certificate_id")
+    item.certificate_id = certificate_ids[0] if certificate_ids else None
+    item.certificate_ids = certificate_ids
     item.profession = certificate_name
     item.owner_id = owner_id
     if owner_id is None:
@@ -2441,6 +2508,7 @@ def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, curren
         item.in_public_pool = False
         item.assign_status = item.assign_status if item.assign_status in {"assigned", "claimed"} else "assigned"
     item.phone = _normalize_phone(data.get("phone"))
+    item.tags = tag_snapshots
     item.updated_by = current_user.id
     db.add(item)
     db.commit()
@@ -2458,6 +2526,9 @@ def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, curren
                 "ownerId": item.owner_id,
                 "stage": item.stage,
                 "followStatus": item.follow_status,
+                "certificateIds": item.certificate_ids or ([item.certificate_id] if item.certificate_id else []),
+                "profession": item.profession,
+                "tags": _tag_names(item.tags),
             },
         },
     )
@@ -2588,6 +2659,8 @@ def assign_c_lead(db: Session, lead_id: int, payload: CLeadAssignRequest, curren
 
 def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_user: UnifiedUser) -> dict:
     """Batch assign visible C-end leads to one owner."""
+    if not _normalize_text(payload.reason):
+        raise AppError("CRM-C-LEAD-BATCH-ASSIGN-REASON-001", "请输入重新分配原因", 400)
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
     _assert_owner_selectable(visible_user_ids, payload.owner_id)
     unique_ids = list(dict.fromkeys(payload.lead_ids))
@@ -2620,8 +2693,8 @@ def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_
         "crm_c_lead",
         ",".join(str(item_id) for item_id in unique_ids[:20]),
         f"批量线索{assigned_count}条",
-        f"批量分配线索 {assigned_count} 条给【{owner_name}】",
-        {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count},
+        f"批量重新分配线索 {assigned_count} 条给【{owner_name}】，原因：{payload.reason}",
+        {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count, "reason": payload.reason},
     )
     return {"assignedCount": assigned_count}
 
@@ -2903,6 +2976,72 @@ def claim_c_lead(db: Session, lead_id: int, current_user: UnifiedUser) -> Lead:
     return item
 
 
+def batch_claim_c_leads(db: Session, payload: CLeadBatchClaimRequest, current_user: UnifiedUser) -> dict:
+    """Batch claim visible leads from the public pool."""
+    unique_ids = list(dict.fromkeys(payload.lead_ids))
+    rows = (
+        db.query(Lead)
+        .filter(Lead.id.in_(unique_ids), Lead.is_deleted.is_(False))
+        .with_for_update()
+        .all()
+    )
+    row_map = {int(item.id): item for item in rows}
+    failed_items: list[dict] = []
+    rule = _get_or_create_rule(db)
+    today_start = datetime.combine(date.today(), datetime.min.time())
+    claimed_today = db.query(LeadAssignmentRecord).filter(
+        LeadAssignmentRecord.action_type == "claim",
+        LeadAssignmentRecord.to_owner_id == current_user.id,
+        LeadAssignmentRecord.created_at >= today_start,
+    ).count()
+    owned_count = db.query(Lead).filter(
+        Lead.owner_id == current_user.id,
+        Lead.in_public_pool.is_(False),
+        Lead.is_deleted.is_(False),
+    ).count()
+    daily_remaining = None if not rule.max_claim_per_day else max(rule.max_claim_per_day - claimed_today, 0)
+    owned_remaining = None if not rule.max_owned_leads else max(rule.max_owned_leads - owned_count, 0)
+    capacity_candidates = [item for item in [daily_remaining, owned_remaining] if item is not None]
+    remaining_capacity = min(capacity_candidates) if capacity_candidates else len(unique_ids)
+    claimed_count = 0
+    for lead_id in unique_ids:
+        item = row_map.get(lead_id)
+        if item is None:
+            failed_items.append({"id": lead_id, "name": f"线索{lead_id}", "reason": "线索不存在或已删除"})
+            continue
+        if not item.in_public_pool:
+            failed_items.append({
+                "id": item.id,
+                "name": item.lead_name,
+                "reason": "线索已被其他成员领取或已不在公海池",
+            })
+            continue
+        if remaining_capacity <= 0:
+            reason = "今日领取数量已达上限" if daily_remaining == 0 else "当前负责线索数量已达上限"
+            failed_items.append({"id": item.id, "name": item.lead_name, "reason": reason})
+            continue
+        previous_owner_id = item.owner_id
+        item.owner_id = current_user.id
+        item.in_public_pool = False
+        item.assign_status = "claimed"
+        item.receive_count = (item.receive_count or 0) + 1
+        item.updated_by = current_user.id
+        db.add(_build_assignment_record(item, "claim", previous_owner_id, current_user.id, None, current_user))
+        db.add(item)
+        claimed_count += 1
+        remaining_capacity -= 1
+    db.commit()
+    failed_count = len(failed_items)
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in unique_ids[:20]),
+        f"批量领取线索成功{claimed_count}条失败{failed_count}条",
+        f"从公海批量领取线索：成功 {claimed_count} 条，失败 {failed_count} 条",
+        {"leadIds": unique_ids, "claimedCount": claimed_count, "failedCount": failed_count, "failedItems": failed_items[:20]},
+    )
+    return {"claimedCount": claimed_count, "failedCount": failed_count, "failedItems": failed_items}
+
+
 def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, current_user: UnifiedUser) -> Lead:
     """Release one lead back to public pool."""
     item = _get_lead_or_404(db, lead_id)
@@ -2929,6 +3068,46 @@ def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, curr
     db.refresh(item)
     _audit_target("crm_c_lead", item.id, item.lead_name, f"将线索【{item.lead_name}】退回公海")
     return item
+
+
+def batch_release_c_leads(db: Session, payload: CLeadBatchReleaseRequest, current_user: UnifiedUser) -> dict:
+    """Batch release visible C-end leads back to the public pool."""
+    reason = _normalize_text(payload.reason)
+    if not reason:
+        raise AppError("CRM-C-LEAD-BATCH-RELEASE-REASON-001", "请输入回收原因", 400)
+    unique_ids = list(dict.fromkeys(payload.lead_ids))
+    released_count = 0
+    for lead_id in unique_ids:
+        item = _get_lead_or_404(db, lead_id)
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
+        previous_owner_id = item.owner_id
+        item.latest_owner_id = previous_owner_id
+        item.owner_id = None
+        item.in_public_pool = True
+        item.pool_method = payload.pool_method or "manual_recycle"
+        item.last_pool_time = _now_iso()
+        item.return_reason = reason
+        item.recycle_count = (item.recycle_count or 0) + 1
+        item.assign_status = "pooled"
+        item.updated_by = current_user.id
+        db.add(_build_assignment_record(item, "release", previous_owner_id, None, reason, current_user))
+        db.add(item)
+        released_count += 1
+    db.commit()
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in unique_ids[:20]),
+        f"批量回收线索{released_count}条",
+        f"批量回收线索 {released_count} 条至公海池，原因：{reason}",
+        {"leadIds": unique_ids, "releasedCount": released_count, "reason": reason},
+    )
+    return {"releasedCount": released_count}
 
 
 def _create_lead_assignment_notification(
@@ -3018,10 +3197,12 @@ def list_c_customers(
     status: str | None = None,
     owner_id: int | None = None,
     city: str | None = None,
+    tag_ids: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
     """List C-end customers with backend filters and pagination."""
+    parsed_tag_ids = _parse_tag_ids(tag_ids)
     query = db.query(Customer).filter(Customer.is_deleted.is_(False))
     summary_query = db.query(Customer).filter(Customer.is_deleted.is_(False))
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
@@ -3040,6 +3221,8 @@ def list_c_customers(
     if owner_id:
         query = query.filter(Customer.owner_id == owner_id)
         summary_query = summary_query.filter(Customer.owner_id == owner_id)
+    query = _apply_tag_filter(query, Customer.tags, parsed_tag_ids)
+    summary_query = _apply_tag_filter(summary_query, Customer.tags, parsed_tag_ids)
     query = _apply_city_filter(query, Customer.city, city)
     summary_query = _apply_city_filter(summary_query, Customer.city, city)
     total = query.count()
@@ -3060,6 +3243,7 @@ def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user
     if phone and db.query(Customer.id).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first():
         raise AppError("CRM-C-CUSTOMER-CONFLICT-001", "手机号已存在客户", 409)
     data = payload.model_dump(by_alias=False)
+    tag_snapshots = _normalize_tag_snapshots(db, data.get("tags"), "CUSTOMER")
     owner_id = _resolve_customer_owner_for_payload(db, current_user, data.get("owner_id"))
     item = Customer(
         customer_name=data["customer_name"],
@@ -3077,6 +3261,7 @@ def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user
         lifecycle_stage=data.get("lifecycle_stage"),
         source_code=data.get("source_code"),
         status=data.get("status") or "ACTIVE",
+        tags=tag_snapshots,
         created_by=current_user.id,
         updated_by=current_user.id,
         remark=data.get("remark"),
@@ -3084,7 +3269,7 @@ def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user
     db.add(item)
     db.commit()
     db.refresh(item)
-    _audit_target("crm_c_customer", item.id, item.customer_name, f"新增客户【{item.customer_name}】")
+    _audit_target("crm_c_customer", item.id, item.customer_name, f"新增客户【{item.customer_name}】", {"tags": _tag_names(item.tags)})
     return item
 
 
@@ -3108,11 +3293,13 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
         if exists:
             raise AppError("CRM-C-CUSTOMER-CONFLICT-001", "手机号已存在客户", 409)
     data = payload.model_dump(by_alias=False)
+    tag_snapshots = _normalize_tag_snapshots(db, data.get("tags"), "CUSTOMER")
     before = {
         "customerName": item.customer_name,
         "phone": item.phone,
         "ownerId": item.owner_id,
         "status": item.status,
+        "tags": _tag_names(item.tags),
     }
     owner_id = _resolve_customer_owner_for_payload(db, current_user, data.get("owner_id"))
     for field in [
@@ -3134,6 +3321,7 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
         setattr(item, field, _normalize_region_codes(data.get(field)) if field == "city" else data.get(field))
     item.owner_id = owner_id
     item.phone = phone
+    item.tags = tag_snapshots
     item.updated_by = current_user.id
     db.add(item)
     db.commit()
@@ -3150,6 +3338,7 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
                 "phone": item.phone,
                 "ownerId": item.owner_id,
                 "status": item.status,
+                "tags": _tag_names(item.tags),
             },
         },
     )
@@ -3530,6 +3719,340 @@ def update_receipt_account_status(
     return serialize_receipt_account(item)
 
 
+TAG_MODULE_LABELS = {
+    "ALL": "全部",
+    "LEAD": "线索",
+    "CUSTOMER": "客户",
+    "SCRIPT": "话术",
+}
+
+TAG_MODULE_ORDER = ["LEAD", "CUSTOMER", "SCRIPT"]
+
+
+def _normalize_tag_module(module: str | None) -> str:
+    """Normalize and validate one tag module code."""
+    normalized = (module or "CUSTOMER").strip().upper()
+    if normalized not in TAG_MODULE_LABELS:
+        raise AppError("SETTINGS-TAG-MODULE-001", "标签适用对象不合法", 400)
+    return normalized
+
+
+def _normalize_tag_modules(module: str | list[str] | None) -> list[str]:
+    """Normalize tag group module selections; ALL is mutually exclusive."""
+    raw_items = module if isinstance(module, list) else str(module or "CUSTOMER").split(",")
+    modules: list[str] = []
+    for item in raw_items:
+        normalized = _normalize_tag_module(str(item))
+        if normalized not in modules:
+            modules.append(normalized)
+    if "ALL" in modules:
+        return ["ALL"]
+    ordered = [item for item in TAG_MODULE_ORDER if item in modules]
+    return ordered or ["CUSTOMER"]
+
+
+def _normalize_tag_module_storage(module: str | list[str] | None) -> str:
+    """Return the canonical storage value for selected tag modules."""
+    return ",".join(_normalize_tag_modules(module))
+
+
+def _tag_group_modules(item_or_module: SystemTagGroup | str | None) -> list[str]:
+    """Return normalized module codes saved on a tag group."""
+    module = item_or_module.module if isinstance(item_or_module, SystemTagGroup) else item_or_module
+    return _normalize_tag_modules(module)
+
+
+def _tag_module_label(module: str | list[str] | None) -> str:
+    """Return Chinese labels for one or more saved tag modules."""
+    return "、".join(TAG_MODULE_LABELS.get(item, item) for item in _normalize_tag_modules(module))
+
+
+def _tag_group_module_condition(column, modules: set[str]):
+    """Build a SQL condition that matches comma-separated tag module storage."""
+    conditions = []
+    for module in modules:
+        conditions.extend(
+            [
+                column == module,
+                column.like(f"{module},%"),
+                column.like(f"%,{module},%"),
+                column.like(f"%,{module}"),
+            ]
+        )
+    return or_(*conditions)
+
+
+def _validate_tag_status(status: str | None) -> str:
+    """Normalize and validate one tag status code."""
+    normalized = (status or "ACTIVE").strip().upper()
+    if normalized not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-TAG-STATUS-001", "标签状态不合法", 400)
+    return normalized
+
+
+def _validate_tag_color(color: str | None) -> str:
+    """Normalize and validate one hexadecimal tag color."""
+    normalized = (color or "#3D96FF").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", normalized):
+        raise AppError("SETTINGS-TAG-COLOR-001", "标签颜色格式不合法", 400)
+    return normalized.upper()
+
+
+def serialize_tag(item: SystemTag) -> dict:
+    """Serialize one tag row for settings management."""
+    return {
+        "id": item.id,
+        "groupId": item.tag_group_id,
+        "legacyId": item.legacy_id,
+        "tagName": item.tag_name,
+        "color": item.color,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_tag_group(item: SystemTagGroup, tag_count: int = 0) -> dict:
+    """Serialize one tag group row for settings management."""
+    return {
+        "id": item.id,
+        "legacyId": item.legacy_id,
+        "groupName": item.group_name,
+        "module": item.module,
+        "modules": _tag_group_modules(item),
+        "moduleLabel": _tag_module_label(item.module),
+        "sort": item.sort,
+        "status": item.status,
+        "tagCount": tag_count,
+        "remark": item.remark,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def list_tag_groups(db: Session, *, keyword: str | None = None, module: str | None = None) -> list[dict]:
+    """List tag groups ordered by sort and creation time."""
+    query = db.query(SystemTagGroup).filter(SystemTagGroup.is_deleted.is_(False))
+    if keyword:
+        query = query.filter(SystemTagGroup.group_name.ilike(f"%{keyword.strip()}%"))
+    if module:
+        query = query.filter(_tag_group_module_condition(SystemTagGroup.module, {_normalize_tag_module(module)}))
+    rows = query.order_by(SystemTagGroup.sort.asc(), SystemTagGroup.created_at.desc(), SystemTagGroup.id.desc()).all()
+    counts = dict(
+        db.query(SystemTag.tag_group_id, func.count(SystemTag.id))
+        .filter(SystemTag.is_deleted.is_(False))
+        .group_by(SystemTag.tag_group_id)
+        .all()
+    )
+    return [serialize_tag_group(item, int(counts.get(item.id, 0))) for item in rows]
+
+
+def get_tag_group_or_404(db: Session, group_id: int) -> SystemTagGroup:
+    """Return one non-deleted tag group or raise a 404 error."""
+    item = (
+        db.query(SystemTagGroup)
+        .filter(SystemTagGroup.id == group_id, SystemTagGroup.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("SETTINGS-TAG-GROUP-404", "标签分组不存在", 404)
+    return item
+
+
+def list_tags(db: Session, group_id: int, *, keyword: str | None = None) -> list[dict]:
+    """List tags in one group."""
+    get_tag_group_or_404(db, group_id)
+    query = db.query(SystemTag).filter(SystemTag.tag_group_id == group_id, SystemTag.is_deleted.is_(False))
+    if keyword:
+        query = query.filter(SystemTag.tag_name.ilike(f"%{keyword.strip()}%"))
+    rows = query.order_by(SystemTag.sort.asc(), SystemTag.created_at.desc(), SystemTag.id.desc()).all()
+    return [serialize_tag(item) for item in rows]
+
+
+def list_tag_options(db: Session, *, module: str) -> list[dict]:
+    """List active tag groups and tags for one CRM object module."""
+    modules = _allowed_tag_modules(module)
+    groups = (
+        db.query(SystemTagGroup)
+        .filter(
+            _tag_group_module_condition(SystemTagGroup.module, modules),
+            SystemTagGroup.status == "ACTIVE",
+            SystemTagGroup.is_deleted.is_(False),
+        )
+        .order_by(SystemTagGroup.sort.asc(), SystemTagGroup.created_at.desc(), SystemTagGroup.id.desc())
+        .all()
+    )
+    if not groups:
+        return []
+    tags = (
+        db.query(SystemTag)
+        .filter(
+            SystemTag.tag_group_id.in_([item.id for item in groups]),
+            SystemTag.status == "ACTIVE",
+            SystemTag.is_deleted.is_(False),
+        )
+        .order_by(SystemTag.sort.asc(), SystemTag.created_at.desc(), SystemTag.id.desc())
+        .all()
+    )
+    tags_by_group: dict[int, list[dict]] = {}
+    for tag in tags:
+        tags_by_group.setdefault(tag.tag_group_id, []).append(serialize_tag(tag))
+    return [
+        {**serialize_tag_group(group, len(tags_by_group.get(group.id, []))), "tags": tags_by_group.get(group.id, [])}
+        for group in groups
+        if tags_by_group.get(group.id)
+    ]
+
+
+def _ensure_tag_group_name_unique(db: Session, group_name: str, module: str, *, exclude_id: int | None = None) -> None:
+    """Ensure one tag group name is unique across overlapping applicable objects."""
+    query = db.query(SystemTagGroup).filter(
+        SystemTagGroup.group_name == group_name,
+        SystemTagGroup.is_deleted.is_(False),
+    )
+    if exclude_id is not None:
+        query = query.filter(SystemTagGroup.id != exclude_id)
+    next_modules = set(_tag_group_modules(module))
+    rows = query.all()
+    if any(next_modules & set(_tag_group_modules(item)) or "ALL" in next_modules or "ALL" in _tag_group_modules(item) for item in rows):
+        raise AppError("SETTINGS-TAG-GROUP-DUPLICATE", "同一适用对象下已存在同名标签分组", 400)
+
+
+def _ensure_tag_name_unique(db: Session, group_id: int, tag_name: str, *, exclude_id: int | None = None) -> None:
+    """Ensure one tag name is unique within the same group."""
+    query = db.query(SystemTag).filter(
+        SystemTag.tag_group_id == group_id,
+        SystemTag.tag_name == tag_name,
+        SystemTag.is_deleted.is_(False),
+    )
+    if exclude_id is not None:
+        query = query.filter(SystemTag.id != exclude_id)
+    if query.first() is not None:
+        raise AppError("SETTINGS-TAG-DUPLICATE", "当前分组下已存在同名标签", 400)
+
+
+def create_tag_group(db: Session, payload: SystemTagGroupCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one tag group."""
+    group_name = payload.group_name.strip()
+    module = _normalize_tag_module_storage(payload.module)
+    status = _validate_tag_status(payload.status)
+    _ensure_tag_group_name_unique(db, group_name, module)
+    item = SystemTagGroup(
+        group_name=group_name,
+        module=module,
+        sort=payload.sort,
+        status=status,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_tag_group",
+        item.id,
+        item.group_name,
+        f"新增标签分组【{item.group_name}】",
+        {"groupName": item.group_name, "module": _tag_module_label(item.module), "status": item.status},
+    )
+    return serialize_tag_group(item, 0)
+
+
+def update_tag_group(db: Session, group_id: int, payload: SystemTagGroupUpdateRequest, current_user: UnifiedUser) -> dict:
+    """Update one tag group."""
+    item = get_tag_group_or_404(db, group_id)
+    before = serialize_tag_group(item)
+    group_name = payload.group_name.strip()
+    module = _normalize_tag_module_storage(payload.module)
+    status = _validate_tag_status(payload.status)
+    _ensure_tag_group_name_unique(db, group_name, module, exclude_id=item.id)
+    item.group_name = group_name
+    item.module = module
+    item.sort = payload.sort
+    item.status = status
+    item.updated_by = current_user.id
+    item.remark = _normalize_text(payload.remark)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    after = serialize_tag_group(item)
+    _audit_target("system_tag_group", item.id, item.group_name, f"编辑标签分组【{item.group_name}】", {"before": before, "after": after})
+    return after
+
+
+def update_tag_group_status(db: Session, group_id: int, payload: SystemTagGroupStatusRequest, current_user: UnifiedUser) -> dict:
+    """Enable or disable one tag group."""
+    item = get_tag_group_or_404(db, group_id)
+    before_status = item.status
+    item.status = _validate_tag_status(payload.status)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_tag_group",
+        item.id,
+        item.group_name,
+        f"{'启用' if item.status == 'ACTIVE' else '停用'}标签分组【{item.group_name}】",
+        {"beforeStatus": before_status, "afterStatus": item.status},
+    )
+    return serialize_tag_group(item)
+
+
+def create_tag(db: Session, group_id: int, payload: SystemTagCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one tag in a group."""
+    group = get_tag_group_or_404(db, group_id)
+    tag_name = payload.tag_name.strip()
+    _ensure_tag_name_unique(db, group.id, tag_name)
+    item = SystemTag(
+        tag_group_id=group.id,
+        tag_name=tag_name,
+        color=_validate_tag_color(payload.color),
+        sort=payload.sort,
+        status=_validate_tag_status(payload.status),
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _audit_target(
+        "system_tag",
+        item.id,
+        item.tag_name,
+        f"在分组【{group.group_name}】新增标签【{item.tag_name}】",
+        {"groupId": group.id, "groupName": group.group_name, "tagName": item.tag_name, "color": item.color},
+    )
+    return serialize_tag(item)
+
+
+def update_tag(db: Session, tag_id: int, payload: SystemTagUpdateRequest, current_user: UnifiedUser) -> dict:
+    """Update one tag."""
+    item = db.query(SystemTag).filter(SystemTag.id == tag_id, SystemTag.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("SETTINGS-TAG-404", "标签不存在", 404)
+    group = get_tag_group_or_404(db, item.tag_group_id)
+    before = serialize_tag(item)
+    tag_name = payload.tag_name.strip()
+    _ensure_tag_name_unique(db, item.tag_group_id, tag_name, exclude_id=item.id)
+    item.tag_name = tag_name
+    item.color = _validate_tag_color(payload.color)
+    item.sort = payload.sort
+    item.status = _validate_tag_status(payload.status)
+    item.updated_by = current_user.id
+    item.remark = _normalize_text(payload.remark)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    after = serialize_tag(item)
+    _audit_target("system_tag", item.id, item.tag_name, f"编辑分组【{group.group_name}】标签【{item.tag_name}】", {"before": before, "after": after})
+    return after
+
+
 def serialize_field_option(item: FieldOption) -> dict:
     """Serialize one field option."""
     return {
@@ -3783,12 +4306,101 @@ def _apply_certificate_dimension_filter(query, work_type_id: int | None, work_le
     return query.filter(Certificate.is_deleted.is_(False))
 
 
+def _parse_tag_ids(value: str | None) -> list[int]:
+    """Parse a comma-separated tag id query parameter."""
+    if not value:
+        return []
+    tag_ids: list[int] = []
+    for item in value.split(","):
+        stripped = item.strip()
+        if not stripped:
+            continue
+        try:
+            tag_id = int(stripped)
+        except ValueError as exc:
+            raise AppError("CRM-C-TAG-FILTER-001", "标签筛选参数不合法", 400) from exc
+        if tag_id > 0 and tag_id not in tag_ids:
+            tag_ids.append(tag_id)
+    return tag_ids
+
+
+def _apply_tag_filter(query, column, tag_ids: list[int]):
+    """Filter JSON tag snapshots by any selected tag id."""
+    if not tag_ids:
+        return query
+    conditions = []
+    text_column = cast(column, String)
+    for tag_id in tag_ids:
+        for suffix in [",", "}"]:
+            conditions.append(text_column.ilike(f'%"tagId": {tag_id}{suffix}%'))
+            conditions.append(text_column.ilike(f'%"tagId":{tag_id}{suffix}%'))
+            conditions.append(text_column.ilike(f'%"tagId": "{tag_id}"{suffix}%'))
+            conditions.append(text_column.ilike(f'%"tagId":"{tag_id}"{suffix}%'))
+    return query.filter(or_(*conditions))
+
+
+def _allowed_tag_modules(module: str) -> set[str]:
+    """Return allowed tag group modules for one CRM business object."""
+    normalized = _normalize_tag_module(module)
+    return {normalized, "ALL"}
+
+
+def _normalize_tag_snapshots(db: Session, raw_tags: list[dict] | None, module: str) -> list[dict]:
+    """Validate selected tag ids and return stable display snapshots."""
+    if not raw_tags:
+        return []
+    tag_ids: list[int] = []
+    for item in raw_tags:
+        raw_id = item.get("tagId") if isinstance(item, dict) else None
+        if raw_id is None:
+            continue
+        try:
+            tag_id = int(raw_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError("CRM-C-TAG-INVALID-001", "标签数据不合法", 400) from exc
+        if tag_id > 0 and tag_id not in tag_ids:
+            tag_ids.append(tag_id)
+    if not tag_ids:
+        return []
+    rows = (
+        db.query(SystemTag, SystemTagGroup)
+        .join(SystemTagGroup, SystemTag.tag_group_id == SystemTagGroup.id)
+        .filter(
+            SystemTag.id.in_(tag_ids),
+            SystemTag.status == "ACTIVE",
+            SystemTag.is_deleted.is_(False),
+            SystemTagGroup.status == "ACTIVE",
+            SystemTagGroup.is_deleted.is_(False),
+            _tag_group_module_condition(SystemTagGroup.module, _allowed_tag_modules(module)),
+        )
+        .all()
+    )
+    tag_map = {tag.id: (tag, group) for tag, group in rows}
+    if len(tag_map) != len(tag_ids):
+        raise AppError("CRM-C-TAG-INVALID-002", "包含不可用或不适用的标签", 400)
+    return [
+        {
+            "tagId": tag_map[tag_id][0].id,
+            "tagName": tag_map[tag_id][0].tag_name,
+            "color": tag_map[tag_id][0].color,
+            "groupId": tag_map[tag_id][1].id,
+        }
+        for tag_id in tag_ids
+    ]
+
+
+def _tag_names(tags: list[dict] | None) -> list[str]:
+    """Return tag names from saved tag snapshots."""
+    return [str(item.get("tagName")) for item in (tags or []) if isinstance(item, dict) and item.get("tagName")]
+
+
 def _apply_lead_filters(
     query,
     summary_query,
     keyword,
     channel,
     stage,
+    deal_status,
     follow_status,
     assign_status,
     owner_id,
@@ -3798,13 +4410,23 @@ def _apply_lead_filters(
     work_direction_id,
     created_from,
     created_to,
+    tag_ids,
 ):
     """Apply shared lead filters to list and summary queries."""
     if keyword:
         pattern = f"%{keyword}%"
         query = query.filter(or_(Lead.lead_name.ilike(pattern), Lead.phone.ilike(pattern), func.cast(Lead.id, String).ilike(pattern)))
         summary_query = summary_query.filter(or_(Lead.lead_name.ilike(pattern), Lead.phone.ilike(pattern), func.cast(Lead.id, String).ilike(pattern)))
-    for column, value in [(Lead.channel, channel), (Lead.stage, stage), (Lead.follow_status, follow_status), (Lead.owner_id, owner_id)]:
+    if channel:
+        query = _apply_lead_channel_filter(query, channel)
+        summary_query = _apply_lead_channel_filter(summary_query, channel)
+    if deal_status == "DEAL":
+        query = query.filter(_deal_lead_condition())
+        summary_query = summary_query.filter(_deal_lead_condition())
+    elif deal_status == "PENDING_DEAL":
+        query = query.filter(not_(_deal_lead_condition()))
+        summary_query = summary_query.filter(not_(_deal_lead_condition()))
+    for column, value in [(Lead.stage, stage), (Lead.follow_status, follow_status), (Lead.owner_id, owner_id)]:
         if value:
             query = query.filter(column == value)
             summary_query = summary_query.filter(column == value)
@@ -3812,6 +4434,8 @@ def _apply_lead_filters(
     summary_query = _apply_city_filter(summary_query, Lead.city, city)
     query = _apply_certificate_dimension_filter(query, work_type_id, work_level_id, work_direction_id)
     summary_query = _apply_certificate_dimension_filter(summary_query, work_type_id, work_level_id, work_direction_id)
+    query = _apply_tag_filter(query, Lead.tags, tag_ids)
+    summary_query = _apply_tag_filter(summary_query, Lead.tags, tag_ids)
     if assign_status == "pending":
         query = query.filter(Lead.owner_id.is_(None), Lead.in_public_pool.is_(False))
         summary_query = summary_query.filter(Lead.owner_id.is_(None), Lead.in_public_pool.is_(False))
@@ -3857,12 +4481,18 @@ def _build_channel_stats(query, today_start: datetime, week_start: datetime) -> 
     }
 
 
+def _apply_lead_channel_filter(query, channel: str):
+    """Filter leads by the unified source channel semantics used by the list tabs."""
+    return query.filter(or_(Lead.channel == channel, Lead.source_code == channel))
+
+
 def _build_channel_summary(query, labels: dict[str, dict[str, str]]) -> list[dict]:
     """Build source channel tab counts for the lead list."""
+    channel_expr = func.coalesce(Lead.channel, Lead.source_code)
     rows = (
-        query.filter(_pending_follow_condition())
-        .with_entities(Lead.channel, func.count(Lead.id))
-        .group_by(Lead.channel)
+        query
+        .with_entities(channel_expr.label("channel"), func.count(Lead.id))
+        .group_by(channel_expr)
         .order_by(func.count(Lead.id).desc())
         .all()
     )
@@ -3881,18 +4511,33 @@ def _pending_follow_condition():
     return Lead.follow_status == "pending"
 
 
+def _deal_lead_condition():
+    """Return the shared condition for converted C-end leads."""
+    return or_(
+        Lead.status == "DEAL",
+        Lead.conversion_status == "DEAL",
+        Lead.conversion_status == "converted",
+        Lead.follow_status == "converted",
+        Lead.converted_customer_id.is_not(None),
+    )
+
+
+def _is_deal_lead(item: Lead) -> bool:
+    """Return whether a lead has been converted into a deal/customer."""
+    return (
+        item.status == "DEAL"
+        or item.conversion_status in {"DEAL", "converted"}
+        or item.follow_status == "converted"
+        or item.converted_customer_id is not None
+    )
+
+
 def _lead_conversion_rate(query) -> float:
     """Calculate a lightweight conversion rate for visible leads."""
     total = query.count()
     if total == 0:
         return 0.0
-    converted = query.filter(
-        or_(
-            Lead.conversion_status == "converted",
-            Lead.follow_status == "converted",
-            Lead.converted_customer_id.is_not(None),
-        )
-    ).count()
+    converted = query.filter(_deal_lead_condition()).count()
     return round(converted * 100 / total, 1)
 
 
@@ -4109,12 +4754,17 @@ def _lead_contracts(db: Session, lead: Lead, current_user: UnifiedUser) -> list[
 
 def _build_assignment_record(lead: Lead, action_type: str, from_owner_id: int | None, to_owner_id: int | None, reason: str | None, current_user: UnifiedUser) -> LeadAssignmentRecord:
     """Build one lead assignment operation record."""
+    action_label = {"assign": "分配", "claim": "领取", "release": "退回公海"}.get(action_type, action_type)
+    content = f"{action_label}线索【{lead.lead_name}】"
+    if reason:
+        content = f"{content}，原因：{reason}"
     return LeadAssignmentRecord(
         lead_id=lead.id,
         action_type=action_type,
         from_owner_id=from_owner_id,
         to_owner_id=to_owner_id,
         reason=reason,
+        content=content,
         operator_id=current_user.id,
         operator_name=current_user.real_name,
         created_by=current_user.id,

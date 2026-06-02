@@ -1,18 +1,30 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Form, Input, InputNumber, Modal, Space, Switch, Tag, message, type TableColumnsType } from "antd";
+import { Button, ColorPicker, Form, Input, InputNumber, Modal, Space, Switch, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { Edit3, GripVertical, Search } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
 import {
   createReceiptAccount,
+  createSystemTag,
+  createSystemTagGroup,
   fetchCrmLeadRule,
   fetchReceiptAccounts,
+  fetchSystemTagGroups,
+  fetchSystemTags,
   updateCrmLeadRule,
   updateReceiptAccount,
   updateReceiptAccountStatus,
+  updateSystemTag,
+  updateSystemTagGroup,
+  updateSystemTagGroupStatus,
   type CrmLeadRule,
   type LeadRulePayload,
   type ReceiptAccountItem,
   type ReceiptAccountPayload,
+  type SystemTag,
+  type SystemTagGroup,
+  type SystemTagGroupPayload,
+  type SystemTagPayload,
 } from "@/api/crm";
 import type { FileAsset } from "@/api/storage";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -35,6 +47,7 @@ type SettingsTabKey =
   | "rebate"
   | "notification"
   | "receipt-account"
+  | "tag"
   | "dictionary"
   | "site"
   | "student-material"
@@ -73,6 +86,7 @@ const SETTINGS_TABS: Array<{
     permission: "settings:crm-lead-rule",
   },
   { key: "receipt-account", label: "收款账户", permission: "settings:receipt-account" },
+  { key: "tag", label: "标签管理", permission: "settings:tag" },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
   { key: "site", label: "站点管理", permission: "settings:crm-lead-rule" },
   { key: "student-material", label: "学员资料", permission: "education:student-material:menu" },
@@ -449,6 +463,441 @@ function ReceiptAccountPanel() {
   );
 }
 
+const TAG_MODULE_OPTIONS = [
+  { label: "全部", value: "ALL" },
+  { label: "线索", value: "LEAD" },
+  { label: "客户", value: "CUSTOMER" },
+  { label: "话术", value: "SCRIPT" },
+];
+
+const TAG_COLOR_PRESETS = [
+  "#3D96FF",
+  "#22C55E",
+  "#F97316",
+  "#8B5CF6",
+  "#EC4899",
+  "#14B8A6",
+  "#F59E0B",
+  "#6366F1",
+  "#EF4444",
+  "#06B6D4",
+];
+
+function randomTagColor() {
+  return TAG_COLOR_PRESETS[Math.floor(Math.random() * TAG_COLOR_PRESETS.length)];
+}
+
+function normalizeTagModuleSelection(nextValue: string[], previousValue?: string[]) {
+  const next = nextValue || [];
+  const previous = previousValue || [];
+  if (!next.includes("ALL")) {
+    return next;
+  }
+  if (previous.includes("ALL") && next.length > 1) {
+    return next.filter((item) => item !== "ALL");
+  }
+  return ["ALL"];
+}
+
+function colorToHex(value: unknown) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (
+    value &&
+    typeof value === "object" &&
+    "toHexString" in value &&
+    typeof (value as { toHexString: () => string }).toHexString === "function"
+  ) {
+    return (value as { toHexString: () => string }).toHexString();
+  }
+  return "#3D96FF";
+}
+
+function TagManagementPanel() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [groupForm] = Form.useForm<SystemTagGroupPayload>();
+  const [tagForm] = Form.useForm<SystemTagPayload>();
+  const [groups, setGroups] = useState<SystemTagGroup[]>([]);
+  const [tags, setTags] = useState<SystemTag[]>([]);
+  const [groupKeyword, setGroupKeyword] = useState("");
+  const [tagKeyword, setTagKeyword] = useState("");
+  const [selectedGroupId, setSelectedGroupId] = useState<number>();
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [loadingTags, setLoadingTags] = useState(false);
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<SystemTagGroup | null>(null);
+  const [editingTag, setEditingTag] = useState<SystemTag | null>(null);
+
+  const selectedGroup = groups.find((item) => item.id === selectedGroupId);
+
+  const loadGroups = async (nextSelectedId?: number) => {
+    setLoadingGroups(true);
+    try {
+      const data = await fetchSystemTagGroups({ keyword: groupKeyword || undefined });
+      setGroups(data);
+      const preferredId = nextSelectedId || selectedGroupId;
+      const fallbackId = data[0]?.id;
+      setSelectedGroupId(data.some((item) => item.id === preferredId) ? preferredId : fallbackId);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载标签分组失败");
+    } finally {
+      setLoadingGroups(false);
+    }
+  };
+
+  const loadTags = async () => {
+    if (!selectedGroupId) {
+      setTags([]);
+      return;
+    }
+    setLoadingTags(true);
+    try {
+      const data = await fetchSystemTags(selectedGroupId, { keyword: tagKeyword || undefined });
+      setTags(data);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载标签失败");
+    } finally {
+      setLoadingTags(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadGroups();
+  }, []);
+
+  useEffect(() => {
+    void loadTags();
+  }, [selectedGroupId]);
+
+  const openCreateGroup = () => {
+    setEditingGroup(null);
+    groupForm.setFieldsValue({ groupName: "", module: ["CUSTOMER"], sort: groups.length, status: "ACTIVE" });
+    setGroupModalOpen(true);
+  };
+
+  const openEditGroup = (record: SystemTagGroup) => {
+    setEditingGroup(record);
+    groupForm.setFieldsValue({
+      groupName: record.groupName,
+      module: record.modules ?? record.module.split(",").filter(Boolean),
+      sort: record.sort,
+      status: record.status,
+      remark: record.remark,
+    });
+    setGroupModalOpen(true);
+  };
+
+  const submitGroup = async () => {
+    const values = await groupForm.validateFields();
+    try {
+      const payload = { ...values, groupName: values.groupName.trim() };
+      const saved = editingGroup
+        ? await updateSystemTagGroup(editingGroup.id, payload)
+        : await createSystemTagGroup(payload);
+      messageApi.success(editingGroup ? "标签分组已更新" : "标签分组已新增");
+      setGroupModalOpen(false);
+      await loadGroups(saved.id);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存标签分组失败");
+    }
+  };
+
+  const changeGroupStatus = async (record: SystemTagGroup) => {
+    const nextStatus = record.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
+    try {
+      await updateSystemTagGroupStatus(record.id, nextStatus);
+      messageApi.success(nextStatus === "ACTIVE" ? "标签分组已启用" : "标签分组已停用");
+      await loadGroups(record.id);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新分组状态失败");
+    }
+  };
+
+  const openCreateTag = () => {
+    if (!selectedGroupId) {
+      messageApi.warning("请先选择标签分组");
+      return;
+    }
+    setEditingTag(null);
+    tagForm.setFieldsValue({ tagName: "", color: randomTagColor(), sort: tags.length, status: "ACTIVE" });
+    setTagModalOpen(true);
+  };
+
+  const openEditTag = (record: SystemTag) => {
+    setEditingTag(record);
+    tagForm.setFieldsValue({
+      tagName: record.tagName,
+      color: record.color,
+      sort: record.sort,
+      status: record.status,
+      remark: record.remark,
+    });
+    setTagModalOpen(true);
+  };
+
+  const submitTag = async () => {
+    if (!selectedGroupId) {
+      return;
+    }
+    const values = await tagForm.validateFields();
+    try {
+      const payload = {
+        ...values,
+        tagName: values.tagName.trim(),
+        color: colorToHex(values.color),
+      };
+      if (editingTag) {
+        await updateSystemTag(editingTag.id, payload);
+      } else {
+        await createSystemTag(selectedGroupId, payload);
+      }
+      messageApi.success(editingTag ? "标签已更新" : "标签已新增");
+      setTagModalOpen(false);
+      await loadTags();
+      await loadGroups(selectedGroupId);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存标签失败");
+    }
+  };
+
+  const tagColumns: TableColumnsType<SystemTag> = [
+    {
+      title: "排序",
+      dataIndex: "sort",
+      width: 80,
+      render: (value: number) => (
+        <span className="inline-flex items-center gap-2 text-slate-400">
+          <GripVertical size={14} />
+          {value}
+        </span>
+      ),
+    },
+    { title: "标签名称", dataIndex: "tagName", width: 220 },
+    {
+      title: "标签颜色",
+      dataIndex: "color",
+      width: 180,
+      render: (value: string) => (
+        <span className="inline-flex items-center gap-2">
+          <span className="h-4 w-4 rounded-[4px]" style={{ backgroundColor: value }} />
+          <span className="text-slate-500">{value}</span>
+        </span>
+      ),
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (value: string) => <Tag color={value === "ACTIVE" ? "green" : "default"}>{statusLabel(value)}</Tag>,
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 120,
+      fixed: "right",
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="settings:tag:update">
+            <Tooltip title="编辑标签">
+              <Button size="small" color="default" variant="filled" icon={<Edit3 size={14} />} onClick={() => openEditTag(record)} />
+            </Tooltip>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      {contextHolder}
+      <div className="rounded-[8px] border border-slate-100 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <div className="border-b border-slate-100 p-4">
+          <PermissionControl permission="settings:tag:create">
+            <Button type="primary" onClick={openCreateTag}>
+              新增标签
+            </Button>
+          </PermissionControl>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <aside className="border-b border-slate-100 lg:border-b-0 lg:border-r">
+            <div className="flex gap-3 p-4">
+              <Input
+                allowClear
+                placeholder="请输入分组名称"
+                prefix={<Search size={15} className="text-slate-400" />}
+                value={groupKeyword}
+                onChange={(event) => setGroupKeyword(event.target.value)}
+                onPressEnter={() => void loadGroups()}
+              />
+              <PermissionControl permission="settings:tag-group:create">
+                <Button onClick={openCreateGroup}>新增分组</Button>
+              </PermissionControl>
+            </div>
+            <div className="max-h-[560px] overflow-auto px-2 pb-4">
+              {loadingGroups ? <div className="p-4 text-sm text-slate-400">加载中</div> : null}
+              {groups.map((item) => (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`mb-1 flex w-full items-center justify-between gap-3 rounded-[6px] px-3 py-3 text-left text-sm transition ${
+                    selectedGroupId === item.id ? "bg-blue-50 text-[#2F66FF]" : "text-slate-600 hover:bg-slate-50"
+                  }`}
+                  onClick={() => setSelectedGroupId(item.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedGroupId(item.id);
+                    }
+                  }}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <GripVertical size={14} className="shrink-0 text-slate-300" />
+                    <span className="truncate">{item.groupName}</span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-2">
+                    <PermissionControl permission="settings:tag-group:update">
+                      <Tooltip title="编辑分组">
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<Edit3 size={14} />}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openEditGroup(item);
+                          }}
+                        />
+                      </Tooltip>
+                    </PermissionControl>
+                    <PermissionControl permission="settings:tag-group:status">
+                      <Switch
+                        size="small"
+                        checked={item.status === "ACTIVE"}
+                        onClick={(_, event) => event.stopPropagation()}
+                        onChange={() => void changeGroupStatus(item)}
+                      />
+                    </PermissionControl>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </aside>
+          <main className="min-w-0 p-4">
+            {selectedGroup ? (
+              <>
+                <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                  <div>
+                    <div className="text-xl font-semibold text-slate-900">{selectedGroup.groupName}</div>
+                    <div className="mt-2 text-sm text-slate-500">
+                      标签数量：{tags.length}　适用对象：{selectedGroup.moduleLabel || selectedGroup.module}
+                    </div>
+                  </div>
+                  <Space wrap>
+                    <Input
+                      allowClear
+                      className="w-[240px]"
+                      placeholder="请输入标签名称"
+                      prefix={<Search size={15} className="text-slate-400" />}
+                      value={tagKeyword}
+                      onChange={(event) => setTagKeyword(event.target.value)}
+                      onPressEnter={() => void loadTags()}
+                    />
+                    <Button onClick={() => void loadTags()}>查询</Button>
+                    <PermissionControl permission="settings:tag:create">
+                      <Button onClick={openCreateTag}>新增标签</Button>
+                    </PermissionControl>
+                  </Space>
+                </div>
+                <DataTable<SystemTag>
+                  rowKey="id"
+                  columns={tagColumns}
+                  dataSource={tags}
+                  loading={loadingTags}
+                  pagination={false}
+                  scroll={{ x: 720 }}
+                />
+              </>
+            ) : (
+              <div className="flex min-h-[260px] items-center justify-center text-sm text-slate-400">暂无标签分组</div>
+            )}
+          </main>
+        </div>
+      </div>
+      <Modal
+        destroyOnHidden
+        open={groupModalOpen}
+        title={editingGroup ? "编辑分组" : "新增分组"}
+        onCancel={() => setGroupModalOpen(false)}
+        onOk={submitGroup}
+      >
+        <Form form={groupForm} layout="vertical" onKeyDown={submitOnEnter(submitGroup)}>
+          <Form.Item name="groupName" label="分组名称" rules={[{ required: true, message: "请输入分组名称" }, { max: 128, message: "分组名称不能超过128个字符" }]}>
+            <Input placeholder="请输入分组名称" />
+          </Form.Item>
+          <Form.Item
+            name="module"
+            label="适用对象"
+            rules={[
+              {
+                validator: (_, value?: string[]) =>
+                  value?.length ? Promise.resolve() : Promise.reject(new Error("请选择适用对象")),
+              },
+            ]}
+          >
+            <Select<string[]>
+              mode="multiple"
+              searchMode="off"
+              options={TAG_MODULE_OPTIONS}
+              onChange={(value) => {
+                groupForm.setFieldValue(
+                  "module",
+                  normalizeTagModuleSelection(value, groupForm.getFieldValue("module"))
+                );
+              }}
+            />
+          </Form.Item>
+          <Form.Item name="sort" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
+            <InputNumber min={0} max={9999} className="w-full" />
+          </Form.Item>
+          <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+            <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        destroyOnHidden
+        open={tagModalOpen}
+        title={editingTag ? "编辑标签" : "新增标签"}
+        onCancel={() => setTagModalOpen(false)}
+        onOk={submitTag}
+      >
+        <Form form={tagForm} layout="vertical" onKeyDown={submitOnEnter(submitTag)}>
+          <Form.Item name="tagName" label="标签名称" rules={[{ required: true, message: "请输入标签名称" }, { max: 128, message: "标签名称不能超过128个字符" }]}>
+            <Input placeholder="请输入标签名称" />
+          </Form.Item>
+          <Form.Item name="color" label="标签颜色" rules={[{ required: true, message: "请选择标签颜色" }]}>
+            <ColorPicker showText format="hex" />
+          </Form.Item>
+          <Form.Item name="sort" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
+            <InputNumber min={0} max={9999} className="w-full" />
+          </Form.Item>
+          <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+            <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
 /**
  * Unified system settings page, matching the settings prototype tabs.
  */
@@ -752,6 +1201,9 @@ function SystemSettingsPage() {
     if (activeTab === "receipt-account") {
       return <ReceiptAccountPanel />;
     }
+    if (activeTab === "tag") {
+      return <TagManagementPanel />;
+    }
     if (activeTab === "lead-rule") {
       return renderLeadRules();
     }
@@ -770,7 +1222,7 @@ function SystemSettingsPage() {
       <PageHeader
         title="系统设置"
         actions={
-          !["dictionary", "site", "student-material", "exam-rule", "receipt-account"].includes(activeTab) ? (
+          !["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag"].includes(activeTab) ? (
             <PermissionControl permission="settings:crm-lead-rule:update">
               <Button type="primary" loading={loading} onClick={submit}>
                 保存设置
@@ -795,7 +1247,7 @@ function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {["dictionary", "site", "student-material", "exam-rule", "receipt-account"].includes(activeTab) ? (
+      {["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag"].includes(activeTab) ? (
         renderActiveTab()
       ) : (
         <Form

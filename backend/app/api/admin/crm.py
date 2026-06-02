@@ -23,6 +23,8 @@ from app.schemas.crm import (
     CContractTemplateVariableRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
+    CLeadBatchClaimRequest,
+    CLeadBatchReleaseRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
@@ -56,6 +58,11 @@ from app.schemas.crm import (
     SystemReceiptAccountCreateRequest,
     SystemReceiptAccountStatusRequest,
     SystemReceiptAccountUpdateRequest,
+    SystemTagCreateRequest,
+    SystemTagGroupCreateRequest,
+    SystemTagGroupStatusRequest,
+    SystemTagGroupUpdateRequest,
+    SystemTagUpdateRequest,
 )
 from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
@@ -63,6 +70,8 @@ from app.services.crm_c import (
     add_c_contract_template_variable,
     assign_c_lead,
     batch_assign_c_leads,
+    batch_claim_c_leads,
+    batch_release_c_leads,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
@@ -72,6 +81,8 @@ from app.services.crm_c import (
     create_field_definition,
     create_field_option,
     create_receipt_account,
+    create_tag,
+    create_tag_group,
     delete_field_option,
     create_lead_follow_record,
     get_c_customer_detail,
@@ -102,6 +113,9 @@ from app.services.crm_c import (
     list_field_option_groups,
     list_receipt_account_options,
     list_receipt_accounts,
+    list_tag_options,
+    list_tag_groups,
+    list_tags,
     list_lead_assignment_records,
     release_c_lead,
     confirm_c_deal,
@@ -122,6 +136,9 @@ from app.services.crm_c import (
     update_field_option,
     update_receipt_account,
     update_receipt_account_status,
+    update_tag,
+    update_tag_group,
+    update_tag_group_status,
     serialize_c_customer,
     serialize_c_lead,
 )
@@ -220,6 +237,7 @@ def list_c_leads_route(
     keyword: str | None = Query(default=None),
     channel: str | None = Query(default=None),
     stage: str | None = Query(default=None),
+    deal_status: str | None = Query(default=None, alias="dealStatus"),
     follow_status: str | None = Query(default=None, alias="followStatus"),
     assign_status: str | None = Query(default=None, alias="assignStatus"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
@@ -229,6 +247,7 @@ def list_c_leads_route(
     work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
     created_to: str | None = Query(default=None, alias="createdTo"),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -241,6 +260,7 @@ def list_c_leads_route(
         keyword=keyword,
         channel=channel,
         stage=stage,
+        deal_status=deal_status,
         follow_status=follow_status,
         assign_status=assign_status,
         owner_id=owner_id,
@@ -250,6 +270,7 @@ def list_c_leads_route(
         work_direction_id=work_direction_id,
         created_from=created_from,
         created_to=created_to,
+        tag_ids=tag_ids,
         in_public_pool=False,
         page=page,
         page_size=page_size,
@@ -273,8 +294,15 @@ def list_c_lead_pool_route(
     keyword: str | None = Query(default=None),
     channel: str | None = Query(default=None),
     stage: str | None = Query(default=None),
+    deal_status: str | None = Query(default=None, alias="dealStatus"),
+    follow_status: str | None = Query(default=None, alias="followStatus"),
+    city: str | None = Query(default=None),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
     created_to: str | None = Query(default=None, alias="createdTo"),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -287,8 +315,15 @@ def list_c_lead_pool_route(
         keyword=keyword,
         channel=channel,
         stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
         created_from=created_from,
         created_to=created_to,
+        tag_ids=tag_ids,
         in_public_pool=True,
         page=page,
         page_size=page_size,
@@ -369,7 +404,7 @@ def assign_c_lead_route(
 
 
 @router.post("/crm/c-leads/batch-assign")
-@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="批量分配C端线索")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="批量重新分配C端线索")
 def batch_assign_c_leads_route(
     payload: CLeadBatchAssignRequest,
     db: Session = Depends(db_dependency),
@@ -377,6 +412,17 @@ def batch_assign_c_leads_route(
 ):
     """Batch assign C-end leads."""
     return success_response(batch_assign_c_leads(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-leads/batch-release")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_RELEASE", action="crm:c-lead:release", default_content="批量回收C端线索至公海池")
+def batch_release_c_leads_route(
+    payload: CLeadBatchReleaseRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:release")),
+):
+    """Batch release C-end leads to public pool."""
+    return success_response(batch_release_c_leads(db, payload, current_user), get_request_id())
 
 
 @router.post("/crm/c-leads/sync/ai-phone")
@@ -399,6 +445,17 @@ def claim_c_lead_route(
 ):
     """Claim one C-end lead from public pool."""
     return success_response(serialize_c_lead(claim_c_lead(db, lead_id, current_user)), get_request_id())
+
+
+@router.post("/crm/c-leads/batch-claim")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_CLAIM", action="crm:c-lead:claim", default_content="批量领取C端线索")
+def batch_claim_c_leads_route(
+    payload: CLeadBatchClaimRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:claim")),
+):
+    """Batch claim C-end leads from public pool."""
+    return success_response(batch_claim_c_leads(db, payload, current_user), get_request_id())
 
 
 @router.post("/crm/c-leads/{lead_id}/release")
@@ -431,13 +488,14 @@ def list_c_customers_route(
     status: str | None = Query(default=None),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     city: str | None = Query(default=None),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
 ):
     """List C-end customer records with pagination."""
-    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, page=page, page_size=page_size)
+    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, tag_ids=tag_ids, page=page, page_size=page_size)
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -1150,6 +1208,97 @@ def update_receipt_account_status_route(
 ):
     """Enable or disable one receipt account."""
     return success_response(update_receipt_account_status(db, account_id, payload, current_user), get_request_id())
+
+
+@router.get("/settings/tag-groups")
+def list_tag_groups_route(
+    keyword: str | None = Query(default=None),
+    module: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag")),
+):
+    """List tag groups."""
+    return success_response(list_tag_groups(db, keyword=keyword, module=module), get_request_id())
+
+
+@router.post("/settings/tag-groups")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:tag-group:create", default_content="新增标签分组")
+def create_tag_group_route(
+    payload: SystemTagGroupCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag-group:create")),
+):
+    """Create one tag group."""
+    return success_response(create_tag_group(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/tag-groups/{group_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:tag-group:update", default_content="编辑标签分组")
+def update_tag_group_route(
+    group_id: int,
+    payload: SystemTagGroupUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag-group:update")),
+):
+    """Update one tag group."""
+    return success_response(update_tag_group(db, group_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/tag-groups/{group_id}/status")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:tag-group:status", default_content="启停标签分组")
+def update_tag_group_status_route(
+    group_id: int,
+    payload: SystemTagGroupStatusRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag-group:status")),
+):
+    """Enable or disable one tag group."""
+    return success_response(update_tag_group_status(db, group_id, payload, current_user), get_request_id())
+
+
+@router.get("/settings/tag-groups/{group_id}/tags")
+def list_tags_route(
+    group_id: int,
+    keyword: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag")),
+):
+    """List tags under one group."""
+    return success_response(list_tags(db, group_id, keyword=keyword), get_request_id())
+
+
+@router.get("/settings/tags/options")
+def list_tag_options_route(
+    module: str = Query(default="CUSTOMER"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:tag", "crm:c-lead:list", "crm:c-customer:list")),
+):
+    """List active tag options for CRM forms and filters."""
+    return success_response(list_tag_options(db, module=module), get_request_id())
+
+
+@router.post("/settings/tag-groups/{group_id}/tags")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:tag:create", default_content="新增标签")
+def create_tag_route(
+    group_id: int,
+    payload: SystemTagCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag:create")),
+):
+    """Create one tag."""
+    return success_response(create_tag(db, group_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/tags/{tag_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:tag:update", default_content="编辑标签")
+def update_tag_route(
+    tag_id: int,
+    payload: SystemTagUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:tag:update")),
+):
+    """Update one tag."""
+    return success_response(update_tag(db, tag_id, payload, current_user), get_request_id())
 
 
 @router.get("/settings/fields")
