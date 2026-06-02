@@ -1,5 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 from html.parser import HTMLParser
 import hashlib
@@ -119,6 +119,7 @@ ACTIVE_PRODUCT_CHANGE_STATUSES = {
     "FINANCE_PENDING",
     "READY_TO_APPLY",
 }
+DEFAULT_C_CONTRACT_VALIDITY_YEARS = 1
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
@@ -162,9 +163,10 @@ DEFAULT_C_CONTRACT_TEMPLATE = """甲方（学员）：{{customerName}}
 
 一、培训项目：{{productName}}
 二、课程/证书：{{courseName}}
-三、合同金额：人民币 {{amount}} 元。
-四、双方确认以电子签方式签署本合同，签署完成后与纸质合同具有同等效力。
-五、学员应按订单约定完成支付，乙方按课程安排提供培训服务。
+三、合同金额：人民币 {{amount}} 元（大写：{{amountUpper}}）。
+四、协议有效期：本协议有效期为{{contractValidityYears}}年，{{contractStartDateCn}}至{{contractEndDateCn}}。
+五、双方确认以电子签方式签署本合同，签署完成后与纸质合同具有同等效力。
+六、学员应按订单约定完成支付，乙方按课程安排提供培训服务。
 {{specialTerms}}
 """
 
@@ -196,7 +198,9 @@ DEFAULT_C_CONTRACT_TEMPLATE_HTML = """
 <p>1、乙方负责提供教材及相关辅导资料，并统一组织甲方进行培训。</p>
 <p>2、乙方根据培训和考试进度，提前通知甲方参加培训。</p>
 <p><strong>三、培训费用及缴费方式</strong></p>
-<p>本次培训考试费用：共 {{amount}} 元/人。</p>
+<p>本次培训考试费用：共 {{amount}} 元/人（大写：{{amountUpper}}）。</p>
+<p><strong>四、协议有效期</strong></p>
+<p>本协议有效期为{{contractValidityYears}}年，{{contractStartDateCn}}至{{contractEndDateCn}}。</p>
 <p>{{specialTerms}}</p>
 <div class="contract-page-break"></div>
 <p>（签署页）</p>
@@ -218,6 +222,10 @@ DEFAULT_C_CONTRACT_VARIABLES = [
     {"code": "productName", "name": "培训项目", "required": True},
     {"code": "courseName", "name": "课程/证书", "required": False},
     {"code": "amount", "name": "合同金额", "required": True},
+    {"code": "amountUpper", "name": "合同金额大写", "required": True},
+    {"code": "contractValidityYears", "name": "协议有效期年限", "required": True},
+    {"code": "contractStartDateCn", "name": "协议开始日期", "required": True},
+    {"code": "contractEndDateCn", "name": "协议结束日期", "required": True},
     {"code": "specialTerms", "name": "特殊约定", "required": False},
     {"code": "signatureBlock", "name": "签署区", "required": True},
 ]
@@ -230,6 +238,18 @@ C_CONTRACT_VARIABLE_FIELD_GROUPS = [
             {"code": "contractName", "name": "合同名称", "source": "contract.contract_name"},
             {"code": "signDate", "name": "签订日期", "source": "system.today", "required": True},
             {"code": "amount", "name": "合同金额", "source": "contract.amount", "required": True},
+            {"code": "amountUpper", "name": "合同金额大写", "source": "contract.amount_upper", "required": True},
+            {"code": "contractValidityYears", "name": "协议有效期年限", "source": "contract.validity_years", "required": True},
+            {"code": "contractStartDate", "name": "协议开始日期（数字）", "source": "contract.start_date", "required": True},
+            {"code": "contractStartDateCn", "name": "协议开始日期", "source": "contract.start_date_cn", "required": True},
+            {"code": "contractStartYear", "name": "协议开始年份", "source": "contract.start_year", "required": True},
+            {"code": "contractStartMonth", "name": "协议开始月份", "source": "contract.start_month", "required": True},
+            {"code": "contractStartDay", "name": "协议开始日", "source": "contract.start_day", "required": True},
+            {"code": "contractEndDate", "name": "协议结束日期（数字）", "source": "contract.end_date", "required": True},
+            {"code": "contractEndDateCn", "name": "协议结束日期", "source": "contract.end_date_cn", "required": True},
+            {"code": "contractEndYear", "name": "协议结束年份", "source": "contract.end_year", "required": True},
+            {"code": "contractEndMonth", "name": "协议结束月份", "source": "contract.end_month", "required": True},
+            {"code": "contractEndDay", "name": "协议结束日", "source": "contract.end_day", "required": True},
             {"code": "standardAmount", "name": "标准金额", "source": "contract.standard_amount"},
             {"code": "specialTerms", "name": "特殊约定", "source": "contract.special_terms"},
             {"code": "signatureBlock", "name": "签署区", "source": "signature.block", "required": True},
@@ -416,6 +436,99 @@ def _sex_label(value: str | None) -> str:
     """Return the Chinese label for one sex code."""
     normalized = (value or "").strip()
     return SEX_LABELS.get(normalized.upper()) or SEX_LABELS.get(normalized) or ""
+
+
+def _format_contract_amount(value: Any) -> str:
+    """Return one contract amount formatted with two decimal places."""
+    try:
+        amount = Decimal(str(value or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        amount = Decimal("0.00")
+    return f"{amount:.2f}"
+
+
+def _upper_money_integer(value: int) -> str:
+    """Return the Chinese uppercase text for a non-negative integer."""
+    if value == 0:
+        return "零"
+    digits = "零壹贰叁肆伍陆柒捌玖"
+    units = ["", "拾", "佰", "仟"]
+    group_units = ["", "万", "亿", "兆"]
+
+    def render_group(group_value: int) -> str:
+        parts: list[str] = []
+        zero_pending = False
+        for position in range(3, -1, -1):
+            divisor = 10 ** position
+            digit = group_value // divisor
+            group_value %= divisor
+            if digit == 0:
+                zero_pending = bool(parts)
+                continue
+            if zero_pending:
+                parts.append(digits[0])
+                zero_pending = False
+            parts.append(f"{digits[digit]}{units[position]}")
+        return "".join(parts)
+
+    groups: list[int] = []
+    remaining = value
+    while remaining:
+        groups.append(remaining % 10000)
+        remaining //= 10000
+
+    parts: list[str] = []
+    zero_group_pending = False
+    for index in range(len(groups) - 1, -1, -1):
+        group_value = groups[index]
+        if group_value == 0:
+            zero_group_pending = bool(parts)
+            continue
+        if parts and (zero_group_pending or group_value < 1000):
+            parts.append(digits[0])
+        parts.append(f"{render_group(group_value)}{group_units[index]}")
+        zero_group_pending = False
+    return "".join(parts)
+
+
+def _money_to_chinese_upper(value: Any) -> str:
+    """Return RMB amount text in Chinese uppercase for contract templates."""
+    try:
+        amount = Decimal(str(value or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        amount = Decimal("0.00")
+    negative = amount < 0
+    amount = abs(amount)
+    cents = int((amount * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    integer_part = cents // 100
+    jiao = cents % 100 // 10
+    fen = cents % 10
+
+    digits = "零壹贰叁肆伍陆柒捌玖"
+    text = f"{_upper_money_integer(integer_part)}元"
+    if jiao == 0 and fen == 0:
+        text += "整"
+    else:
+        if jiao:
+            text += f"{digits[jiao]}角"
+        elif integer_part and fen:
+            text += "零"
+        if fen:
+            text += f"{digits[fen]}分"
+    return f"负{text}" if negative else text
+
+
+def _add_contract_validity_years(start: date, years: int) -> date:
+    """Return the inclusive contract end date after adding validity years."""
+    try:
+        return start.replace(year=start.year + years) - timedelta(days=1)
+    except ValueError:
+        return start.replace(month=2, day=28, year=start.year + years) - timedelta(days=1)
+
+
+def _format_contract_date_cn(value: date) -> str:
+    """Return one date formatted for Chinese contract text."""
+    return f"{value.year}年{value.month}月{value.day}日"
 
 
 def _student_gender_code(value: str | None) -> str:
@@ -4394,10 +4507,16 @@ def _render_c_contract_content(
     """Render the electronic contract content from the default template."""
     special_terms = _normalize_text(payload.special_terms)
     student_snapshot = order.student_material_snapshot if order and isinstance(order.student_material_snapshot, dict) else {}
+    contract_amount = order.amount if order else payload.amount
+    unpaid_amount = order.unpaid_amount if order and order.unpaid_amount is not None else contract_amount
+    sign_date = date.today()
+    validity_years = DEFAULT_C_CONTRACT_VALIDITY_YEARS
+    contract_start_date = sign_date
+    contract_end_date = _add_contract_validity_years(contract_start_date, validity_years)
     replacements = {
         "contractNo": contract_no,
         "contractName": f"{(payload.customer_name or '').strip()}-{product.product_name}电子合同",
-        "signDate": date.today().isoformat(),
+        "signDate": sign_date.isoformat(),
         "customerName": payload.customer_name or "",
         "idCardNo": payload.id_card_no or "",
         "sex": _sex_label(payload.sex),
@@ -4413,14 +4532,22 @@ def _render_c_contract_content(
         "courseName": order.course_name if order and order.course_name else certificate_name or "-",
         "certificateName": order.certificate_name if order and order.certificate_name else certificate_name or "",
         "certificateNumber": order.certificate_number if order and order.certificate_number else "",
-        "amount": f"{float(order.amount):.2f}" if order else f"{payload.amount:.2f}",
+        "amount": _format_contract_amount(contract_amount),
+        "amountUpper": _money_to_chinese_upper(contract_amount),
         "standardAmount": f"{product.sale_price:.2f}" if product.sale_price is not None else "",
-        "paidAmount": f"{float(order.paid_amount):.2f}" if order else "0.00",
-        "unpaidAmount": (
-            f"{float(order.unpaid_amount):.2f}"
-            if order and order.unpaid_amount is not None
-            else f"{float(order.amount):.2f}" if order else f"{payload.amount:.2f}"
-        ),
+        "paidAmount": _format_contract_amount(order.paid_amount) if order else "0.00",
+        "unpaidAmount": _format_contract_amount(unpaid_amount),
+        "contractValidityYears": validity_years,
+        "contractStartDate": contract_start_date.isoformat(),
+        "contractStartDateCn": _format_contract_date_cn(contract_start_date),
+        "contractStartYear": contract_start_date.year,
+        "contractStartMonth": contract_start_date.month,
+        "contractStartDay": contract_start_date.day,
+        "contractEndDate": contract_end_date.isoformat(),
+        "contractEndDateCn": _format_contract_date_cn(contract_end_date),
+        "contractEndYear": contract_end_date.year,
+        "contractEndMonth": contract_end_date.month,
+        "contractEndDay": contract_end_date.day,
         "paymentStatus": order.payment_status if order else "未支付",
         "orderNo": order.order_no if order else "",
         "specialTerms": f"特殊约定：{special_terms}" if special_terms else "",

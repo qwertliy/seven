@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType } from "antd";
 import type { Dayjs } from "dayjs";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
@@ -41,11 +42,17 @@ import {
 } from "../cCrmShared";
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+type DealListLocationState = {
+  openOrder?: COrderItem;
+  openOrderId?: number;
+};
 
 /**
  * Render C-end deal order list. The list is the source of the deal module.
  */
 function CDealListPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -146,6 +153,25 @@ function CDealListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
+
+  useEffect(() => {
+    const state = location.state as DealListLocationState | null;
+    if (!state?.openOrder && !state?.openOrderId) return;
+    let opened = false;
+    if (state.openOrder) {
+      setDetailOrder(state.openOrder);
+      opened = true;
+    } else {
+      const order = items.find((item) => item.id === state.openOrderId);
+      if (order) {
+        setDetailOrder(order);
+        opened = true;
+      }
+    }
+    if (opened) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [items, location.pathname, location.state, navigate]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(
     () => [
@@ -556,7 +582,14 @@ function CDealListPage() {
             const result = await confirmCDeal(payload);
             messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
             setDealOpen(false);
-            await loadData();
+            navigate("/crm/deals", {
+              replace: true,
+              state: { openOrder: result.order } satisfies DealListLocationState,
+            });
+            if (location.pathname === "/crm/deals") {
+              setDetailOrder(result.order);
+              await loadData();
+            }
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

@@ -755,10 +755,12 @@ export function CustomerFormModal({
 type ConfirmDealModalProps = {
   open: boolean;
   loading?: boolean;
+  title?: string;
   sourceType: "lead" | "customer" | "manual";
   sourceId?: number;
   initialValues?: Partial<CConfirmDealPayload>;
   fieldOptions: FieldOptionGroups;
+  lockStudentBinding?: boolean;
   onCancel: () => void;
   onSubmit: (payload: CConfirmDealPayload) => Promise<void>;
 };
@@ -766,10 +768,12 @@ type ConfirmDealModalProps = {
 export function ConfirmDealModal({
   open,
   loading = false,
+  title = "确认成交",
   sourceType,
   sourceId,
   initialValues,
   fieldOptions,
+  lockStudentBinding = false,
   onCancel,
   onSubmit,
 }: ConfirmDealModalProps) {
@@ -863,6 +867,7 @@ export function ConfirmDealModal({
   const shouldShowNoChannelPrice = Boolean(selectedProductId && selectedChannelId && selectedChannel && selectedChannelBasePrice === undefined);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
   const canServiceFirst = selectedDealPayMethod === "ONLINE" || selectedDealPayMethod === "BANK_TRANSFER";
+  const isStudentBindingLocked = Boolean(lockStudentBinding && selectedStudentDealMode === "EXISTING" && selectedStudentId);
   const selectedFundLedger = useMemo(
     () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
     [fundLedgerOptions, selectedFundLedgerId],
@@ -937,6 +942,12 @@ export function ConfirmDealModal({
       remark: initialValues?.remark,
     });
     fetchCDealProductOptions({ studentId: initialValues?.studentId }).then(setProductOptions).catch(() => setProductOptions([]));
+    if (initialValues?.studentDealMode === "EXISTING" && initialValues.studentId) {
+      setBoundStudentName(initialValues.customerName);
+      setBoundStudentPhone(initialValues.phone);
+      setBoundStudentGender(initialValues.sex);
+      setBoundStudentIdCardNo(initialValues.idCardNo);
+    }
     fetchSystemOrderChannelOptions().then(setChannelOptions).catch(() => setChannelOptions([]));
     fetchSystemSupplierProductPriceOptions({ productId: initialValues?.productId, page: 1, pageSize: 20 }).then((response) => setSupplierPriceOptions(response.items)).catch(() => setSupplierPriceOptions([]));
     fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
@@ -1060,17 +1071,18 @@ export function ConfirmDealModal({
       destroyOnHidden
       open={open}
       width={780}
-      title="确认成交"
+      title={title}
       confirmLoading={loading}
       onCancel={onCancel}
       onOk={submit}
     >
       <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-          <Form.Item className="md:col-span-2 mb-3" name="studentDealMode">
+          <Form.Item hidden={isStudentBindingLocked} className="md:col-span-2 mb-3" name="studentDealMode">
             <Radio.Group
               optionType="button"
               buttonStyle="solid"
+              disabled={isStudentBindingLocked}
               options={[
                 { label: "新学员成交", value: "NEW" },
                 { label: "已有学员成交", value: "EXISTING" },
@@ -1101,6 +1113,7 @@ export function ConfirmDealModal({
                   </span>
                   <Button
                     size="small"
+                    hidden={isStudentBindingLocked}
                     onClick={() => {
                       form.setFieldsValue({ studentDealMode: "NEW", studentId: undefined });
                       setBoundStudentName(undefined);
