@@ -38,6 +38,7 @@ import "../detail.css";
 import {
   ConfirmDealModal,
   LeadFormModal,
+  actionTypeLabelMap,
   dateTimeOrDash,
   enumLabel,
   optionMeta,
@@ -190,6 +191,43 @@ function OperationTimeline({ records }: { records: OperationLogItem[] }) {
       </div>
     </div>
   );
+}
+
+function assignmentRecordToOperationLog(record: CLeadDetailResponse["assignmentRecords"][number]): OperationLogItem {
+  const actionLabel = actionTypeLabelMap[record.actionType] || record.actionType || "操作";
+  return {
+    id: -record.id,
+    requestId: `assignment-${record.id}`,
+    module: "crm",
+    moduleName: "CRM管理",
+    action: `crm:c-lead:${record.actionType}`,
+    operationType: actionLabel,
+    content:
+      record.content ||
+      `${actionLabel}线索${record.reason ? `，原因：${record.reason}` : ""}`,
+    operatorId: record.operatorId,
+    operatorName: record.operatorName,
+    targetType: "crm_c_lead",
+    targetId: String(record.leadId),
+    targetName: record.leadName,
+    success: true,
+    createdAt: record.createdAt,
+    source: "assignment_record",
+  };
+}
+
+function mergedOperationRecords(
+  logs: OperationLogItem[],
+  assignments: CLeadDetailResponse["assignmentRecords"]
+) {
+  const assignmentLogs = assignments.map(assignmentRecordToOperationLog);
+  return [...logs, ...assignmentLogs]
+    .sort((left, right) => {
+      const leftTime = left.createdAt ? new Date(left.createdAt).getTime() : 0;
+      const rightTime = right.createdAt ? new Date(right.createdAt).getTime() : 0;
+      return rightTime - leftTime;
+    })
+    .slice(0, 30);
 }
 
 const genderLabels: Record<string, string> = {
@@ -359,6 +397,10 @@ function LeadDetailPage() {
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
+  const operationRecords = mergedOperationRecords(
+    operationLogs,
+    detail?.assignmentRecords ?? []
+  );
   const stageMeta = optionMeta(fieldOptions, "CLUE_STAGE", lead?.stage);
   const leadRegion = regionOrDash(lead?.city);
 
@@ -633,7 +675,7 @@ function LeadDetailPage() {
           </DetailSection>
 
           <DetailSection title="操作日志" icon="bi bi-journal-check">
-            <OperationTimeline records={operationLogs} />
+            <OperationTimeline records={operationRecords} />
           </DetailSection>
         </div>
 

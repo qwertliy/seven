@@ -76,6 +76,7 @@ from app.schemas.crm import (
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
     CLeadBatchClaimRequest,
+    CLeadBatchReleaseRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
@@ -2658,6 +2659,8 @@ def assign_c_lead(db: Session, lead_id: int, payload: CLeadAssignRequest, curren
 
 def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_user: UnifiedUser) -> dict:
     """Batch assign visible C-end leads to one owner."""
+    if not _normalize_text(payload.reason):
+        raise AppError("CRM-C-LEAD-BATCH-ASSIGN-REASON-001", "请输入重新分配原因", 400)
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
     _assert_owner_selectable(visible_user_ids, payload.owner_id)
     unique_ids = list(dict.fromkeys(payload.lead_ids))
@@ -2690,8 +2693,8 @@ def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_
         "crm_c_lead",
         ",".join(str(item_id) for item_id in unique_ids[:20]),
         f"批量线索{assigned_count}条",
-        f"批量分配线索 {assigned_count} 条给【{owner_name}】",
-        {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count},
+        f"批量重新分配线索 {assigned_count} 条给【{owner_name}】，原因：{payload.reason}",
+        {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count, "reason": payload.reason},
     )
     return {"assignedCount": assigned_count}
 
@@ -3065,6 +3068,46 @@ def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, curr
     db.refresh(item)
     _audit_target("crm_c_lead", item.id, item.lead_name, f"将线索【{item.lead_name}】退回公海")
     return item
+
+
+def batch_release_c_leads(db: Session, payload: CLeadBatchReleaseRequest, current_user: UnifiedUser) -> dict:
+    """Batch release visible C-end leads back to the public pool."""
+    reason = _normalize_text(payload.reason)
+    if not reason:
+        raise AppError("CRM-C-LEAD-BATCH-RELEASE-REASON-001", "请输入回收原因", 400)
+    unique_ids = list(dict.fromkeys(payload.lead_ids))
+    released_count = 0
+    for lead_id in unique_ids:
+        item = _get_lead_or_404(db, lead_id)
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
+        previous_owner_id = item.owner_id
+        item.latest_owner_id = previous_owner_id
+        item.owner_id = None
+        item.in_public_pool = True
+        item.pool_method = payload.pool_method or "manual_recycle"
+        item.last_pool_time = _now_iso()
+        item.return_reason = reason
+        item.recycle_count = (item.recycle_count or 0) + 1
+        item.assign_status = "pooled"
+        item.updated_by = current_user.id
+        db.add(_build_assignment_record(item, "release", previous_owner_id, None, reason, current_user))
+        db.add(item)
+        released_count += 1
+    db.commit()
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in unique_ids[:20]),
+        f"批量回收线索{released_count}条",
+        f"批量回收线索 {released_count} 条至公海池，原因：{reason}",
+        {"leadIds": unique_ids, "releasedCount": released_count, "reason": reason},
+    )
+    return {"releasedCount": released_count}
 
 
 def _create_lead_assignment_notification(
@@ -4711,12 +4754,17 @@ def _lead_contracts(db: Session, lead: Lead, current_user: UnifiedUser) -> list[
 
 def _build_assignment_record(lead: Lead, action_type: str, from_owner_id: int | None, to_owner_id: int | None, reason: str | None, current_user: UnifiedUser) -> LeadAssignmentRecord:
     """Build one lead assignment operation record."""
+    action_label = {"assign": "分配", "claim": "领取", "release": "退回公海"}.get(action_type, action_type)
+    content = f"{action_label}线索【{lead.lead_name}】"
+    if reason:
+        content = f"{content}，原因：{reason}"
     return LeadAssignmentRecord(
         lead_id=lead.id,
         action_type=action_type,
         from_owner_id=from_owner_id,
         to_owner_id=to_owner_id,
         reason=reason,
+        content=content,
         operator_id=current_user.id,
         operator_name=current_user.real_name,
         created_by=current_user.id,

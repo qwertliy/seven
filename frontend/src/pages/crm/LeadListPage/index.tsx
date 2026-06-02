@@ -15,6 +15,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { Link } from "react-router-dom";
 import {
   batchAssignCLeads,
+  batchReleaseCLeads,
   createCLead,
   createCLeadFollowRecord,
   fetchCFieldOptions,
@@ -159,7 +160,9 @@ function LeadListPage() {
   const { permissionCodes } = useAuth();
   const canAssign = permissionCodes.includes("crm:c-lead:assign");
   const canSyncAiPhone = permissionCodes.includes("crm:c-lead:sync-ai-phone");
+  const canRelease = permissionCodes.includes("crm:c-lead:release");
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
+  const [releaseForm] = Form.useForm<{ reason: string }>();
   const [items, setItems] = useState<CLeadItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
@@ -204,6 +207,7 @@ function LeadListPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [followLead, setFollowLead] = useState<CLeadItem | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
+  const [releaseOpen, setReleaseOpen] = useState(false);
   const [selectedLeadIds, setSelectedLeadIds] = useState<number[]>([]);
 
   const loadMeta = async () => {
@@ -731,11 +735,19 @@ function LeadListPage() {
   };
   const openBatchAssign = () => {
     if (!selectedLeadIds.length) {
-      messageApi.warning("请先选择要分配的线索");
+      messageApi.warning("请先选择要重新分配的线索");
       return;
     }
     assignForm.resetFields();
     setAssignOpen(true);
+  };
+  const openBatchRelease = () => {
+    if (!selectedLeadIds.length) {
+      messageApi.warning("请先选择要回收的线索");
+      return;
+    }
+    releaseForm.resetFields();
+    setReleaseOpen(true);
   };
   const handleSyncAiPhone = () => {
     if (!selectedLeadIds.length) {
@@ -764,14 +776,33 @@ function LeadListPage() {
       const result = await batchAssignCLeads({
         leadIds: selectedLeadIds,
         ownerId: values.ownerId,
-        reason: values.reason,
+        reason: values.reason || "",
       });
-      messageApi.success(`已分配 ${result.assignedCount} 条线索`);
+      messageApi.success(`已重新分配 ${result.assignedCount} 条线索`);
       setAssignOpen(false);
       setSelectedLeadIds([]);
       setQueryKey((previous) => previous + 1);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "分配失败");
+      messageApi.error(error instanceof Error ? error.message : "重新分配失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const submitRelease = async () => {
+    const values = await releaseForm.validateFields();
+    setSubmitting(true);
+    try {
+      const result = await batchReleaseCLeads({
+        leadIds: selectedLeadIds,
+        reason: values.reason,
+        poolMethod: "manual_recycle",
+      });
+      messageApi.success(`已回收 ${result.releasedCount} 条线索至公海池`);
+      setReleaseOpen(false);
+      setSelectedLeadIds([]);
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "批量回收失败");
     } finally {
       setSubmitting(false);
     }
@@ -850,7 +881,15 @@ function LeadListPage() {
                     icon={<i className="bi bi-person-check" />}
                     onClick={openBatchAssign}
                   >
-                    批量分配
+                    重新分配
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="crm:c-lead:release">
+                  <Button
+                    icon={<i className="bi bi-arrow-counterclockwise" />}
+                    onClick={openBatchRelease}
+                  >
+                    批量回收
                   </Button>
                 </PermissionControl>
               </>
@@ -1065,7 +1104,7 @@ function LeadListPage() {
           loading={tableLoading || loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           rowSelection={
-            canAssign || canSyncAiPhone
+            canAssign || canRelease || canSyncAiPhone
               ? {
                   selectedRowKeys: selectedLeadIds,
                   onChange: (keys) =>
@@ -1119,11 +1158,7 @@ function LeadListPage() {
       <Modal
         destroyOnHidden
         open={assignOpen}
-        title={
-          selectedLeadIds.length > 1
-            ? `批量分配 ${selectedLeadIds.length} 条线索`
-            : "分配线索"
-        }
+        title={`重新分配 ${selectedLeadIds.length} 条线索`}
         confirmLoading={submitting}
         onCancel={() => setAssignOpen(false)}
         onOk={submitAssign}
@@ -1141,11 +1176,42 @@ function LeadListPage() {
             <Select options={userOptions(users)} placeholder="请选择接收销售" />
           </Form.Item>
           <Form.Item
-            label="分配说明"
+            label="重新分配原因"
             name="reason"
-            rules={[{ max: 500, message: "分配说明不能超过 500 个字符" }]}
+            rules={[
+              { required: true, message: "请输入重新分配原因" },
+              { max: 500, message: "重新分配原因不能超过 500 个字符" },
+            ]}
           >
-            <Input.TextArea rows={3} placeholder="请输入分配说明" />
+            <Input.TextArea rows={3} placeholder="请输入重新分配原因" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        destroyOnHidden
+        open={releaseOpen}
+        title={`批量回收 ${selectedLeadIds.length} 条线索`}
+        confirmLoading={submitting}
+        onCancel={() => setReleaseOpen(false)}
+        onOk={submitRelease}
+        okText="确认回收"
+        cancelText="取消"
+      >
+        <Form
+          form={releaseForm}
+          layout="vertical"
+          onKeyDown={submitOnEnter(submitRelease)}
+        >
+          <Form.Item
+            label="回收原因"
+            name="reason"
+            rules={[
+              { required: true, message: "请输入回收原因" },
+              { max: 500, message: "回收原因不能超过 500 个字符" },
+            ]}
+          >
+            <Input.TextArea rows={3} placeholder="请输入回收至公海池的原因" />
           </Form.Item>
         </Form>
       </Modal>

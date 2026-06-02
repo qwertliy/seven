@@ -2221,9 +2221,17 @@ export async function assignCLead(id: number, payload: { ownerId: number; reason
   return response.data.data;
 }
 
-export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: number; reason?: string }) {
+export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: number; reason: string }) {
   const response = await apiClient.post<ApiResponse<{ assignedCount: number }>>(
     "/api/admin/crm/c-leads/batch-assign",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function batchReleaseCLeads(payload: { leadIds: number[]; reason: string; poolMethod?: string }) {
+  const response = await apiClient.post<ApiResponse<{ releasedCount: number }>>(
+    "/api/admin/crm/c-leads/batch-release",
     payload,
   );
   return response.data.data;

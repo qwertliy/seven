@@ -24,6 +24,7 @@ from app.schemas.crm import (
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
     CLeadBatchClaimRequest,
+    CLeadBatchReleaseRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
@@ -70,6 +71,7 @@ from app.services.crm_c import (
     assign_c_lead,
     batch_assign_c_leads,
     batch_claim_c_leads,
+    batch_release_c_leads,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
@@ -402,7 +404,7 @@ def assign_c_lead_route(
 
 
 @router.post("/crm/c-leads/batch-assign")
-@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="批量分配C端线索")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="批量重新分配C端线索")
 def batch_assign_c_leads_route(
     payload: CLeadBatchAssignRequest,
     db: Session = Depends(db_dependency),
@@ -410,6 +412,17 @@ def batch_assign_c_leads_route(
 ):
     """Batch assign C-end leads."""
     return success_response(batch_assign_c_leads(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-leads/batch-release")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_RELEASE", action="crm:c-lead:release", default_content="批量回收C端线索至公海池")
+def batch_release_c_leads_route(
+    payload: CLeadBatchReleaseRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:release")),
+):
+    """Batch release C-end leads to public pool."""
+    return success_response(batch_release_c_leads(db, payload, current_user), get_request_id())
 
 
 @router.post("/crm/c-leads/sync/ai-phone")
