@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.request_context import set_request_id
 from app.db.session import SessionLocal
 from app.models.auth import SystemLog
-from app.models.scheduled_job import ScheduledJob
+from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.scheduled_jobs import (
     append_scheduled_job_run_log,
     _daily_next_run_at,
@@ -29,8 +29,77 @@ def _scheduled_job_path(handler_key: str) -> str:
     return f"scheduled-job:{handler_key}"
 
 
+def _next_run_at(job: ScheduledJob, now: datetime) -> datetime:
+    """Return next run datetime for one scheduled job."""
+    if job.schedule_type == "DAILY":
+        return _daily_next_run_at(job.settings) or (now + timedelta(minutes=max(1, job.interval_minutes)))
+    return now + timedelta(minutes=max(1, job.interval_minutes))
+
+
+def cleanup_stale_running_scheduled_jobs(db: Session) -> dict[str, int]:
+    """Close scheduled job runs that exceeded their configured timeout."""
+    now = _now()
+    rows = (
+        db.query(ScheduledJobRun, ScheduledJob)
+        .join(ScheduledJob, ScheduledJob.id == ScheduledJobRun.job_id)
+        .filter(ScheduledJobRun.status == "RUNNING")
+        .all()
+    )
+    scanned = 0
+    closed = 0
+    for run, job in rows:
+        scanned += 1
+        started_at = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
+        timeout_seconds = max(1, int(job.timeout_seconds or 120))
+        elapsed_seconds = max(0, int((now - started_at).total_seconds()))
+        if elapsed_seconds < timeout_seconds + 60:
+            continue
+        message = f"定时任务超过超时时间{timeout_seconds}秒未完成，系统自动结束"
+        append_scheduled_job_run_log(
+            db,
+            run=run,
+            job=job,
+            stage="TIMEOUT",
+            level="ERROR",
+            message=message,
+            detail={"timeoutSeconds": timeout_seconds, "elapsedSeconds": elapsed_seconds},
+        )
+        finalize_scheduled_job_run(
+            db,
+            run=run,
+            status="FAILED",
+            duration_ms=elapsed_seconds * 1000,
+            failed_count=max(run.failed_count or 0, 1),
+            error_message=message,
+            response_summary={
+                "timeoutSeconds": timeout_seconds,
+                "elapsedSeconds": elapsed_seconds,
+                "error": message,
+                "autoClosed": True,
+            },
+            response_snapshot={},
+        )
+        job.running_status = "IDLE"
+        job.last_run_at = now
+        job.last_run_status = "FAILED"
+        job.last_error = message
+        job.last_run_summary = {
+            "timeoutSeconds": timeout_seconds,
+            "elapsedSeconds": elapsed_seconds,
+            "error": message,
+            "autoClosed": True,
+        }
+        job.next_run_at = _next_run_at(job, now)
+        db.add(job)
+        closed += 1
+    if closed:
+        db.commit()
+    return {"scanned": scanned, "closed": closed}
+
+
 def dispatch_due_scheduled_jobs(db: Session, batch_size: int = 10) -> dict[str, int]:
     """Scan and dispatch due scheduled jobs."""
+    cleanup_result = cleanup_stale_running_scheduled_jobs(db)
     now = _now()
     rows = (
         db.query(ScheduledJob)
@@ -55,7 +124,7 @@ def dispatch_due_scheduled_jobs(db: Session, batch_size: int = 10) -> dict[str, 
             sent += 1
         except Exception:
             failed += 1
-    return {"scanned": scanned, "sent": sent, "failed": failed}
+    return {"scanned": scanned, "sent": sent, "failed": failed, "staleClosed": cleanup_result["closed"]}
 
 
 def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL", operator_id: int | None = None) -> dict[str, int]:
@@ -94,10 +163,11 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         next_run_at = now + timedelta(minutes=max(1, job.interval_minutes))
         snapshot = run_result.get("snapshot") if isinstance(run_result, dict) else {}
         summary = {key: value for key, value in run_result.items() if key != "snapshot"} if isinstance(run_result, dict) else {"result": run_result}
+        run_status = _scheduled_job_result_status(summary)
         finalize_scheduled_job_run(
             db,
             run=run,
-            status="SUCCESS",
+            status=run_status,
             duration_ms=int((time.monotonic() - started) * 1000),
             scanned_count=int(summary.get("scannedCount") or 0),
             queued_count=int(summary.get("queuedCount") or 0),
@@ -110,10 +180,10 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             db,
             job.id,
             last_run_at=now,
-            last_success_at=now,
-            next_run_at=_daily_next_run_at(job.settings) if job.schedule_type == "DAILY" else next_run_at,
+            last_success_at=now if run_status in {"SUCCESS", "PARTIAL_SUCCESS", "SKIPPED"} else None,
+            next_run_at=_next_run_at(job, now),
             last_error=None,
-            last_run_status="SUCCESS",
+            last_run_status=run_status,
             last_run_summary={
                 "triggerType": trigger_type,
                 "operatorId": operator_id,
@@ -129,7 +199,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             operator_id=operator_id,
             success=True,
             duration_ms=int((time.monotonic() - started) * 1000),
-            result_message="执行成功",
+            result_message="执行成功" if run_status == "SUCCESS" else run_status,
         )
         db.commit()
         return run_result
@@ -165,7 +235,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
             job.id,
             last_run_at=now,
             last_success_at=None,
-            next_run_at=_daily_next_run_at(job.settings) if job.schedule_type == "DAILY" else next_run_at,
+            next_run_at=_next_run_at(job, now),
             last_error=str(exc),
             last_run_status="FAILED",
             last_run_summary={
@@ -187,6 +257,23 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         )
         db.commit()
         raise
+
+
+def _scheduled_job_result_status(summary: dict[str, object]) -> str:
+    """Return persisted run status from one handler summary."""
+    explicit_status = str(summary.get("runStatus") or summary.get("status") or "").strip().upper()
+    if explicit_status in {"SUCCESS", "PARTIAL_SUCCESS", "FAILED", "SKIPPED"}:
+        return explicit_status
+    failed_count = int(summary.get("failedCount") or 0)
+    success_count = int(summary.get("successCount") or 0)
+    queued_count = int(summary.get("queuedCount") or 0)
+    if failed_count and success_count:
+        return "PARTIAL_SUCCESS"
+    if failed_count and not success_count:
+        return "FAILED"
+    if queued_count == 0 and success_count == 0:
+        return "SKIPPED"
+    return "SUCCESS"
 
 
 def _write_scheduled_job_log(

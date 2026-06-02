@@ -15,6 +15,7 @@ from app.schemas.crm import (
     ContractUpdateRequest,
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
+    CCrmAiPhoneSyncRequest,
     CConfirmDealRequest,
     CContractTemplateSaveRequest,
     CContractTemplateVariableRequest,
@@ -93,6 +94,8 @@ from app.services.crm_c import (
     initiate_c_contract_signing,
     simulate_c_order_payment,
     sort_field_options,
+    sync_c_customers_to_ai_phone,
+    sync_c_leads_to_ai_phone,
     update_c_customer,
     update_default_c_contract_template,
     update_c_contract_template,
@@ -340,6 +343,17 @@ def batch_assign_c_leads_route(
     return success_response(batch_assign_c_leads(db, payload, current_user), get_request_id())
 
 
+@router.post("/crm/c-leads/sync/ai-phone")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-lead:sync-ai-phone", default_content="同步线索到AI手机")
+def sync_c_leads_to_ai_phone_route(
+    payload: CCrmAiPhoneSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:sync-ai-phone")),
+):
+    """Batch import C-end leads into AI phone SCRM."""
+    return success_response(sync_c_leads_to_ai_phone(db, payload, current_user), get_request_id())
+
+
 @router.post("/crm/c-leads/{lead_id}/claim")
 @audit_log(module="crm", module_name="CRM管理", operation_type="CLAIM", action="crm:c-lead:claim", default_content="领取C端线索")
 def claim_c_lead_route(
@@ -434,6 +448,17 @@ def create_c_customer_follow_record_route(
 ):
     """Create one C-end customer follow record."""
     return success_response(serialize_follow_record(create_customer_follow_record(db, customer_id, payload, current_user)), get_request_id(), status_code=201)
+
+
+@router.post("/crm/c-customers/sync/ai-phone")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-customer:sync-ai-phone", default_content="同步客户到AI手机")
+def sync_c_customers_to_ai_phone_route(
+    payload: CCrmAiPhoneSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:sync-ai-phone")),
+):
+    """Batch import C-end customers into AI phone SCRM."""
+    return success_response(sync_c_customers_to_ai_phone(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-follow-records")

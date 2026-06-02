@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import time
 from typing import Any
 
 from sqlalchemy import case, func, or_
@@ -26,10 +27,12 @@ from app.services.scheduled_job_scheduler import dispatch_due_scheduled_jobs, ru
 from app.services.scheduled_jobs import (
     create_scheduled_job,
     get_scheduled_job,
+    get_scheduled_job_checkpoint,
     list_scheduled_job_run_logs,
     list_scheduled_job_runs,
     list_scheduled_jobs,
     serialize_scheduled_job,
+    update_scheduled_job_checkpoint,
     update_scheduled_job,
 )
 
@@ -399,6 +402,145 @@ def sync_ai_phone_call_records(
     }
 
 
+def sync_ai_phone_departments(db: Session) -> dict[str, Any]:
+    """Synchronize AI phone department tree into the local cache."""
+    client = AiPhoneClient()
+    fetched_items = client.list_departments()
+    now = _now()
+    flat_items: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for item in fetched_items:
+        _collect_department_items(item, None, [], flat_items)
+
+    external_ids = [_department_external_id(payload) for _, payload in flat_items]
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(AiPhoneDepartment).filter(AiPhoneDepartment.external_id.in_(external_ids)).all()
+    } if external_ids else {}
+
+    created_count = 0
+    updated_count = 0
+    failed_items: list[dict[str, Any]] = []
+    for raw_item, payload in flat_items:
+        try:
+            external_id = _department_external_id(payload)
+            row = existing_rows.get(external_id)
+            if row is None:
+                row = AiPhoneDepartment(external_id=external_id, created_by=1)
+                db.add(row)
+                created_count += 1
+            else:
+                updated_count += 1
+            row.parent_external_id = payload["parentExternalId"]
+            row.department_name = payload["departmentName"]
+            row.department_path = payload["departmentPath"]
+            row.sort = payload["sort"]
+            row.status = payload["status"]
+            row.raw_payload = raw_item
+            row.last_synced_at = now
+            row.updated_by = 1
+        except Exception as exc:
+            failed_items.append({"item": raw_item, "message": str(exc)})
+    db.flush()
+    return {
+        "syncType": "DEPARTMENT",
+        "scannedCount": len(flat_items),
+        "queuedCount": len(flat_items),
+        "successCount": len(flat_items) - len(failed_items),
+        "failedCount": len(failed_items),
+        "fetchedCount": len(flat_items),
+        "createdCount": created_count,
+        "updatedCount": updated_count,
+        "snapshot": {"failedItems": failed_items[:100]},
+    }
+
+
+def sync_ai_phone_sms_records(
+    db: Session,
+    *,
+    lookback_minutes: int = 35,
+    page_size: int = 100,
+    max_pages: int = 200,
+    checkpoint_job_code: str | None = None,
+    retry_times: int = 3,
+    retry_backoff_seconds: list[int] | None = None,
+) -> dict[str, Any]:
+    """Synchronize AI phone SMS records into the local cache."""
+    return _sync_ai_phone_message_records(
+        db,
+        sync_type="SMS",
+        list_func=lambda client, page, size: client.list_sms_records(page=page, page_size=size),
+        build_payload=_build_sms_sync_payload,
+        external_id_func=_sms_external_id,
+        row_model=AiPhoneSmsRecord,
+        apply_payload=_apply_sms_payload,
+        time_key="sentAt",
+        lookback_minutes=lookback_minutes,
+        page_size=page_size,
+        max_pages=max_pages,
+        checkpoint_job_code=checkpoint_job_code,
+        retry_times=retry_times,
+        retry_backoff_seconds=retry_backoff_seconds,
+    )
+
+
+def sync_ai_phone_wechat_call_records(
+    db: Session,
+    *,
+    lookback_minutes: int = 35,
+    page_size: int = 100,
+    max_pages: int = 200,
+    checkpoint_job_code: str | None = None,
+    retry_times: int = 3,
+    retry_backoff_seconds: list[int] | None = None,
+) -> dict[str, Any]:
+    """Synchronize AI phone WeChat call records into the local cache."""
+    return _sync_ai_phone_message_records(
+        db,
+        sync_type="WECHAT_CALL",
+        list_func=lambda client, page, size: client.list_wechat_call_records(page=page, page_size=size),
+        build_payload=_build_wechat_call_sync_payload,
+        external_id_func=_wechat_call_external_id,
+        row_model=AiPhoneWechatCallRecord,
+        apply_payload=_apply_wechat_call_payload,
+        time_key="startedAt",
+        lookback_minutes=lookback_minutes,
+        page_size=page_size,
+        max_pages=max_pages,
+        checkpoint_job_code=checkpoint_job_code,
+        retry_times=retry_times,
+        retry_backoff_seconds=retry_backoff_seconds,
+    )
+
+
+def sync_ai_phone_visit_records(
+    db: Session,
+    *,
+    lookback_minutes: int = 35,
+    page_size: int = 100,
+    max_pages: int = 200,
+    checkpoint_job_code: str | None = None,
+    retry_times: int = 3,
+    retry_backoff_seconds: list[int] | None = None,
+) -> dict[str, Any]:
+    """Synchronize AI phone visit records into the local cache."""
+    return _sync_ai_phone_message_records(
+        db,
+        sync_type="VISIT",
+        list_func=lambda client, page, size: client.list_visit_records(page=page, page_size=size),
+        build_payload=_build_visit_sync_payload,
+        external_id_func=_visit_external_id,
+        row_model=AiPhoneVisitRecord,
+        apply_payload=_apply_visit_payload,
+        time_key="startedAt",
+        lookback_minutes=lookback_minutes,
+        page_size=page_size,
+        max_pages=max_pages,
+        checkpoint_job_code=checkpoint_job_code,
+        retry_times=retry_times,
+        retry_backoff_seconds=retry_backoff_seconds,
+    )
+
+
 def list_sms_records(
     db: Session,
     *,
@@ -621,6 +763,409 @@ def _build_call_sync_payload(item: dict[str, Any]) -> dict[str, Any]:
         "startedAt": started_at,
         "recordingUrl": _first_value(item, "recordingUrl", "recording_url", "recordUrl", "record_url", "voiceUrl", "mp3VoiceUrl", "audioUrl"),
     }
+
+
+def _collect_department_items(
+    item: dict[str, Any],
+    parent_external_id: str | None,
+    parent_names: list[str],
+    result: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> None:
+    """Flatten one department tree node and its children."""
+    external_id = str(_first_value(item, "externalId", "departmentId", "deptId", "id") or "").strip()
+    name = str(_first_value(item, "departmentName", "deptName", "name", "label") or "").strip()
+    if external_id or name:
+        names = [*parent_names, name] if name else parent_names
+        result.append(
+            (
+                item,
+                {
+                    "externalId": external_id,
+                    "parentExternalId": parent_external_id,
+                    "departmentName": name,
+                    "departmentPath": "/".join(names) if names else None,
+                    "sort": _to_int(_first_value(item, "sort", "order", "rank"), 0),
+                    "status": str(_first_value(item, "status", "state") or "ACTIVE"),
+                },
+            )
+        )
+    next_parent_id = external_id or parent_external_id
+    next_parent_names = [*parent_names, name] if name else parent_names
+    children = _first_value(item, "children", "childList", "list", "items")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, dict):
+                _collect_department_items(child, next_parent_id, next_parent_names, result)
+
+
+def _department_external_id(payload: dict[str, Any]) -> str:
+    """Return a stable external id for one department payload."""
+    external_id = str(payload.get("externalId") or "").strip()
+    if external_id:
+        return external_id
+    name = str(payload.get("departmentPath") or payload.get("departmentName") or "").strip()
+    if not name:
+        raise AppError("AI-PHONE-DEPARTMENT-001", "AI手机组织架构缺少第三方ID和部门名称", 502)
+    return name
+
+
+def _sync_ai_phone_message_records(
+    db: Session,
+    *,
+    sync_type: str,
+    list_func: Any,
+    build_payload: Any,
+    external_id_func: Any,
+    row_model: Any,
+    apply_payload: Any,
+    time_key: str,
+    lookback_minutes: int,
+    page_size: int,
+    max_pages: int,
+    checkpoint_job_code: str | None = None,
+    retry_times: int = 3,
+    retry_backoff_seconds: list[int] | None = None,
+) -> dict[str, Any]:
+    """Synchronize one paginated AI phone message record type."""
+    normalized_page_size = min(max(1, page_size), 200)
+    normalized_max_pages = max(1, max_pages)
+    window_end = _now()
+    window_start = window_end - timedelta(minutes=max(1, lookback_minutes))
+    client = AiPhoneClient()
+    fetched_items: list[dict[str, Any]] = []
+    total = 0
+    checkpoint = None
+    start_page = 1
+    last_processed_page = 0
+    failed_pages: list[dict[str, Any]] = []
+    if checkpoint_job_code:
+        checkpoint = get_scheduled_job_checkpoint(db, job_code=checkpoint_job_code, sync_type=sync_type)
+        start_page = max(1, int(checkpoint.last_page_no or 0) + 1)
+    end_page = start_page + normalized_max_pages - 1
+    for page in range(start_page, end_page + 1):
+        try:
+            result = _call_list_page_with_retry(
+                list_func,
+                client,
+                page,
+                normalized_page_size,
+                retry_times=retry_times,
+                retry_backoff_seconds=retry_backoff_seconds,
+            )
+        except Exception as exc:
+            failed_pages.append({"pageNo": page, "message": str(exc)})
+            if checkpoint is not None:
+                update_scheduled_job_checkpoint(
+                    db,
+                    checkpoint,
+                    last_page_no=max(start_page - 1, page - 1),
+                    checkpoint_status="FAILED",
+                    last_error=str(exc),
+                    extra_state={"failedPageNo": page, "failedPages": failed_pages[:20]},
+                )
+            break
+        page_items = result["items"]
+        fetched_items.extend(page_items)
+        last_processed_page = page
+        total = max(total, int(result.get("total") or 0))
+        if len(page_items) < normalized_page_size or (total and len(fetched_items) >= total):
+            if checkpoint is not None:
+                update_scheduled_job_checkpoint(
+                    db,
+                    checkpoint,
+                    last_page_no=0,
+                    cursor_value=None,
+                    checkpoint_status="ACTIVE",
+                    last_error=None,
+                    extra_state={"cycleCompletedAt": _to_iso(window_end), "total": total},
+                )
+            break
+
+    payload_items = [build_payload(item) for item in fetched_items]
+    window_items = [
+        (raw_item, payload)
+        for raw_item, payload in zip(fetched_items, payload_items, strict=False)
+        if payload[time_key] is None or window_start <= payload[time_key] <= window_end
+    ]
+    external_ids = [external_id_func(payload) for _, payload in window_items]
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(row_model).filter(row_model.external_id.in_(external_ids)).all()
+    } if external_ids else {}
+    employees_by_external_id = _ai_employee_map_by_external_id(db, [payload["employeeExternalId"] for _, payload in window_items])
+    employees_by_name = _ai_employee_map_by_name(db, [payload["employeeName"] for _, payload in window_items])
+
+    created_count = 0
+    updated_count = 0
+    failed_items: list[dict[str, Any]] = []
+    for raw_item, payload in window_items:
+        try:
+            external_id = external_id_func(payload)
+            row = existing_rows.get(external_id)
+            if row is None:
+                row = row_model(external_id=external_id)
+                db.add(row)
+                created_count += 1
+            else:
+                updated_count += 1
+            employee = _resolve_ai_employee(payload, employees_by_external_id, employees_by_name)
+            apply_payload(row, payload, raw_item, employee, window_end)
+        except Exception as exc:
+            failed_items.append({"externalId": payload.get("externalId"), "message": str(exc)})
+    if checkpoint is not None and not failed_pages:
+        update_scheduled_job_checkpoint(
+            db,
+            checkpoint,
+            last_page_no=last_processed_page if last_processed_page >= start_page else checkpoint.last_page_no,
+            checkpoint_status="ACTIVE",
+            last_error=None,
+            extra_state={
+                "startPage": start_page,
+                "endPage": end_page,
+                "lastProcessedPage": last_processed_page,
+                "total": total,
+                "windowStart": _to_iso(window_start),
+                "windowEnd": _to_iso(window_end),
+            },
+        )
+    db.flush()
+    return {
+        "syncType": sync_type,
+        "scannedCount": len(fetched_items),
+        "queuedCount": len(window_items),
+        "successCount": len(window_items) - len(failed_items),
+        "failedCount": len(failed_items),
+        "pageFailedCount": len(failed_pages),
+        "fetchedCount": len(fetched_items),
+        "createdCount": created_count,
+        "updatedCount": updated_count,
+        "runStatus": "PARTIAL_SUCCESS" if failed_pages and fetched_items else ("FAILED" if failed_pages else None),
+        "snapshot": {
+            "total": total,
+            "windowStart": _to_iso(window_start),
+            "windowEnd": _to_iso(window_end),
+            "pageSize": normalized_page_size,
+            "maxPages": normalized_max_pages,
+            "startPage": start_page,
+            "endPage": end_page,
+            "lastProcessedPage": last_processed_page,
+            "failedItems": failed_items[:100],
+            "failedPages": failed_pages[:20],
+        },
+    }
+
+
+def _call_list_page_with_retry(
+    list_func: Any,
+    client: AiPhoneClient,
+    page: int,
+    page_size: int,
+    *,
+    retry_times: int,
+    retry_backoff_seconds: list[int] | None,
+) -> dict[str, Any]:
+    """Call one third-party list page with retry and backoff."""
+    backoff = retry_backoff_seconds or [1, 3, 8]
+    attempts = max(1, retry_times)
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return list_func(client, page, page_size)
+        except Exception as exc:
+            last_error = exc
+            if attempt >= attempts or not _is_retryable_ai_phone_error(exc):
+                raise
+            time.sleep(backoff[min(attempt - 1, len(backoff) - 1)])
+    if last_error is not None:
+        raise last_error
+    raise AppError("AI-PHONE-SYNC-RETRY-001", "AI手机分页同步失败", 502)
+
+
+def _is_retryable_ai_phone_error(exc: Exception) -> bool:
+    """Return whether an AI phone page error should be retried."""
+    message = str(exc).lower()
+    return any(
+        pattern in message
+        for pattern in (
+            "remote end closed connection",
+            "read operation timed out",
+            "timed out",
+            "connection reset",
+            "temporarily unavailable",
+        )
+    )
+
+
+def _common_employee_payload(item: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return nested user and department objects from one third-party record."""
+    user = _first_dict(_first_value(item, "user", "employee", "adminUser", "bindUser")) or {}
+    department = _first_dict(_first_value(item, "department", "dept")) or {}
+    return user, department
+
+
+def _common_message_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize common employee and department fields for message records."""
+    user, department = _common_employee_payload(item)
+    return {
+        "employeeExternalId": str(_first_value(item, "employeeExternalId", "employeeId", "userId", "user_id") or user.get("userId") or user.get("id") or "").strip() or None,
+        "employeeName": _first_value(item, "employeeName", "userName", "staffName") or user.get("name") or user.get("userName"),
+        "departmentExternalId": str(_first_value(item, "departmentExternalId", "departmentId", "deptId") or department.get("id") or "").strip() or None,
+        "departmentName": _first_value(item, "departmentName", "deptName") or department.get("departmentName") or department.get("name"),
+    }
+
+
+def _build_sms_sync_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one third-party SMS record for local persistence."""
+    payload = _common_message_payload(item)
+    sent_at = _to_datetime(_first_value(item, "sentAt", "sent_at", "smsTime", "sms_time", "sendTime", "send_time", "createTime", "created_at"))
+    payload.update(
+        {
+            "externalId": str(_first_value(item, "externalId", "smsAutoId", "autoId", "id", "smsId") or "").strip(),
+            "senderNumber": str(_first_value(item, "senderNumber", "sender_number", "sendMobile", "from", "mobile") or "").strip() or None,
+            "receiverNumber": str(_first_value(item, "receiverNumber", "receiver_number", "receiveMobile", "to", "phone") or "").strip() or None,
+            "content": _first_value(item, "content", "smsContent", "message", "text"),
+            "direction": str(_first_value(item, "direction", "smsType", "type", "sendType") or "").strip() or None,
+            "sentAt": sent_at,
+        }
+    )
+    return payload
+
+
+def _build_wechat_call_sync_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one third-party WeChat call record for local persistence."""
+    payload = _common_message_payload(item)
+    started_at = _to_datetime(_first_value(item, "startedAt", "started_at", "callTime", "call_time", "startTime", "start_time", "createTime", "created_at"))
+    duration = _to_int(_first_value(item, "durationSeconds", "duration_seconds", "duration", "callDuration"))
+    if duration > 10_000:
+        duration = round(duration / 1000)
+    payload.update(
+        {
+            "externalId": str(_first_value(item, "externalId", "wxCallAutoId", "autoId", "id", "callId") or "").strip(),
+            "wechatNickname": _first_value(item, "wechatNickname", "wechat_nickname", "nickName", "nickname", "customerName"),
+            "wechatAccount": _first_value(item, "wechatAccount", "wechat_account", "wxAccount", "wechatId"),
+            "durationSeconds": duration,
+            "startedAt": started_at,
+            "recordingUrl": _first_value(item, "recordingUrl", "recording_url", "recordUrl", "voiceUrl", "mp3VoiceUrl", "audioUrl"),
+        }
+    )
+    return payload
+
+
+def _build_visit_sync_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one third-party visit record for local persistence."""
+    payload = _common_message_payload(item)
+    started_at = _to_datetime(_first_value(item, "startedAt", "started_at", "visitTime", "visit_time", "startTime", "start_time", "checkinTime", "createTime", "created_at"))
+    ended_at = _to_datetime(_first_value(item, "endedAt", "ended_at", "endTime", "end_time", "checkoutTime"))
+    payload.update(
+        {
+            "externalId": str(_first_value(item, "externalId", "visitAutoId", "autoId", "id", "visitId") or "").strip(),
+            "customerName": _first_value(item, "customerName", "customer_name", "name", "peerName"),
+            "customerPhone": str(_first_value(item, "customerPhone", "customer_phone", "phone", "mobile") or "").strip() or None,
+            "checkinStatus": str(_first_value(item, "checkinStatus", "checkin_status", "status", "state") or "").strip() or None,
+            "bindStatus": str(_first_value(item, "bindStatus", "bind_status", "isBind", "binded") or "").strip() or None,
+            "startedAt": started_at,
+            "startLocation": _first_value(item, "startLocation", "start_location", "location", "address", "checkinAddress"),
+            "endedAt": ended_at,
+            "endLocation": _first_value(item, "endLocation", "end_location", "checkoutAddress"),
+            "faceImageUrl": _first_value(item, "faceImageUrl", "face_image_url", "imageUrl", "photoUrl", "pictureUrl"),
+            "audioItems": _first_value(item, "audioItems", "audio_items", "audios", "audioList", "voiceList"),
+        }
+    )
+    return payload
+
+
+def _sms_external_id(payload: dict[str, Any]) -> str:
+    """Return a stable external id for one SMS payload."""
+    return _message_external_id(payload, "AI-PHONE-SMS-001", "AI手机短信记录缺少第三方ID")
+
+
+def _wechat_call_external_id(payload: dict[str, Any]) -> str:
+    """Return a stable external id for one WeChat call payload."""
+    return _message_external_id(payload, "AI-PHONE-WECHAT-CALL-001", "AI手机微信语音记录缺少第三方ID")
+
+
+def _visit_external_id(payload: dict[str, Any]) -> str:
+    """Return a stable external id for one visit payload."""
+    return _message_external_id(payload, "AI-PHONE-VISIT-001", "AI手机面谈拜访记录缺少第三方ID")
+
+
+def _message_external_id(payload: dict[str, Any], code: str, message: str) -> str:
+    """Return one required message external id."""
+    external_id = str(payload.get("externalId") or "").strip()
+    if not external_id:
+        raise AppError(code, message, 502)
+    return external_id
+
+
+def _apply_sms_payload(
+    row: AiPhoneSmsRecord,
+    payload: dict[str, Any],
+    raw_item: dict[str, Any],
+    employee: AiPhoneEmployee | None,
+    synced_at: datetime,
+) -> None:
+    """Apply normalized SMS payload to a local row."""
+    row.employee_external_id = payload["employeeExternalId"]
+    row.employee_name = payload["employeeName"]
+    row.department_external_id = payload["departmentExternalId"]
+    row.department_name = payload["departmentName"]
+    row.local_user_id = employee.local_user_id if employee and employee.local_user_id else None
+    row.sender_number = payload["senderNumber"]
+    row.receiver_number = payload["receiverNumber"]
+    row.content = payload["content"]
+    row.direction = payload["direction"]
+    row.sent_at = payload["sentAt"]
+    row.raw_payload = raw_item
+    row.last_synced_at = synced_at
+
+
+def _apply_wechat_call_payload(
+    row: AiPhoneWechatCallRecord,
+    payload: dict[str, Any],
+    raw_item: dict[str, Any],
+    employee: AiPhoneEmployee | None,
+    synced_at: datetime,
+) -> None:
+    """Apply normalized WeChat call payload to a local row."""
+    row.employee_external_id = payload["employeeExternalId"]
+    row.employee_name = payload["employeeName"]
+    row.department_external_id = payload["departmentExternalId"]
+    row.department_name = payload["departmentName"]
+    row.local_user_id = employee.local_user_id if employee and employee.local_user_id else None
+    row.wechat_nickname = payload["wechatNickname"]
+    row.wechat_account = payload["wechatAccount"]
+    row.duration_seconds = payload["durationSeconds"]
+    row.started_at = payload["startedAt"]
+    row.recording_url = payload["recordingUrl"]
+    row.raw_payload = raw_item
+    row.last_synced_at = synced_at
+
+
+def _apply_visit_payload(
+    row: AiPhoneVisitRecord,
+    payload: dict[str, Any],
+    raw_item: dict[str, Any],
+    employee: AiPhoneEmployee | None,
+    synced_at: datetime,
+) -> None:
+    """Apply normalized visit payload to a local row."""
+    row.employee_external_id = payload["employeeExternalId"]
+    row.employee_name = payload["employeeName"]
+    row.department_external_id = payload["departmentExternalId"]
+    row.department_name = payload["departmentName"]
+    row.local_user_id = employee.local_user_id if employee and employee.local_user_id else None
+    row.customer_name = payload["customerName"]
+    row.customer_phone = payload["customerPhone"]
+    row.checkin_status = payload["checkinStatus"]
+    row.bind_status = payload["bindStatus"]
+    row.started_at = payload["startedAt"]
+    row.start_location = payload["startLocation"]
+    row.ended_at = payload["endedAt"]
+    row.end_location = payload["endLocation"]
+    row.face_image_url = payload["faceImageUrl"]
+    row.audio_items = payload["audioItems"] if isinstance(payload["audioItems"], list) else []
+    row.raw_payload = raw_item
+    row.last_synced_at = synced_at
 
 
 def _call_external_id(payload: dict[str, Any]) -> str:

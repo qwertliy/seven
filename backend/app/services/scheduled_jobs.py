@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
-from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
+from app.models.scheduled_job import ScheduledJob, ScheduledJobCheckpoint, ScheduledJobRun, ScheduledJobRunLog
 
 
 DEFAULT_WORKER_INTERVAL_SECONDS = 5
@@ -18,6 +18,7 @@ DEFAULT_SCHEDULE_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 HANDLER_LABELS = {
     "ai_phone_message_sync": "AI消息同步",
+    "ai_phone_employee_sync": "AI手机员工同步",
     "fire_operator_station_sync": "鉴定站同步",
 }
 
@@ -185,10 +186,30 @@ def serialize_scheduled_job_run_log(row: ScheduledJobRunLog) -> dict[str, Any]:
     }
 
 
+def serialize_scheduled_job_checkpoint(row: ScheduledJobCheckpoint) -> dict[str, Any]:
+    """Serialize one scheduled job checkpoint row."""
+    return {
+        "id": row.id,
+        "jobCode": row.job_code,
+        "syncType": row.sync_type,
+        "cursorType": row.cursor_type,
+        "cursorValue": row.cursor_value,
+        "lastPageNo": row.last_page_no,
+        "lastBusinessTime": _serialize_timestamp(row.last_business_time),
+        "lastExternalId": row.last_external_id,
+        "checkpointStatus": row.checkpoint_status,
+        "lastSuccessAt": _serialize_timestamp(row.last_success_at),
+        "lastError": row.last_error,
+        "extraState": row.extra_state or {},
+        "createdAt": _serialize_timestamp(row.created_at),
+        "updatedAt": _serialize_timestamp(row.updated_at),
+    }
+
+
 def _normalize_run_status(value: str | None) -> str:
     """Normalize one scheduled job run status."""
     status = str(value or "RUNNING").strip().upper()
-    if status not in {"RUNNING", "SUCCESS", "FAILED", "CANCELED"}:
+    if status not in {"RUNNING", "SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELED", "SKIPPED"}:
         raise AppError("SCHEDULED-JOB-RUN-STATUS-INVALID", "任务运行状态不正确", 400)
     return status
 
@@ -255,6 +276,71 @@ def append_scheduled_job_run_log(
     db.add(log_row)
     db.flush()
     return log_row
+
+
+def get_scheduled_job_checkpoint(
+    db: Session,
+    *,
+    job_code: str,
+    sync_type: str,
+    cursor_type: str = "PAGE",
+) -> ScheduledJobCheckpoint:
+    """Return or create one scheduled job checkpoint."""
+    row = (
+        db.query(ScheduledJobCheckpoint)
+        .filter(
+            ScheduledJobCheckpoint.job_code == job_code,
+            ScheduledJobCheckpoint.sync_type == sync_type,
+            ScheduledJobCheckpoint.cursor_type == cursor_type,
+        )
+        .first()
+    )
+    if row is None:
+        row = ScheduledJobCheckpoint(
+            job_code=job_code,
+            sync_type=sync_type,
+            cursor_type=cursor_type,
+            cursor_value=None,
+            last_page_no=0,
+            checkpoint_status="ACTIVE",
+            extra_state={},
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def update_scheduled_job_checkpoint(
+    db: Session,
+    checkpoint: ScheduledJobCheckpoint,
+    *,
+    last_page_no: int | None = None,
+    cursor_value: str | None = None,
+    last_business_time: datetime | None = None,
+    last_external_id: str | None = None,
+    checkpoint_status: str | None = None,
+    last_error: str | None = None,
+    extra_state: dict[str, Any] | None = None,
+) -> ScheduledJobCheckpoint:
+    """Update one scheduled job checkpoint."""
+    if last_page_no is not None:
+        checkpoint.last_page_no = max(0, int(last_page_no))
+    if cursor_value is not None:
+        checkpoint.cursor_value = cursor_value
+    if last_business_time is not None:
+        checkpoint.last_business_time = last_business_time
+    if last_external_id is not None:
+        checkpoint.last_external_id = last_external_id
+    if checkpoint_status is not None:
+        checkpoint.checkpoint_status = checkpoint_status
+    checkpoint.last_error = last_error
+    if last_error is None:
+        checkpoint.last_success_at = _now()
+    if extra_state is not None:
+        checkpoint.extra_state = extra_state
+    db.add(checkpoint)
+    db.flush()
+    return checkpoint
 
 
 def finalize_scheduled_job_run(

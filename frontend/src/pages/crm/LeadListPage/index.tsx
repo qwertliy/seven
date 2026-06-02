@@ -19,6 +19,7 @@ import {
   fetchCLeads,
   fetchCCrmMetaOptions,
   releaseCLead,
+  syncCLeadsToAiPhone,
   updateCLead,
   updateCLeadStage,
   type CLeadFormPayload,
@@ -83,6 +84,7 @@ function LeadListPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const { permissionCodes } = useAuth();
   const canAssign = permissionCodes.includes("crm:c-lead:assign");
+  const canSyncAiPhone = permissionCodes.includes("crm:c-lead:sync-ai-phone");
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const [items, setItems] = useState<CLeadItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -485,6 +487,26 @@ function LeadListPage() {
     assignForm.resetFields();
     setAssignOpen(true);
   };
+  const handleSyncAiPhone = () => {
+    if (!selectedLeadIds.length) {
+      messageApi.warning("请先选择要同步的线索");
+      return;
+    }
+    Modal.confirm({
+      title: "同步AI手机",
+      content: `确定将选中的 ${selectedLeadIds.length} 条线索同步到AI手机后台吗？已绑定AI手机员工的负责人会直接作为分配员工。`,
+      okText: "确认同步",
+      cancelText: "取消",
+      centered: true,
+      onOk: async () => {
+        const result = await syncCLeadsToAiPhone(selectedLeadIds);
+        messageApi.success(
+          `已提交${result.submittedCount}条，成功分配${result.assignedCount}条，跳过${result.skippedCount}条`
+        );
+        setSelectedLeadIds([]);
+      },
+    });
+  };
   const submitAssign = async () => {
     const values = await assignForm.validateFields();
     setSubmitting(true);
@@ -543,14 +565,24 @@ function LeadListPage() {
               </Button>
             </PermissionControl>
             {selectedLeadIds.length ? (
-              <PermissionControl permission="crm:c-lead:assign">
-                <Button
-                  icon={<i className="bi bi-person-check" />}
-                  onClick={openBatchAssign}
-                >
-                  批量分配
-                </Button>
-              </PermissionControl>
+              <>
+                <PermissionControl permission="crm:c-lead:sync-ai-phone">
+                  <Button
+                    icon={<i className="bi bi-phone" />}
+                    onClick={handleSyncAiPhone}
+                  >
+                    同步AI手机
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="crm:c-lead:assign">
+                  <Button
+                    icon={<i className="bi bi-person-check" />}
+                    onClick={openBatchAssign}
+                  >
+                    批量分配
+                  </Button>
+                </PermissionControl>
+              </>
             ) : null}
           </Space>
         }
@@ -708,7 +740,7 @@ function LeadListPage() {
           loading={tableLoading || loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           rowSelection={
-            canAssign
+            canAssign || canSyncAiPhone
               ? {
                   selectedRowKeys: selectedLeadIds,
                   onChange: (keys) =>

@@ -1499,6 +1499,26 @@ export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: n
   return response.data.data;
 }
 
+export type AiPhoneSyncResult = {
+  requestedCount: number;
+  submittedCount: number;
+  skippedCount: number;
+  importedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  failedCount: number;
+  assignedCount: number;
+  skippedItems: Array<{ id: number; name: string; reason: string }>;
+};
+
+export async function syncCLeadsToAiPhone(ids: number[]) {
+  const response = await apiClient.post<ApiResponse<AiPhoneSyncResult>>(
+    "/api/admin/crm/c-leads/sync/ai-phone",
+    { ids },
+  );
+  return response.data.data;
+}
+
 export async function claimCLead(id: number) {
   const response = await apiClient.post<ApiResponse<CLeadItem>>(
     `/api/admin/crm/c-leads/${id}/claim`,
@@ -1585,6 +1605,14 @@ export async function createCCustomerFollowRecord(id: number, payload: FollowRec
   const response = await apiClient.post<ApiResponse<FollowRecordItem>>(
     `/api/admin/crm/c-customers/${id}/follow-records`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function syncCCustomersToAiPhone(ids: number[]) {
+  const response = await apiClient.post<ApiResponse<AiPhoneSyncResult>>(
+    "/api/admin/crm/c-customers/sync/ai-phone",
+    { ids },
   );
   return response.data.data;
 }
