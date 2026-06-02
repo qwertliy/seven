@@ -12,7 +12,9 @@ from app.models.approval import (
 from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCallRecordDetail,
+    AiPhoneCallRecordMatch,
     AiPhoneDepartment,
+    AiPhoneEmployee,
     AiPhoneSmsRecord,
     AiPhoneWechatCallRecord,
     AiPhoneVisitRecord,
@@ -31,7 +33,23 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
-from app.models.booking import EducationSchedule, EducationSite, EducationTeacher, EducationTeacherSite
+from app.models.booking import (
+    EducationAutoScheduleExcludeDate,
+    EducationAutoScheduleRule,
+    EducationAutoScheduleRuleSite,
+    EducationAutoScheduleRuleTeacher,
+    EducationClass,
+    EducationClassAssignmentRecord,
+    EducationClassRule,
+    EducationClassRuleProduct,
+    EducationClassRuleTeacher,
+    EducationClassStudent,
+    EducationSchedule,
+    EducationScheduleStudent,
+    EducationSite,
+    EducationTeacher,
+    EducationTeacherSite,
+)
 from app.models.business import (
     BiddingLibrary,
     CContract,
@@ -56,6 +74,7 @@ from app.models.business import (
     FinanceSupplierExpenseApplication,
     FinanceSupplierExpenseApplicationItem,
     FinanceSupplierExpense,
+    ContractEntity,
     Contract,
     ContractProduct,
     Customer,
@@ -99,7 +118,7 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplate,
     WorkMaterialTemplateField,
 )
-from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
+from app.models.scheduled_job import ScheduledJob, ScheduledJobCheckpoint, ScheduledJobRun, ScheduledJobRunLog
 from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.question_bank import (
     ExamPaper,
@@ -133,7 +152,9 @@ __all__ = [
     "ApprovalTrigger",
     "AiPhoneCallRecord",
     "AiPhoneCallRecordDetail",
+    "AiPhoneCallRecordMatch",
     "AiPhoneDepartment",
+    "AiPhoneEmployee",
     "AiPhoneSmsRecord",
     "AiPhoneVisitRecord",
     "AiPhoneWechatCallRecord",
@@ -165,6 +186,7 @@ __all__ = [
     "ExamPaper",
     "ExamPaperQuestion",
     "ExamPaperRule",
+    "ContractEntity",
     "Contract",
     "ContractProduct",
     "Customer",
@@ -174,8 +196,19 @@ __all__ = [
     "EducationExamRuleSubject",
     "EducationExamRuleTimeNode",
     "EducationExamScore",
+    "EducationClass",
+    "EducationClassAssignmentRecord",
+    "EducationClassRule",
+    "EducationClassRuleProduct",
+    "EducationClassRuleTeacher",
+    "EducationClassStudent",
     "EducationSchedule",
+    "EducationScheduleStudent",
     "EducationSite",
+    "EducationAutoScheduleExcludeDate",
+    "EducationAutoScheduleRule",
+    "EducationAutoScheduleRuleSite",
+    "EducationAutoScheduleRuleTeacher",
     "EducationTeacher",
     "EducationTeacherSite",
     "EducationSyncTask",
@@ -197,6 +230,7 @@ __all__ = [
     "ReminderTask",
     "ReminderTaskSchedule",
     "ScheduledJob",
+    "ScheduledJobCheckpoint",
     "ScheduledJobRun",
     "ScheduledJobRunLog",
     "Student",

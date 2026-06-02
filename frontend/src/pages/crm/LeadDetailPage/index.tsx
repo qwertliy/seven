@@ -29,6 +29,7 @@ import {
 import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
 import "../detail.css";
 import {
@@ -99,40 +100,56 @@ function DetailSection({
   );
 }
 
-function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
+function FollowTimeline({
+  records,
+  onViewDetail,
+}: {
+  records: FollowRecordItem[];
+  onViewDetail: (record: FollowRecordItem) => void;
+}) {
   if (!records.length) {
     return <Empty description="暂无跟进记录" />;
   }
   return (
-    <div className="crm-follow-timeline">
-      {records.map((record) => (
-        <div className="crm-follow-item" key={record.id}>
-          <span className="crm-follow-dot" />
-          <div className="crm-follow-content">
-            <div className="crm-follow-header">
-              <StatusTag
-                variant="info"
-                label={enumLabel(
-                  {},
-                  "FOLLOW_WAY",
-                  record.followWay || record.recordType || "other"
-                )}
-              />
-              <span className="crm-follow-time">
-                {dateTimeOrDash(record.createdAt)} |{" "}
-                {record.creatorName || "系统"}
-              </span>
-            </div>
-            <div className="crm-follow-text">{record.content}</div>
-            <div className="crm-follow-meta">
-              {record.nextAction ? (
-                <span>下一步：{record.nextAction}</span>
-              ) : null}
-              <span>下次跟进：{dateTimeOrDash(record.nextFollowTime)}</span>
+    <div className="crm-follow-scroll">
+      <div className="crm-follow-timeline">
+        {records.map((record) => (
+          <div className="crm-follow-item" key={record.id}>
+            <span className="crm-follow-dot" />
+            <div className="crm-follow-content">
+              <div className="crm-follow-header">
+                <StatusTag
+                  variant="info"
+                  label={enumLabel(
+                    {},
+                    "FOLLOW_WAY",
+                    record.followWay || record.recordType || "other"
+                  )}
+                />
+                <span className="crm-follow-time">
+                  {dateTimeOrDash(record.createdAt)} |{" "}
+                  {record.creatorName || "系统"}
+                </span>
+              </div>
+              <div className="crm-follow-text">{renderFollowMarkdown(record.content)}</div>
+              <div className="crm-follow-meta">
+                {record.nextAction ? (
+                  <span>下一步：{record.nextAction}</span>
+                ) : null}
+                <span>下次跟进：{dateTimeOrDash(record.nextFollowTime)}</span>
+                <Button
+                  type="link"
+                  size="small"
+                  className="crm-follow-detail-button"
+                  onClick={() => onViewDetail(record)}
+                >
+                  查看详情
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -314,6 +331,8 @@ function LeadDetailPage() {
   const [assignOpen, setAssignOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
+  const [followDetailRecord, setFollowDetailRecord] =
+    useState<FollowRecordItem | null>(null);
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
@@ -582,7 +601,10 @@ function LeadDetailPage() {
               </PermissionControl>
             }
           >
-            <FollowTimeline records={detail?.followRecords ?? []} />
+            <FollowTimeline
+              records={detail?.followRecords ?? []}
+              onViewDetail={setFollowDetailRecord}
+            />
           </DetailSection>
 
           <DetailSection title="操作日志" icon="bi bi-journal-check">
@@ -685,6 +707,59 @@ function LeadDetailPage() {
           await loadData();
         }}
       />
+      <Modal
+        title="跟进记录详情"
+        open={Boolean(followDetailRecord)}
+        onCancel={() => setFollowDetailRecord(null)}
+        footer={null}
+        width={720}
+      >
+        {followDetailRecord ? (
+          <div className="crm-follow-detail-modal">
+            <InfoGrid
+              columns="two"
+              items={[
+                {
+                  label: "跟进方式",
+                  value: enumLabel(
+                    {},
+                    "FOLLOW_WAY",
+                    followDetailRecord.followWay ||
+                      followDetailRecord.recordType ||
+                      "other"
+                  ),
+                },
+                {
+                  label: "跟进人",
+                  value: followDetailRecord.creatorName || "系统",
+                },
+                {
+                  label: "跟进时间",
+                  value: dateTimeOrDash(followDetailRecord.createdAt),
+                },
+                {
+                  label: "下次跟进",
+                  value: dateTimeOrDash(followDetailRecord.nextFollowTime),
+                },
+              ]}
+            />
+            {followDetailRecord.nextAction ? (
+              <div className="mt-4">
+                <div className="crm-info-label">下一步</div>
+                <div className="crm-info-value">
+                  {followDetailRecord.nextAction}
+                </div>
+              </div>
+            ) : null}
+            <div className="mt-4">
+              <div className="crm-info-label">跟进内容</div>
+              <div className="crm-follow-detail-content">
+                {renderFollowMarkdown(followDetailRecord.content)}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
       <COrderDetailDrawer
         open={Boolean(orderDetail)}
         order={orderDetail}

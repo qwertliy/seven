@@ -72,7 +72,7 @@ psql -U mazhaolin -d postgres -c "CREATE DATABASE jh_edu;"
 项目默认连接串：
 
 ```text
-postgresql+psycopg://mazhaolin@127.0.0.1:5432/jh_edu
+postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu
 ```
 
 ## 环境变量

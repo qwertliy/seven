@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import _get_user_permission_codes
 from app.models.auth import UnifiedUser
+from app.services.ai_phone import count_unbound_ai_phone_employees
 from app.services.approval_engine import count_my_pending_approval_tasks
 from app.services.c_order_refunds import count_pending_finance_refund_applications
 from app.services.finance import count_pending_finance_appraisal_fee_applications, count_pending_finance_rebate_applications
@@ -20,6 +21,10 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
     finance_refund_pending_count = 0
     if "finance:refund-application:menu" in permission_codes:
         finance_refund_pending_count = count_pending_finance_refund_applications(db, current_user)
+
+    ai_phone_employee_unbound_count = 0
+    if "ai-phone:employee:list" in permission_codes:
+        ai_phone_employee_unbound_count = count_unbound_ai_phone_employees(db)
 
     finance_rebate_pending_count = 0
     if "finance:rebate-application:menu" in permission_codes:
@@ -40,4 +45,5 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
         "financeAppraisalFeePendingCount": finance_appraisal_fee_pending_count,
         "supplierRefundReceivablePendingCount": supplier_refund_receivable_pending_count,
         "unreadNotificationCount": unread_notification_count(db, current_user),
+        "aiPhoneEmployeeUnboundCount": ai_phone_employee_unbound_count,
     }

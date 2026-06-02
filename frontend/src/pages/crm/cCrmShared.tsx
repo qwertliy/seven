@@ -32,6 +32,16 @@ export const actionTypeLabelMap: Record<string, string> = {
 };
 
 export const fixedEnumLabels: Record<string, Record<string, string>> = {
+  CLUE_CHANNEL: {
+    ai_phone_call: "AI手机通话",
+    ai_phone: "AI手机",
+  },
+  CLUE_SOURCE: {
+    ai_phone: "AI手机",
+  },
+  CLUE_CHANNEL_DETAIL: {
+    AI手机通话自动创建: "AI手机通话自动创建",
+  },
   CUSTOMER_STATUS: {
     ACTIVE: "活跃",
     DEAL: "已成交",
@@ -266,6 +276,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     wechat: "微信跟进",
     visit: "到访跟进",
     online: "线上沟通",
+    system: "系统记录",
+    ai_phone: "AI手机跟进",
     other: "其他",
     legacy_visit: "历史拜访",
     legacy_call: "历史通话",

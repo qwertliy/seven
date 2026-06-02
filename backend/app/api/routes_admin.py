@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.admin.ai_phone import router as ai_phone_router
+from app.api.admin.ai_phone_customers import router as ai_phone_customers_router
 from app.api.admin.ai_phone_messages import router as ai_phone_messages_router
 from app.api.admin.badge_counts import router as badge_counts_router
 from app.api.admin.booking import router as booking_router
@@ -30,6 +31,7 @@ from app.api.admin.work_dimensions import router as work_dimensions_router
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
 router.include_router(ai_phone_router)
+router.include_router(ai_phone_customers_router)
 router.include_router(ai_phone_messages_router)
 router.include_router(badge_counts_router)
 router.include_router(booking_router)

@@ -2,20 +2,24 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
-from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
+from app.models.scheduled_job import ScheduledJob, ScheduledJobCheckpoint, ScheduledJobRun, ScheduledJobRunLog
 
 
 DEFAULT_WORKER_INTERVAL_SECONDS = 5
 DEFAULT_STATION_PASSWORD = "Gg123456*"
+DEFAULT_SCHEDULE_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 HANDLER_LABELS = {
     "ai_phone_message_sync": "AI消息同步",
+    "ai_phone_employee_sync": "AI手机员工同步",
+    "ai_phone_customer_sync": "AI客户同步",
     "fire_operator_station_sync": "鉴定站同步",
 }
 
@@ -72,6 +76,39 @@ def _normalize_category(value: Any) -> str:
 def _default_next_run_at(interval_minutes: int) -> datetime:
     """Return default next run datetime."""
     return _now() + timedelta(minutes=max(1, interval_minutes))
+
+
+def _parse_daily_run_at(settings: dict[str, Any] | None) -> tuple[int, int] | None:
+    """Return daily run time from settings if available."""
+    if not isinstance(settings, dict):
+        return None
+    run_at = str(settings.get("runAt") or "").strip()
+    if not run_at or ":" not in run_at:
+        return None
+    hour_text, minute_text = run_at.split(":", 1)
+    try:
+        hour = max(0, min(23, int(hour_text)))
+        minute = max(0, min(59, int(minute_text)))
+    except ValueError:
+        return None
+    return hour, minute
+
+
+def _daily_next_run_at(settings: dict[str, Any] | None) -> datetime | None:
+    """Return next daily run datetime in UTC based on settings.runAt."""
+    daily_run_at = _parse_daily_run_at(settings)
+    if daily_run_at is None:
+        return None
+    return _daily_next_run_at_from_clock(*daily_run_at)
+
+
+def _daily_next_run_at_from_clock(hour: int, minute: int) -> datetime:
+    """Return next daily run datetime from a Beijing clock time."""
+    now = datetime.now(DEFAULT_SCHEDULE_TIMEZONE)
+    scheduled_today = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if scheduled_today <= now:
+        scheduled_today += timedelta(days=1)
+    return scheduled_today.astimezone(UTC)
 
 
 def serialize_scheduled_job(row: ScheduledJob) -> dict[str, Any]:
@@ -150,10 +187,30 @@ def serialize_scheduled_job_run_log(row: ScheduledJobRunLog) -> dict[str, Any]:
     }
 
 
+def serialize_scheduled_job_checkpoint(row: ScheduledJobCheckpoint) -> dict[str, Any]:
+    """Serialize one scheduled job checkpoint row."""
+    return {
+        "id": row.id,
+        "jobCode": row.job_code,
+        "syncType": row.sync_type,
+        "cursorType": row.cursor_type,
+        "cursorValue": row.cursor_value,
+        "lastPageNo": row.last_page_no,
+        "lastBusinessTime": _serialize_timestamp(row.last_business_time),
+        "lastExternalId": row.last_external_id,
+        "checkpointStatus": row.checkpoint_status,
+        "lastSuccessAt": _serialize_timestamp(row.last_success_at),
+        "lastError": row.last_error,
+        "extraState": row.extra_state or {},
+        "createdAt": _serialize_timestamp(row.created_at),
+        "updatedAt": _serialize_timestamp(row.updated_at),
+    }
+
+
 def _normalize_run_status(value: str | None) -> str:
     """Normalize one scheduled job run status."""
     status = str(value or "RUNNING").strip().upper()
-    if status not in {"RUNNING", "SUCCESS", "FAILED", "CANCELED"}:
+    if status not in {"RUNNING", "SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELED", "SKIPPED"}:
         raise AppError("SCHEDULED-JOB-RUN-STATUS-INVALID", "任务运行状态不正确", 400)
     return status
 
@@ -204,6 +261,7 @@ def append_scheduled_job_run_log(
     level: str,
     message: str,
     detail: dict[str, Any] | list[Any] | str | None = None,
+    commit: bool = False,
 ) -> ScheduledJobRunLog:
     """Append one execution log entry for a scheduled job run."""
     log_row = ScheduledJobRunLog(
@@ -219,7 +277,74 @@ def append_scheduled_job_run_log(
     )
     db.add(log_row)
     db.flush()
+    if commit:
+        db.commit()
     return log_row
+
+
+def get_scheduled_job_checkpoint(
+    db: Session,
+    *,
+    job_code: str,
+    sync_type: str,
+    cursor_type: str = "PAGE",
+) -> ScheduledJobCheckpoint:
+    """Return or create one scheduled job checkpoint."""
+    row = (
+        db.query(ScheduledJobCheckpoint)
+        .filter(
+            ScheduledJobCheckpoint.job_code == job_code,
+            ScheduledJobCheckpoint.sync_type == sync_type,
+            ScheduledJobCheckpoint.cursor_type == cursor_type,
+        )
+        .first()
+    )
+    if row is None:
+        row = ScheduledJobCheckpoint(
+            job_code=job_code,
+            sync_type=sync_type,
+            cursor_type=cursor_type,
+            cursor_value=None,
+            last_page_no=0,
+            checkpoint_status="ACTIVE",
+            extra_state={},
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def update_scheduled_job_checkpoint(
+    db: Session,
+    checkpoint: ScheduledJobCheckpoint,
+    *,
+    last_page_no: int | None = None,
+    cursor_value: str | None = None,
+    last_business_time: datetime | None = None,
+    last_external_id: str | None = None,
+    checkpoint_status: str | None = None,
+    last_error: str | None = None,
+    extra_state: dict[str, Any] | None = None,
+) -> ScheduledJobCheckpoint:
+    """Update one scheduled job checkpoint."""
+    if last_page_no is not None:
+        checkpoint.last_page_no = max(0, int(last_page_no))
+    if cursor_value is not None:
+        checkpoint.cursor_value = cursor_value
+    if last_business_time is not None:
+        checkpoint.last_business_time = last_business_time
+    if last_external_id is not None:
+        checkpoint.last_external_id = last_external_id
+    if checkpoint_status is not None:
+        checkpoint.checkpoint_status = checkpoint_status
+    checkpoint.last_error = last_error
+    if last_error is None:
+        checkpoint.last_success_at = _now()
+    if extra_state is not None:
+        checkpoint.extra_state = extra_state
+    db.add(checkpoint)
+    db.flush()
+    return checkpoint
 
 
 def finalize_scheduled_job_run(
@@ -284,18 +409,26 @@ def _audit_job(job: ScheduledJob, content: str, diff_data: dict[str, Any] | None
 
 def create_scheduled_job(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
     """Create one global scheduled job."""
+    settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else {}
+    schedule_type = str(payload.get("scheduleType") or "INTERVAL").strip().upper()
+    interval_minutes = int(payload.get("intervalMinutes") or 30)
+    next_run_at = None
+    if schedule_type == "DAILY":
+        next_run_at = _daily_next_run_at(settings)
+    if next_run_at is None:
+        next_run_at = _parse_datetime(payload.get("nextRunAt")) or _default_next_run_at(interval_minutes)
     job = ScheduledJob(
         job_code=_normalize_job_code(payload.get("jobCode")),
         job_name=str(payload.get("jobName") or "").strip(),
         category=_normalize_category(payload.get("category")),
         handler_key=_normalize_handler_key(payload.get("handlerKey")),
-        schedule_type=str(payload.get("scheduleType") or "INTERVAL").strip().upper(),
-        interval_minutes=int(payload.get("intervalMinutes") or 30),
+        schedule_type=schedule_type,
+        interval_minutes=interval_minutes,
         lookback_minutes=int(payload.get("lookbackMinutes") or 35),
         enabled=bool(payload.get("enabled", True)),
         running_status="IDLE",
         last_run_at=None,
-        next_run_at=_parse_datetime(payload.get("nextRunAt")) or _default_next_run_at(int(payload.get("intervalMinutes") or 30)),
+        next_run_at=next_run_at,
         last_success_at=None,
         last_error=None,
         last_run_status=None,
@@ -304,7 +437,7 @@ def create_scheduled_job(db: Session, payload: dict[str, Any], current_user: Uni
         batch_size=max(1, int(payload.get("batchSize") or 20)),
         retry_count=max(0, int(payload.get("retryCount") or 3)),
         timeout_seconds=max(1, int(payload.get("timeoutSeconds") or 120)),
-        settings=payload.get("settings") if isinstance(payload.get("settings"), dict) else {},
+        settings=settings,
         last_run_snapshot=payload.get("lastRunSnapshot") if isinstance(payload.get("lastRunSnapshot"), dict) else {},
         status="ACTIVE",
         created_by=current_user.id,
@@ -350,6 +483,8 @@ def update_scheduled_job(db: Session, job_id: int, payload: dict[str, Any], curr
         job.timeout_seconds = max(1, int(payload.get("timeoutSeconds") or 1))
     if payload.get("settings") is not None and isinstance(payload.get("settings"), dict):
         job.settings = payload.get("settings")
+    if job.schedule_type == "DAILY" and payload.get("nextRunAt") is None:
+        job.next_run_at = _daily_next_run_at(job.settings)
     if payload.get("lastRunSnapshot") is not None and isinstance(payload.get("lastRunSnapshot"), dict):
         job.last_run_snapshot = payload.get("lastRunSnapshot")
     if payload.get("remark") is not None:

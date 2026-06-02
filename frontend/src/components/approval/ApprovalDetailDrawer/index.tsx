@@ -63,6 +63,8 @@ type RebateSnapshotOrderItem = {
   transferScreenshotFiles?: FileAsset[];
 };
 
+type RebateSnapshotInvoiceItem = FileAsset;
+
 type SupplierExpenseSnapshotItem = {
   orderNo?: string;
   order_no?: string;
@@ -162,6 +164,10 @@ function isFinanceAppraisalFeeApproval(instance?: ApprovalInstanceItem | null) {
 
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
+}
+
+function isFileAssetList(value: unknown): value is RebateSnapshotInvoiceItem[] {
+  return Array.isArray(value) && value.every((item) => item && typeof item === "object");
 }
 
 function isSupplierExpenseItemList(value: unknown): value is SupplierExpenseSnapshotItem[] {
@@ -295,6 +301,13 @@ function ApprovalDetailDrawer({
     },
     [instance]
   );
+  const rebateInvoiceFiles = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.invoiceFiles || instance?.snapshotJson?.invoice_files;
+      return isFileAssetList(value) ? value : [];
+    },
+    [instance]
+  );
   const appraisalFeeItems = useMemo(
     () => {
       const value = instance?.snapshotJson?.appraisalFeeItems || instance?.snapshotJson?.appraisal_fee_items;
@@ -342,10 +355,9 @@ function ApprovalDetailDrawer({
         key: "attachments",
         width: 220,
         render: (_, record) => {
-          const invoiceFiles = record.invoiceFiles || [];
           const transferFiles = record.transferScreenshotFiles || [];
           const files = [
-            ...invoiceFiles.map((file, index) => ({ file, label: file.name || `发票${index + 1}` })),
+            ...(record.invoiceFiles || []).map((file, index) => ({ file, label: file.name || `发票${index + 1}` })),
             ...transferFiles.map((file, index) => ({ file, label: file.name || `转账截图${index + 1}` })),
           ];
           if (!files.length) {
@@ -770,18 +782,42 @@ function ApprovalDetailDrawer({
                       ))}
                   </div>
                   {isFinanceRebateApproval(instance) && rebateOrderItems.length > 0 ? (
-                    <div className="rounded-[8px] border border-slate-100 bg-white">
-                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-                        <span className="text-sm font-semibold text-slate-900">返费订单明细</span>
-                        <span className="text-xs text-slate-400">{rebateOrderItems.length} 项</span>
+                    <div className="space-y-3">
+                      {rebateInvoiceFiles.length > 0 ? (
+                        <div className="rounded-[8px] border border-slate-100 bg-white">
+                          <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                            <span className="text-sm font-semibold text-slate-900">发票凭证池</span>
+                            <span className="text-xs text-slate-400">{rebateInvoiceFiles.length} 项</span>
+                          </div>
+                          <div className="flex flex-wrap gap-2 px-3 py-3">
+                            {rebateInvoiceFiles.map((file, index) => (
+                              <Button
+                                key={file.key || file.url || `${file.name}-${index}`}
+                                size="small"
+                                type="link"
+                                icon={<EyeOutlined />}
+                                className="h-auto px-0"
+                                onClick={() => setPreviewFile(file)}
+                              >
+                                {file.name || `发票${index + 1}`}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      <div className="rounded-[8px] border border-slate-100 bg-white">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                          <span className="text-sm font-semibold text-slate-900">返费订单明细</span>
+                          <span className="text-xs text-slate-400">{rebateOrderItems.length} 项</span>
+                        </div>
+                        <DataTable
+                          rowKey={(record, index) => `${record.orderNo || "rebate"}-${index}`}
+                          size="small"
+                          columns={rebateOrderColumns}
+                          dataSource={rebateOrderItems}
+                          pagination={false}
+                        />
                       </div>
-                      <DataTable
-                        rowKey={(record, index) => `${record.orderNo || "rebate"}-${index}`}
-                        size="small"
-                        columns={rebateOrderColumns}
-                        dataSource={rebateOrderItems}
-                        pagination={false}
-                      />
                     </div>
                   ) : null}
                   {isFinanceAppraisalFeeApproval(instance) && appraisalFeeItems.length > 0 ? (

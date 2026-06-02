@@ -14,7 +14,7 @@ from app.services.ai_phone import (
     list_device_apps,
     list_device_geo_positions,
     list_device_operation_logs,
-    list_bound_enterprise_users,
+    list_local_enterprise_users,
     list_enterprise_devices,
 )
 from sqlalchemy.orm import Session
@@ -42,13 +42,13 @@ class DeviceActionRequest(BaseModel):
 )
 def list_ai_phone_employees_route(
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, alias="pageSize", ge=1, le=100),
+    page_size: int = Query(10, alias="pageSize", ge=1, le=100),
     keyword: str | None = Query(None, max_length=80),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("ai-phone:employee:list")),
 ):
-    """List AI phone employees from Gankao SCRM."""
-    data = list_bound_enterprise_users(db, page=page, page_size=page_size, keyword=keyword)
+    """List AI phone employees from local cache."""
+    data = list_local_enterprise_users(db, page=page, page_size=page_size, keyword=keyword)
     return success_response(data, get_request_id())
 
 

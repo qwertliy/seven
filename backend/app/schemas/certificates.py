@@ -55,6 +55,7 @@ class WorkDirectionUpdateRequest(BaseModel):
 
 class CertificateCreateRequest(BaseModel):
     certificate_name: str = Field(alias="certificateName", min_length=1, max_length=200)
+    certificate_short_name: str | None = Field(default=None, alias="certificateShortName", max_length=64)
     certificate_category: str | None = Field(
         default=None,
         alias="certificateCategory",
@@ -74,6 +75,7 @@ class CertificateCreateRequest(BaseModel):
 
 class CertificateUpdateRequest(BaseModel):
     certificate_name: str = Field(alias="certificateName", min_length=1, max_length=200)
+    certificate_short_name: str | None = Field(default=None, alias="certificateShortName", max_length=64)
     certificate_category: str | None = Field(
         default=None,
         alias="certificateCategory",

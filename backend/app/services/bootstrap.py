@@ -16,6 +16,7 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
+from app.models.business import FieldDefinition, FieldOption
 from app.models.scheduled_job import ScheduledJob
 from app.models.business import SystemOrderChannel
 
@@ -468,13 +469,49 @@ def seed_initial_data(db: Session) -> None:
             1,
         ),
         (
+            "ai-phone:customer:menu",
+            "AI客户管理",
+            "MENU",
+            "/ai-phone/customers",
+            "AiPhoneCustomers",
+            "ai-phone:menu",
+            3,
+        ),
+        (
+            "ai-phone:customer:list",
+            "AI客户列表",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:customer:menu",
+            1,
+        ),
+        (
+            "ai-phone:customer:detail",
+            "查看AI客户详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:customer:menu",
+            2,
+        ),
+        (
+            "ai-phone:customer:sync-crm",
+            "同步AI客户到CRM",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:customer:menu",
+            3,
+        ),
+        (
             "ai-phone:message:menu",
             "AI消息管理",
             "MENU",
             None,
             "AiPhoneMessages",
             "ai-phone:menu",
-            3,
+            4,
         ),
         (
             "ai-phone:message:call:list",
@@ -616,14 +653,33 @@ def seed_initial_data(db: Session) -> None:
             2,
         ),
         ("education:booking:group", "约课管理", "MENU", None, None, "education:menu", 15),
+        ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
         (
             "education:schedule:menu",
             "排课管理",
             "MENU",
             "/education/schedules",
             "EducationScheduleList",
-            "education:booking:group",
+            "education:teaching:group",
             1,
+        ),
+        (
+            "education:auto-schedule:menu",
+            "自动排课管理",
+            "MENU",
+            "/education/auto-schedules",
+            "EducationAutoScheduleList",
+            "education:teaching:group",
+            2,
+        ),
+        (
+            "education:teaching-plan:menu",
+            "教学计划",
+            "MENU",
+            "/education/teaching-plans",
+            "EducationTeachingPlanList",
+            "education:teaching:group",
+            3,
         ),
         (
             "education:booking-record:menu",
@@ -640,7 +696,35 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/checkins",
             "EducationCheckinList",
-            "education:booking:group",
+            "education:teaching:group",
+            4,
+        ),
+        ("education:class:group", "班级管理", "MENU", None, None, "education:menu", 17),
+        (
+            "education:class:menu",
+            "班级列表",
+            "MENU",
+            "/education/classes",
+            "EducationClassList",
+            "education:class:group",
+            1,
+        ),
+        (
+            "education:class-rule:menu",
+            "分班规则",
+            "MENU",
+            "/education/class-rules",
+            "EducationClassRuleList",
+            "education:class:group",
+            2,
+        ),
+        (
+            "education:class-assignment:menu",
+            "自动分班记录",
+            "MENU",
+            "/education/class-assignments",
+            "EducationClassAssignmentList",
+            "education:class:group",
             3,
         ),
         ("education:lifecycle:menu", "工种生命周期", "MENU", "/education/lifecycle", "WorkLifecycle", "education:menu", 20),
@@ -738,6 +822,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-lead:update", "编辑线索", "BUTTON", None, None, "crm:c-lead:list", 2),
         ("crm:c-lead:import", "导入线索", "BUTTON", None, None, "crm:c-lead:list", 3),
         ("crm:c-lead:export", "导出线索", "BUTTON", None, None, "crm:c-lead:list", 4),
+        ("crm:c-lead:sync-ai-phone", "同步AI手机", "BUTTON", None, None, "crm:c-lead:list", 8),
         ("crm:c-lead:assign", "分配线索", "BUTTON", None, None, "crm:c-lead:assign-manage", 1),
         ("crm:c-lead:claim", "领取线索", "BUTTON", None, None, "crm:c-lead:pool", 1),
         ("crm:c-lead:release", "退回公海", "BUTTON", None, None, "crm:c-lead:list", 5),
@@ -747,6 +832,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-customer:update", "编辑客户", "BUTTON", None, None, "crm:c-customer:list", 2),
         ("crm:c-customer:import", "导入客户", "BUTTON", None, None, "crm:c-customer:list", 3),
         ("crm:c-customer:export", "导出客户", "BUTTON", None, None, "crm:c-customer:list", 4),
+        ("crm:c-customer:sync-ai-phone", "同步AI手机", "BUTTON", None, None, "crm:c-customer:list", 7),
         ("crm:c-customer:follow", "新增跟进", "BUTTON", None, None, "crm:c-customer:list", 5),
         ("crm:c-customer:reminder", "设置提醒", "BUTTON", None, None, "crm:c-customer:list", 6),
         ("crm:c-deal:create", "确认成交", "BUTTON", None, None, "crm:c-deal:list", 1),
@@ -918,6 +1004,26 @@ def seed_initial_data(db: Session) -> None:
         ("education:schedule:create", "新增排课", "BUTTON", None, None, "education:schedule:menu", 1),
         ("education:schedule:update", "编辑排课", "BUTTON", None, None, "education:schedule:menu", 2),
         ("education:schedule:delete", "删除排课", "BUTTON", None, None, "education:schedule:menu", 3),
+        ("education:teaching-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 1),
+        ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 2),
+        ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 3),
+        ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+        ("education:auto-schedule:create", "新增自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 1),
+        ("education:auto-schedule:update", "编辑自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 2),
+        ("education:auto-schedule:delete", "删除自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 3),
+        ("education:auto-schedule:generate", "生成自动排课计划", "BUTTON", None, None, "education:auto-schedule:menu", 4),
+        ("education:auto-schedule:confirm", "确认排班", "BUTTON", None, None, "education:auto-schedule:menu", 5),
+        ("education:auto-schedule:reset", "重置待确认排课", "BUTTON", None, None, "education:auto-schedule:menu", 6),
+        ("education:class:create", "新增班级", "BUTTON", None, None, "education:class:menu", 1),
+        ("education:class:update", "编辑班级", "BUTTON", None, None, "education:class:menu", 2),
+        ("education:class:student:add", "拉取班级学员", "BUTTON", None, None, "education:class:menu", 3),
+        ("education:class:student:remove", "移除班级学员", "BUTTON", None, None, "education:class:menu", 4),
+        ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
+        ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
+        ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
+        ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
+        ("education:class-assignment:ignore", "忽略自动分班", "BUTTON", None, None, "education:class-assignment:menu", 2),
+        ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
         ("education:student-material:menu", "学员资料配置", "BUTTON", None, None, "settings:crm-lead-rule", 20),
         ("education:student-material-field:manage", "资料字段管理", "BUTTON", None, None, "education:student-material:menu", 1),
         ("education:work-material-template:manage", "工种资料模板管理", "BUTTON", None, None, "education:student-material:menu", 2),
@@ -1089,6 +1195,7 @@ def seed_initial_data(db: Session) -> None:
         )
 
     seed_builtin_approval_definitions(db)
+    seed_ai_phone_field_options(db)
 
     special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
     if special_channel is None:
@@ -1124,17 +1231,144 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 30,
             "lookback_minutes": 35,
             "enabled": True,
-            "settings": {"syncType": "ALL"},
+            "settings": {
+                "syncType": "CALL",
+                "mode": "INCREMENTAL",
+                "pageSize": 100,
+                "maxPages": 200,
+                "detailSyncEnabled": True,
+                "detailConcurrency": 5,
+                "detailLimit": 200,
+            },
         },
         {
-            "job_code": "AI_PHONE_MESSAGE_VERIFY_DAILY",
-            "job_name": "AI消息同步完整性校验",
+            "job_code": "AI_PHONE_EMPLOYEE_SYNC_DAILY",
+            "job_name": "AI手机员工同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_employee_sync",
+            "schedule_type": "DAILY",
+            "interval_minutes": 1440,
+            "lookback_minutes": 1440,
+            "enabled": True,
+            "settings": {"runAt": "00:00", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "ai_phone_message_sync",
+            "job_name": "AI手机通话一致性补全",
             "category": "AI_PHONE",
             "handler_key": "ai_phone_message_sync",
             "interval_minutes": 1440,
             "lookback_minutes": 2880,
             "enabled": True,
-            "settings": {"syncType": "VERIFY", "pageSize": 100, "maxPages": 200, "detailLimit": 5000},
+            "settings": {
+                "syncType": "VERIFY",
+                "mode": "CONSISTENCY",
+                "pageSize": 100,
+                "maxPages": 500,
+                "detailSyncEnabled": True,
+                "detailConcurrency": 5,
+                "detailLimit": 5000,
+            },
+        },
+        {
+            "job_code": "AI_PHONE_SMS_INCREMENTAL",
+            "job_name": "AI手机短信增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "SMS", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "AI_PHONE_SMS_CONSISTENCY_DAILY",
+            "job_name": "AI手机短信全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "SMS", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500},
+        },
+        {
+            "job_code": "AI_PHONE_WECHAT_CALL_INCREMENTAL",
+            "job_name": "AI微信语音增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "WECHAT_CALL", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "AI_PHONE_WECHAT_CALL_CONSISTENCY_DAILY",
+            "job_name": "AI微信语音全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "WECHAT_CALL", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500},
+        },
+        {
+            "job_code": "AI_PHONE_VISIT_INCREMENTAL",
+            "job_name": "AI面谈拜访增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {"syncType": "VISIT", "mode": "INCREMENTAL", "pageSize": 100, "maxPages": 200},
+        },
+        {
+            "job_code": "AI_PHONE_VISIT_CONSISTENCY_DAILY",
+            "job_name": "AI面谈拜访全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_message_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {"syncType": "VISIT", "mode": "CONSISTENCY", "pageSize": 100, "maxPages": 500},
+        },
+        {
+            "job_code": "AI_PHONE_CUSTOMER_INCREMENTAL",
+            "job_name": "AI客户增量同步",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_customer_sync",
+            "interval_minutes": 30,
+            "lookback_minutes": 35,
+            "enabled": True,
+            "settings": {
+                "mode": "INCREMENTAL",
+                "pageSize": 100,
+                "maxPages": 200,
+                "detailConcurrency": 5,
+                "basicDetailLimit": 500,
+                "followConcurrency": 5,
+                "followDetailLimit": 500,
+                "detailTtlHours": 24,
+                "deliverToCrm": True,
+            },
+        },
+        {
+            "job_code": "AI_PHONE_CUSTOMER_CONSISTENCY_DAILY",
+            "job_name": "AI客户全量补全",
+            "category": "AI_PHONE",
+            "handler_key": "ai_phone_customer_sync",
+            "interval_minutes": 1440,
+            "lookback_minutes": 2880,
+            "enabled": True,
+            "settings": {
+                "mode": "CONSISTENCY",
+                "pageSize": 100,
+                "maxPages": 1000,
+                "detailConcurrency": 5,
+                "basicDetailLimit": 500,
+                "followConcurrency": 5,
+                "followDetailLimit": 500,
+                "detailTtlHours": 24,
+                "deliverToCrm": True,
+            },
         },
         {
             "job_code": "fire_operator_audit_status_sync",
@@ -1213,7 +1447,7 @@ def seed_initial_data(db: Session) -> None:
                 job_name=payload["job_name"],
                 category=payload["category"],
                 handler_key=payload["handler_key"],
-                schedule_type="INTERVAL",
+                schedule_type=payload.get("schedule_type", "INTERVAL"),
                 interval_minutes=payload["interval_minutes"],
                 lookback_minutes=payload["lookback_minutes"],
                 enabled=payload["enabled"],
@@ -1231,5 +1465,68 @@ def seed_initial_data(db: Session) -> None:
                 updated_by=1,
             )
         )
+    legacy_ai_phone_job = db.query(ScheduledJob).filter(ScheduledJob.job_code == "AI_PHONE_MESSAGE_INCREMENTAL").first()
+    if legacy_ai_phone_job is not None:
+        legacy_ai_phone_job.enabled = False
+        legacy_ai_phone_job.updated_by = 1
+        legacy_ai_phone_job.remark = "历史兼容任务，已由AI_PHONE_MESSAGE_SYNC_DEFAULT接管"
+        db.add(legacy_ai_phone_job)
+
+    legacy_verify_job = db.query(ScheduledJob).filter(ScheduledJob.job_code == "AI_PHONE_MESSAGE_VERIFY_DAILY").first()
+    current_verify_job = db.query(ScheduledJob).filter(ScheduledJob.job_code == "ai_phone_message_sync").first()
+    if legacy_verify_job is not None and current_verify_job is not None:
+        legacy_verify_job.enabled = False
+        legacy_verify_job.status = "INACTIVE"
+        legacy_verify_job.updated_by = 1
+        legacy_verify_job.remark = "历史重复任务，已由ai_phone_message_sync接管"
+        db.add(legacy_verify_job)
 
     db.commit()
+
+
+def seed_ai_phone_field_options(db: Session) -> None:
+    """Seed AI phone CRM field options for lead source and channel filters."""
+    definitions = {
+        item.field_code: item
+        for item in db.query(FieldDefinition).filter(
+            FieldDefinition.field_code.in_(["CLUE_SOURCE", "CLUE_CHANNEL", "CLUE_CHANNEL_DETAIL"]),
+            FieldDefinition.is_deleted.is_(False),
+        )
+    }
+    option_specs = [
+        ("CLUE_SOURCE", "ai_phone", "AI手机", "#1677ff", 80),
+        ("CLUE_CHANNEL", "ai_phone_call", "AI手机通话", "#1677ff", 80),
+        ("CLUE_CHANNEL_DETAIL", "AI手机通话自动创建", "AI手机通话自动创建", "#1677ff", 80),
+    ]
+    for field_code, value, label, color, sort in option_specs:
+        definition = definitions.get(field_code)
+        if definition is None:
+            continue
+        option = (
+            db.query(FieldOption)
+            .filter(
+                FieldOption.field_definition_id == definition.id,
+                FieldOption.option_value == value,
+                FieldOption.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if option is None:
+            db.add(
+                FieldOption(
+                    field_definition_id=definition.id,
+                    option_value=value,
+                    option_label=label,
+                    color=color,
+                    sort=sort,
+                    status="ACTIVE",
+                    created_by=1,
+                    updated_by=1,
+                )
+            )
+        else:
+            option.option_label = label
+            option.color = option.color or color
+            option.status = "ACTIVE"
+            option.updated_by = 1
+            db.add(option)

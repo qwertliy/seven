@@ -257,15 +257,91 @@ function renderFaceImage(url?: string | null, size = 56) {
 }
 
 function renderVisitStatus(status?: string | null) {
-  const text = status || "已结束";
-  const color = text.includes("未") || text.includes("异常") ? "orange" : "green";
-  return <Tag color={color}>{text}</Tag>;
+  const normalized = String(status || "").trim().toLowerCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    "0": { text: "未打卡", color: "default" },
+    "1": { text: "已打卡", color: "blue" },
+    "2": { text: "已结束", color: "green" },
+    pending: { text: "未打卡", color: "default" },
+    checked: { text: "已打卡", color: "blue" },
+    checkin: { text: "已打卡", color: "blue" },
+    checked_in: { text: "已打卡", color: "blue" },
+    finished: { text: "已结束", color: "green" },
+    completed: { text: "已结束", color: "green" },
+    abnormal: { text: "异常", color: "orange" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color || "default"}>{item?.text || displayText(status)}</Tag>;
 }
 
 function renderVisitBindStatus(status?: string | null) {
-  const text = status || "未绑定";
-  const color = text.includes("已") ? "blue" : "orange";
-  return <Tag color={color}>{text}</Tag>;
+  const normalized = String(status || "").trim().toLowerCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    binded: { text: "已绑定", color: "blue" },
+    bound: { text: "已绑定", color: "blue" },
+    "1": { text: "已绑定", color: "blue" },
+    unbinded: { text: "未绑定", color: "orange" },
+    unbound: { text: "未绑定", color: "orange" },
+    "0": { text: "未绑定", color: "orange" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color || "default"}>{item?.text || displayText(status)}</Tag>;
+}
+
+function renderCallBindStatus(status?: string | null, record?: AiPhoneCallRecordItem) {
+  const normalized = String(status || "").toUpperCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    UNMATCHED: { text: "未匹配", color: "default" },
+    CUSTOMER_MATCHED: { text: "已绑定客户", color: "green" },
+    LEAD_MATCHED: { text: "已绑定线索", color: "blue" },
+    MULTI_MATCH: { text: "多匹配待确认", color: "orange" },
+    AUTO_CREATED_LEAD: { text: "已自动创建线索", color: "purple" },
+    EMPLOYEE_UNBOUND: { text: "员工未绑定无法建线索", color: "red" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color}>{record?.bindStatusLabel || item?.text || displayText(status)}</Tag>;
+}
+
+function renderRunStatus(status?: string | null) {
+  const normalized = String(status || "").toUpperCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    RUNNING: { text: "运行中", color: "processing" },
+    SUCCESS: { text: "成功", color: "success" },
+    PARTIAL_SUCCESS: { text: "部分成功", color: "warning" },
+    SKIPPED: { text: "无数据", color: "blue" },
+    FAILED: { text: "失败", color: "error" },
+    CANCELED: { text: "已取消", color: "default" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color}>{item?.text || displayText(status)}</Tag>;
+}
+
+function renderCallMatches(matches?: AiPhoneCallRecordItem["matches"]) {
+  if (!matches?.length) {
+    return <div className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">暂无客户或线索匹配</div>;
+  }
+  return (
+    <div className="space-y-2">
+      {matches.map((item) => (
+        <div key={`${item.targetType}-${item.targetId}`} className="rounded-md border border-slate-100 bg-white px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <Space size={6} wrap>
+              <Tag color={item.targetType === "CUSTOMER" ? "green" : "blue"}>
+                {item.targetType === "CUSTOMER" ? "客户" : "线索"}
+              </Tag>
+              {item.isSelected ? <Tag color="purple">已选中</Tag> : null}
+            </Space>
+            <span className="text-xs text-slate-400">ID: {displayText(item.targetId)}</span>
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-700 md:grid-cols-3">
+            <span>名称：{displayText(item.targetName)}</span>
+            <span>电话：{displayText(item.targetPhone)}</span>
+            <span>负责人ID：{displayText(item.ownerId)}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function renderVisitTimelineCard(
@@ -628,13 +704,12 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
   };
 
   const syncTypeOptions = [
-    { label: "全量同步", value: "ALL" },
-    { label: "组织架构同步", value: "DEPARTMENT" },
     { label: "手机通话记录", value: "CALL" },
+    { label: "组织架构同步", value: "DEPARTMENT" },
     { label: "手机短信记录", value: "SMS" },
     { label: "微信语音记录", value: "WECHAT_CALL" },
     { label: "面谈拜访记录", value: "VISIT" },
-    { label: "完整性校验", value: "VERIFY" },
+    { label: "通话一致性补全", value: "VERIFY" },
   ];
 
   function parseSettings(raw?: string) {
@@ -755,6 +830,8 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
           我方号码: item.selfNumber,
           对方号码: item.peerNumber,
           通话类型: normalizeCallType(item.callType),
+          绑定状态: item.bindStatusLabel || item.bindStatus,
+          绑定原因: item.bindReason,
           通话时长: formatDuration(item.durationSeconds),
           通话时间: formatDateTime(item.startedAt),
           录音地址: item.recordingUrl,
@@ -827,7 +904,7 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
       form.setFieldsValue({
         jobCode: detail.jobCode || "",
         jobName: detail.jobName || "",
-        syncType: detail.syncType || "ALL",
+        syncType: detail.syncType === "ALL" ? "CALL" : detail.syncType || "CALL",
         handlerKey: detail.handlerKey || "ai_phone_message_sync",
         intervalMinutes: detail.intervalMinutes || 30,
         lookbackMinutes: detail.lookbackMinutes || 35,
@@ -840,12 +917,24 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
       form.setFieldsValue({
         jobCode: "",
         jobName: "",
-        syncType: "ALL",
+        syncType: "CALL",
         handlerKey: "ai_phone_message_sync",
         intervalMinutes: 30,
         lookbackMinutes: 35,
         enabled: true,
-        settings: "",
+        settings: JSON.stringify(
+          {
+            syncType: "CALL",
+            mode: "INCREMENTAL",
+            pageSize: 100,
+            maxPages: 200,
+            detailSyncEnabled: true,
+            detailConcurrency: 5,
+            detailLimit: 200,
+          },
+          null,
+          2
+        ),
       });
     }
     setJobDrawerOpen(true);
@@ -946,6 +1035,8 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
         { title: "我方号码", dataIndex: "selfNumber", width: 140, render: displayText },
         { title: "对方号码", dataIndex: "peerNumber", width: 140, render: displayText },
         { title: "通话类型", dataIndex: "callType", width: 120, render: normalizeCallType },
+        { title: "绑定状态", dataIndex: "bindStatus", width: 160, render: (value?: string, record?: AiPhoneCallRecordItem) => renderCallBindStatus(value, record) },
+        { title: "绑定原因", dataIndex: "bindReason", width: 220, render: displayText },
         { title: "通话时长", dataIndex: "durationSeconds", width: 110, render: formatDuration },
         { title: "通话时间", dataIndex: "startedAt", width: 170, render: (value?: string) => formatDateTime(value) },
         { title: "录音内容", dataIndex: "recordingUrl", width: 340, render: (value: string | undefined, record: AiPhoneCallRecordItem) => renderAudioPlayer(value, record.durationSeconds) },
@@ -1209,6 +1300,24 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
               label: "AI洞察",
               children: renderAiInsight(callDetail?.detail),
             },
+            {
+              key: "matches",
+              label: "客户线索匹配",
+              children: (
+                <div className="space-y-3">
+                  <Descriptions bordered size="small" column={2}>
+                    <Descriptions.Item label="绑定状态">
+                      {renderCallBindStatus(callDetail?.bindStatus, callDetail || undefined)}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="绑定原因">{displayText(callDetail?.bindReason)}</Descriptions.Item>
+                    <Descriptions.Item label="匹配客户数">{callDetail?.matchedCustomerCount ?? 0}</Descriptions.Item>
+                    <Descriptions.Item label="匹配线索数">{callDetail?.matchedLeadCount ?? 0}</Descriptions.Item>
+                    <Descriptions.Item label="自动创建线索ID" span={2}>{displayText(callDetail?.autoCreatedLeadId)}</Descriptions.Item>
+                  </Descriptions>
+                  {renderCallMatches(callDetail?.matches)}
+                </div>
+              ),
+            },
           ]}
         />
       </Modal>
@@ -1345,7 +1454,7 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
           columns={[
             { title: "开始时间", dataIndex: "startedAt", width: 170, render: (value?: string) => formatDateTime(value) },
             { title: "结束时间", dataIndex: "finishedAt", width: 170, render: (value?: string) => formatDateTime(value) },
-            { title: "状态", dataIndex: "status", width: 110, render: displayText },
+            { title: "状态", dataIndex: "status", width: 110, render: renderRunStatus },
             { title: "拉取", dataIndex: "fetchedCount", width: 90, render: displayText },
             { title: "新增", dataIndex: "createdCount", width: 90, render: displayText },
             { title: "更新", dataIndex: "updatedCount", width: 90, render: displayText },

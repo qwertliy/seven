@@ -111,6 +111,8 @@ def print_channel_verify() -> None:
     result = verify_channel_migration()
     print("Channel migration verification:")
     print(f"- source channels: {result['source']['channels']}")
+    print(f"- target entities: {result['target']['entities']}")
+    print(f"- target contracts: {result['target']['contracts']}")
     print(f"- target channels: {result['target']['channels']}")
     print(f"- source prices: {result['source']['prices']}")
     print(f"- target prices: {result['target']['prices']}")

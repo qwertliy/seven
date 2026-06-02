@@ -482,6 +482,9 @@ def finalize_paid_order(
     from app.services.supplier_finance import create_supplier_expense_for_order
 
     create_supplier_expense_for_order(db, order, current_user)
+    from app.services.booking import trigger_auto_class_assignment_for_order
+
+    trigger_auto_class_assignment_for_order(db, order, current_user, source=source or "PAYMENT_PAID")
 
     db.add(order)
     db.commit()

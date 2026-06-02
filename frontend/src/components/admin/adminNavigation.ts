@@ -55,7 +55,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-currency-yen",
         children: [
           { label: "成交列表", path: "/crm/deals" },
-          { label: "合同管理", path: "/crm/c-contracts" },
+          { label: "C端合同", path: "/crm/c-contracts" },
           { label: "收款记录", path: "/crm/c-payments" },
         ],
       },
@@ -68,7 +68,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "商机管理", path: "/crm/opportunities" },
           { label: "招投标", path: "/crm/biddings" },
           { label: "招标库", path: "/crm/bidding-library" },
-          { label: "企业合同", path: "/crm/contracts" },
+          { label: "渠道合同", path: "/crm/contracts" },
         ],
       },
       {
@@ -172,9 +172,26 @@ export const navigationSections: NavigationSection[] = [
         label: "约课管理",
         icon: "bi-calendar-check",
         children: [
-          { label: "排课管理", path: "/education/schedules" },
           { label: "预约记录", disabled: true },
-          { label: "签到记录", disabled: true },
+        ],
+      },
+      {
+        label: "教学管理",
+        icon: "bi-easel2",
+        children: [
+          { label: "排课管理", path: "/education/schedules" },
+          { label: "教学计划", path: "/education/teaching-plans" },
+          { label: "签到记录", path: "/education/checkins" },
+          { label: "自动排课管理", path: "/education/auto-schedules" },
+        ],
+      },
+      {
+        label: "班级管理",
+        icon: "bi-people",
+        children: [
+          { label: "班级列表", path: "/education/classes" },
+          { label: "分班规则", path: "/education/class-rules" },
+          { label: "自动分班记录", path: "/education/class-assignments" },
         ],
       },
       {
@@ -221,8 +238,9 @@ export const navigationSections: NavigationSection[] = [
         label: "AI手机管理",
         icon: "bi-phone",
         children: [
-          { label: "AI手机员工", path: "/ai-phone/employees" },
+          { label: "AI手机员工", path: "/ai-phone/employees", badge: "0" },
           { label: "手机管控", path: "/ai-phone/devices" },
+          { label: "AI客户管理", path: "/ai-phone/customers" },
         ],
       },
       {
