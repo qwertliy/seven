@@ -39,6 +39,10 @@ from app.models.business import (
     FinanceAppraisalFeeApplicationItem,
     FinanceFundLedger,
     FinanceFundLedgerAllocation,
+    FinanceInvoiceApplication,
+    FinanceInvoiceApplicationItem,
+    FinanceInvoiceApprovalRequest,
+    FinanceInvoiceApprovalRequestItem,
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
     FinanceReceivable,
@@ -339,6 +343,47 @@ def _as_float(value: object | None) -> float | None:
 def _money(value: object | None) -> float:
     """Convert a nullable amount into a float with zero fallback."""
     return float(value or 0)
+
+
+def _decimal_money(value: object | None) -> Decimal:
+    """Convert one nullable amount into Decimal with two-decimal business precision."""
+    return Decimal(str(value or 0))
+
+
+def _order_effective_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
+    """Return issued invoice amount that still occupies one order amount."""
+    if db is None or not order_id:
+        return Decimal("0.00")
+    value = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0))
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+            FinanceInvoiceApplicationItem.order_id == order_id,
+        )
+        .scalar()
+    )
+    return _decimal_money(value)
+
+
+def _order_approving_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
+    """Return approval-request invoice amount that still occupies one order amount."""
+    if db is None or not order_id:
+        return Decimal("0.00")
+    value = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApprovalRequestItem.requested_amount), 0))
+        .join(FinanceInvoiceApprovalRequest, FinanceInvoiceApprovalRequest.id == FinanceInvoiceApprovalRequestItem.request_id)
+        .filter(
+            FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceInvoiceApprovalRequestItem.order_id == order_id,
+        )
+        .scalar()
+    )
+    return _decimal_money(value)
 
 
 def _safe_float(value: object | None) -> float:
@@ -1296,8 +1341,15 @@ def serialize_c_order(
     product_detail: dict | None = None,
     fee_items: list[dict] | None = None,
     channel: SystemOrderChannel | None = None,
+    db: Session | None = None,
 ) -> dict:
     """Serialize one C-end deal order."""
+    issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
+    approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
+    available_invoice_amount = max(
+        _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
+        Decimal("0.00"),
+    )
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -1351,6 +1403,10 @@ def serialize_c_order(
         "serviceFirstApprovedAt": _serialize_timestamp(item.service_first_approved_at),
         "serviceFirstReason": item.service_first_reason,
         "refundStatus": item.refund_status,
+        "invoiceStatus": item.invoice_status,
+        "issuedInvoiceAmount": _money(issued_invoice_amount),
+        "approvingInvoiceAmount": _money(approving_invoice_amount),
+        "availableInvoiceAmount": _money(available_invoice_amount),
         "orderEffectStatus": item.__dict__.get("order_effect_status", "VALID"),
         "orderEffectReason": item.__dict__.get("order_effect_reason"),
         "sourceType": item.source_type,
@@ -4974,6 +5030,7 @@ def list_c_orders(
             product_map.get(row.product_id),
             fee_item_map.get(row.id),
             channel_map.get(row.channel_id),
+            db=db,
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
             "latestApproval": approval_summary_map.get(row.id),

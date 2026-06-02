@@ -216,6 +216,29 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "productPrice": "产品价格",
     "basePrice": "底价",
     "rebateAmount": "反费金额",
+    "requestNo": "开票审批单号",
+    "applicationMode": "申请模式",
+    "batchInvoiceMode": "批量开票模式",
+    "sourceType": "来源类型",
+    "invoiceSubjectName": "开票主体",
+    "invoiceTitle": "发票抬头",
+    "titleType": "抬头类型",
+    "taxNo": "纳税人识别号",
+    "personIdNo": "身份证号",
+    "invoiceType": "发票类型",
+    "invoiceTypeLabel": "发票类型",
+    "receivedAmount": "已收金额",
+    "issuedAmount": "已开票金额",
+    "approvingAmount": "审批中占用金额",
+    "availableAmount": "可开票金额",
+    "requestedAmount": "本次申请金额",
+    "advanceInvoice": "是否提前开票",
+    "advanceAmount": "提前开票金额",
+    "advanceReason": "提前开票原因",
+    "invoiceItems": "开票明细",
+    "itemType": "明细类型",
+    "ledgerNo": "资金流水号",
+    "contractNo": "合同编号",
 }
 
 SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
@@ -313,6 +336,12 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
         "PERSONAL": "个人",
         "COMPANY": "企业",
     },
+    "applicationMode": {"SINGLE": "单订单开票", "BATCH": "批量开票", "UNIFIED": "统一开票"},
+    "batchInvoiceMode": {"INDEPENDENT": "独立开票", "UNIFIED": "统一开票"},
+    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "CONTRACT_UNIFIED": "合同统一开票"},
+    "titleType": {"PERSONAL": "个人", "ENTERPRISE": "企业"},
+    "invoiceType": {"NORMAL": "普票", "SPECIAL": "专票"},
+    "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配"},
 }
 
 CURRENCY_FIELD_KEYS = {
@@ -343,6 +372,12 @@ CURRENCY_FIELD_KEYS = {
     "ledger_amount",
     "ledgerUnsettledAmount",
     "ledger_unsettled_amount",
+    "receivedAmount",
+    "issuedAmount",
+    "approvingAmount",
+    "availableAmount",
+    "requestedAmount",
+    "advanceAmount",
 }
 
 
@@ -435,6 +470,20 @@ def _format_supplier_account_group(value: dict[str, Any], index: int) -> str:
     return f"{index + 1}. {supplier_name}，{order_count} 单，合计：{total_amount}，{account_text or '-'}"
 
 
+def _format_invoice_item(value: dict[str, Any], index: int) -> str:
+    """Format one invoice approval snapshot item."""
+    order_no = value.get("orderNo") or value.get("order_no") or "-"
+    ledger_no = value.get("ledgerNo") or value.get("ledger_no") or "-"
+    student_name = value.get("studentName") or value.get("student_name") or "-"
+    phone = value.get("phone") or "-"
+    product_name = value.get("productName") or value.get("product_name") or "-"
+    received_amount = _format_money(value.get("receivedAmount")) if value.get("receivedAmount") not in {None, ""} else "-"
+    issued_amount = _format_money(value.get("issuedAmount")) if value.get("issuedAmount") not in {None, ""} else "-"
+    approving_amount = _format_money(value.get("approvingAmount")) if value.get("approvingAmount") not in {None, ""} else "-"
+    requested_amount = _format_money(value.get("requestedAmount")) if value.get("requestedAmount") not in {None, ""} else "-"
+    return f"{index + 1}. 订单：{order_no}，流水：{ledger_no}，学员：{student_name} / {phone}，产品：{product_name}，已收：{received_amount}，已开：{issued_amount}，审批中：{approving_amount}，本次开票：{requested_amount}"
+
+
 def format_snapshot_value(key: Any, value: Any) -> str:
     """Normalize one snapshot field value for display in cards and forms."""
     field_key = str(key or "")
@@ -481,6 +530,12 @@ def format_snapshot_value(key: Any, value: Any) -> str:
         if field_key in {"supplierGroups", "supplier_groups"}:
             return "；".join(
                 _format_supplier_account_group(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
+        if field_key in {"invoiceItems", "invoice_items"}:
+            return "；".join(
+                _format_invoice_item(item, index)
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )

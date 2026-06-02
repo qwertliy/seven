@@ -123,6 +123,20 @@ type ProductChangeFeeDiffItem = {
   payable_required?: boolean;
 };
 
+type InvoiceSnapshotItem = {
+  itemType?: string;
+  orderNo?: string;
+  ledgerNo?: string;
+  studentName?: string;
+  phone?: string;
+  productName?: string;
+  receivedAmount?: number;
+  issuedAmount?: number;
+  approvingAmount?: number;
+  availableAmount?: number;
+  requestedAmount?: number;
+};
+
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> = [
   {
     title: "产品",
@@ -170,6 +184,14 @@ function isAppraisalFeeItemList(value: unknown): value is AppraisalFeeSnapshotIt
 
 function isProductChangeFeeDiffItemList(value: unknown): value is ProductChangeFeeDiffItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("diffAmount" in item || "diff_amount" in item || "sourceAmount" in item || "source_amount" in item || "targetAmount" in item || "target_amount" in item));
+}
+
+function isInvoiceItemList(value: unknown): value is InvoiceSnapshotItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("requestedAmount" in item || "orderNo" in item || "ledgerNo" in item));
+}
+
+function isFinanceInvoiceApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_invoice";
 }
 
 function appraisalFeeSourceLabel(value?: string) {
@@ -301,6 +323,13 @@ function ApprovalDetailDrawer({
     () => {
       const value = instance?.snapshotJson?.feeDiffItems || instance?.snapshotJson?.fee_diff_items;
       return isProductChangeFeeDiffItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const invoiceItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.invoiceItems || instance?.snapshotJson?.invoice_items;
+      return isInvoiceItemList(value) ? value : [];
     },
     [instance]
   );
@@ -522,6 +551,27 @@ function ApprovalDetailDrawer({
     ],
     []
   );
+  const invoiceItemColumns = useMemo<TableColumnsType<InvoiceSnapshotItem>>(
+    () => [
+      { title: "订单编号", dataIndex: "orderNo", width: 160, render: (value?: string) => value || "-" },
+      { title: "流水号", dataIndex: "ledgerNo", width: 160, render: (value?: string) => value || "-" },
+      {
+        title: "学员",
+        dataIndex: "studentName",
+        width: 180,
+        render: (_, record) => (
+          <StudentProfilePopover name={record.studentName} phone={record.phone} />
+        ),
+      },
+      { title: "报名项目", dataIndex: "productName", width: 200, render: (value?: string) => value || "-" },
+      { title: "已收金额", dataIndex: "receivedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "已开票金额", dataIndex: "issuedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "本次开票", dataIndex: "requestedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+    ],
+    []
+  );
   const channelProductPrices = useMemo(() => {
     const value = instance?.snapshotJson?.productPrices;
     return isChannelProductPriceSnapshotList(value) ? value : [];
@@ -623,7 +673,7 @@ function ApprovalDetailDrawer({
       {contextHolder}
       <Drawer
         open={open}
-        width={isFinanceSupplierExpenseApproval(instance) ? 1120 : 760}
+        width={isFinanceSupplierExpenseApproval(instance) || isFinanceInvoiceApproval(instance) ? 1120 : 760}
         title="审批详情"
         onClose={onClose}
         destroyOnHidden
@@ -709,6 +759,8 @@ function ApprovalDetailDrawer({
                             "appraisal_fee_items",
                             "feeDiffItems",
                             "fee_diff_items",
+                            "invoiceItems",
+                            "invoice_items",
                           ].includes(item.key)
                       )
                       .map((item) => (
@@ -793,6 +845,22 @@ function ApprovalDetailDrawer({
                         dataSource={productChangeFeeDiffItems}
                         pagination={false}
                         scroll={{ x: 1010 }}
+                      />
+                    </div>
+                  ) : null}
+                  {isFinanceInvoiceApproval(instance) && invoiceItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">开票明细</span>
+                        <span className="text-xs text-slate-400">{invoiceItems.length} 项</span>
+                      </div>
+                      <DataTable<InvoiceSnapshotItem>
+                        rowKey={(record, index) => `${record.orderNo || record.ledgerNo || "invoice"}-${index}`}
+                        size="small"
+                        columns={invoiceItemColumns}
+                        dataSource={invoiceItems}
+                        pagination={false}
+                        scroll={{ x: 1280 }}
                       />
                     </div>
                   ) : null}

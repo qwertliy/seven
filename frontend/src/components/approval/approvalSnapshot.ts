@@ -56,6 +56,28 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "applyReason",
     "appraisalFeeItems",
   ],
+  finance_invoice: [
+    "requestNo",
+    "sourceNo",
+    "sourceType",
+    "applicationMode",
+    "batchInvoiceMode",
+    "invoiceSubjectName",
+    "invoiceTitle",
+    "titleType",
+    "taxNo",
+    "personIdNo",
+    "invoiceTypeLabel",
+    "receivedAmount",
+    "issuedAmount",
+    "approvingAmount",
+    "availableAmount",
+    "requestedAmount",
+    "advanceInvoice",
+    "advanceAmount",
+    "advanceReason",
+    "invoiceItems",
+  ],
   crm_c_free_service: [
     "orderNo",
     "studentName",
@@ -503,6 +525,51 @@ const FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   payout_round_no: "支出次数",
 };
 
+const FINANCE_INVOICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  requestNo: "开票审批单号",
+  request_no: "开票审批单号",
+  sourceNo: "来源对象",
+  source_no: "来源对象",
+  sourceType: "来源类型",
+  source_type: "来源类型",
+  applicationMode: "申请模式",
+  application_mode: "申请模式",
+  batchInvoiceMode: "批量开票模式",
+  batch_invoice_mode: "批量开票模式",
+  invoiceSubjectName: "开票主体",
+  invoice_subject_name: "开票主体",
+  invoiceTitle: "发票抬头",
+  invoice_title: "发票抬头",
+  titleType: "抬头类型",
+  title_type: "抬头类型",
+  taxNo: "税号",
+  tax_no: "税号",
+  personIdNo: "身份证号",
+  person_id_no: "身份证号",
+  invoiceType: "发票类型编码",
+  invoice_type: "发票类型编码",
+  invoiceTypeLabel: "发票类型",
+  invoice_type_label: "发票类型",
+  receivedAmount: "已收金额",
+  received_amount: "已收金额",
+  issuedAmount: "已开票金额",
+  issued_amount: "已开票金额",
+  approvingAmount: "审批中金额",
+  approving_amount: "审批中金额",
+  availableAmount: "可开票金额",
+  available_amount: "可开票金额",
+  requestedAmount: "本次开票金额",
+  requested_amount: "本次开票金额",
+  advanceInvoice: "是否提前开票",
+  advance_invoice: "是否提前开票",
+  advanceAmount: "提前开票金额",
+  advance_amount: "提前开票金额",
+  advanceReason: "提前开票原因",
+  advance_reason: "提前开票原因",
+  invoiceItems: "开票明细",
+  invoice_items: "开票明细",
+};
+
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
@@ -514,6 +581,7 @@ const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   finance_rebate: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
   finance_supplier_expense: FINANCE_SUPPLIER_EXPENSE_SNAPSHOT_FIELD_LABELS,
   finance_appraisal_fee: FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS,
+  finance_invoice: FINANCE_INVOICE_SNAPSHOT_FIELD_LABELS,
   system_order_channel: SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS,
 };
 
@@ -566,6 +634,18 @@ const CURRENCY_FIELD_KEYS = new Set([
   "ledger_amount",
   "ledgerUnsettledAmount",
   "ledger_unsettled_amount",
+  "receivedAmount",
+  "received_amount",
+  "issuedAmount",
+  "issued_amount",
+  "approvingAmount",
+  "approving_amount",
+  "availableAmount",
+  "available_amount",
+  "requestedAmount",
+  "requested_amount",
+  "advanceAmount",
+  "advance_amount",
 ]);
 const COUNT_FIELD_KEYS = new Set(["attachmentCount", "attachment_count"]);
 const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
@@ -663,6 +743,50 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     PERSONAL: "个人",
     COMPANY: "企业",
   },
+  applicationMode: {
+    SINGLE: "单订单开票",
+    BATCH: "批量开票",
+    UNIFIED: "统一开票",
+  },
+  application_mode: {
+    SINGLE: "单订单开票",
+    BATCH: "批量开票",
+    UNIFIED: "统一开票",
+  },
+  batchInvoiceMode: {
+    INDEPENDENT: "独立开票",
+    UNIFIED: "统一开票",
+  },
+  batch_invoice_mode: {
+    INDEPENDENT: "独立开票",
+    UNIFIED: "统一开票",
+  },
+  sourceType: {
+    C_ORDER: "成交订单",
+    C_ORDER_BATCH: "成交订单批量",
+    CONTRACT_UNIFIED: "合同统一开票",
+  },
+  source_type: {
+    C_ORDER: "成交订单",
+    C_ORDER_BATCH: "成交订单批量",
+    CONTRACT_UNIFIED: "合同统一开票",
+  },
+  titleType: {
+    PERSONAL: "个人",
+    ENTERPRISE: "企业",
+  },
+  title_type: {
+    PERSONAL: "个人",
+    ENTERPRISE: "企业",
+  },
+  invoiceType: {
+    NORMAL: "普票",
+    SPECIAL: "专票",
+  },
+  invoice_type: {
+    NORMAL: "普票",
+    SPECIAL: "专票",
+  },
 };
 
 function formatRefundSkuItem(value: Record<string, unknown>) {
@@ -730,6 +854,19 @@ function formatSupplierAccountGroup(value: Record<string, unknown>, index: numbe
   return `${index + 1}. ${supplierName}，${orderCount} 单，合计：${totalAmount}，${accountText}`;
 }
 
+function formatInvoiceItem(value: Record<string, unknown>, index: number) {
+  const orderNo = value.orderNo || value.order_no || "-";
+  const ledgerNo = value.ledgerNo || value.ledger_no || "-";
+  const studentName = value.studentName || value.student_name || value.customerName || value.customer_name || "-";
+  const phone = value.phone || "-";
+  const productName = value.productName || value.product_name || "-";
+  const receivedAmount = typeof value.receivedAmount === "number" ? formatCurrency(value.receivedAmount) : value.receivedAmount || "-";
+  const issuedAmount = typeof value.issuedAmount === "number" ? formatCurrency(value.issuedAmount) : value.issuedAmount || "-";
+  const approvingAmount = typeof value.approvingAmount === "number" ? formatCurrency(value.approvingAmount) : value.approvingAmount || "-";
+  const requestedAmount = typeof value.requestedAmount === "number" ? formatCurrency(value.requestedAmount) : value.requestedAmount || "-";
+  return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
+}
+
 export function getApprovalSnapshotFieldLabel(
   bizType: string | undefined,
   fieldKey: string,
@@ -790,6 +927,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (fieldKey === "supplierGroups" || fieldKey === "supplier_groups") {
           return formatSupplierAccountGroup(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "invoiceItems" || fieldKey === "invoice_items") {
+          return formatInvoiceItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "riskMessages") {
           return JSON.stringify(item);

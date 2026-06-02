@@ -43,6 +43,83 @@ class FinanceFundLedgerAllocationRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class FinanceInvoiceOrderRequestItem(BaseModel):
+    order_id: int = Field(alias="orderId")
+    requested_amount: float = Field(alias="requestedAmount", gt=0)
+    invoice_title: str | None = Field(default=None, alias="invoiceTitle", max_length=200)
+    title_type: str | None = Field(default=None, alias="titleType", max_length=32)
+    tax_no: str | None = Field(default=None, alias="taxNo", max_length=64)
+    person_id_no: str | None = Field(default=None, alias="personIdNo", max_length=64)
+    invoice_type: str | None = Field(default=None, alias="invoiceType", max_length=32)
+    buyer_address: str | None = Field(default=None, alias="buyerAddress", max_length=300)
+    buyer_phone: str | None = Field(default=None, alias="buyerPhone", max_length=64)
+    buyer_bank_name: str | None = Field(default=None, alias="buyerBankName", max_length=200)
+    buyer_bank_account: str | None = Field(default=None, alias="buyerBankAccount", max_length=128)
+    buyer_email: str | None = Field(default=None, alias="buyerEmail", max_length=200)
+    buyer_mobile: str | None = Field(default=None, alias="buyerMobile", max_length=64)
+
+
+class FinanceInvoiceContractLedgerRequestItem(BaseModel):
+    fund_ledger_id: int = Field(alias="fundLedgerId")
+    allocation_id: int = Field(alias="allocationId")
+    order_id: int | None = Field(default=None, alias="orderId")
+    requested_amount: float = Field(alias="requestedAmount", gt=0)
+
+
+class FinanceInvoiceApprovalSubmitBaseRequest(BaseModel):
+    invoice_subject_name: str | None = Field(default=None, alias="invoiceSubjectName", max_length=200)
+    invoice_title: str | None = Field(default=None, alias="invoiceTitle", max_length=200)
+    title_type: str = Field(default="PERSONAL", alias="titleType", max_length=32)
+    tax_no: str | None = Field(default=None, alias="taxNo", max_length=64)
+    person_id_no: str | None = Field(default=None, alias="personIdNo", max_length=64)
+    invoice_type: str | None = Field(default=None, alias="invoiceType", max_length=32)
+    buyer_address: str | None = Field(default=None, alias="buyerAddress", max_length=300)
+    buyer_phone: str | None = Field(default=None, alias="buyerPhone", max_length=64)
+    buyer_bank_name: str | None = Field(default=None, alias="buyerBankName", max_length=200)
+    buyer_bank_account: str | None = Field(default=None, alias="buyerBankAccount", max_length=128)
+    buyer_email: str | None = Field(default=None, alias="buyerEmail", max_length=200)
+    buyer_mobile: str | None = Field(default=None, alias="buyerMobile", max_length=64)
+    advance_invoice: bool = Field(default=False, alias="advanceInvoice")
+    advance_reason: str | None = Field(default=None, alias="advanceReason", max_length=1000)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceInvoiceOrderApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseRequest):
+    application_mode: str = Field(alias="applicationMode", min_length=1, max_length=32)
+    batch_invoice_mode: str | None = Field(default=None, alias="batchInvoiceMode", max_length=32)
+    items: list[FinanceInvoiceOrderRequestItem] = Field(min_length=1)
+
+
+class FinanceInvoiceContractApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseRequest):
+    items: list[FinanceInvoiceContractLedgerRequestItem] = Field(min_length=1)
+
+
+class FinanceInvoiceIssueRequest(BaseModel):
+    invoice_no: str = Field(alias="invoiceNo", min_length=1, max_length=128)
+    invoice_code: str | None = Field(default=None, alias="invoiceCode", max_length=128)
+    issued_at: str = Field(alias="issuedAt", min_length=1, max_length=64)
+    issued_amount: float = Field(alias="issuedAmount", gt=0)
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceInvoiceRedFlushRequest(BaseModel):
+    amount: float = Field(gt=0)
+    red_flush_invoice_no: str | None = Field(default=None, alias="redFlushInvoiceNo", max_length=128)
+    red_flush_files: list[dict] = Field(default_factory=list, alias="redFlushFiles")
+    reason: str = Field(min_length=1, max_length=1000)
+    trigger_type: str = Field(default="MANUAL", alias="triggerType", max_length=32)
+
+
+class FinanceInvoiceVoidRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)
+    files: list[dict] = Field(default_factory=list)
+
+
+class SystemInvoiceSubjectsUpdateRequest(BaseModel):
+    subjects: list[str] = Field(min_length=1, max_length=20)
+
+
 class CompanyCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     short_name: str | None = Field(default=None, alias="shortName", max_length=64)

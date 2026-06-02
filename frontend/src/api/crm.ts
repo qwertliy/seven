@@ -181,6 +181,7 @@ export type COrderItem = {
   ownerId?: number;
   ownerName?: string;
   customerName: string;
+  studentName?: string;
   phone?: string;
   productId?: number;
   productName: string;
@@ -225,6 +226,10 @@ export type COrderItem = {
   paymentStatus: string;
   status: string;
   refundStatus?: string;
+  invoiceStatus?: string;
+  issuedInvoiceAmount?: number;
+  approvingInvoiceAmount?: number;
+  availableInvoiceAmount?: number;
   hasActiveProductChange?: boolean;
   latestProductChangeStatus?: string;
   latestProductChangeApprovalStatus?: string;
@@ -1292,6 +1297,12 @@ export type ContractEntityItem = {
   organizationCreditCode?: string;
   contactName?: string;
   contactPhone?: string;
+  invoiceTitle?: string;
+  invoiceTaxNo?: string;
+  invoiceAddress?: string;
+  invoicePhone?: string;
+  invoiceBankName?: string;
+  invoiceBankAccount?: string;
   status: string;
 };
 
@@ -1626,6 +1637,10 @@ export type ReceiptAccountListResponse = {
   total: number;
 };
 
+export type InvoiceSubjectSettings = {
+  subjects: string[];
+};
+
 export type FieldManagementOption = {
   id: number;
   fieldDefinitionId: number;
@@ -1755,6 +1770,13 @@ export type ContractDetailResponse = {
   relatedOrders?: COrderItem[];
   relatedOrderTotal?: number;
   approvalRecords: ContractApprovalRecordItem[];
+};
+
+export type ContractRelatedOrderListResponse = {
+  items: COrderItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export type EnterpriseFormPayload = {
@@ -3034,6 +3056,21 @@ export async function updateReceiptAccountStatus(id: number, status: string) {
   return response.data.data;
 }
 
+export async function fetchInvoiceSubjects() {
+  const response = await apiClient.get<ApiResponse<InvoiceSubjectSettings>>(
+    "/api/admin/settings/invoice-subjects",
+  );
+  return response.data.data;
+}
+
+export async function updateInvoiceSubjects(subjects: string[]) {
+  const response = await apiClient.put<ApiResponse<InvoiceSubjectSettings>>(
+    "/api/admin/settings/invoice-subjects",
+    { subjects },
+  );
+  return response.data.data;
+}
+
 export async function fetchFieldDefinitions(params?: {
   keyword?: string;
   status?: string;
@@ -3410,6 +3447,17 @@ export async function updateContract(id: number, payload: ContractFormPayload) {
 export async function fetchContractDetail(id: number) {
   const response = await apiClient.get<ApiResponse<ContractDetailResponse>>(
     `/api/admin/crm/contracts/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchContractRelatedOrders(
+  id: number,
+  params?: { page?: number; pageSize?: number },
+) {
+  const response = await apiClient.get<ApiResponse<ContractRelatedOrderListResponse>>(
+    `/api/admin/crm/contracts/${id}/related-orders`,
+    { params },
   );
   return response.data.data;
 }

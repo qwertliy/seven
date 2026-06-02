@@ -104,6 +104,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "资金流水", path: "/finance/funds/ledgers" },
           { label: "应收账款", path: "/finance/funds/receivables" },
+          { label: "开票申请", path: "/finance/invoice-applications" },
         ],
       },
       {

@@ -4,8 +4,10 @@ import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
 import {
   createReceiptAccount,
+  fetchInvoiceSubjects,
   fetchCrmLeadRule,
   fetchReceiptAccounts,
+  updateInvoiceSubjects,
   updateCrmLeadRule,
   updateReceiptAccount,
   updateReceiptAccountStatus,
@@ -35,6 +37,7 @@ type SettingsTabKey =
   | "rebate"
   | "notification"
   | "receipt-account"
+  | "invoice-subject"
   | "dictionary"
   | "site"
   | "student-material"
@@ -73,6 +76,7 @@ const SETTINGS_TABS: Array<{
     permission: "settings:crm-lead-rule",
   },
   { key: "receipt-account", label: "收款账户", permission: "settings:receipt-account" },
+  { key: "invoice-subject", label: "开票主体", permission: "settings:invoice-subject" },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
   { key: "site", label: "站点管理", permission: "settings:crm-lead-rule" },
   { key: "student-material", label: "学员资料", permission: "education:student-material:menu" },
@@ -449,6 +453,85 @@ function ReceiptAccountPanel() {
   );
 }
 
+function InvoiceSubjectPanel() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [form] = Form.useForm<{ subjects: string[] }>();
+  const [loading, setLoading] = useState(false);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchInvoiceSubjects();
+      form.setFieldsValue({ subjects: data.subjects.length ? data.subjects : [""] });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载开票主体失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const submitSubjects = async () => {
+    const values = await form.validateFields();
+    const subjects = (values.subjects || []).map((item) => item?.trim()).filter(Boolean);
+    if (!subjects.length) {
+      messageApi.warning("请至少填写一个开票主体");
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await updateInvoiceSubjects(subjects);
+      form.setFieldsValue({ subjects: result.subjects });
+      messageApi.success("开票主体已保存");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存开票主体失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div>
+      {contextHolder}
+      <SettingsCard title="开票主体">
+        <Form form={form} layout="vertical" disabled={loading}>
+          <Form.List name="subjects">
+            {(fields, { add, remove }) => (
+              <div className="space-y-3">
+                {fields.map((field) => (
+                  <div key={field.key} className="flex items-start gap-2">
+                    <Form.Item
+                      {...field}
+                      className="mb-0 max-w-[420px] flex-1"
+                      rules={[{ required: true, message: "请输入开票主体" }, { max: 50, message: "开票主体不能超过50个字符" }]}
+                    >
+                      <Input placeholder="请输入开票主体名称" />
+                    </Form.Item>
+                    <Button danger onClick={() => remove(field.name)} disabled={fields.length <= 1}>
+                      删除
+                    </Button>
+                  </div>
+                ))}
+                <div className="flex gap-2">
+                  <Button onClick={() => add("")}>新增主体</Button>
+                  <PermissionControl permission="settings:invoice-subject:update">
+                    <Button type="primary" loading={loading} onClick={submitSubjects}>
+                      保存配置
+                    </Button>
+                  </PermissionControl>
+                </div>
+              </div>
+            )}
+          </Form.List>
+        </Form>
+      </SettingsCard>
+    </div>
+  );
+}
+
 /**
  * Unified system settings page, matching the settings prototype tabs.
  */
@@ -752,6 +835,9 @@ function SystemSettingsPage() {
     if (activeTab === "receipt-account") {
       return <ReceiptAccountPanel />;
     }
+    if (activeTab === "invoice-subject") {
+      return <InvoiceSubjectPanel />;
+    }
     if (activeTab === "lead-rule") {
       return renderLeadRules();
     }
@@ -770,7 +856,7 @@ function SystemSettingsPage() {
       <PageHeader
         title="系统设置"
         actions={
-          !["dictionary", "site", "student-material", "exam-rule", "receipt-account"].includes(activeTab) ? (
+          !["dictionary", "site", "student-material", "exam-rule", "receipt-account", "invoice-subject"].includes(activeTab) ? (
             <PermissionControl permission="settings:crm-lead-rule:update">
               <Button type="primary" loading={loading} onClick={submit}>
                 保存设置
@@ -795,7 +881,7 @@ function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {["dictionary", "site", "student-material", "exam-rule", "receipt-account"].includes(activeTab) ? (
+      {["dictionary", "site", "student-material", "exam-rule", "receipt-account", "invoice-subject"].includes(activeTab) ? (
         renderActiveTab()
       ) : (
         <Form

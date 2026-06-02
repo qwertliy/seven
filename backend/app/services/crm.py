@@ -867,6 +867,12 @@ def serialize_contract_entity(item: ContractEntity | None) -> dict | None:
         "organizationCreditCode": item.organization_credit_code,
         "contactName": item.contact_name,
         "contactPhone": item.contact_phone,
+        "invoiceTitle": item.invoice_title,
+        "invoiceTaxNo": item.invoice_tax_no,
+        "invoiceAddress": item.invoice_address,
+        "invoicePhone": item.invoice_phone,
+        "invoiceBankName": item.invoice_bank_name,
+        "invoiceBankAccount": item.invoice_bank_account,
         "sourceType": item.source_type,
         "legacyChannelId": item.legacy_channel_id,
         "status": item.status,
@@ -1274,13 +1280,24 @@ def _serialize_contract_related_order(order: COrder, student: Student | None) ->
     }
 
 
-def _contract_related_orders(db: Session, channel: SystemOrderChannel | None) -> tuple[list[dict], int]:
-    """Return latest C-end orders brought by one B-end contract channel."""
+def _contract_related_orders(
+    db: Session,
+    channel: SystemOrderChannel | None,
+    *,
+    page: int = 1,
+    page_size: int = 5,
+) -> tuple[list[dict], int]:
+    """Return paginated C-end orders brought by one B-end contract channel."""
     if channel is None:
         return [], 0
     query = db.query(COrder).filter(COrder.channel_id == channel.id, COrder.is_deleted.is_(False))
     total = query.count()
-    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(5).all()
+    rows = (
+        query.order_by(COrder.created_at.desc(), COrder.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
     student_map = {
         row.id: row
         for row in db.query(Student)
@@ -1288,6 +1305,27 @@ def _contract_related_orders(db: Session, channel: SystemOrderChannel | None) ->
         .all()
     }
     return [_serialize_contract_related_order(order, student_map.get(order.student_id)) for order in rows], total
+
+
+def list_contract_related_orders(
+    db: Session,
+    contract_id: int,
+    current_user: UnifiedUser,
+    *,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int]:
+    """Return paginated related C-end orders for one B-end contract."""
+    item = _get_contract_or_404(db, contract_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["contract"],
+        owner_id=item.owner_id,
+        fallback_user_id=item.created_by,
+    )
+    b_channel, _ = get_contract_b_channel(db, item.id)
+    return _contract_related_orders(db, b_channel, page=page, page_size=page_size)
 
 
 def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | None) -> SystemOrderChannel:
