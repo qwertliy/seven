@@ -34,6 +34,7 @@ import {
   fetchContractFundLedgerAllocations,
   fetchContractDetail,
   fetchContractMatchableFundLedgers,
+  fetchContractRelatedOrders,
   type FinanceFundLedgerAllocationItem,
   type FinanceFundLedgerItem,
   type COrderItem,
@@ -44,10 +45,13 @@ import type { FileAsset } from "@/api/storage";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
+import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency, formatDateTime } from "@/components/crm/crmShared";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import Select from "@/components/Select";
+import { enumLabel } from "../cCrmShared";
 import "@/styles/common.css";
 import "../detail.css";
 
@@ -205,10 +209,16 @@ function ContractDetailPage() {
   const [allocateLoading, setAllocateLoading] = useState(false);
   const [matchableLedgers, setMatchableLedgers] = useState<FinanceFundLedgerItem[]>([]);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [orderModalLoading, setOrderModalLoading] = useState(false);
+  const [orderModalRows, setOrderModalRows] = useState<COrderItem[]>([]);
+  const [orderModalPage, setOrderModalPage] = useState(1);
+  const [orderModalPageSize, setOrderModalPageSize] = useState(10);
+  const [orderModalTotal, setOrderModalTotal] = useState(0);
   const [allocateForm] = Form.useForm<{ ledgerId?: number; remark?: string }>();
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const contract = detail?.contract;
   const enterprise = detail?.enterprise;
@@ -246,6 +256,37 @@ function ContractDetailPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const loadRelatedOrders = useCallback(
+    async (page = orderModalPage, pageSize = orderModalPageSize) => {
+      if (!contractId) {
+        return;
+      }
+      setOrderModalLoading(true);
+      try {
+        const response = await fetchContractRelatedOrders(contractId, {
+          page,
+          pageSize,
+        });
+        setOrderModalRows(response.items);
+        setOrderModalPage(response.page);
+        setOrderModalPageSize(response.pageSize);
+        setOrderModalTotal(response.total);
+      } catch (error) {
+        messageApi.error(
+          error instanceof Error ? error.message : "加载关联订单学员失败"
+        );
+      } finally {
+        setOrderModalLoading(false);
+      }
+    },
+    [contractId, messageApi, orderModalPage, orderModalPageSize]
+  );
+
+  const openOrderModal = () => {
+    setOrderModalOpen(true);
+    void loadRelatedOrders(1, orderModalPageSize);
+  };
 
   const paymentRows = useMemo(() => fundAllocations, [fundAllocations]);
 
@@ -318,15 +359,15 @@ function ContractDetailPage() {
     },
     {
       title: "学员",
-      dataIndex: "customerName",
-      width: 140,
-      render: (value?: string) => value || "-",
-    },
-    {
-      title: "手机号",
-      dataIndex: "phone",
-      width: 130,
-      render: (value?: string) => value || "-",
+      dataIndex: "studentName",
+      width: 170,
+      render: (_, record) => (
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.studentName || record.customerName}
+          phone={record.phone}
+        />
+      ),
     },
     {
       title: "产品",
@@ -344,7 +385,7 @@ function ContractDetailPage() {
       title: "支付状态",
       dataIndex: "paymentStatus",
       width: 120,
-      render: (value?: string) => value || "-",
+      render: (value?: string) => enumLabel({}, "C_PAYMENT_STATUS", value),
     },
     {
       title: "创建时间",
@@ -530,11 +571,18 @@ function ContractDetailPage() {
             <DetailCard
               title="收款记录"
               action={(
-                <PermissionControl permission="crm:contract:receive-payment">
-                  <Button type="primary" onClick={() => void openAllocateModal()}>
-                    关联渠道流水
-                  </Button>
-                </PermissionControl>
+                <div className="flex flex-wrap gap-2">
+                  <PermissionControl permission="crm:contract:invoice-apply">
+                    <Button onClick={() => setInvoiceOpen(true)}>
+                      统一开票
+                    </Button>
+                  </PermissionControl>
+                  <PermissionControl permission="crm:contract:receive-payment">
+                    <Button type="primary" onClick={() => void openAllocateModal()}>
+                      关联渠道流水
+                    </Button>
+                  </PermissionControl>
+                </div>
               )}
             >
               {paymentRows.length ? (
@@ -560,7 +608,7 @@ function ContractDetailPage() {
             <DetailCard
               title="关联订单学员"
               action={relatedOrderTotal > relatedOrders.length ? (
-                <Button type="link" onClick={() => setOrderModalOpen(true)}>
+                <Button type="link" onClick={openOrderModal}>
                   还有 {relatedOrderTotal - relatedOrders.length} 条，查看全部
                 </Button>
               ) : null}
@@ -805,6 +853,14 @@ function ContractDetailPage() {
           setApprovalInstanceId(undefined);
         }}
       />
+      <InvoiceApprovalSubmitDrawer
+        open={invoiceOpen}
+        sourceMode="contract"
+        contractId={contractId}
+        contractNo={contract?.contractNo}
+        onClose={() => setInvoiceOpen(false)}
+        onSubmitted={loadData}
+      />
       <Modal
         open={allocateOpen}
         width={860}
@@ -869,9 +925,19 @@ function ContractDetailPage() {
         <DataTable<COrderItem>
           rowKey="id"
           className="prototype-ant-table"
+          loading={orderModalLoading}
           columns={orderColumns}
-          dataSource={relatedOrders}
-          pagination={false}
+          dataSource={orderModalRows}
+          pagination={{
+            current: orderModalPage,
+            pageSize: orderModalPageSize,
+            total: orderModalTotal,
+            showSizeChanger: true,
+            showTotal: (total) => `共 ${total} 条`,
+            onChange: (page, pageSize) => {
+              void loadRelatedOrders(page, pageSize);
+            },
+          }}
           scroll={{ x: 920 }}
         />
       </Modal>

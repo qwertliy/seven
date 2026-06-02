@@ -716,6 +716,9 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
     item.updated_by = operator.id
     if item.refund_status == "REFUND_SUCCESS":
         _mark_order_after_refund(db, order, item, operator.id)
+        from app.services.finance import auto_adjust_invoices_after_refund
+
+        auto_adjust_invoices_after_refund(db, order_id=order.id, refund_amount=item.refund_amount, refund_application_no=item.application_no, operator=operator)
         from app.services.c_order_product_changes import create_refund_performance_reversal
 
         create_refund_performance_reversal(db, order, item, operator)
@@ -921,6 +924,9 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     db.add(item)
     db.flush()
     _mark_order_after_refund(db, order, item, current_user.id)
+    from app.services.finance import auto_adjust_invoices_after_refund
+
+    auto_adjust_invoices_after_refund(db, order_id=order.id, refund_amount=item.refund_amount, refund_application_no=item.application_no, operator=current_user)
     if item.refund_biz_type == "PRODUCT_CHANGE":
         from app.services.c_order_product_changes import apply_product_change_after_manual_refund
 

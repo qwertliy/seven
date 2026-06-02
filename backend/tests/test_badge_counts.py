@@ -44,6 +44,10 @@ def test_admin_badge_counts_route_returns_aggregated_counts() -> None:
     assert payload["data"] == {
         "approvalTodoCount": 7,
         "financeRefundPendingCount": 3,
+        "financeRebatePendingCount": 0,
+        "financeAppraisalFeePendingCount": 0,
+        "financeInvoicePendingCount": 0,
+        "supplierRefundReceivablePendingCount": 0,
         "unreadNotificationCount": 11,
         "aiPhoneEmployeeUnboundCount": 5,
     }

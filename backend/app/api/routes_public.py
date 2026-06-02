@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from html import escape
-
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -17,7 +15,9 @@ from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
 from app.services.chinaums_pay import handle_chinaums_payment_notify
+from app.services.baiwang_invoice import handle_baiwang_invoice_callback
 from app.services.crm_c import (
+    create_public_c_contract_payment_qrcode,
     create_public_c_contract_signature_upload_credential,
     get_public_c_contract_signing,
     record_c_contract_access,
@@ -29,7 +29,6 @@ from app.services.feishu_approval_view import (
     create_feishu_task_action_token,
     decode_feishu_detail_token,
     decode_feishu_task_action_token,
-    render_feishu_detail_html,
 )
 
 router = APIRouter(prefix="/api/public", tags=["Public"])
@@ -56,64 +55,21 @@ class CContractSignatureUploadCredentialRequest(BaseModel):
     filename: str
 
 
-def _render_error_html(message: str, status_code: int) -> HTMLResponse:
-    """Render one simple public-facing error page."""
-    safe_message = escape(message or "页面暂时无法打开")
-    html = f"""<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>审批详情</title>
-    <style>
-      body {{
-        margin: 0;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        background: linear-gradient(180deg, #eff6ff, #f8fafc);
-        font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
-        color: #0f172a;
-      }}
-      .panel {{
-        width: min(92vw, 420px);
-        padding: 28px 24px;
-        border-radius: 24px;
-        background: rgba(255, 255, 255, 0.96);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
-      }}
-      .title {{
-        margin: 0 0 10px;
-        font-size: 22px;
-        font-weight: 700;
-      }}
-      .desc {{
-        margin: 0;
-        color: #64748b;
-        line-height: 1.7;
-      }}
-    </style>
-  </head>
-  <body>
-    <section class="panel">
-      <h1 class="title">审批详情不可用</h1>
-      <p class="desc">{safe_message}</p>
-    </section>
-  </body>
-</html>"""
-    return HTMLResponse(content=html, status_code=status_code)
+class CContractPaymentRequest(BaseModel):
+    """Validate one public contract payment request."""
+
+    token: str
 
 
 @router.get("/approval/feishu/detail")
-def get_feishu_approval_detail_page(
+def get_feishu_approval_detail_route(
     token: str | None = Query(default=None),
     db: Session = Depends(db_dependency),
 ):
-    """Render one public mobile approval detail page for Feishu webview."""
+    """Return one public mobile approval detail payload for the frontend Feishu page."""
     try:
         if not token:
-            return _render_error_html("请从飞书审批待办或消息卡片中打开当前单据。", 400)
+            raise AppError("FEISHU-APPROVAL-010", "请从飞书审批待办或消息卡片中打开当前单据。", 400)
         token_payload = decode_feishu_detail_token(token)
         instance_id = token_payload["instanceId"]
         feishu_user_id = token_payload.get("feishuUserId")
@@ -142,9 +98,12 @@ def get_feishu_approval_detail_page(
                         ),
                     }
         detail["currentAction"] = current_action
-        return HTMLResponse(content=render_feishu_detail_html(detail), status_code=200)
+        return success_response(detail, get_request_id())
     except AppError as exc:
-        return _render_error_html(exc.message, exc.status_code)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
 
 
 @router.post("/approval/feishu/action")
@@ -282,6 +241,36 @@ async def chinaums_payment_notify_route(
         )
 
 
+@router.post("/invoices/baiwang/callback")
+async def baiwang_invoice_callback_route(
+    request: Request,
+    db: Session = Depends(db_dependency),
+):
+    """Handle one public Baiwang invoice callback."""
+    try:
+        content_type = request.headers.get("content-type", "").lower()
+        if "application/json" in content_type:
+            payload_data = await request.json()
+        elif "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+            payload_data = dict(await request.form())
+        else:
+            body = await request.body()
+            if body:
+                try:
+                    payload_data = await request.json()
+                except Exception:
+                    payload_data = dict(await request.form())
+            else:
+                payload_data = {}
+        result = handle_baiwang_invoice_callback(db, payload_data, request.headers.get("x-baiwang-verify-token"))
+        return JSONResponse(content=jsonable_encoder(result))
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder({"success": False, "code": exc.code, "message": exc.message}),
+        )
+
+
 @router.post("/contracts/signing/submit")
 def submit_public_c_contract_signature_route(
     request: Request,
@@ -294,6 +283,30 @@ def submit_public_c_contract_signature_route(
             submit_public_c_contract_signature(
                 db,
                 payload,
+                ip=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent"),
+            ),
+            get_request_id(),
+        )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/contracts/signing/payment/qrcode")
+def create_public_c_contract_payment_qrcode_route(
+    request: Request,
+    payload: CContractPaymentRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Create one public payment QR code after contract signing."""
+    try:
+        return success_response(
+            create_public_c_contract_payment_qrcode(
+                db,
+                payload.token,
                 ip=request.client.host if request.client else None,
                 user_agent=request.headers.get("user-agent"),
             ),

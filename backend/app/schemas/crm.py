@@ -474,7 +474,7 @@ class ContractProductRequest(BaseModel):
 
 
 class ContractEntityPayload(BaseModel):
-    entity_type: str = Field(alias="entityType", min_length=1, max_length=32)
+    entity_type: str | None = Field(default=None, alias="entityType", min_length=1, max_length=32)
     entity_name: str | None = Field(default=None, alias="entityName", max_length=200)
     person_name: str | None = Field(default=None, alias="personName", max_length=64)
     person_phone: str | None = Field(default=None, alias="personPhone", max_length=32)

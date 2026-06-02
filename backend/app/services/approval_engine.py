@@ -55,6 +55,7 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
     "finance_appraisal_fee": "鉴定费支出审批",
+    "finance_invoice": "开票审批",
     "system_order_channel": "渠道审核",
     "crm_c_free_service": "免费服务审批",
     "crm_c_service_first": "先服务后收费审批",
@@ -2670,6 +2671,11 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
         from app.services.finance import handle_appraisal_fee_approval_finished
 
         handle_appraisal_fee_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type == "finance_invoice":
+        from app.services.finance import handle_invoice_approval_finished
+
+        handle_invoice_approval_finished(db, instance, target_status, operator)
         return
     if instance.biz_type == "system_order_channel":
         from app.services.system_order_channel_approval import handle_channel_approval_finished

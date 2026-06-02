@@ -9,6 +9,7 @@ from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.auth import UnifiedUser
+from app.models.business import FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.education_lifecycle import create_sync_task
@@ -628,6 +629,75 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
     }
 
 
+def _run_baiwang_invoice_compensation(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:
+    """Scan Baiwang compensation targets without guessing undocumented upstream APIs."""
+    limit = max(1, int(job.batch_size or 20))
+    issue_rows = (
+        db.query(FinanceInvoiceApplication)
+        .filter(
+            FinanceInvoiceApplication.external_status.in_(["SUBMITTING", "PROCESSING"]),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApplication.updated_at.asc(), FinanceInvoiceApplication.id.asc())
+        .limit(limit)
+        .all()
+    )
+    pdf_rows = (
+        db.query(FinanceInvoiceApplication)
+        .filter(
+            FinanceInvoiceApplication.status.in_(["ISSUED", "PARTIAL_RED_FLUSHED", "RED_FLUSHED"]),
+            FinanceInvoiceApplication.pdf_status == "PDF_PENDING",
+            FinanceInvoiceApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApplication.updated_at.asc(), FinanceInvoiceApplication.id.asc())
+        .limit(limit)
+        .all()
+    )
+    red_rows = (
+        db.query(FinanceInvoiceAdjustmentRecord)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "PENDING",
+            FinanceInvoiceAdjustmentRecord.external_status.in_(["SUBMITTING", "PROCESSING"]),
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceAdjustmentRecord.updated_at.asc(), FinanceInvoiceAdjustmentRecord.id.asc())
+        .limit(limit)
+        .all()
+    )
+    snapshot = {
+        "issueResultApplicationIds": [row.id for row in issue_rows],
+        "pdfApplicationIds": [row.id for row in pdf_rows],
+        "redConfirmAdjustmentIds": [row.id for row in red_rows],
+        "blockedReasons": [
+            "已接入百望开票结果查询，自动补偿执行策略待联调确认",
+            "尚未取得百望PDF补拉和发票列表查询联调确认",
+        ],
+        "generatedAt": _serialize_datetime(_now()),
+    }
+    scanned_count = len(issue_rows) + len(pdf_rows) + len(red_rows)
+    append_scheduled_job_run_log(
+        db,
+        run=run,
+        job=job,
+        stage="SCAN",
+        level="WARN" if scanned_count else "INFO",
+        message=f"扫描到{scanned_count}条百望开票补偿目标，补偿查询策略联调确认后启用自动处理",
+        detail=snapshot,
+    )
+    return {
+        "jobCode": job.job_code,
+        "jobName": job.job_name,
+        "handlerKey": job.handler_key,
+        "scannedCount": scanned_count,
+        "queuedCount": 0,
+        "successCount": 0,
+        "failedCount": 0,
+        "blockedCount": scanned_count,
+        "snapshot": snapshot,
+    }
+
+
 class ScheduledJobHandler(Protocol):
     """Scheduled job handler contract."""
 
@@ -718,6 +788,19 @@ class FireOperatorStationSyncHandler:
         return _run_fire_operator_station_sync(db, job, run, operator_id)
 
 
+@dataclass
+class BaiwangInvoiceCompensationHandler:
+    """Baiwang invoice compensation scan handler."""
+
+    key: str
+    label: str
+    category: str
+
+    def run(self, db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None = None) -> dict[str, Any]:
+        """Scan Baiwang invoice compensation targets."""
+        return _run_baiwang_invoice_compensation(db, job, run, operator_id)
+
+
 _HANDLERS: dict[str, ScheduledJobHandler] = {
     "ai_phone_message_sync": AiPhoneMessageSyncHandler(
         key="ai_phone_message_sync",
@@ -738,6 +821,11 @@ _HANDLERS: dict[str, ScheduledJobHandler] = {
         key="fire_operator_station_sync",
         label="鉴定站同步",
         category="EDUCATION",
+    ),
+    "baiwang_invoice_compensation": BaiwangInvoiceCompensationHandler(
+        key="baiwang_invoice_compensation",
+        label="百望开票补偿",
+        category="PAYMENT",
     ),
 }
 

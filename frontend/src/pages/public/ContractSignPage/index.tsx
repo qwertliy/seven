@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Spin } from "antd";
+import { Alert, Button, Spin, message } from "antd";
 import {
+  createPublicCContractPaymentQrCode,
   fetchPublicCContractSigning,
   recordPublicCContractScroll,
   type PublicCContractSigning,
 } from "@/api/crm";
+import { formatCurrency } from "@/components/crm/crmShared";
 import { formatDateTime } from "@/utils/date";
 import ContractSignaturePanel from "./ContractSignaturePanel";
 import "./index.css";
@@ -18,6 +20,8 @@ function ContractSignPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [readToEnd, setReadToEnd] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
     const load = async () => {
@@ -67,9 +71,28 @@ function ContractSignPage() {
   }
 
   const signed = contract.signStatus === "SIGNED";
+  const canPay = signed && contract.payable;
+  const payableAmount = contract.unpaidAmount ?? contract.amount;
+
+  const startPayment = async () => {
+    setPaying(true);
+    try {
+      const payment = await createPublicCContractPaymentQrCode(token);
+      const paymentUrl = payment.paymentUrl || payment.billQRCode;
+      if (!paymentUrl) {
+        throw new Error("支付链接生成失败，请联系工作人员");
+      }
+      window.location.href = paymentUrl;
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "支付链接生成失败");
+    } finally {
+      setPaying(false);
+    }
+  };
 
   return (
     <div className="contract-sign-page">
+      {contextHolder}
       <header className="contract-sign-header">
         <div className="contract-sign-title">
           <div className="contract-sign-title-main">{contract.contractName}</div>
@@ -95,6 +118,19 @@ function ContractSignPage() {
           readToEnd={readToEnd}
           onSigned={setContract}
         />
+        {canPay ? (
+          <section className="contract-payment-panel">
+            <div>
+              <div className="contract-payment-title">合同已签署，可以继续完成支付</div>
+              <div className="contract-payment-sub">
+                订单编号：{contract.orderNo || "-"} · 待支付金额：{formatCurrency(payableAmount)}
+              </div>
+            </div>
+            <Button className="contract-payment-button" type="primary" size="large" loading={paying} onClick={startPayment}>
+              立即支付
+            </Button>
+          </section>
+        ) : null}
       </main>
     </div>
   );

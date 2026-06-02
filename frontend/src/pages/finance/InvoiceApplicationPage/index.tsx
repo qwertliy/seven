@@ -1,0 +1,813 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import dayjs, { type Dayjs } from "dayjs";
+import { Button, DatePicker, Drawer, Dropdown, Form, Input, InputNumber, Modal, Space, message, type MenuProps, type TableColumnsType } from "antd";
+import DataTable from "@/components/DataTable";
+import FileUploader from "@/components/FileUploader";
+import PageHeader from "@/components/PageHeader";
+import PrototypeTabs, { type PrototypeTabItem } from "@/components/PrototypeTabs";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import PermissionControl from "@/components/auth/PermissionControl";
+import StatusTag from "@/components/StatusTag";
+import Select from "@/components/Select";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
+import { formatCurrency } from "@/components/crm/crmShared";
+import { dateTimeOrDash } from "@/pages/crm/cCrmShared";
+import {
+  fetchFinanceInvoiceApplicationDetail,
+  fetchFinanceInvoiceApplications,
+  fetchFinanceInvoiceExternalRecords,
+  issueFinanceInvoiceApplication,
+  retryAutoIssueFinanceInvoiceApplication,
+  retryAutoRedFlushFinanceInvoiceApplication,
+  syncBaiwangFinanceInvoiceApplicationStatus,
+  voidFinanceInvoiceApplication,
+  type FinanceInvoiceApplication,
+  type FinanceInvoiceApplicationItem,
+  type FinanceInvoiceApplicationStats,
+  type FinanceInvoiceExternalRecord,
+} from "@/api/finance";
+import type { FileAsset } from "@/api/storage";
+
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  C_ORDER: "成交订单",
+  C_ORDER_BATCH: "成交订单批量",
+  CONTRACT_UNIFIED: "合同统一开票",
+  RED_FLUSH: "红冲发票",
+};
+
+const APPLICATION_MODE_LABELS: Record<string, string> = {
+  SINGLE: "单独开票",
+  BATCH: "批量开票",
+  RED_FLUSH: "红冲",
+};
+
+const BATCH_INVOICE_MODE_LABELS: Record<string, string> = {
+  INDEPENDENT: "独立开票",
+  UNIFIED: "统一开票",
+};
+
+const TITLE_TYPE_LABELS: Record<string, string> = {
+  PERSONAL: "个人",
+  ENTERPRISE: "企业",
+};
+
+const STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
+  PENDING_ISSUE: "warning",
+  ISSUED: "success",
+  PENDING_RED_FLUSH: "warning",
+  PARTIAL_RED_FLUSHED: "warning",
+  RED_FLUSHED: "danger",
+  VOIDED: "danger",
+  EXCEPTION: "danger",
+};
+
+const STATUS_FILTERS: Record<string, string[]> = {
+  PENDING_ISSUE: ["PENDING_ISSUE"],
+  ISSUED: ["ISSUED"],
+  PENDING_RED_FLUSH: ["PENDING_RED_FLUSH"],
+  RED_FLUSHED: ["RED_FLUSHED", "PARTIAL_RED_FLUSHED"],
+};
+
+const EXTERNAL_STATUS_LABELS: Record<string, string> = {
+  NOT_SUBMITTED: "未提交",
+  SUBMITTING: "提交中",
+  PROCESSING: "处理中",
+  SUCCEEDED: "处理成功",
+  FAILED: "处理失败",
+  WAITING_RED_CONFIRM: "等待红字确认",
+};
+
+const PDF_STATUS_LABELS: Record<string, string> = {
+  NOT_REQUESTED: "未请求",
+  PDF_PENDING: "待获取",
+  PDF_READY: "已获取",
+};
+
+const OPERATION_TYPE_LABELS: Record<string, string> = {
+  ISSUE: "开票",
+  RED_FLUSH: "红冲",
+  VOID: "作废",
+  QUERY: "查询",
+};
+
+const PAPER_INVOICE_FLAG_LABELS: Record<string, string> = {
+  N: "电子发票",
+  Y: "纸质发票",
+};
+
+const BOOLEAN_LABELS: Record<string, string> = {
+  true: "是",
+  false: "否",
+};
+
+const INVOICE_COLOR = {
+  blue: "border-sky-200 bg-sky-50 text-sky-700",
+  red: "border-rose-200 bg-rose-50 text-rose-700",
+};
+
+const PROCESSING_EXTERNAL_STATUSES = ["SUBMITTING", "PROCESSING", "PDF_PENDING"];
+
+const EMPTY_STATS: FinanceInvoiceApplicationStats = {
+  totalCount: 0,
+  pendingIssueCount: 0,
+  issuedCount: 0,
+  pendingRedFlushCount: 0,
+  redFlushedCount: 0,
+  exceptionCount: 0,
+  issuedAmount: 0,
+  unissuedAmount: 0,
+};
+
+const TAB_STATUS_MAP: Record<string, { status?: string; statuses?: string[] }> = {
+  ALL: {},
+  PENDING_ISSUE: { status: "PENDING_ISSUE" },
+  EXCEPTION: { status: "EXCEPTION" },
+  ISSUED: { status: "ISSUED" },
+  PENDING_RED_FLUSH: { status: "PENDING_RED_FLUSH" },
+  RED_FLUSHED: { statuses: STATUS_FILTERS.RED_FLUSHED },
+};
+
+type IssueFormValues = {
+  invoiceNo: string;
+  invoiceCode?: string;
+  issuedAt: Dayjs;
+  issuedAmount: number;
+  invoiceFiles: FileAsset[];
+  remark?: string;
+};
+
+type VoidFormValues = {
+  reason: string;
+  files: FileAsset[];
+};
+
+/**
+ * Render finance invoice application list and processing actions.
+ */
+function InvoiceApplicationPage() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [items, setItems] = useState<FinanceInvoiceApplication[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState<string>();
+  const [statusList, setStatusList] = useState<string[]>();
+  const [sourceType, setSourceType] = useState<string>();
+  const [stats, setStats] = useState<FinanceInvoiceApplicationStats>(EMPTY_STATS);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [queryKey, setQueryKey] = useState(0);
+  const [detail, setDetail] = useState<FinanceInvoiceApplication | null>(null);
+  const [relatedDetail, setRelatedDetail] = useState<FinanceInvoiceApplication | null>(null);
+  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [issuing, setIssuing] = useState<FinanceInvoiceApplication | null>(null);
+  const [voiding, setVoiding] = useState<FinanceInvoiceApplication | null>(null);
+  const [externalRecords, setExternalRecords] = useState<FinanceInvoiceExternalRecord[]>([]);
+  const [externalRecordsOpen, setExternalRecordsOpen] = useState(false);
+  const [issueForm] = Form.useForm<IssueFormValues>();
+  const [voidForm] = Form.useForm<VoidFormValues>();
+
+  async function loadData() {
+    setLoading(true);
+    try {
+      const response = await fetchFinanceInvoiceApplications({
+        keyword: keyword || undefined,
+        sourceType,
+        status: statusList ? undefined : status,
+        statuses: statusList,
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setTotal(response.total);
+      setStats(response.stats || EMPTY_STATS);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载开票申请失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadData();
+  }, [page, pageSize, queryKey]);
+
+  const openDetail = async (record: FinanceInvoiceApplication) => {
+    setDetail(record);
+    try {
+      setDetail(await fetchFinanceInvoiceApplicationDetail(record.id));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载开票申请详情失败");
+    }
+  };
+
+  const openRelatedDetail = async (id: number) => {
+    try {
+      setRelatedDetail(await fetchFinanceInvoiceApplicationDetail(id));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载关联开票详情失败");
+    }
+  };
+
+  const openIssue = (record: FinanceInvoiceApplication) => {
+    setIssuing(record);
+    issueForm.setFieldsValue({
+      issuedAmount: record.invoiceAmount,
+      issuedAt: dayjs(),
+      invoiceFiles: [],
+    });
+  };
+
+  const submitIssue = async () => {
+    if (!issuing) return;
+    const values = await issueForm.validateFields();
+    try {
+      await issueFinanceInvoiceApplication(issuing.id, {
+        ...values,
+        issuedAt: values.issuedAt.toISOString(),
+      });
+      messageApi.success("已确认开票");
+      setIssuing(null);
+      issueForm.resetFields();
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "确认开票失败");
+    }
+  };
+
+  const submitVoid = async () => {
+    if (!voiding) return;
+    const values = await voidForm.validateFields();
+    try {
+      await voidFinanceInvoiceApplication(voiding.id, values);
+      messageApi.success("已作废发票");
+      setVoiding(null);
+      voidForm.resetFields();
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "作废发票失败");
+    }
+  };
+
+  const retryAutoIssue = async (record: FinanceInvoiceApplication) => {
+    try {
+      await retryAutoIssueFinanceInvoiceApplication(record.id);
+      messageApi.success("已重新提交自动开票");
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "重试自动开票失败");
+    }
+  };
+
+  const retryAutoRedFlush = async (record: FinanceInvoiceApplication) => {
+    try {
+      await retryAutoRedFlushFinanceInvoiceApplication(record.id);
+      messageApi.success("已重新提交自动红冲");
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "重试自动红冲失败");
+    }
+  };
+
+  const syncStatus = async (record: FinanceInvoiceApplication) => {
+    try {
+      await syncBaiwangFinanceInvoiceApplicationStatus(record.id);
+      messageApi.success("已同步开票状态");
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "同步开票状态失败");
+    }
+  };
+
+  const openExternalRecords = async (record: FinanceInvoiceApplication) => {
+    try {
+      setExternalRecords(await fetchFinanceInvoiceExternalRecords(record.id));
+      setExternalRecordsOpen(true);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载百望调用记录失败");
+    }
+  };
+
+  const canSyncExternalStatus = (record: FinanceInvoiceApplication) => {
+    const externalStatus = record.externalStatus || "";
+    const redInvoicePendingNumber = invoiceColorType(record) === "red" && !record.invoiceNo;
+    return Boolean(record.externalSerialNo) && (
+      ["SUBMITTING", "PROCESSING", "FAILED", "PDF_PENDING"].includes(externalStatus)
+      || redInvoicePendingNumber
+    );
+  };
+
+  const canRetryAutoIssue = (record: FinanceInvoiceApplication) => (
+    !record.externalSerialNo
+    && ["PENDING_ISSUE", "EXCEPTION"].includes(record.status)
+    && ["NOT_SUBMITTED", "FAILED"].includes(record.externalStatus || "")
+  );
+
+  const moreItems = (record: FinanceInvoiceApplication): MenuProps["items"] => [
+    { key: "external", label: "百望调用记录" },
+    ...(canSyncExternalStatus(record) ? [{ key: "sync", label: "同步状态" }] : []),
+    ...(record.status === "EXCEPTION" ? [{ key: "manual-issue", label: "人工登记开票" }] : []),
+  ];
+
+  const handleMore = (record: FinanceInvoiceApplication, key: string) => {
+    if (key === "external") void openExternalRecords(record);
+    if (key === "sync") void syncStatus(record);
+    if (key === "manual-issue") openIssue(record);
+    if (key === "void") {
+      setVoiding(record);
+      voidForm.setFieldsValue({ files: [] });
+    }
+  };
+
+  const subjectSnapshot = (detail?.invoiceSubjectSnapshot || {}) as Record<string, unknown>;
+  const textFromSnapshot = (key: string) => {
+    const value = subjectSnapshot[key];
+    return value === undefined || value === null || value === "" ? "-" : String(value);
+  };
+  const taxRateText = (() => {
+    const value = subjectSnapshot.defaultTaxRate;
+    if (value === undefined || value === null || value === "") return "-";
+    const numberValue = Number(value);
+    return Number.isFinite(numberValue) ? `${(numberValue * 100).toFixed(2)}%` : String(value);
+  })();
+  const relatedBlueInvoices = detail?.relatedInvoices?.blueInvoices || [];
+  const relatedRedInvoices = detail?.relatedInvoices?.redInvoices || [];
+  const isRedFlushRecord = detail?.sourceType === "RED_FLUSH";
+  const shouldShowBlueRedFlushInfo = Boolean(
+    detail && (
+      detail.status === "RED_FLUSHED"
+      || detail.status === "PARTIAL_RED_FLUSHED"
+      || (detail.redFlushStatus && detail.redFlushStatus !== "PENDING_RED_FLUSH")
+      || relatedRedInvoices.length
+    ),
+  );
+  const shouldShowRedRecordBlueInfo = Boolean(isRedFlushRecord && relatedBlueInvoices.length);
+
+  const invoiceColorType = (record: FinanceInvoiceApplication) => (record.sourceType === "RED_FLUSH" || record.invoiceAmount < 0 ? "red" : "blue");
+  const invoiceColorLabel = (record: FinanceInvoiceApplication) => (invoiceColorType(record) === "red" ? "红票" : "蓝票");
+  const displayExternalStatus = (record: FinanceInvoiceApplication) => {
+    if (invoiceColorType(record) === "red" && !record.invoiceNo) return "PROCESSING";
+    return record.externalStatus || "";
+  };
+  const isExternalProcessing = (record: FinanceInvoiceApplication) => PROCESSING_EXTERNAL_STATUSES.includes(displayExternalStatus(record));
+  const displayStatusLabel = (record: FinanceInvoiceApplication) => {
+    if (isExternalProcessing(record)) return EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || "处理中";
+    if (invoiceColorType(record) === "red" && record.status === "RED_FLUSHED") return "已开票";
+    return record.statusLabel || record.status;
+  };
+  const statusVariant = (record: FinanceInvoiceApplication) => {
+    if (isExternalProcessing(record)) return "warning";
+    return displayStatusLabel(record) === "已开票" ? "success" : STATUS_VARIANT[record.status] || "info";
+  };
+  const activeTabKey = (() => {
+    if (statusList?.join(",") === STATUS_FILTERS.RED_FLUSHED.join(",")) return "RED_FLUSHED";
+    return status || "ALL";
+  })();
+  const handleTabChange = (key: string) => {
+    const next = TAB_STATUS_MAP[key] || {};
+    setStatus(next.status);
+    setStatusList(next.statuses);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+  const tabItems: PrototypeTabItem[] = [
+    { key: "ALL", label: "全部", count: stats.totalCount },
+    { key: "PENDING_ISSUE", label: "待开票", count: stats.pendingIssueCount },
+    { key: "EXCEPTION", label: "异常", count: stats.exceptionCount },
+    { key: "ISSUED", label: "已开票", count: stats.issuedCount },
+    { key: "PENDING_RED_FLUSH", label: "待红冲", count: stats.pendingRedFlushCount },
+    { key: "RED_FLUSHED", label: "已红冲", count: stats.redFlushedCount },
+  ];
+
+  const columns: TableColumnsType<FinanceInvoiceApplication> = useMemo(
+    () => [
+      { title: "申请单号", dataIndex: "applicationNo", width: 180, fixed: "left" },
+      { title: "来源类型", dataIndex: "sourceType", width: 130, render: (value?: string) => SOURCE_TYPE_LABELS[value || ""] || value || "-" },
+      { title: "来源对象", dataIndex: "sourceNo", width: 180 },
+      { title: "发票抬头", dataIndex: "invoiceTitle", width: 220 },
+      { title: "发票类型", dataIndex: "invoiceTypeLabel", width: 120, render: (_: string, record) => record.invoiceTypeLabel || record.invoiceType },
+      {
+        title: "红蓝类型",
+        key: "invoiceColor",
+        width: 110,
+        render: (_, record) => (
+          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${INVOICE_COLOR[invoiceColorType(record)]}`}>
+            {invoiceColorLabel(record)}
+          </span>
+        ),
+      },
+      { title: "发票号码", dataIndex: "invoiceNo", width: 260, render: (value?: string) => <span className="whitespace-nowrap">{value || "-"}</span> },
+      {
+        title: "开票金额",
+        dataIndex: "invoiceAmount",
+        width: 130,
+        render: (value?: number) => <span className="font-semibold text-slate-900">{formatCurrency(value)}</span>,
+      },
+      {
+        title: "状态",
+        dataIndex: "status",
+        width: 120,
+        render: (_value: string, record) => <StatusTag variant={statusVariant(record)} label={displayStatusLabel(record)} />,
+      },
+      {
+        title: "审批",
+        dataIndex: "approvalInstanceId",
+        width: 110,
+        render: (value?: number) => value ? (
+          <Button size="small" color="default" variant="filled" onClick={() => setApprovalInstanceId(value)}>
+            审批详情
+          </Button>
+        ) : "-",
+      },
+      { title: "百望状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" },
+      { title: "PDF状态", dataIndex: "pdfStatus", width: 130, render: (value?: string) => PDF_STATUS_LABELS[value || ""] || value || "-" },
+      { title: "红冲原因", dataIndex: "redFlushReason", width: 240, render: (value?: string) => value || "-" },
+      { title: "开票时间", dataIndex: "issuedAt", width: 180, render: dateTimeOrDash },
+      { title: "创建时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
+      {
+        title: "操作",
+        key: "actions",
+        width: 260,
+        fixed: "right",
+        render: (_, record) => (
+          <div className="prototype-table-actions pr-2">
+            <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
+              详情
+            </Button>
+            {canRetryAutoIssue(record) ? (
+              <PermissionControl permission="finance:invoice-application:retry-auto-issue">
+                <Button size="small" color="default" variant="filled" onClick={() => void retryAutoIssue(record)}>
+                  重试开票
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {record.status === "PENDING_RED_FLUSH" ? (
+              <PermissionControl permission="finance:invoice-application:retry-auto-red-flush">
+                <Button size="small" color="danger" variant="filled" onClick={() => void retryAutoRedFlush(record)}>
+                  重试红冲
+                </Button>
+              </PermissionControl>
+            ) : null}
+            <Dropdown menu={{ items: moreItems(record), onClick: ({ key }) => handleMore(record, key) }} trigger={["hover"]}>
+              <Button
+                aria-label="更多操作"
+                title="更多操作"
+                size="small"
+                color="default"
+                variant="filled"
+                icon={<i className="bi bi-three-dots" />}
+              >
+                <span className="sr-only">更多操作</span>
+              </Button>
+            </Dropdown>
+          </div>
+        ),
+      },
+    ],
+    [voidForm, displayExternalStatus, displayStatusLabel, invoiceColorLabel, invoiceColorType, statusVariant],
+  );
+
+  const detailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
+    { title: "订单号", dataIndex: "orderNo", width: 170 },
+    {
+      title: "学员",
+      dataIndex: "studentNameSnapshot",
+      width: 150,
+      render: (_, record) => (
+        <StudentProfilePopover studentId={record.studentId} name={record.studentNameSnapshot} phone={record.phoneSnapshot} />
+      ),
+    },
+    { title: "产品", dataIndex: "productNameSnapshot", width: 220 },
+    { title: "流水号", dataIndex: "ledgerNo", width: 170 },
+    { title: "开票金额", dataIndex: "invoiceAmount", width: 130, render: formatCurrency },
+    { title: "已红冲", dataIndex: "redFlushedAmount", width: 130, render: formatCurrency },
+  ];
+
+  return (
+    <>
+      {contextHolder}
+      <PageHeader
+        title="开票申请"
+        actions={(
+          <Space>
+            <Input.Search
+              allowClear
+              placeholder="申请号 / 来源 / 抬头 / 税号 / 发票号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              onSearch={() => { setPage(1); setQueryKey((value) => value + 1); }}
+              style={{ width: 300 }}
+            />
+            <Select
+              allowClear
+              placeholder="来源类型"
+              value={sourceType}
+              onChange={setSourceType}
+              options={[
+                { label: "成交订单", value: "C_ORDER" },
+                { label: "成交订单批量", value: "C_ORDER_BATCH" },
+                { label: "合同统一开票", value: "CONTRACT_UNIFIED" },
+                { label: "红冲发票", value: "RED_FLUSH" },
+              ]}
+              style={{ width: 150 }}
+            />
+            <Select
+              allowClear
+              placeholder="状态"
+              value={status}
+              onChange={(value) => {
+                setStatus(value);
+                setStatusList(undefined);
+                setPage(1);
+              }}
+              options={[
+                { label: "待开票", value: "PENDING_ISSUE" },
+                { label: "已开票", value: "ISSUED" },
+                { label: "待红冲", value: "PENDING_RED_FLUSH" },
+                { label: "部分红冲", value: "PARTIAL_RED_FLUSHED" },
+                { label: "已红冲", value: "RED_FLUSHED" },
+                { label: "异常", value: "EXCEPTION" },
+              ]}
+              style={{ width: 130 }}
+            />
+            <Button onClick={() => { setPage(1); setQueryKey((value) => value + 1); }}>查询</Button>
+          </Space>
+        )}
+      />
+      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="rounded-lg border border-emerald-100 bg-white px-5 py-4 shadow-sm">
+          <div className="text-sm text-slate-500">已开票金额</div>
+          <div className="mt-1 text-2xl font-semibold text-emerald-600">{formatCurrency(stats.issuedAmount)}</div>
+        </div>
+        <div className="rounded-lg border border-amber-100 bg-white px-5 py-4 shadow-sm">
+          <div className="text-sm text-slate-500">未开票金额</div>
+          <div className="mt-1 text-2xl font-semibold text-amber-600">{formatCurrency(stats.unissuedAmount)}</div>
+        </div>
+      </div>
+      <PrototypeTabs activeKey={activeTabKey} items={tabItems} onChange={handleTabChange} />
+      <DataTable<FinanceInvoiceApplication>
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        pagination={{
+          current: page,
+          pageSize,
+          total,
+          showSizeChanger: true,
+          onChange: (nextPage, nextPageSize) => {
+            setPage(nextPage);
+            setPageSize(nextPageSize);
+          },
+        }}
+        scroll={{ x: 1880 }}
+      />
+      <Drawer
+        title="开票申请详情"
+        extra={detail?.eInvoiceUrl ? (
+          <Button
+            type="primary"
+            icon={<i className="bi bi-download" />}
+            onClick={() => window.open(detail.eInvoiceUrl, "_blank", "noopener,noreferrer")}
+          >
+            下载发票
+          </Button>
+        ) : null}
+        width={980}
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+      >
+        {detail ? (
+          <div className="space-y-5">
+            <DetailSection title="申请信息">
+              <Info label="申请单号" value={detail.applicationNo} />
+              <Info label="申请模式" value={APPLICATION_MODE_LABELS[detail.applicationMode] || detail.applicationMode} />
+              <Info label="批量方式" value={BATCH_INVOICE_MODE_LABELS[detail.batchInvoiceMode || ""] || detail.batchInvoiceMode || "-"} />
+              <Info label="来源类型" value={SOURCE_TYPE_LABELS[detail.sourceType] || detail.sourceType} />
+              <Info label="来源对象" value={detail.sourceNo || "-"} />
+              <Info label="审批状态" value={detail.approvalInstanceId ? "已关联审批" : "-"} />
+              <Info label="申请状态" value={displayStatusLabel(detail)} />
+              <Info label="创建时间" value={dateTimeOrDash(detail.createdAt)} />
+            </DetailSection>
+            <DetailSection title="购方与开票信息">
+              <Info label="抬头类型" value={TITLE_TYPE_LABELS[detail.titleType] || detail.titleType} />
+              <Info label="发票抬头" value={detail.invoiceTitle || "-"} />
+              <Info label="纳税人识别号" value={detail.taxNo || "-"} />
+              <Info label="身份证号" value={detail.personIdNo || "-"} />
+              <Info label="发票类型" value={detail.invoiceTypeLabel || detail.invoiceType || "-"} />
+              <Info label="接收手机" value={detail.buyerMobile || detail.studentMobileSnapshot || "-"} />
+              <Info label="购买方电话" value={detail.buyerPhone || "-"} />
+              <Info label="开票金额" value={formatCurrency(detail.invoiceAmount)} />
+            </DetailSection>
+            <DetailSection title="开票主体">
+              <Info label="主体名称" value={detail.invoiceSubjectName || textFromSnapshot("subjectName")} />
+              <Info label="主体编码" value={textFromSnapshot("subjectCode")} />
+              <Info label="销方纳税人识别号" value={textFromSnapshot("sellerTaxNo")} />
+              <Info label="税控用户名" value={textFromSnapshot("taxUserName")} />
+              <Info label="税收分类编码" value={textFromSnapshot("goodsCode")} />
+              <Info label="默认税率" value={taxRateText} />
+              <Info label="普票票种代码" value={textFromSnapshot("normalInvoiceTypeCode")} />
+              <Info label="专票票种代码" value={textFromSnapshot("specialInvoiceTypeCode")} />
+              <Info label="发票形式" value={PAPER_INVOICE_FLAG_LABELS[textFromSnapshot("paperInvoiceFlag")] || textFromSnapshot("paperInvoiceFlag")} />
+              <Info label="自动发送PDF" value={BOOLEAN_LABELS[textFromSnapshot("autoSendPdfToStudent")] || textFromSnapshot("autoSendPdfToStudent")} />
+            </DetailSection>
+            <DetailSection title="百望与票据结果">
+              <Info label="第三方平台" value={detail.externalPlatform || "-"} />
+              <Info label="百望流水号" value={detail.externalSerialNo || "-"} />
+              <Info label="百望请求ID" value={detail.externalRequestId || "-"} />
+              <Info label="百望状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} />
+              <Info label="错误码" value={detail.externalErrorCode || "-"} />
+              <Info label="错误信息" value={detail.externalErrorMessage || detail.exceptionReason || "-"} />
+              <Info label="发票号码" value={detail.invoiceNo || "-"} />
+              <Info label="发票代码" value={detail.invoiceCode || "-"} />
+              <Info label="已开票金额" value={formatCurrency(detail.issuedAmount)} />
+              <Info label="开票时间" value={dateTimeOrDash(detail.issuedAt)} />
+              <Info label="PDF状态" value={PDF_STATUS_LABELS[detail.pdfStatus || ""] || detail.pdfStatus || "-"} />
+              <Info label="PDF获取时间" value={dateTimeOrDash(detail.pdfFetchedAt)} />
+              <Info
+                label="电子发票"
+                value={detail.eInvoiceUrl ? <a className="text-blue-600 hover:text-blue-700" href={detail.eInvoiceUrl} target="_blank" rel="noreferrer">查看电子发票</a> : "-"}
+              />
+              <Info label="发票二维码" value={detail.invoiceQrCode || "-"} />
+            </DetailSection>
+            {shouldShowBlueRedFlushInfo && !isRedFlushRecord ? (
+              <DetailSection title="红冲信息">
+                <Info label="红冲状态" value={detail.redFlushStatus || (detail.sourceType === "RED_FLUSH" ? "已红冲" : "-")} />
+                <Info label="已红冲金额" value={formatCurrency(detail.redFlushedAmount)} />
+                <Info label="红冲原因" value={detail.redFlushReason || "-"} />
+                <Info label="红字确认单UUID" value={detail.redConfirmUuid || "-"} />
+                <Info label="红字信息编号" value={detail.redInfoNo || "-"} />
+                <Info label="红冲原因编码" value={detail.redIssueReason || "-"} />
+                <Info label="关联红票" value={<RelatedInvoiceLinks records={relatedRedInvoices} onView={openRelatedDetail} />} />
+              </DetailSection>
+            ) : null}
+            {shouldShowRedRecordBlueInfo ? (
+              <DetailSection title="蓝票信息">
+                <Info label="关联蓝票" value={<RelatedInvoiceLinks records={relatedBlueInvoices} onView={openRelatedDetail} />} />
+              </DetailSection>
+            ) : null}
+            <DataTable<FinanceInvoiceApplicationItem>
+              rowKey="id"
+              columns={detailItemColumns}
+              dataSource={detail.items || []}
+              pagination={false}
+            />
+          </div>
+        ) : null}
+      </Drawer>
+      <Drawer
+        title="关联开票详情"
+        width={900}
+        open={Boolean(relatedDetail)}
+        onClose={() => setRelatedDetail(null)}
+      >
+        {relatedDetail ? <RelatedInvoiceDetail detail={relatedDetail} /> : null}
+      </Drawer>
+      <Drawer title="百望调用记录" width={1040} open={externalRecordsOpen} onClose={() => setExternalRecordsOpen(false)}>
+        <DataTable<FinanceInvoiceExternalRecord>
+          rowKey="id"
+          pagination={false}
+          dataSource={externalRecords}
+          columns={[
+            { title: "操作", dataIndex: "operationType", width: 78, fixed: "left", render: (value?: string) => OPERATION_TYPE_LABELS[value || ""] || value || "-" },
+            { title: "状态", dataIndex: "status", width: 92, render: (value?: string) => EXTERNAL_STATUS_LABELS[value || ""] || value || "-" },
+            { title: "流水号", dataIndex: "serialNo", width: 180 },
+            { title: "请求ID", dataIndex: "requestId", width: 220 },
+            { title: "错误信息", dataIndex: "errorMessage", width: 260, render: (value?: string) => value || "-" },
+            { title: "完成时间", dataIndex: "completedAt", width: 180, render: dateTimeOrDash },
+            { title: "提交时间", dataIndex: "submittedAt", width: 180, render: dateTimeOrDash },
+          ]}
+          scroll={{ x: 1190 }}
+        />
+      </Drawer>
+      <Modal title="确认开票" open={Boolean(issuing)} onOk={() => void submitIssue()} onCancel={() => setIssuing(null)} width={640}>
+        <Form form={issueForm} layout="vertical">
+          <Form.Item label="发票号码" name="invoiceNo" rules={[{ required: true, message: "请输入发票号码" }]}>
+            <Input maxLength={128} />
+          </Form.Item>
+          <Form.Item label="发票代码" name="invoiceCode">
+            <Input maxLength={128} />
+          </Form.Item>
+          <Form.Item label="开票时间" name="issuedAt" rules={[{ required: true, message: "请选择开票时间" }]}>
+            <DatePicker showTime className="w-full" />
+          </Form.Item>
+          <Form.Item label="开票金额" name="issuedAmount" rules={[{ required: true, message: "请输入开票金额" }]}>
+            <InputNumber min={0.01} precision={2} className="w-full" />
+          </Form.Item>
+          <Form.Item label="发票文件" name="invoiceFiles">
+            <FileUploader bizType="finance/invoice" maxCount={1} buttonText="上传发票" />
+          </Form.Item>
+          <Form.Item label="备注" name="remark">
+            <Input.TextArea rows={3} maxLength={1000} />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal title="作废发票" open={Boolean(voiding)} onOk={() => void submitVoid()} onCancel={() => setVoiding(null)} width={640}>
+        <Form form={voidForm} layout="vertical">
+          <Form.Item label="作废原因" name="reason" rules={[{ required: true, message: "请输入作废原因" }]}>
+            <Input.TextArea rows={3} maxLength={1000} />
+          </Form.Item>
+          <Form.Item label="作废凭证" name="files">
+            <FileUploader bizType="finance/invoice-void" maxCount={1} buttonText="上传凭证" />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <ApprovalDetailDrawer open={Boolean(approvalInstanceId)} instanceId={approvalInstanceId} onClose={() => setApprovalInstanceId(undefined)} />
+    </>
+  );
+}
+
+function RelatedInvoiceLinks({
+  records,
+  onView,
+}: {
+  records: NonNullable<FinanceInvoiceApplication["relatedInvoices"]>["redInvoices"];
+  onView: (id: number) => Promise<void>;
+}) {
+  if (!records.length) return "-";
+  return (
+    <div className="space-y-1">
+      {records.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className="block w-full rounded border border-transparent px-1 py-1 text-left text-xs leading-5 hover:border-blue-100 hover:bg-blue-50"
+          onClick={() => void onView(item.id)}
+        >
+          <span className="min-w-0">
+            <span className="font-medium">{item.applicationNo}</span>
+            <span className="mx-1 text-slate-400">/</span>
+            <span>{formatCurrency(item.invoiceAmount)}</span>
+            <span className="mx-1 text-slate-400">/</span>
+            <span>{item.sourceType === "RED_FLUSH" && item.status === "RED_FLUSHED" ? "已开票" : item.statusLabel || item.status}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function RelatedInvoiceDetail({ detail }: { detail: FinanceInvoiceApplication }) {
+  const subjectSnapshot = (detail.invoiceSubjectSnapshot || {}) as Record<string, unknown>;
+  const snapshotText = (key: string) => {
+    const value = subjectSnapshot[key];
+    return value === undefined || value === null || value === "" ? "-" : String(value);
+  };
+  const isRed = detail.sourceType === "RED_FLUSH" || detail.invoiceAmount < 0;
+  const externalStatus = isRed && !detail.invoiceNo ? "PROCESSING" : detail.externalStatus || "";
+  const statusLabel = PROCESSING_EXTERNAL_STATUSES.includes(externalStatus)
+    ? EXTERNAL_STATUS_LABELS[externalStatus] || "处理中"
+    : isRed && detail.status === "RED_FLUSHED" ? "已开票" : detail.statusLabel || detail.status;
+  return (
+    <div className="space-y-5">
+      <DetailSection title="申请信息">
+        <Info label="申请单号" value={detail.applicationNo} />
+        <Info label="来源类型" value={SOURCE_TYPE_LABELS[detail.sourceType] || detail.sourceType} />
+        <Info label="红蓝类型" value={isRed ? "红票" : "蓝票"} />
+        <Info label="申请状态" value={statusLabel} />
+        <Info label="创建时间" value={dateTimeOrDash(detail.createdAt)} />
+      </DetailSection>
+      <DetailSection title="开票信息">
+        <Info label="发票抬头" value={detail.invoiceTitle || "-"} />
+        <Info label="发票类型" value={detail.invoiceTypeLabel || detail.invoiceType || "-"} />
+        <Info label="开票金额" value={formatCurrency(detail.invoiceAmount)} />
+        <Info label="开票主体" value={detail.invoiceSubjectName || snapshotText("subjectName")} />
+        <Info label="税收分类编码" value={snapshotText("goodsCode")} />
+      </DetailSection>
+      <DetailSection title="票据结果">
+        <Info label="发票号码" value={detail.invoiceNo || "-"} />
+        <Info label="发票代码" value={detail.invoiceCode || "-"} />
+        <Info label="百望流水号" value={detail.externalSerialNo || "-"} />
+        <Info label="开票时间" value={dateTimeOrDash(detail.issuedAt)} />
+        <Info
+          label="电子发票"
+          value={detail.eInvoiceUrl ? <a className="text-blue-600 hover:text-blue-700" href={detail.eInvoiceUrl} target="_blank" rel="noreferrer">查看电子发票</a> : "-"}
+        />
+      </DetailSection>
+    </div>
+  );
+}
+
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex items-center gap-2">
+        <div className="h-3 w-1 rounded-full bg-slate-700" />
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+      </div>
+      <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2 xl:grid-cols-3">{children}</div>
+    </section>
+  );
+}
+
+function Info({ label, value }: { label: string; value?: ReactNode }) {
+  const displayValue = value === undefined || value === null || value === "" ? "-" : value;
+  return (
+    <div className="min-h-[68px] rounded border border-slate-100 bg-slate-50 px-3 py-2">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="mt-1 break-words font-medium leading-5 text-slate-900">{displayValue}</div>
+    </div>
+  );
+}
+
+export default InvoiceApplicationPage;
