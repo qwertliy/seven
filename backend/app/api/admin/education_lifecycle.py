@@ -12,6 +12,9 @@ from app.schemas.education_lifecycle import (
     ExamScoreSaveRequest,
     ExamRuleSaveRequest,
     ExamTimeImportRequest,
+    AppraisalFeeAdvancePaymentRequest,
+    AppraisalFeeApplicationCreateRequest,
+    AppraisalFeeApplicationPreviewRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
     MaterialSubmissionSaveRequest,
@@ -43,6 +46,7 @@ from app.services.education_lifecycle import (
     update_exam_arrangement,
     update_material_field,
 )
+from app.services.finance import create_appraisal_fee_advance_payment, create_finance_appraisal_fee_application_from_orders, preview_finance_appraisal_fee_application
 
 
 router = APIRouter()
@@ -246,6 +250,7 @@ def fire_operator_lifecycle_list_route(
     keyword: str | None = Query(default=None, max_length=100),
     current_node: str | None = Query(default=None, alias="currentNode", max_length=40),
     exam_time_stage: str | None = Query(default=None, alias="examTimeStage", max_length=32),
+    appraisal_fee_status: str | None = Query(default=None, alias="appraisalFeeStatus", max_length=32),
     exam_next_action: str | None = Query(default=None, alias="examNextAction", max_length=32),
     certificate_status: str | None = Query(default=None, alias="certificateStatus", max_length=32),
     node_status: str | None = Query(default=None, alias="nodeStatus", max_length=32),
@@ -265,6 +270,7 @@ def fire_operator_lifecycle_list_route(
         keyword=keyword,
         current_node=current_node,
         exam_time_stage=exam_time_stage,
+        appraisal_fee_status=appraisal_fee_status,
         exam_next_action=exam_next_action,
         certificate_status=certificate_status,
         node_status=node_status,
@@ -369,6 +375,68 @@ def import_fire_operator_exam_time_shortlist_route(
 ):
     """Import shortlisted students for exam time confirmation."""
     return success_response(import_exam_time_shortlist(db, current_user, payload.items), get_request_id())
+
+
+@router.post("/education/lifecycle/fire-operator/appraisal-fee-applications/preview")
+def preview_fire_operator_appraisal_fee_application_route(
+    payload: AppraisalFeeApplicationPreviewRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:apply")),
+):
+    """Preview appraisal fee payout eligibility for shortlisted orders."""
+    return success_response(
+        preview_finance_appraisal_fee_application(
+            db,
+            current_user,
+            payload.order_ids,
+            appraisal_org_name=payload.appraisal_org_name,
+        ),
+        get_request_id(),
+    )
+
+
+@router.post("/education/lifecycle/fire-operator/appraisal-fee-applications")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:lifecycle:fire-operator:appraisal-fee:apply", default_content="批量发起鉴定费支出申请", is_sensitive=True)
+def create_fire_operator_appraisal_fee_application_route(
+    payload: AppraisalFeeApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:apply")),
+):
+    """Create appraisal fee payout application from shortlisted orders."""
+    return success_response(
+        create_finance_appraisal_fee_application_from_orders(
+            db,
+            current_user,
+            order_ids=payload.order_ids,
+            appraisal_org_name=payload.appraisal_org_name,
+            apply_reason=payload.apply_reason,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.post("/education/lifecycle/fire-operator/students/{order_id}/appraisal-fee-advance-payments")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="发起代缴鉴定费", is_sensitive=True)
+def create_fire_operator_appraisal_fee_advance_payment_route(
+    order_id: int,
+    payload: AppraisalFeeAdvancePaymentRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Create an appraisal fee advance payment document for one fire-operator student."""
+    payload = payload or AppraisalFeeAdvancePaymentRequest.model_validate({})
+    return success_response(
+        create_appraisal_fee_advance_payment(
+            db,
+            current_user,
+            order_id,
+            amount=payload.amount,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
 
 
 @router.put("/education/lifecycle/fire-operator/students/{order_id}/certificate-receive")

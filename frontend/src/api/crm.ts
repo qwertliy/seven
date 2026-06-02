@@ -225,6 +225,10 @@ export type COrderItem = {
   paymentStatus: string;
   status: string;
   refundStatus?: string;
+  hasActiveProductChange?: boolean;
+  latestProductChangeStatus?: string;
+  latestProductChangeApprovalStatus?: string;
+  latestProductChangeApplicationNo?: string;
   orderEffectStatus?: string;
   orderEffectReason?: string;
   sourceType?: string;
@@ -378,6 +382,44 @@ export type ChinaumsPaymentOrderStatus = {
   } | null;
 };
 
+export type AppraisalFeeAdvancePaymentItem = {
+  id: number;
+  advancePaymentId: number;
+  advanceNo: string;
+  sourceOrderId: number;
+  sourceOrderNo: string;
+  studentId?: number;
+  customerId?: number;
+  studentName?: string;
+  studentPhone?: string;
+  certificateId?: number;
+  certificateName?: string;
+  examArrangementId?: number;
+  amount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  payoutStatus: string;
+  payoutCount?: number;
+  payoutLimit?: number;
+  paymentOrderId?: number;
+  paymentRecordId?: number;
+  fundLedgerId?: number;
+  lastAppraisalApplicationId?: number;
+  paidAt?: string;
+  lastPaidAt?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AppraisalFeeAdvancePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "order" | "customer"> & {
+  advancePayment: AppraisalFeeAdvancePaymentItem;
+};
+
+export type ProductChangePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "order" | "customer"> & {
+  productChangeApplication: COrderProductChangeApplication;
+};
+
 export type ChinaumsPaymentQrCodePayload = {
   expireMinutes?: number;
   remark?: string;
@@ -480,6 +522,8 @@ export type FinanceFundLedgerItem = {
   sourceTable?: string;
   sourceId?: number;
   sourceNo?: string;
+  sourceOrderId?: number;
+  sourceOrderNo?: string;
   counterpartyType?: string;
   counterpartyName?: string;
   matchStatus?: string;
@@ -628,6 +672,8 @@ export type FinanceRebateApplicationItem = {
 export type FinanceAppraisalFeeApplicationItem = {
   id: number;
   applicationNo: string;
+  sourceType?: string;
+  sourceBatchId?: number;
   feeType?: string;
   studentId?: number;
   studentName?: string;
@@ -642,6 +688,19 @@ export type FinanceAppraisalFeeApplicationItem = {
   payeeId?: number;
   payeeName?: string;
   feeAmount: number;
+  totalAmount?: number;
+  itemCount?: number;
+  studentCount?: number;
+  orderCount?: number;
+  studentPreviewItems?: Array<{
+    studentId?: number;
+    studentName?: string;
+    studentPhone?: string;
+  }>;
+  orderPreviewItems?: Array<{
+    orderId?: number;
+    orderNo?: string;
+  }>;
   applyReason?: string;
   approvalStatus: string;
   paymentStatus: string;
@@ -653,9 +712,78 @@ export type FinanceAppraisalFeeApplicationItem = {
   failureReason?: string;
   ownerId?: number;
   ownerName?: string;
+  processorName?: string;
   sourceSnapshot?: Record<string, unknown>;
+  items?: FinanceAppraisalFeeApplicationDetailItem[];
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type FinanceAppraisalFeeApplicationDetailItem = {
+  id: number;
+  applicationId: number;
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  studentName?: string;
+  idCardNo?: string;
+  studentPhone?: string;
+  productId?: number;
+  productName?: string;
+  sourceType?: string;
+  orderFeeItemId?: number;
+  advancePaymentId?: number;
+  feeComponentCode?: string;
+  feeAmount: number;
+  payoutRoundNo: number;
+  appraisalOrgName?: string;
+  examArrangementId?: number;
+  validationStatus: string;
+  validationMessage?: string;
+  paymentStatus: string;
+  paidAt?: string;
+  sourceSnapshot?: Record<string, unknown>;
+};
+
+export type FinanceAppraisalFeeApplicationDetailExportItem = {
+  studentName?: string;
+  idCardNo?: string;
+  studentPhone?: string;
+  productName?: string;
+  feeAmount?: number;
+};
+
+export type AppraisalFeePreviewItem = {
+  sourceType?: string;
+  advancePaymentId?: number;
+  advanceNo?: string;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  studentName?: string;
+  studentPhone?: string;
+  productId?: number;
+  productName?: string;
+  orderFeeItemId?: number;
+  feeComponentCode?: string;
+  feeAmount: number;
+  payoutLimit?: number;
+  payoutCount?: number;
+  payoutRoundNo?: number;
+  payoutStatus?: string;
+  payableStatus?: string;
+  appraisalOrgName?: string;
+  examArrangementId?: number;
+  eligible: boolean;
+  reason?: string;
+};
+
+export type AppraisalFeePreviewResponse = {
+  eligibleItems: AppraisalFeePreviewItem[];
+  ineligibleItems: AppraisalFeePreviewItem[];
+  eligibleCount: number;
+  ineligibleCount: number;
+  totalAmount: number;
 };
 
 export type COrderRefundHistoryItem = {
@@ -663,6 +791,7 @@ export type COrderRefundHistoryItem = {
   applicationNo?: string;
   refundNo?: string;
   sourceType: string;
+  refundBizType?: string;
   applicantName?: string;
   refundMethod?: string;
   refundAmount: number;
@@ -709,6 +838,66 @@ export type COrderLedgerRecords = {
   orderId: number;
   orderNo: string;
   items: COrderLedgerRecordItem[];
+};
+
+export type COrderProductChangeFeeItem = {
+  componentCode: string;
+  componentName?: string;
+  componentType?: string;
+  amount?: number;
+  sourceAmount?: number;
+  targetAmount?: number;
+  diffAmount?: number;
+  revenueIncluded?: boolean;
+  commissionIncluded?: boolean;
+  refundable?: boolean;
+  payableRequired?: boolean;
+  payableType?: string;
+};
+
+export type COrderProductChangePreview = {
+  orderId: number;
+  orderNo: string;
+  sourceProductId?: number;
+  sourceProductName?: string;
+  targetProductId: number;
+  targetProductName: string;
+  sourceFeeItems: COrderProductChangeFeeItem[];
+  targetFeeItems: COrderProductChangeFeeItem[];
+  feeDiffItems: COrderProductChangeFeeItem[];
+  sourceTotalAmount: number;
+  targetTotalAmount: number;
+  totalDiffAmount: number;
+  extraPaymentBeforeDiscount: number;
+  discountAmount?: number;
+  discountReason?: string;
+  extraPaymentAmount: number;
+  refundAmount: number;
+  actualRefundableAmount: number;
+  blockedRefundAmount: number;
+  performanceBaseAmount: number;
+  specialApprovalRequired: boolean;
+  riskFlags?: string[];
+  riskSnapshot?: {
+    messages?: string[];
+    [key: string]: unknown;
+  };
+};
+
+export type COrderProductChangeApplication = COrderProductChangePreview & {
+  id: number;
+  applicationNo: string;
+  internalReferrerId?: number;
+  internalReferrerName?: string;
+  approvalStatus: string;
+  changeStatus: string;
+  approvalInstanceId?: number;
+  extraPaymentOrderId?: number;
+  refundApplicationId?: number;
+  changeReason: string;
+  failureReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type CConfirmDealPayload = {
@@ -1025,6 +1214,10 @@ export type ContractItem = {
   contractNo: string;
   contractName?: string;
   contractType?: string;
+  subjectType?: string;
+  entityId?: number;
+  entityName?: string;
+  entity?: ContractEntityItem | null;
   enterpriseId?: number;
   enterpriseName?: string;
   opportunityId?: number;
@@ -1040,6 +1233,7 @@ export type ContractItem = {
   signDate?: string;
   startDate?: string;
   endDate?: string;
+  validityYears?: number;
   autoRenew: boolean;
   ownerId?: number;
   ownerName?: string;
@@ -1073,6 +1267,35 @@ export type ContractItem = {
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type ContractEntityPayload = {
+  entityType: string;
+  entityName?: string;
+  personName?: string;
+  personPhone?: string;
+  personIdType?: string;
+  personIdNo?: string;
+  organizationName?: string;
+  organizationCreditCode?: string;
+  contactName?: string;
+  contactPhone?: string;
+  remark?: string;
+};
+
+export type ContractEntityItem = {
+  id: number;
+  entityCode: string;
+  entityType: string;
+  entityName: string;
+  enterpriseId?: number;
+  personName?: string;
+  personPhone?: string;
+  organizationName?: string;
+  organizationCreditCode?: string;
+  contactName?: string;
+  contactPhone?: string;
+  status: string;
 };
 
 export type FollowSummaryItem = {
@@ -1633,17 +1856,21 @@ export type ContractFormPayload = {
   contractNo?: string;
   contractName: string;
   contractType: string;
+  subjectType?: string;
+  entityId?: number;
+  entityPayload?: ContractEntityPayload;
   enterpriseId?: number;
   opportunityId?: number;
   opportunityName?: string;
   projectId?: number;
   amount?: number;
   paidAmount?: number;
-  currency: string;
-  status: string;
+  currency?: string;
+  status?: string;
   signDate?: string;
   startDate?: string;
   endDate?: string;
+  validityYears?: number;
   autoRenew: boolean;
   ownerId?: number;
   attachments?: FileAsset[];
@@ -2111,6 +2338,10 @@ export async function fetchCDeals(params?: {
   status?: string;
   paymentStatus?: string;
   ownerId?: number;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  paidAtStart?: string;
+  paidAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2126,6 +2357,8 @@ export async function fetchCDealDetail(id: number) {
     order: COrderItem;
     feeItems: COrderFeeItem[];
     productDetail?: CDealProductDetail;
+    advancePayments?: AppraisalFeeAdvancePaymentItem[];
+    advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
   }>>(`/api/admin/crm/c-deals/${id}`);
   return response.data.data;
 }
@@ -2185,6 +2418,65 @@ export async function fetchCOrderLedgerRecords(id: number) {
   return response.data.data;
 }
 
+export async function previewCOrderProductChange(id: number, targetProductId: number) {
+  const response = await apiClient.get<ApiResponse<COrderProductChangePreview>>(
+    `/api/admin/crm/c-deals/${id}/product-change/preview`,
+    { params: { targetProductId } },
+  );
+  return response.data.data;
+}
+
+export async function createCOrderProductChangeApplication(
+  id: number,
+  payload: {
+    targetProductId: number;
+    internalReferrerId?: number;
+    discountAmount?: number;
+    discountReason?: string;
+    changeReason: string;
+    remark?: string;
+  },
+) {
+  const response = await apiClient.post<ApiResponse<COrderProductChangeApplication>>(
+    `/api/admin/crm/c-deals/${id}/product-change-applications`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderProductChangeApplications(id: number) {
+  const response = await apiClient.get<ApiResponse<{ orderId: number; orderNo: string; items: COrderProductChangeApplication[] }>>(
+    `/api/admin/crm/c-deals/${id}/product-change-applications`,
+  );
+  return response.data.data;
+}
+
+export async function createProductChangePaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/extra-payment/qrcode`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function syncProductChangePaymentStatus(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/extra-payment/sync`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function simulateProductChangePayment(id: number) {
+  const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/simulate-payment`,
+  );
+  return response.data.data;
+}
+
 export async function createCOrderRefundApplication(
   id: number,
   payload: COrderRefundApplicationPayload,
@@ -2216,6 +2508,41 @@ export async function syncCDealPaymentStatus(id: number, payload?: { remark?: st
     `/api/admin/crm/c-deals/${id}/payment/sync`,
     payload ?? {},
   );
+  return response.data.data;
+}
+
+export async function createAppraisalFeeAdvancePaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.post<ApiResponse<AppraisalFeeAdvancePaymentOrderStatus>>(
+    `/api/admin/finance/appraisal-fee-advance-payments/${id}/payment/qrcode`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function fetchAppraisalFeeAdvancePaymentStatus(id: number) {
+  const response = await apiClient.get<ApiResponse<AppraisalFeeAdvancePaymentOrderStatus>>(
+    `/api/admin/finance/appraisal-fee-advance-payments/${id}/payment/status`,
+  );
+  return response.data.data;
+}
+
+export async function syncAppraisalFeeAdvancePaymentStatus(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<AppraisalFeeAdvancePaymentOrderStatus>>(
+    `/api/admin/finance/appraisal-fee-advance-payments/${id}/payment/sync`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function simulateAppraisalFeeAdvancePayment(id: number) {
+  const response = await apiClient.post<ApiResponse<{
+    advancePayment: AppraisalFeeAdvancePaymentItem;
+    paymentRecordId: number;
+    fundLedgerId: number;
+  }>>(`/api/admin/finance/appraisal-fee-advance-payments/${id}/simulate-payment`);
   return response.data.data;
 }
 
@@ -2653,6 +2980,36 @@ export async function fetchFinanceAppraisalFeeApplicationDetail(id: number) {
   return response.data.data;
 }
 
+export async function exportFinanceAppraisalFeeApplications(params?: {
+  keyword?: string;
+  approvalStatus?: string;
+  paymentStatus?: string;
+}) {
+  const response = await apiClient.get<Blob>(
+    "/api/admin/finance/payables/appraisal-fee-applications/export",
+    {
+      params,
+      responseType: "blob",
+    },
+  );
+  return response.data;
+}
+
+export async function fetchFinanceAppraisalFeeApplicationDetailExportData(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceAppraisalFeeApplicationDetailExportItem[]>>(
+    `/api/admin/finance/payables/appraisal-fee-applications/${id}/items/export-data`,
+  );
+  return response.data.data;
+}
+
+export async function payFinanceAppraisalFeeApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
+    `/api/admin/finance/payables/appraisal-fee-applications/${id}/pay`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
 export async function fetchCrmLeadRule() {
   const response = await apiClient.get<ApiResponse<CrmLeadRule>>(
     "/api/admin/settings/crm-lead-rules",
@@ -3036,10 +3393,43 @@ export async function fetchContracts(params?: {
   return response.data.data;
 }
 
+export async function fetchContractEntities(params?: {
+  keyword?: string;
+  entityType?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: ContractEntityItem[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/crm/contract-entities", { params });
+  return response.data.data;
+}
+
+export async function createContractEntity(payload: ContractEntityPayload) {
+  const response = await apiClient.post<ApiResponse<ContractEntityItem>>(
+    "/api/admin/crm/contract-entities",
+    payload,
+  );
+  return response.data.data;
+}
+
+function normalizeContractPayload(payload: ContractFormPayload): ContractFormPayload {
+  return {
+    ...payload,
+    status: "DRAFT",
+    currency: "CNY",
+    startDate: undefined,
+    endDate: undefined,
+  };
+}
+
 export async function createContract(payload: ContractFormPayload) {
   const response = await apiClient.post<ApiResponse<ContractItem>>(
     "/api/admin/crm/contracts",
-    payload,
+    normalizeContractPayload(payload),
   );
   return response.data.data;
 }
@@ -3047,7 +3437,7 @@ export async function createContract(payload: ContractFormPayload) {
 export async function updateContract(id: number, payload: ContractFormPayload) {
   const response = await apiClient.put<ApiResponse<ContractItem>>(
     `/api/admin/crm/contracts/${id}`,
-    payload,
+    normalizeContractPayload(payload),
   );
   return response.data.data;
 }

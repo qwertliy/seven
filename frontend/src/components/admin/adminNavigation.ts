@@ -55,7 +55,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-currency-yen",
         children: [
           { label: "成交列表", path: "/crm/deals" },
-          { label: "合同管理", path: "/crm/c-contracts" },
+          { label: "C端合同", path: "/crm/c-contracts" },
           { label: "收款记录", path: "/crm/c-payments" },
         ],
       },
@@ -68,7 +68,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "商机管理", path: "/crm/opportunities" },
           { label: "招投标", path: "/crm/biddings" },
           { label: "招标库", path: "/crm/bidding-library" },
-          { label: "企业合同", path: "/crm/contracts" },
+          { label: "渠道合同", path: "/crm/contracts" },
         ],
       },
       {
@@ -165,7 +165,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-person-badge",
         children: [
           { label: "学员列表", path: "/education/students" },
-          { label: "订单管理", disabled: true },
+          { label: "订单管理", path: "/education/student-orders" },
         ],
       },
       {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Form, Input, InputNumber, Modal, Spin, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { Button, Checkbox, Drawer, Form, Image, Input, InputNumber, Modal, Spin, Tag, Tooltip, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
+import FilePreviewModal from "@/components/FilePreviewModal";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
@@ -39,6 +40,7 @@ type RebateSubmitRow = FinanceRebateApplicationSubmitItem & {
 
 type RebateFormValues = {
   rebateReason: string;
+  invoiceFiles: FileAsset[];
   remark?: string;
   items: RebateSubmitRow[];
 };
@@ -61,7 +63,33 @@ type CompactFileUploaderProps = {
   buttonText: string;
 };
 
+type InvoicePickerState = {
+  rowIndex: number;
+  selectedKeys: string[];
+} | null;
+
 const CANDIDATE_PAGE_SIZE = 100;
+const SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT = 200;
+
+function channelHasProduct(channel: SystemOrderChannelOption | undefined, productId?: number) {
+  if (!channel) {
+    return false;
+  }
+  if (channel.channelType === "SPECIAL") {
+    return true;
+  }
+  if (!productId) return false;
+  return Boolean(channel.productPrices?.some((item) => item.productId === productId));
+}
+
+function channelOptionsForProduct(row: RebateSubmitRow | undefined, channelOptions: SystemOrderChannelOption[]) {
+  return channelOptions
+    .filter((item) => channelHasProduct(item, row?.productId))
+    .map((item) => ({
+      label: item.channelType === "SPECIAL" ? `${item.label}（特殊渠道）` : item.label,
+      value: item.value,
+    }));
+}
 
 function toSubmitRow(
   candidate: FinanceRebateApplicationCandidate,
@@ -99,9 +127,9 @@ function toSubmitRow(
     ...draftRow,
     isSpecialChannel: cap.isSpecial,
     channelBasePrice: cap.basePrice,
-    defaultRebateAmount: cap.maxAmount,
+    defaultRebateAmount: cap.defaultAmount,
     validationMessage: cap.validationMessage,
-    rebateAmount: cap.maxAmount,
+    rebateAmount: cap.defaultAmount,
   };
 }
 
@@ -124,6 +152,7 @@ function getChannelCap(
     return {
       isSpecial: false,
       basePrice: row?.channelBasePrice,
+      defaultAmount: row?.defaultRebateAmount,
       maxAmount: row?.defaultRebateAmount,
       validationMessage: row?.validationMessage || "请选择渠道",
     };
@@ -131,27 +160,41 @@ function getChannelCap(
   const channel = channelOptions.find((item) => item.value === row.channelId);
   const isSpecial = channel ? channel.channelType === "SPECIAL" : row.isSpecialChannel === true;
   if (isSpecial) {
+    const maxAmount = Number(row.orderAmount || 0);
     return {
       isSpecial,
       basePrice: undefined,
-      maxAmount: Number(row.orderAmount || 0),
+      defaultAmount: Math.min(SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT, maxAmount),
+      maxAmount,
       validationMessage: undefined,
     };
   }
   const matchedPrice = channel?.productPrices?.find((item) => item.productId === row.productId);
+  if (channel && !matchedPrice) {
+    return {
+      isSpecial,
+      basePrice: undefined,
+      defaultAmount: undefined,
+      maxAmount: undefined,
+      validationMessage: "当前产品未配置该渠道",
+    };
+  }
   const basePrice = matchedPrice?.basePrice ?? row.channelBasePrice;
   if (basePrice === undefined || basePrice === null) {
     return {
       isSpecial,
       basePrice,
+      defaultAmount: undefined,
       maxAmount: undefined,
       validationMessage: row.validationMessage || "未设置底价无法反费",
     };
   }
+  const maxAmount = Math.max(0, Number(row.orderAmount || 0) - Number(basePrice || 0));
   return {
     isSpecial,
     basePrice,
-    maxAmount: Math.max(0, Number(row.orderAmount || 0) - Number(basePrice || 0)),
+    defaultAmount: maxAmount,
+    maxAmount,
     validationMessage: undefined,
   };
 }
@@ -161,6 +204,31 @@ function formatAmount(value?: number | null) {
     return "-";
   }
   return formatCurrency(Number(value));
+}
+
+function fileAssetKey(file: FileAsset) {
+  return file.key || file.url || file.name || "";
+}
+
+function getFileExtension(file?: FileAsset | null) {
+  const sources = [file?.type, file?.name, file?.key, file?.url].filter(Boolean) as string[];
+  for (const source of sources) {
+    const normalized = source.split("?")[0];
+    const match = normalized.match(/\.([a-zA-Z0-9]+)$/) || normalized.match(/\/([a-zA-Z0-9.+-]+)$/);
+    const extension = match?.[1]?.toLowerCase().replace(/^x-/, "");
+    if (extension) {
+      if (extension.includes("jpeg")) return "jpg";
+      if (extension.includes("png")) return "png";
+      if (extension.includes("gif")) return "gif";
+      if (extension.includes("webp")) return "webp";
+      return extension;
+    }
+  }
+  return "";
+}
+
+function isImageFile(file: FileAsset) {
+  return Boolean(file.type?.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "bmp"].includes(getFileExtension(file)));
 }
 
 function shouldKeepInitialRow(row: RebateSubmitRow) {
@@ -228,6 +296,68 @@ function CompactFileUploader({
   );
 }
 
+type InvoiceThumbnailProps = {
+  file: FileAsset;
+  selected?: boolean;
+  compact?: boolean;
+  onPreview?: (file: FileAsset) => void;
+  onRemove?: (file: FileAsset) => void;
+  onToggle?: (file: FileAsset) => void;
+};
+
+function InvoiceThumbnail({ file, selected = false, compact = false, onPreview, onRemove, onToggle }: InvoiceThumbnailProps) {
+  const imageFile = isImageFile(file);
+  const title = file.name || "发票";
+  return (
+    <div
+      className={`group relative overflow-hidden rounded-[8px] border bg-white shadow-sm transition ${
+        selected ? "border-blue-500 ring-2 ring-blue-100" : "border-slate-200 hover:border-blue-300"
+      } ${compact ? "h-[70px] w-[86px]" : "h-[108px] w-[132px]"}`}
+    >
+      <button
+        type="button"
+        className="block h-full w-full text-left"
+        onClick={() => (onToggle ? onToggle(file) : onPreview?.(file))}
+      >
+        {imageFile && file.url ? (
+          <Image
+            src={file.url}
+            alt={title}
+            preview={false}
+            className="h-full w-full object-cover"
+            fallback="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center bg-slate-50 text-slate-500">
+            <i className="bi bi-file-earmark-image text-2xl" />
+            <span className="mt-1 text-xs">{getFileExtension(file).toUpperCase() || "文件"}</span>
+          </div>
+        )}
+      </button>
+      <div className="absolute inset-x-0 bottom-0 bg-white/95 px-2 py-1">
+        <div className="truncate text-xs text-slate-700">{title}</div>
+      </div>
+      {onToggle ? (
+        <Checkbox
+          checked={selected}
+          className="absolute left-2 top-2 rounded bg-white/90 px-1"
+          onChange={() => onToggle(file)}
+        />
+      ) : null}
+      <div className="absolute right-1 top-1 flex gap-1 opacity-0 transition group-hover:opacity-100">
+        <Button size="small" type="text" className="bg-white/90 px-1" onClick={() => onPreview?.(file)}>
+          查看
+        </Button>
+        {onRemove ? (
+          <Button size="small" danger type="text" className="bg-white/90 px-1" onClick={() => onRemove(file)}>
+            删
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Submit channel rebate applications directly from the C-end deal list.
  */
@@ -235,6 +365,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
   const [messageApi, contextHolder] = message.useMessage();
   const [form] = Form.useForm<RebateFormValues>();
   const formItems = Form.useWatch("items", form) || [];
+  const invoiceFiles = Form.useWatch("invoiceFiles", form) || [];
   const [rowSnapshots, setRowSnapshots] = useState<RebateSubmitRow[]>([]);
   const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
   const [initialLoading, setInitialLoading] = useState(false);
@@ -255,15 +386,8 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
   const [recordPageSize, setRecordPageSize] = useState(10);
   const [recordTotal, setRecordTotal] = useState(0);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
-
-  const channelSelectOptions = useMemo(
-    () =>
-      channelOptions.map((item) => ({
-        label: item.channelType === "SPECIAL" ? `${item.label}（特殊渠道）` : item.label,
-        value: item.value,
-      })),
-    [channelOptions],
-  );
+  const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
+  const [invoicePicker, setInvoicePicker] = useState<InvoicePickerState>(null);
 
   const totals = useMemo(() => {
     const rows = formItems || [];
@@ -273,6 +397,36 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       rebateAmount: rows.reduce((sum, row) => sum + Number(row?.rebateAmount || 0), 0),
     };
   }, [formItems, rowSnapshots]);
+
+  const invoiceFileMap = useMemo(() => {
+    const entries = invoiceFiles
+      .map((file) => [fileAssetKey(file), file] as const)
+      .filter(([key]) => Boolean(key));
+    return new Map(entries);
+  }, [invoiceFiles]);
+
+  const invoiceOptions = useMemo(
+    () =>
+      invoiceFiles
+        .map((file, index) => {
+          const key = fileAssetKey(file);
+          return key ? { label: file.name || `发票${index + 1}`, value: key } : null;
+        })
+        .filter((item): item is { label: string; value: string } => Boolean(item)),
+    [invoiceFiles],
+  );
+
+  useEffect(() => {
+    const validKeys = new Set(invoiceOptions.map((item) => item.value));
+    const rows: RebateSubmitRow[] = form.getFieldValue("items") || [];
+    const nextRows = rows.map((row) => {
+      const selected = (row.invoiceFiles || []).filter((file) => validKeys.has(fileAssetKey(file)));
+      return selected.length === (row.invoiceFiles || []).length ? row : { ...row, invoiceFiles: selected };
+    });
+    if (nextRows.some((row, index) => row !== rows[index])) {
+      form.setFieldValue("items", nextRows);
+    }
+  }, [form, invoiceOptions]);
 
   const loadAllChannelCandidates = async () => {
     const first = await fetchFinanceRebateApplicationCandidates({
@@ -308,6 +462,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       form.resetFields();
       form.setFieldsValue({
         rebateReason: "渠道返费",
+        invoiceFiles: [],
         remark: "",
         items: rows,
       });
@@ -411,9 +566,9 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
     row.channelType = channel?.channelType;
     row.isSpecialChannel = computed.isSpecial;
     row.channelBasePrice = computed.basePrice;
-    row.defaultRebateAmount = computed.maxAmount;
+    row.defaultRebateAmount = computed.defaultAmount;
     row.validationMessage = computed.validationMessage;
-    row.rebateAmount = computed.maxAmount;
+    row.rebateAmount = computed.defaultAmount;
     row.amountModified = false;
     if (!computed.isSpecial) {
       row.transferScreenshotFiles = [];
@@ -429,6 +584,60 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
     setRowSnapshots((previous) => previous.filter((_, index) => index !== rowIndex));
   };
 
+  const updateRowInvoices = (rowIndex: number, selectedKeys: string[]) => {
+    const rows: RebateSubmitRow[] = [...(form.getFieldValue("items") || [])];
+    const invoiceFilesForRow = selectedKeys
+      .map((key) => invoiceFileMap.get(key))
+      .filter((file): file is FileAsset => Boolean(file));
+    rows[rowIndex] = { ...rows[rowIndex], invoiceFiles: invoiceFilesForRow };
+    form.setFieldValue("items", rows);
+    setRowSnapshots((previous) => previous.map((item, index) => (index === rowIndex ? { ...item, invoiceFiles: invoiceFilesForRow } : item)));
+  };
+
+  const removeInvoiceFromPool = (target: FileAsset) => {
+    const targetKey = fileAssetKey(target);
+    const nextFiles = invoiceFiles.filter((file) => fileAssetKey(file) !== targetKey);
+    form.setFieldValue("invoiceFiles", nextFiles);
+    const rows: RebateSubmitRow[] = (form.getFieldValue("items") || []).map((row: RebateSubmitRow) => ({
+      ...row,
+      invoiceFiles: (row.invoiceFiles || []).filter((file) => fileAssetKey(file) !== targetKey),
+    }));
+    form.setFieldValue("items", rows);
+    setRowSnapshots((previous) => previous.map((row) => ({
+      ...row,
+      invoiceFiles: (row.invoiceFiles || []).filter((file) => fileAssetKey(file) !== targetKey),
+    })));
+  };
+
+  const openInvoicePicker = (rowIndex: number) => {
+    const row = form.getFieldValue(["items", rowIndex]) as RebateSubmitRow | undefined;
+    setInvoicePicker({
+      rowIndex,
+      selectedKeys: (row?.invoiceFiles || []).map(fileAssetKey).filter(Boolean),
+    });
+  };
+
+  const togglePickerInvoice = (file: FileAsset) => {
+    const key = fileAssetKey(file);
+    if (!key) return;
+    setInvoicePicker((previous) => {
+      if (!previous) return previous;
+      const selected = new Set(previous.selectedKeys);
+      if (selected.has(key)) {
+        selected.delete(key);
+      } else {
+        selected.add(key);
+      }
+      return { ...previous, selectedKeys: Array.from(selected) };
+    });
+  };
+
+  const confirmInvoicePicker = () => {
+    if (!invoicePicker) return;
+    updateRowInvoices(invoicePicker.rowIndex, invoicePicker.selectedKeys);
+    setInvoicePicker(null);
+  };
+
   const submitApplication = async () => {
     const values = await form.validateFields();
     if (!values.items?.length) {
@@ -440,6 +649,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       await submitFinanceRebateApplicationRequest({
         rebateType: "CHANNEL",
         rebateReason: values.rebateReason,
+        invoiceFiles: values.invoiceFiles || [],
         remark: values.remark,
         submit: true,
         items: values.items.map((item, index) => ({
@@ -512,6 +722,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       width: 220,
       render: (_, field) => {
         const row = { ...rowSnapshots[field.name], ...formItems[field.name] };
+        const availableChannelOptions = channelOptionsForProduct(row, channelOptions);
         if (row.channelLocked) {
           return (
             <>
@@ -531,7 +742,8 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
             <Select
               allowClear
               placeholder="请选择渠道"
-              options={channelSelectOptions}
+              options={availableChannelOptions}
+              notFoundContent="当前产品暂无可用渠道"
               onChange={(value) => updateRowByChannel(field.name, value as number | undefined)}
             />
           </Form.Item>
@@ -613,18 +825,44 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       ),
     },
     {
-      title: "发票",
+      title: "关联发票",
       dataIndex: "invoiceFiles",
-      width: 320,
-      render: (_, field) => (
-        <Form.Item
-          className="mb-0"
-          name={[field.name, "invoiceFiles"]}
-          rules={[fileRequired("请上传发票")]}
-        >
-          <CompactFileUploader bizType="finance/rebate-invoice" buttonText="上传发票" />
-        </Form.Item>
-      ),
+      width: 300,
+      render: (_, field) => {
+        const selectedFiles = formItems[field.name]?.invoiceFiles || [];
+        return (
+          <Form.Item
+            className="mb-0"
+            name={[field.name, "invoiceFiles"]}
+            rules={[fileRequired("请选择关联发票")]}
+          >
+            <div className="min-w-[260px]">
+              <Button
+                size="small"
+                disabled={!invoiceOptions.length}
+                onClick={() => openInvoicePicker(field.name)}
+              >
+                {selectedFiles.length ? `已选 ${selectedFiles.length} 张发票` : "选择发票"}
+              </Button>
+              <div className="mt-2 flex max-w-[260px] gap-1 overflow-hidden">
+                {selectedFiles.length ? (
+                  selectedFiles.slice(0, 3).map((file) => (
+                    <InvoiceThumbnail
+                      key={fileAssetKey(file)}
+                      file={file}
+                      compact
+                      onPreview={setPreviewFile}
+                    />
+                  ))
+                ) : (
+                  <span className="text-xs text-slate-400">{invoiceOptions.length ? "未选择" : "请先上传发票"}</span>
+                )}
+                {selectedFiles.length > 3 ? <Tag className="m-0 self-start">+{selectedFiles.length - 3}</Tag> : null}
+              </div>
+            </div>
+          </Form.Item>
+        );
+      },
     },
     {
       title: "转账截图",
@@ -763,6 +1001,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
             <div className="text-sm text-slate-600">
               共 {totals.count} 个订单，订单金额 {formatAmount(totals.orderAmount)}，反费合计{" "}
               <span className="font-semibold text-rose-600">{formatAmount(totals.rebateAmount)}</span>
+              ，发票 {invoiceFiles.length} 项
             </div>
             <div className="flex justify-end gap-2">
               <Button onClick={onClose}>取消</Button>
@@ -783,6 +1022,39 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
                 <Input allowClear placeholder="可填写本次申请说明" />
               </Form.Item>
             </div>
+            <div className="mb-4 rounded-[8px] border border-slate-200 bg-slate-50 px-4 py-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">发票凭证</div>
+                  <div className="mt-1 text-xs text-slate-500">先上传发票，再在订单明细中选择关联发票</div>
+                </div>
+                <span className="text-xs text-slate-500">已上传 {invoiceFiles.length} 项</span>
+              </div>
+              <Form.Item className="mb-0" name="invoiceFiles" rules={[fileRequired("请上传本次返费申请发票")]}>
+                <FileUploader
+                  bizType="finance/rebate-invoice"
+                  maxCount={10}
+                  buttonText="上传发票"
+                  showFileList={false}
+                />
+              </Form.Item>
+              {invoiceFiles.length ? (
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {invoiceFiles.map((file) => (
+                    <InvoiceThumbnail
+                      key={fileAssetKey(file)}
+                      file={file}
+                      onPreview={setPreviewFile}
+                      onRemove={removeInvoiceFromPool}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-[8px] border border-dashed border-slate-200 bg-white px-3 py-4 text-sm text-slate-400">
+                  上传后将在这里展示缩略图，点击可预览。
+                </div>
+              )}
+            </div>
             <Form.List name="items">
               {(fields) => (
                 <DataTable<ListField>
@@ -790,7 +1062,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
                   columns={columns}
                   dataSource={fields}
                   pagination={false}
-                  scroll={{ x: 2100 }}
+                  scroll={{ x: 2040 }}
                   locale={{ emptyText: "暂无可申请反费订单" }}
                 />
               )}
@@ -893,10 +1165,51 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
         />
       </Modal>
 
+      <Modal
+        open={Boolean(invoicePicker)}
+        title="选择关联发票"
+        width={860}
+        okText="确定"
+        cancelText="取消"
+        onOk={confirmInvoicePicker}
+        onCancel={() => setInvoicePicker(null)}
+        destroyOnClose
+      >
+        <div className="mb-3 flex items-center justify-between text-sm text-slate-500">
+          <span>点击发票卡片可勾选，点击“查看”可预览大图</span>
+          <span>已选 {invoicePicker?.selectedKeys.length || 0} / {invoiceFiles.length}</span>
+        </div>
+        {invoiceFiles.length ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {invoiceFiles.map((file) => {
+              const key = fileAssetKey(file);
+              return (
+                <InvoiceThumbnail
+                  key={key}
+                  file={file}
+                  selected={Boolean(key && invoicePicker?.selectedKeys.includes(key))}
+                  onToggle={togglePickerInvoice}
+                  onPreview={setPreviewFile}
+                />
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-[8px] border border-dashed border-slate-200 py-10 text-center text-sm text-slate-400">
+            请先上传发票
+          </div>
+        )}
+      </Modal>
+
       <ApprovalDetailDrawer
         open={Boolean(approvalInstanceId)}
         instanceId={approvalInstanceId}
         onClose={() => setApprovalInstanceId(undefined)}
+      />
+      <FilePreviewModal
+        open={Boolean(previewFile)}
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
       />
     </>
   );

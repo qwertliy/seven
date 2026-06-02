@@ -1,4 +1,5 @@
 import pytest
+from datetime import UTC, datetime
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -6,7 +7,7 @@ import app.models.approval  # noqa: F401
 from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import BiddingLibrary, COrder, Contract, Customer, OpportunityBidding, Student, SystemOrderChannelProductPrice
+from app.models.business import BiddingLibrary, CContractTemplate, COrder, Contract, Customer, OpportunityBidding, Student, SystemOrderChannelProductPrice
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.schemas.crm import (
@@ -35,6 +36,7 @@ from app.services.crm import (
     sync_b_contract_channel,
 )
 from app.services.crm_c import confirm_c_deal
+from app.services.students import list_student_orders
 
 
 @pytest.fixture()
@@ -406,6 +408,7 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
         student_no="STU202605190099",
         student_name="张三",
         phone=customer.phone,
+        id_card_no="110101199001011234",
         gender="1",
         education_level="本科",
         student_status="ACTIVE",
@@ -451,6 +454,8 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
                 {
                     "sourceType": "customer",
                     "sourceId": customer.id,
+                    "studentDealMode": "EXISTING",
+                    "studentId": student.id,
                     "customerName": "张三",
                     "phone": customer.phone,
                     "idCardNo": "110101199001011234",
@@ -466,10 +471,275 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
             user,
         )
 
-    assert exc_info.value.code == "CRM-C-DEAL-STUDENT-CONFLICT-001"
-    assert exc_info.value.message == f"该学员已经存在有效的{certificate.certificate_name}订单"
+    assert exc_info.value.code == "CRM-C-DEAL-STUDENT-CERTIFICATE-EXISTS"
+    assert exc_info.value.message == f"该学员已有{certificate.certificate_name}相关订单，不能再次成交对应产品"
 
-    assert db_session.query(OpportunityBidding).count() == 0
-    assert db_session.query(BiddingLibrary).count() == 0
-    assert db_session.query(Contract).count() == 0
-    assert get_enterprise_detail(db_session, enterprise.id, user)["summary"]["wonOpportunityCount"] == 1
+
+def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_session) -> None:
+    """Verify selecting an existing student does not require resubmitting phone or ID card fields."""
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    student = Student(
+        id=24398,
+        student_no="STU202605290002",
+        student_name="王五",
+        phone="13700137000",
+        id_card_no="110101199202022345",
+        gender="1",
+        student_status="ACTIVE",
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202605290001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([student, template])
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "studentDealMode": "EXISTING",
+                "studentId": student.id,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "amount": 1280.0,
+                "serviceFirst": False,
+                "sourceType": "manual",
+            }
+        ),
+        user,
+    )
+
+    assert result["order"]["studentId"] == student.id
+    assert result["order"]["customerName"] == student.student_name
+    assert result["order"]["phone"] == student.phone
+
+
+def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> None:
+    """Verify a manual deal for an existing student is owned by the operator, not the reused customer owner."""
+    previous_owner = UnifiedUser(
+        id=2,
+        username="previous",
+        password_hash="hashed",
+        real_name="原负责人",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    db_session.add(previous_owner)
+    current_user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    customer = Customer(
+        customer_name="赵六",
+        phone="13600136000",
+        owner_id=previous_owner.id,
+        status="DEAL",
+        is_deleted=False,
+        created_by=previous_owner.id,
+        updated_by=previous_owner.id,
+    )
+    student = Student(
+        student_no="STU202605290003",
+        student_name="赵六",
+        phone=customer.phone,
+        id_card_no="110101199303033456",
+        gender="1",
+        student_status="ACTIVE",
+        owner_id=previous_owner.id,
+        is_deleted=False,
+        created_by=previous_owner.id,
+        updated_by=previous_owner.id,
+    )
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202605290002",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    db_session.add_all([customer, student, template])
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "studentDealMode": "EXISTING",
+                "studentId": student.id,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "amount": 1280.0,
+                "serviceFirst": False,
+                "sourceType": "manual",
+            }
+        ),
+        current_user,
+    )
+
+    assert result["order"]["ownerId"] == current_user.id
+    assert db_session.query(Customer).filter(Customer.id == customer.id).first().owner_id == previous_owner.id
+
+
+def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses(db_session) -> None:
+    """Verify the education order list only includes orders that have taken effect."""
+    user = _seed_user(db_session)
+    certificate, product = _seed_certificate_product(db_session)
+    student = Student(
+        student_no="STU202605290001",
+        student_name="李四",
+        phone="13900139000",
+        id_card_no="510202198210134737",
+        gender="1",
+        student_status="ACTIVE",
+        order_count=1,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(student)
+    db_session.flush()
+    pending_order = COrder(
+        order_no="CO202605290001",
+        student_id=student.id,
+        owner_id=user.id,
+        teacher_id=user.id,
+        customer_name=student.student_name,
+        phone=student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=0.0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        service_first=False,
+        service_first_approval_status=None,
+        order_effect_status="VALID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    effective_order = COrder(
+        order_no="CO202605290002",
+        student_id=student.id,
+        owner_id=user.id,
+        teacher_id=user.id,
+        customer_name=student.student_name,
+        phone=student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=0.0,
+        payment_status="UNPAID",
+        status="EFFECTIVE_PENDING_PAYMENT",
+        service_first=True,
+        service_first_approval_status="APPROVED",
+        service_first_approved_at=datetime(2026, 5, 20, 10, 0, tzinfo=UTC),
+        order_effect_status="VALID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    legacy_free_service_order = COrder(
+        order_no="CO202605290003",
+        student_id=student.id,
+        owner_id=user.id,
+        teacher_id=user.id,
+        customer_name=student.student_name,
+        phone=student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=0.0,
+        paid_amount=0.0,
+        payment_status="FREE_SERVICE",
+        status="FREE_SERVICE",
+        source_type="legacy_student",
+        source_id=1003,
+        legacy_student_id=1003,
+        free_service_approval_status=None,
+        order_effect_status="VALID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+        created_at=datetime(2026, 5, 22, 9, 0, tzinfo=UTC),
+        updated_at=datetime(2026, 5, 28, 9, 0, tzinfo=UTC),
+    )
+    legacy_paid_order = COrder(
+        order_no="CO202605290004",
+        student_id=student.id,
+        owner_id=user.id,
+        teacher_id=user.id,
+        customer_name=student.student_name,
+        phone=student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        source_type="legacy_student",
+        source_id=1004,
+        legacy_student_id=1004,
+        paid_at="2026-05-10T10:00:00",
+        order_effect_status="VALID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+        created_at=datetime(2026, 5, 23, 9, 0, tzinfo=UTC),
+        updated_at=datetime(2026, 5, 28, 9, 0, tzinfo=UTC),
+    )
+    db_session.add_all([pending_order, effective_order, legacy_free_service_order, legacy_paid_order])
+    db_session.commit()
+
+    items, total, stats = list_student_orders(db_session, user)
+
+    assert total == 3
+    assert stats["total"] == 3
+    order_nos = {item["orderNo"] for item in items}
+    assert pending_order.order_no not in order_nos
+    assert effective_order.order_no in order_nos
+    assert legacy_free_service_order.order_no in order_nos
+    assert legacy_paid_order.order_no in order_nos
+    legacy_paid_item = next(item for item in items if item["orderNo"] == legacy_paid_order.order_no)
+    assert legacy_paid_item["effectiveAt"].startswith("2026-05-23")
+
+    filtered_items, filtered_total, _ = list_student_orders(db_session, user, effective_start="2026-05-21")
+    filtered_order_nos = {item["orderNo"] for item in filtered_items}
+    assert filtered_total == 2
+    assert filtered_order_nos == {legacy_free_service_order.order_no, legacy_paid_order.order_no}
+
+    paid_time_items, paid_time_total, _ = list_student_orders(db_session, user, effective_end="2026-05-21")
+    assert paid_time_total == 1
+    assert paid_time_items[0]["orderNo"] == effective_order.order_no

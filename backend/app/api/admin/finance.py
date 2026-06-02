@@ -1,4 +1,9 @@
+import csv
+from io import StringIO
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
@@ -15,6 +20,7 @@ from app.schemas.admin_manage import (
     FinanceRebateApplicationCreateRequest,
     FinanceRebateApplicationSubmitRequest,
     FinanceReceivableConfirmIncomeRequest,
+    FinanceSupplierExpenseApplicationSubmitRequest,
     FinanceSupplierExpensePayRequest,
     FinanceSupplierRefundConfirmRequest,
 )
@@ -29,31 +35,57 @@ from app.services.finance import (
     allocate_fund_ledger,
     create_finance_rebate_application,
     create_income_fund_ledger,
+    export_finance_appraisal_fee_application_detail,
+    export_finance_appraisal_fee_applications,
     get_finance_appraisal_fee_application_detail,
     get_finance_fund_ledger_detail,
     get_finance_rebate_application_detail,
     get_finance_receivable_detail,
+    get_finance_supplier_expense_application_detail,
     confirm_receivable_income,
     list_fund_ledger_allocations,
     list_matchable_fund_ledgers,
     list_receivable_match_ledgers,
     list_finance_rebate_application_candidates,
+    list_finance_supplier_expense_application_candidates,
+    list_finance_supplier_expense_applications,
     list_finance_appraisal_fee_applications,
     list_finance_fund_ledgers,
     list_finance_rebate_applications,
     list_finance_receivables,
+    pay_finance_appraisal_fee_application,
     pay_finance_rebate_application,
+    submit_finance_supplier_expense_application_request,
     submit_finance_rebate_application,
     submit_finance_rebate_application_request,
 )
 from app.services.supplier_finance import (
     confirm_supplier_refund_receivable,
+    export_finance_supplier_expense_detail,
     get_finance_supplier_expense_detail,
     list_finance_supplier_expenses,
     pay_finance_supplier_expense,
 )
 
 router = APIRouter()
+
+
+def _csv_response(filename: str, rows: list[dict[str, object]]) -> Response:
+    """Build a UTF-8 BOM CSV download response."""
+    output = StringIO()
+    headers = list(rows[0].keys()) if rows else ["提示"]
+    writer = csv.DictWriter(output, fieldnames=headers)
+    writer.writeheader()
+    if rows:
+        writer.writerows(rows)
+    else:
+        writer.writerow({"提示": "暂无数据"})
+    encoded_filename = quote(filename)
+    return Response(
+        content="\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
 
 
 @router.get("/finance/fund-ledgers")
@@ -353,6 +385,69 @@ def list_finance_supplier_expenses_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
+@router.get("/finance/payables/supplier-expense-applications/candidates")
+def list_finance_supplier_expense_application_candidates_route(
+    keyword: str | None = Query(default=None),
+    supplier_id: int | None = Query(default=None, alias="supplierId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+):
+    """List supplier expense candidate orders."""
+    items, total = list_finance_supplier_expense_application_candidates(
+        db,
+        current_user,
+        keyword=keyword,
+        supplier_id=supplier_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/finance/payables/supplier-expense-applications/submit")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:supplier-expense-apply", default_content="提交供应商支出申请")
+def submit_finance_supplier_expense_application_request_route(
+    payload: FinanceSupplierExpenseApplicationSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+):
+    """Create supplier expense application and submit approval."""
+    return success_response(submit_finance_supplier_expense_application_request(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/finance/payables/supplier-expense-applications")
+def list_finance_supplier_expense_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense-application:menu")),
+):
+    """List supplier expense applications."""
+    items, total = list_finance_supplier_expense_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/supplier-expense-applications/{application_id}")
+def get_finance_supplier_expense_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense-application:detail")),
+):
+    """Get supplier expense application detail."""
+    return success_response(get_finance_supplier_expense_application_detail(db, application_id, current_user), get_request_id())
+
+
 @router.get("/finance/payables/supplier-expenses/{expense_id}")
 def get_finance_supplier_expense_detail_route(
     expense_id: int,
@@ -361,6 +456,17 @@ def get_finance_supplier_expense_detail_route(
 ):
     """Get supplier expense detail."""
     return success_response(get_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/supplier-expenses/{expense_id}/items/export-data")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:supplier-expense:export", default_content="导出供应商支出明细", is_sensitive=True, record_query=True)
+def export_finance_supplier_expense_detail_route(
+    expense_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:export")),
+):
+    """Return one supplier expense document's detail rows for frontend Excel export."""
+    return success_response(export_finance_supplier_expense_detail(db, expense_id, current_user), get_request_id())
 
 
 @router.post("/finance/payables/supplier-expenses/{expense_id}/pay")
@@ -515,6 +621,73 @@ def get_finance_rebate_application_detail_route(
 ):
     """Get finance rebate application detail."""
     return success_response(get_finance_rebate_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.get("/finance/payables/appraisal-fee-applications")
+def list_finance_appraisal_fee_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:menu")),
+):
+    """List finance appraisal fee applications."""
+    items, total = list_finance_appraisal_fee_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/payables/appraisal-fee-applications/export")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:appraisal-fee-application:export", default_content="导出鉴定费支出列表", is_sensitive=True, record_query=True)
+def export_finance_appraisal_fee_applications_route(
+    keyword: str | None = Query(default=None),
+    approval_status: str | None = Query(default=None, alias="approvalStatus"),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:export")),
+):
+    """Export finance appraisal fee application detail rows."""
+    rows, _ = export_finance_appraisal_fee_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        approval_status=approval_status,
+        payment_status=payment_status,
+    )
+    return _csv_response("鉴定费支出列表.csv", rows)
+
+
+@router.get("/finance/payables/appraisal-fee-applications/{application_id}/items/export-data")
+@audit_log(module="finance", module_name="财务管理", operation_type="EXPORT", action="finance:appraisal-fee-application:export", default_content="导出鉴定费支出明细", is_sensitive=True, record_query=True)
+def export_finance_appraisal_fee_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:export")),
+):
+    """Return one appraisal fee application's detail rows for frontend Excel export."""
+    return success_response(export_finance_appraisal_fee_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/payables/appraisal-fee-applications/{application_id}/pay")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:appraisal-fee-application:pay", default_content="确认鉴定费付款", is_sensitive=True)
+def pay_finance_appraisal_fee_application_route(
+    application_id: int,
+    payload: FinanceProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:pay")),
+):
+    """Mark one appraisal fee application as paid."""
+    payload = payload or FinanceProcessRequest.model_validate({})
+    return success_response(pay_finance_appraisal_fee_application(db, application_id, current_user, payload.remark), get_request_id())
 
 
 @router.get("/finance/payables/appraisal-fee-applications/{application_id}")

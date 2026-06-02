@@ -137,6 +137,47 @@ def _seed_default_definition(
             "rejectToApplicantOnly": True,
         },
     }
+    if biz_type in {"education_student_basic_change", "education_student_replacement"}:
+        dsl_json = {
+            "meta": {
+                "definitionCode": code,
+                "version": 1,
+                "bizType": biz_type,
+            },
+            "nodes": [
+                {"key": "start_1", "type": "start", "name": "开始", "x": 80, "y": 120},
+                {
+                    "key": "approve_admin",
+                    "type": "approval",
+                    "name": "管理员审批",
+                    "x": 300,
+                    "y": 120,
+                    "approvalMode": "ANY_ONE",
+                    "assigneeRule": {"type": "ROLE", "roleCodes": ["SUPER_ADMIN"]},
+                    "actions": {"allowTransfer": True, "allowReject": True},
+                },
+                {"key": "end_1", "type": "end", "name": "结束", "x": 520, "y": 120},
+            ],
+            "edges": [
+                {"source": "start_1", "target": "approve_admin"},
+                {"source": "approve_admin", "target": "end_1"},
+            ],
+            "variables": [
+                {"field": "applicationType", "label": "申请类型", "type": "string", "required": True},
+                {"field": "changedFieldCount", "label": "变更字段数", "type": "number", "required": True},
+                {"field": "identityChanged", "label": "是否换人", "type": "boolean", "required": False},
+                {
+                    "field": "applicantDepartmentId",
+                    "label": "提交部门ID",
+                    "type": "number",
+                    "required": False,
+                },
+            ],
+            "settings": {
+                "allowCancelByApplicant": True,
+                "rejectToApplicantOnly": True,
+            },
+        }
     is_first_bootstrap = not existing_versions
     if version is None:
         version = ApprovalDefinitionVersion(
@@ -223,7 +264,15 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         code="FINANCE_REFUND_APPROVAL",
         name="退费审批",
         biz_type="finance_refund",
-        remark="C端订单退费申请默认提交审批",
+        remark="订单退费申请默认提交审批",
+        category="finance",
+    )
+    _seed_default_definition(
+        db,
+        code="FINANCE_APPRAISAL_FEE_APPROVAL",
+        name="鉴定费支出审批",
+        biz_type="finance_appraisal_fee",
+        remark="消防设施操作员鉴定费支出申请默认提交审批",
         category="finance",
     )
     _seed_default_definition(
@@ -239,13 +288,44 @@ def seed_builtin_approval_definitions(db: Session) -> None:
         code="CRM_C_FREE_SERVICE_APPROVAL",
         name="免费服务审批",
         biz_type="crm_c_free_service",
-        remark="C端免费服务订单创建后提交审批",
+        remark="免费服务订单创建后提交审批",
     )
     _seed_default_definition(
         db,
         code="CRM_C_ORDER_FUND_LEDGER_APPROVAL",
         name="订单流水确认审批",
         biz_type="crm_c_order_fund_ledger",
-        remark="C端订单关联收款流水后提交财务确认审批",
+        remark="订单关联收款流水后提交财务确认审批",
+        category="finance",
+    )
+    _seed_default_definition(
+        db,
+        code="CRM_C_ORDER_PRODUCT_CHANGE_APPROVAL",
+        name="产品变更审批",
+        biz_type="crm_c_order_product_change",
+        remark="已购订单变更产品默认提交审批",
+    )
+    _seed_default_definition(
+        db,
+        code="EDUCATION_STUDENT_BASIC_CHANGE_APPROVAL",
+        name="学员基础信息变更审批",
+        biz_type="education_student_basic_change",
+        remark="编辑学员基础信息后提交审批",
+        category="education",
+    )
+    _seed_default_definition(
+        db,
+        code="EDUCATION_STUDENT_REPLACEMENT_APPROVAL",
+        name="学员换人审批",
+        biz_type="education_student_replacement",
+        remark="联系电话和身份证号同时变更时提交换人审批",
+        category="education",
+    )
+    _seed_default_definition(
+        db,
+        code="FINANCE_SUPPLIER_EXPENSE_APPROVAL",
+        name="供应商支出审批",
+        biz_type="finance_supplier_expense",
+        remark="成交订单供应商支出申请默认提交审批",
         category="finance",
     )

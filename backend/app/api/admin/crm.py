@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -13,6 +13,7 @@ from app.schemas.crm import (
     BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
     ContractCreateRequest,
+    ContractEntityPayload,
     ContractUpdateRequest,
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
@@ -27,6 +28,7 @@ from app.schemas.crm import (
     CLeadReminderUpdateRequest,
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
+    COrderProductChangeApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
     CPaymentRecordCreateRequest,
@@ -123,13 +125,31 @@ from app.services.crm_c import (
     serialize_c_customer,
     serialize_c_lead,
 )
-from app.services.chinaums_pay import create_chinaums_payment_qrcode, get_chinaums_payment_status, refund_chinaums_payment, sync_chinaums_payment_status
+from app.services.chinaums_pay import (
+    create_appraisal_fee_advance_payment_qrcode,
+    create_chinaums_payment_qrcode,
+    get_appraisal_fee_advance_payment_status,
+    get_chinaums_payment_status,
+    refund_chinaums_payment,
+    simulate_appraisal_fee_advance_payment,
+    sync_appraisal_fee_advance_payment_status,
+    sync_chinaums_payment_status,
+)
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
+from app.services.c_order_product_changes import (
+    create_c_order_product_change_application,
+    create_product_change_payment_qrcode,
+    list_c_order_product_change_applications,
+    preview_c_order_product_change,
+    simulate_product_change_extra_payment,
+    sync_product_change_payment_status,
+)
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_matchable_fund_ledgers, list_contract_fund_allocations
 from app.services.crm import (
     create_bidding_library,
     create_bidding_library_from_bidding,
     create_contract,
+    create_contract_entity,
     create_enterprise,
     create_enterprise_contact,
     create_opportunity,
@@ -146,6 +166,7 @@ from app.services.crm import (
     list_contact_options,
     list_bidding_library,
     list_biddings,
+    list_contract_entities,
     list_contracts,
     list_crm_meta_options,
     list_enterprise_options,
@@ -572,6 +593,10 @@ def list_c_orders_route(
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
+    paid_at_end: str | None = Query(default=None, alias="paidAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -585,6 +610,10 @@ def list_c_orders_route(
         status=status,
         payment_status=payment_status,
         owner_id=owner_id,
+        created_at_start=created_at_start,
+        created_at_end=created_at_end,
+        paid_at_start=paid_at_start,
+        paid_at_end=paid_at_end,
         page=page,
         page_size=page_size,
     )
@@ -595,7 +624,7 @@ def list_c_orders_route(
 def simulate_c_order_payment_route(
     order_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Temporarily mark one C-end deal order as paid."""
     return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
@@ -607,7 +636,7 @@ def create_c_deal_payment_qrcode_route(
     order_id: int,
     payload: ChinaumsBillQrCodeCreateRequest | None = None,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Create one Chinaums payment QR code for a C-end deal order."""
     payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
@@ -621,7 +650,7 @@ def create_c_deal_payment_qrcode_route(
 def get_c_deal_payment_status_route(
     order_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:list")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:list", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Get one Chinaums payment status for a C-end deal order."""
     payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id})
@@ -678,6 +707,74 @@ def get_c_order_ledger_records_route(
     return success_response(list_c_order_ledger_records(db, current_user, order_id), get_request_id())
 
 
+@router.get("/crm/c-deals/{order_id}/product-change/preview")
+def preview_c_order_product_change_route(
+    order_id: int,
+    target_product_id: int = Query(alias="targetProductId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+):
+    """Preview product change fee differences for one C-end order."""
+    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/{order_id}/product-change-applications")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change-apply", default_content="提交产品变更申请")
+def create_c_order_product_change_application_route(
+    order_id: int,
+    payload: COrderProductChangeApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+):
+    """Create one product change application for a C-end order."""
+    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/{order_id}/product-change-applications")
+def list_c_order_product_change_applications_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:list")),
+):
+    """List product change applications for one C-end order."""
+    return success_response(list_c_order_product_change_applications(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/qrcode")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change:pay", default_content="生成产品变更补款支付码")
+def create_product_change_payment_qrcode_route(
+    application_id: int,
+    payload: ChinaumsBillQrCodeCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Create product change extra-payment QR code."""
+    return success_response(create_product_change_payment_qrcode(db, application_id, payload.expire_minutes, current_user, payload.remark), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/sync")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-order:product-change:pay", default_content="同步产品变更补款状态")
+def sync_product_change_payment_status_route(
+    application_id: int,
+    payload: ChinaumsPaymentSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Sync product change extra-payment status."""
+    return success_response(sync_product_change_payment_status(db, application_id, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/simulate-payment")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-order:product-change:pay", default_content="模拟产品变更补款")
+def simulate_product_change_extra_payment_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Simulate product change extra payment in local development."""
+    return success_response(simulate_product_change_extra_payment(db, application_id, current_user), get_request_id())
+
+
 @router.post("/crm/c-deals/{order_id}/refund-applications")
 @audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:refund-apply", default_content="提交退费申请")
 def create_c_order_refund_application_route(
@@ -718,12 +815,59 @@ def sync_c_deal_payment_status_route(
     order_id: int,
     payload: ChinaumsPaymentSyncRequest | None = None,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay-sync")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay-sync", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
 ):
     """Synchronize one Chinaums payment status for a C-end deal order."""
     payload = payload or ChinaumsPaymentSyncRequest.model_validate({})
     payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id, "remark": payload.remark})
     return success_response(sync_chinaums_payment_status(db, payload, current_user), get_request_id())
+
+
+@router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/qrcode")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="生成代缴鉴定费支付码", is_sensitive=True)
+def create_appraisal_fee_advance_payment_qrcode_route(
+    advance_payment_id: int,
+    payload: ChinaumsBillQrCodeCreateRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Create one Chinaums payment QR code for an appraisal fee advance payment."""
+    payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
+    return success_response(create_appraisal_fee_advance_payment_qrcode(db, advance_payment_id, payload, current_user), get_request_id())
+
+
+@router.get("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/status")
+def get_appraisal_fee_advance_payment_status_route(
+    advance_payment_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Get local payment status for an appraisal fee advance payment."""
+    return success_response(get_appraisal_fee_advance_payment_status(db, advance_payment_id, current_user), get_request_id())
+
+
+@router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/sync")
+@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="同步代缴鉴定费支付状态", is_sensitive=True)
+def sync_appraisal_fee_advance_payment_status_route(
+    advance_payment_id: int,
+    payload: ChinaumsPaymentSyncRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Synchronize one appraisal fee advance payment status."""
+    payload = payload or ChinaumsPaymentSyncRequest.model_validate({})
+    return success_response(sync_appraisal_fee_advance_payment_status(db, advance_payment_id, payload, current_user), get_request_id())
+
+
+@router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/simulate-payment")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="模拟代缴鉴定费支付", is_sensitive=True)
+def simulate_appraisal_fee_advance_payment_route(
+    advance_payment_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+):
+    """Simulate a successful payment for one appraisal fee advance payment."""
+    return success_response(simulate_appraisal_fee_advance_payment(db, advance_payment_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-payments/{payment_id}/refund")
@@ -1498,6 +1642,38 @@ def list_contracts_route(
         {"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats},
         get_request_id(),
     )
+
+
+@router.get("/crm/contract-entities")
+def list_contract_entities_route(
+    keyword: str | None = Query(default=None),
+    entity_type: str | None = Query(default=None, alias="entityType"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+):
+    """List signing entities for channel contracts."""
+    items, total = list_contract_entities(
+        db,
+        current_user,
+        keyword=keyword,
+        entity_type=entity_type,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/crm/contract-entities")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:entity:create", default_content="新增签约实体")
+def create_contract_entity_route(
+    payload: ContractEntityPayload,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract:create")),
+):
+    """Create one non-enterprise signing entity."""
+    return success_response(create_contract_entity(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.post("/crm/contracts")

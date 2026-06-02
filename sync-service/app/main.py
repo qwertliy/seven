@@ -10,6 +10,7 @@ from app.reconciliation.runner import (
     print_channel_verify,
     print_sync_plan,
     print_legacy_exam_summary,
+    print_legacy_cost_summary,
     run_question_bank_clear,
     run_question_bank_sync,
     run_auth_sync,
@@ -24,6 +25,7 @@ from app.reconciliation.runner import (
     run_channel_sync,
     run_student_order_channel_sync,
     run_legacy_exam_sync,
+    run_legacy_cost_sync,
     run_order_student_link_sync,
     run_student_sync,
     print_class_product_summary,
@@ -63,6 +65,14 @@ if __name__ == "__main__":
         print_legacy_exam_summary()
     elif command == "sync-legacy-exams":
         run_legacy_exam_sync()
+    elif command == "summary-legacy-costs":
+        print_legacy_cost_summary()
+    elif command == "sync-legacy-costs":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--sample-limit", type=int, default=None)
+        parser.add_argument("--dry-run", action="store_true")
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_cost_sync(sample_limit=args.sample_limit, dry_run=args.dry_run)
     elif command == "clear-question-bank":
         run_question_bank_clear()
     elif command == "sync-question-bank":

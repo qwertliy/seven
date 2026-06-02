@@ -22,6 +22,7 @@ import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStud
 import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
 import Select from "@/components/Select";
 import { formatCurrency } from "@/components/crm/crmShared";
+import { STUDENT_GENDER_LABELS } from "@/constants/student";
 
 export const actionTypeLabelMap: Record<string, string> = {
   assign: "分配",
@@ -49,6 +50,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   C_ORDER_STATUS: {
     PENDING_PAY: "待支付",
+    PARTIAL_PAID: "部分支付",
     PAID: "已支付",
     REFUNDED: "已退款",
     PARTIAL_REFUNDED: "部分退款",
@@ -60,7 +62,9 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   C_PAYMENT_STATUS: {
     UNPAID: "未支付",
     PARTIAL: "部分支付",
+    PAYING: "付款中",
     PAID: "已支付",
+    PAY_FAILED: "付款失败",
     REFUNDED: "已退款",
     FREE_SERVICE: "免费服务订单",
   },
@@ -86,10 +90,20 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     FULL: "全额退费",
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
+    LEGACY_MANUAL: "财务手动退费",
+    MANUAL: "手动退费",
   },
   REFUND_SOURCE_TYPE: {
     NEW_SYSTEM_PAYMENT: "系统原路退费",
     LEGACY_SYNC: "财务手动退费",
+  },
+  REFUND_BIZ_TYPE: {
+    NORMAL: "订单退费",
+    C_ORDER: "订单退费",
+    B_CONTRACT: "B端合同退费",
+    PRODUCT_CHANGE: "变更产品退差额",
+    SUPPLIER_REBATE: "供应商退款",
+    OTHER: "其他退费",
   },
   REFUND_APPROVAL_STATUS: {
     PENDING_APPROVAL: "待审批",
@@ -116,6 +130,27 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     REFUND_FAILED: "退费失败",
     CANCELLED: "已取消",
   },
+  PRODUCT_CHANGE_APPROVAL_STATUS: {
+    PENDING_APPROVAL: "待审批",
+    APPROVING: "审批中",
+    APPROVED: "审批通过",
+    APPROVAL_REJECTED: "审批驳回",
+    CANCELLED: "已取消",
+  },
+  PRODUCT_CHANGE_STATUS: {
+    PENDING_APPROVAL: "待审批",
+    APPROVING: "审批中",
+    APPROVAL_REJECTED: "审批驳回",
+    CANCELLED: "已取消",
+    PENDING_EXTRA_PAYMENT: "待补款",
+    EXTRA_PAYMENT_PENDING_CONFIRM: "待确认补款",
+    PENDING_REFUND: "待退款",
+    REFUNDING: "退款中",
+    FINANCE_PENDING: "财务待处理",
+    READY_TO_APPLY: "待生效",
+    APPLIED: "已生效",
+    FAILED: "处理失败",
+  },
   SUPPLIER_EXPENSE_PAYMENT_STATUS: {
     PENDING_PAYMENT: "待付款",
     PAID: "已付款",
@@ -138,17 +173,33 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   FUND_DIRECTION: {
     INCOME: "收入",
     EXPENSE: "支出",
+    NEUTRAL: "无资金变动",
   },
   FUND_BIZ_TYPE: {
-    C_ORDER_PAYMENT: "C端订单收款",
+    C_ORDER_PAYMENT: "订单收款",
     B_CONTRACT_PAYMENT: "B端合同收款",
     MANUAL_INCOME: "人工收款",
     BANK_IMPORT: "银行流水导入",
-    C_ORDER_REFUND: "C端订单退费",
+    APPRAISAL_ADVANCE: "鉴定费预收",
+    PRODUCT_CHANGE_EXTRA_PAYMENT: "产品变更补款",
+    PRODUCT_CHANGE_REFUND: "产品变更退费",
+    C_ORDER_REFUND: "订单退费",
     REBATE_PAYMENT: "返费支出",
     APPRAISAL_FEE_PAYMENT: "鉴定费支出",
     SUPPLIER_EXPENSE: "供应商支出",
     MANUAL_EXPENSE: "人工付款",
+  },
+  FUND_SOURCE_TABLE: {
+    c_orders: "C端订单",
+    c_payment_orders: "在线支付单",
+    c_payment_records: "收款记录",
+    c_order_refund_applications: "C端订单退费",
+    c_order_product_change_applications: "产品变更申请",
+    finance_rebate_applications: "反费申请",
+    finance_appraisal_fee_applications: "鉴定费申请",
+    finance_appraisal_fee_advance_payments: "代缴鉴定费单据",
+    finance_supplier_expenses: "供应商支出",
+    finance_receivables: "应收账款",
   },
   FUND_MATCH_STATUS: {
     UNMATCHED: "未匹配",
@@ -163,7 +214,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     VOIDED: "已作废",
   },
   FUND_ALLOCATION_TARGET_TYPE: {
-    C_ORDER: "C端订单",
+    C_ORDER: "订单",
     FINANCE_RECEIVABLE: "应收账款",
     CHANNEL: "渠道",
   },
@@ -174,7 +225,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   RECEIVABLE_TYPE: {
     B_CONTRACT: "B端合同应收",
-    C_ORDER: "C端订单应收",
+    C_ORDER: "订单应收",
     APPRAISAL_ADVANCE: "鉴定费预收",
     SUPPLIER_REFUND: "供应商退款应收",
     OTHER: "其他应收",
@@ -188,10 +239,14 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   PAY_METHOD: {
     CHINAUMS_BILLS_QR: "银联商务二维码",
+    SIMULATED: "模拟支付",
     ONLINE: "在线支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
     MANUAL: "手工录入",
+    FULL: "全额退费",
+    BY_SKU: "按SKU退费",
+    PARTIAL: "部分退费",
     wechat: "微信",
     alipay: "支付宝",
     bank: "银行转账",
@@ -200,6 +255,12 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     CASH: "现金",
     other: "其他",
     OTHER: "其他",
+  },
+  PAY_CHANNEL: {
+    CHINAUMS: "银联商务",
+    BANK_TRANSFER: "银行转账",
+    MANUAL: "手工处理",
+    OFFLINE: "线下支付",
   },
   C_CONTRACT_STATUS: {
     DRAFT: "草稿",
@@ -296,8 +357,8 @@ export function followWayOptions() {
 }
 
 export function cOrderStatusOptions() {
-  return ["PENDING_PAY", "PAID", "REFUNDED", "PARTIAL_REFUNDED", "CANCELLED"].map((value) => ({
-    label: fixedEnumLabels.C_ORDER_STATUS[value],
+  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(([value, label]) => ({
+    label,
     value,
   }));
 }
@@ -724,6 +785,8 @@ export function ConfirmDealModal({
   const [studentMatchLoading, setStudentMatchLoading] = useState(false);
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
+  const [boundStudentGender, setBoundStudentGender] = useState<string>();
+  const [boundStudentIdCardNo, setBoundStudentIdCardNo] = useState<string>();
   const [studentBindError, setStudentBindError] = useState<string>();
   const initializedKeyRef = useRef<string | null>(null);
   const submit = async () => {
@@ -776,6 +839,12 @@ export function ConfirmDealModal({
     () => channelOptions.find((item) => item.value === selectedChannelId),
     [channelOptions, selectedChannelId],
   );
+  const availableChannelOptions = useMemo(() => {
+    if (!selectedProductId) return channelOptions;
+    return channelOptions.filter((item) =>
+      item.productPrices?.some((price) => price.productId === selectedProductId),
+    );
+  }, [channelOptions, selectedProductId]);
   const selectedChannelBasePrice = useMemo(() => {
     if (!selectedProductId || !selectedChannel) return undefined;
     return selectedChannel.productPrices?.find((item) => item.productId === selectedProductId)?.basePrice;
@@ -808,10 +877,13 @@ export function ConfirmDealModal({
       customerName: student.studentName,
       phone: student.phone,
       idCardNo: student.idCardNo,
+      sex: student.gender,
     });
     setStudentBindError(undefined);
     setBoundStudentName(student.studentName);
     setBoundStudentPhone(student.phone);
+    setBoundStudentGender(student.gender);
+    setBoundStudentIdCardNo(student.idCardNo);
   };
   const searchExistingStudent = async () => {
     const phone = (form.getFieldValue("phone") || "").trim();
@@ -885,6 +957,8 @@ export function ConfirmDealModal({
       setStudentMatch(null);
       setBoundStudentName(undefined);
       setBoundStudentPhone(undefined);
+      setBoundStudentGender(undefined);
+      setBoundStudentIdCardNo(undefined);
       setStudentBindError(undefined);
     }
   }, [open]);
@@ -921,6 +995,23 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
+    if (
+      selectedProductId &&
+      selectedChannelId &&
+      channelOptions.length > 0 &&
+      !availableChannelOptions.some((item) => item.value === selectedChannelId)
+    ) {
+      form.setFieldsValue({
+        channelId: undefined,
+        dealPayMethod: undefined,
+        receiptAccountId: undefined,
+        fundLedgerId: undefined,
+        serviceFirst: false,
+        serviceFirstReason: undefined,
+      });
+      setFundLedgerOptions([]);
+      return;
+    }
     if (!selectedChannelId) {
       form.setFieldsValue({ dealPayMethod: undefined, receiptAccountId: undefined });
       return;
@@ -928,7 +1019,7 @@ export function ConfirmDealModal({
     if (!selectedDealPayMethod) {
       form.setFieldValue("dealPayMethod", "ONLINE");
     }
-  }, [form, open, selectedChannelId, selectedDealPayMethod]);
+  }, [availableChannelOptions, form, open, selectedChannelId, selectedDealPayMethod, selectedProductId]);
 
   useEffect(() => {
     if (!open) return;
@@ -1003,6 +1094,10 @@ export function ConfirmDealModal({
                   <span>
                     已绑定学员：<span className="font-semibold text-slate-900">{boundStudentName || form.getFieldValue("customerName") || "-"}</span>
                     <span className="ml-2 text-slate-500">{boundStudentPhone || form.getFieldValue("phone") || "-"}</span>
+                    <span className="ml-2 text-slate-500">
+                      {STUDENT_GENDER_LABELS[String(boundStudentGender || form.getFieldValue("sex") || "")] || "-"}
+                    </span>
+                    <span className="ml-2 text-slate-500">身份证号：{boundStudentIdCardNo || form.getFieldValue("idCardNo") || "-"}</span>
                   </span>
                   <Button
                     size="small"
@@ -1010,6 +1105,8 @@ export function ConfirmDealModal({
                       form.setFieldsValue({ studentDealMode: "NEW", studentId: undefined });
                       setBoundStudentName(undefined);
                       setBoundStudentPhone(undefined);
+                      setBoundStudentGender(undefined);
+                      setBoundStudentIdCardNo(undefined);
                       setStudentMatch(null);
                       setStudentBindError(undefined);
                     }}
@@ -1041,7 +1138,7 @@ export function ConfirmDealModal({
                   {studentMatch?.matched && studentMatch.student ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
                       <span>
-                        找到学员：{studentMatch.student.studentName} / {studentMatch.student.phone || "-"}
+                        找到学员：{studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
                       </span>
                       <Button type="link" size="small" className="px-0" onClick={bindMatchedStudent}>
                         点击绑定
@@ -1086,7 +1183,7 @@ export function ConfirmDealModal({
                     点击绑定
                   </Button>
                   <span className="text-slate-600">
-                    {studentMatch.student.studentName} / {studentMatch.student.phone || "-"}
+                    {studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
                   </span>
                 </div>
               ) : null}
@@ -1201,11 +1298,13 @@ export function ConfirmDealModal({
             <Select
               allowClear
               showSearch
+              disabled={!selectedProductId}
               placeholder="请选择本次成交渠道"
               onChange={() => {
                 form.setFieldValue("receiptAccountId", undefined);
               }}
-              options={channelOptions.map((item) => ({
+              notFoundContent={selectedProductId ? "当前产品套餐暂无可用成交渠道" : "暂无可用成交渠道"}
+              options={availableChannelOptions.map((item) => ({
                 value: item.value,
                 label: item.label,
               }))}

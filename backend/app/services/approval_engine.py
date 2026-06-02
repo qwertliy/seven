@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func
@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, Contract, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -54,10 +54,14 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
+    "finance_appraisal_fee": "鉴定费支出审批",
     "system_order_channel": "渠道审核",
     "crm_c_free_service": "免费服务审批",
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
+    "crm_c_order_product_change": "产品变更审批",
+    "education_student_basic_change": "学员基础信息变更审批",
+    "education_student_replacement": "学员换人审批",
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
@@ -302,8 +306,12 @@ def _evaluate_condition_group(group: dict[str, Any], variables: dict[str, Any]) 
 def _generate_instance_no(db: Session) -> str:
     """Generate one readable approval instance number."""
     prefix = datetime.now(UTC).strftime("AP%Y%m%d")
-    count = db.query(ApprovalInstance.id).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).count()
-    return f"{prefix}{count + 1:04d}"
+    latest_no = db.query(ApprovalInstance.instance_no).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).order_by(ApprovalInstance.instance_no.desc()).first()
+    if latest_no and latest_no[0]:
+        suffix = str(latest_no[0])[-4:]
+        if suffix.isdigit():
+            return f"{prefix}{int(suffix) + 1:04d}"
+    return f"{prefix}0001"
 
 
 def _get_latest_biz_approval_instance(
@@ -1400,10 +1408,20 @@ def _build_contract_snapshot(db: Session, item: Contract, applicant: UnifiedUser
         owner_name = owner[0] if owner else None
 
     attachment_count = len(item.attachments or []) if isinstance(item.attachments, list) else None
+    entity = db.query(ContractEntity).filter(ContractEntity.id == item.entity_id, ContractEntity.is_deleted.is_(False)).first() if item.entity_id else None
+    products = (
+        db.query(ContractProduct)
+        .filter(ContractProduct.contract_id == item.id, ContractProduct.is_deleted.is_(False))
+        .order_by(ContractProduct.sort.asc(), ContractProduct.id.asc())
+        .all()
+    )
     return {
         "contractNo": item.contract_no,
         "contractName": item.contract_name,
         "contractType": item.contract_type,
+        "subjectType": item.contract_subject_type,
+        "entityName": item.entity_name_snapshot or (entity.entity_name if entity else None),
+        "entityType": entity.entity_type if entity else item.contract_subject_type,
         "enterpriseName": enterprise_name,
         "projectName": project_name,
         "amount": float(item.amount) if item.amount is not None else None,
@@ -1412,8 +1430,20 @@ def _build_contract_snapshot(db: Session, item: Contract, applicant: UnifiedUser
         "signDate": item.sign_date,
         "startDate": item.start_date,
         "endDate": item.end_date,
+        "validityYears": item.validity_years,
         "ownerName": owner_name,
         "attachmentCount": attachment_count,
+        "attachments": item.attachments if isinstance(item.attachments, list) else [],
+        "products": [
+            {
+                "productNameSnapshot": product.product_name_snapshot,
+                "productPrice": float(product.product_price) if product.product_price is not None else None,
+                "contractPrice": float(product.contract_price) if product.contract_price is not None else None,
+                "channelBasePrice": float(product.channel_base_price) if product.channel_base_price is not None else None,
+                "remark": product.remark,
+            }
+            for product in products
+        ],
         "remark": item.remark,
         "applicantName": applicant.real_name,
     }
@@ -1424,6 +1454,8 @@ def _build_contract_variables(item: Contract, applicant: UnifiedUser) -> dict[st
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
         "contractType": item.contract_type,
+        "entityId": item.entity_id,
+        "subjectType": item.contract_subject_type,
         "enterpriseId": item.enterprise_id,
         "projectId": item.project_id,
         "ownerId": item.owner_id,
@@ -2326,13 +2358,16 @@ def submit_c_free_service_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(
-        db,
-        instance=instance,
-        applicant=applicant,
-        operator_id=operator.id,
-    )
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(
+            db,
+            instance=instance,
+            applicant=applicant,
+            operator_id=operator.id,
+        )
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2448,8 +2483,11 @@ def submit_c_service_first_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2557,8 +2595,11 @@ def submit_c_order_fund_ledger_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2592,6 +2633,22 @@ def submit_c_order_fund_ledger_for_approval(
     return instance
 
 
+def _add_contract_validity_years(start: date, years: int) -> date:
+    """Return the inclusive contract end date after adding validity years."""
+    try:
+        return start.replace(year=start.year + years) - timedelta(days=1)
+    except ValueError:
+        return start.replace(month=2, day=28, year=start.year + years) - timedelta(days=1)
+
+
+def _activate_approved_contract_period(contract: Contract) -> None:
+    """Set contract effective dates when approval is completed."""
+    effective_date = datetime.now(UTC).date()
+    contract.start_date = effective_date.isoformat()
+    if contract.validity_years:
+        contract.end_date = _add_contract_validity_years(effective_date, int(contract.validity_years)).isoformat()
+
+
 def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
     """Apply final business state after contract approval finishes."""
     if instance.biz_type == "finance_refund":
@@ -2603,6 +2660,16 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
         from app.services.finance import handle_rebate_approval_finished
 
         handle_rebate_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type == "finance_supplier_expense":
+        from app.services.finance import handle_supplier_expense_approval_finished
+
+        handle_supplier_expense_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type == "finance_appraisal_fee":
+        from app.services.finance import handle_appraisal_fee_approval_finished
+
+        handle_appraisal_fee_approval_finished(db, instance, target_status, operator)
         return
     if instance.biz_type == "system_order_channel":
         from app.services.system_order_channel_approval import handle_channel_approval_finished
@@ -2643,6 +2710,16 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
                 operator_id=operator.id,
             )
         return
+    if instance.biz_type == "crm_c_order_product_change":
+        from app.services.c_order_product_changes import handle_product_change_approval_finished
+
+        handle_product_change_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type in {"education_student_basic_change", "education_student_replacement"}:
+        from app.services.student_change_applications import handle_student_change_approval_finished
+
+        handle_student_change_approval_finished(db, instance, target_status, operator)
+        return
     elif instance.biz_type == "crm_c_contract":
         contract = (
             db.query(CContract)
@@ -2672,6 +2749,7 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
     )
     if target_status == "APPROVED":
         contract.status = "APPROVED"
+        _activate_approved_contract_period(contract)
         from app.services.crm import sync_b_contract_channel
 
         sync_b_contract_channel(db, contract, operator.id)

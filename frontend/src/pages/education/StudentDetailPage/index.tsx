@@ -201,7 +201,7 @@ function StudentDetailPage() {
         <div className="prototype-page-actions">
           <Space>
             <Button icon={<PhoneOutlined />}>联系学员</Button>
-            <PermissionControl permission="education:student:update">
+            <PermissionControl permission="education:student:change-apply">
               <Button type="primary" icon={<EditOutlined />} onClick={() => setEditing(true)}>
                 编辑信息
               </Button>
@@ -364,9 +364,13 @@ function StudentDetailPage() {
         <StudentFormModal
           student={detail}
           onClose={() => setEditing(false)}
-          onSaved={(saved) => {
-            setDetail(saved);
+          onSaved={() => {
             setEditing(false);
+            fetchStudentDetail(detail.id)
+              .then(setDetail)
+              .catch((error) => {
+                message.error(error instanceof Error ? error.message : "刷新学员详情失败");
+              });
           }}
         />
       ) : null}

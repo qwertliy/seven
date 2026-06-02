@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
+import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
+import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -9,18 +11,60 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash, textOrDash } from "@/pages/crm/cCrmShared";
-import { fetchFinanceSupplierExpenseDetail, fetchFinanceSupplierExpenses, payFinanceSupplierExpense, type FinanceSupplierExpense } from "@/api/finance";
+import {
+  fetchFinanceSupplierExpenseDetail,
+  fetchFinanceSupplierExpenseDetailExportData,
+  fetchFinanceSupplierExpenses,
+  payFinanceSupplierExpense,
+  type FinanceSupplierExpense,
+  type FinanceSupplierExpenseDetailItem,
+} from "@/api/finance";
+import { notifyBadgeCountsRefresh } from "@/api/badgeCounts";
 import { submitOnEnter } from "@/utils/form";
 
-type PayFormValues = {
-  actualPayableAmount?: number;
-  remark?: string;
-};
+type DetailExportColumn = "姓名" | "性别" | "身份证号" | "手机号" | "报考工种" | "合作价格（元）" | "供应商" | "到账账户" | "合计（元）";
+type DetailExportRow = Record<DetailExportColumn, string | number>;
+
+const DETAIL_EXPORT_COLUMNS: DetailExportColumn[] = ["姓名", "性别", "身份证号", "手机号", "报考工种", "合作价格（元）", "供应商", "到账账户", "合计（元）"];
+const MIN_DETAIL_EXPORT_COLUMN_WIDTH = 10;
+const MAX_DETAIL_EXPORT_COLUMN_WIDTH = 72;
+const DETAIL_EXPORT_COLUMN_PADDING = 2;
 
 function statusVariant(status?: string) {
   return status === "PAID" ? "success" : status === "CLOSED" ? "info" : "warning";
 }
 
+/**
+ * Estimate Excel cell width, counting CJK characters as wider than ASCII.
+ */
+function getExcelDisplayWidth(value: unknown) {
+  if (value === null || value === undefined) return 0;
+  const lines = String(value).split(/\r?\n/);
+  return Math.max(
+    ...lines.map((line) =>
+      Array.from(line).reduce((width, char) => {
+        const codePoint = char.codePointAt(0) ?? 0;
+        return width + (codePoint > 0xff ? 2 : 1);
+      }, 0),
+    ),
+  );
+}
+
+/**
+ * Build SheetJS column widths for supplier expense detail export.
+ */
+function buildDetailExportColumnWidths(rows: DetailExportRow[]) {
+  return DETAIL_EXPORT_COLUMNS.map((column) => {
+    const maxContentWidth = rows.reduce((maxWidth, row) => Math.max(maxWidth, getExcelDisplayWidth(row[column])), getExcelDisplayWidth(column));
+    return {
+      wch: Math.min(MAX_DETAIL_EXPORT_COLUMN_WIDTH, Math.max(MIN_DETAIL_EXPORT_COLUMN_WIDTH, maxContentWidth + DETAIL_EXPORT_COLUMN_PADDING)),
+    };
+  });
+}
+
+/**
+ * Render supplier expense payable documents in finance payables.
+ */
 function SupplierExpensePage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<FinanceSupplierExpense[]>([]);
@@ -32,11 +76,10 @@ function SupplierExpensePage() {
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceSupplierExpense | null>(null);
-  const [payTarget, setPayTarget] = useState<FinanceSupplierExpense | null>(null);
-  const [paying, setPaying] = useState(false);
-  const [payForm] = Form.useForm<PayFormValues>();
+  const [payingId, setPayingId] = useState<number>();
+  const [exportingDetailId, setExportingDetailId] = useState<number>();
 
-  const loadData = async () => {
+  async function loadData() {
     setLoading(true);
     try {
       const response = await fetchFinanceSupplierExpenses({
@@ -52,7 +95,7 @@ function SupplierExpensePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   useEffect(() => {
     void loadData();
@@ -67,43 +110,86 @@ function SupplierExpensePage() {
     }
   };
 
-  const openPay = (record: FinanceSupplierExpense) => {
-    setPayTarget(record);
-    payForm.setFieldsValue({ actualPayableAmount: record.actualPayableAmount, remark: undefined });
+  const search = () => {
+    setPage(1);
+    setQueryKey((value) => value + 1);
   };
 
-  const submitPay = async () => {
-    if (!payTarget) return;
-    const values = await payForm.validateFields();
-    setPaying(true);
+  const exportDetailItems = async (record: FinanceSupplierExpense) => {
+    setExportingDetailId(record.id);
     try {
-      await payFinanceSupplierExpense(payTarget.id, values);
-      messageApi.success("供应商付款已确认");
-      setPayTarget(null);
-      await loadData();
+      const rows = await fetchFinanceSupplierExpenseDetailExportData(record.id);
+      const exportRows: DetailExportRow[] = rows.map((item) => ({
+        姓名: item.studentName || "",
+        性别: item.gender || "",
+        身份证号: item.idCardNo || "",
+        手机号: item.phone || "",
+        报考工种: item.productName || "",
+        "合作价格（元）": item.cooperationPrice ?? "",
+        供应商: item.supplierName || "",
+        到账账户: item.payeeAccount || "",
+        "合计（元）": item.groupTotal ?? "",
+      }));
+      const worksheet = XLSX.utils.json_to_sheet(exportRows);
+      worksheet["!cols"] = buildDetailExportColumnWidths(exportRows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "供应商支出明细");
+      XLSX.writeFile(workbook, `供应商支出明细-${record.expenseNo}.xlsx`);
+      messageApi.success("供应商支出明细已导出");
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "确认供应商付款失败");
+      messageApi.error(error instanceof Error ? error.message : "导出供应商支出明细失败");
     } finally {
-      setPaying(false);
+      setExportingDetailId(undefined);
     }
   };
 
+  const confirmPay = (record: FinanceSupplierExpense) => {
+    Modal.confirm({
+      title: "确认供应商付款",
+      content: `确认将支出单 ${record.expenseNo} 标记为已付款吗？`,
+      okText: "确认付款",
+      cancelText: "取消",
+      onOk: async () => {
+        setPayingId(record.id);
+        try {
+          await payFinanceSupplierExpense(record.id, { actualPayableAmount: record.actualPayableAmount });
+          messageApi.success("供应商付款已确认");
+          notifyBadgeCountsRefresh();
+          await loadData();
+          setDetail(await fetchFinanceSupplierExpenseDetail(record.id));
+        } finally {
+          setPayingId(undefined);
+        }
+      },
+    });
+  };
+
+  const detailGroupMeta = useMemo(() => {
+    const detailItems = detail?.items || [];
+    const firstIndexByKey = new Map<string, number>();
+    const countByKey = new Map<string, number>();
+    detailItems.forEach((item, index) => {
+      const key = item.groupKey || `${item.supplierName || ""}-${item.payeeAccountText || ""}`;
+      if (!firstIndexByKey.has(key)) firstIndexByKey.set(key, index);
+      countByKey.set(key, (countByKey.get(key) || 0) + 1);
+    });
+    return detailItems.map((item, index) => {
+      const key = item.groupKey || `${item.supplierName || ""}-${item.payeeAccountText || ""}`;
+      return { rowSpan: firstIndexByKey.get(key) === index ? countByKey.get(key) || 1 : 0 };
+    });
+  }, [detail?.items]);
+
   const columns: TableColumnsType<FinanceSupplierExpense> = useMemo(
     () => [
-      { title: "支出单号", dataIndex: "expenseNo", fixed: "left", width: 180 },
-      { title: "订单号", dataIndex: "orderNo", fixed: "left", width: 180, render: textOrDash },
+      { title: "支出单号", dataIndex: "expenseNo", fixed: "left", width: 190 },
+      { title: "来源申请", dataIndex: "sourceNo", width: 180, render: textOrDash },
+      { title: "订单数", dataIndex: "orderCount", width: 90, render: (value?: number) => value || 1 },
       {
-        title: "学员",
-        dataIndex: "studentNameSnapshot",
-        width: 190,
-        render: (_: unknown, record) => (
-          <StudentProfilePopover studentId={record.studentId} name={record.studentNameSnapshot} phone={record.phoneSnapshot} />
-        ),
+        title: "总金额",
+        dataIndex: "actualPayableAmount",
+        width: 130,
+        render: (value?: number) => <span className="font-semibold text-rose-600">{formatCurrency(value)}</span>,
       },
-      { title: "产品", dataIndex: "productNameSnapshot", width: 190, render: textOrDash },
-      { title: "供应商", dataIndex: "supplierNameSnapshot", width: 190, render: textOrDash },
-      { title: "默认应付", dataIndex: "defaultPayableAmount", width: 120, render: formatCurrency },
-      { title: "实际应付", dataIndex: "actualPayableAmount", width: 120, render: formatCurrency },
       { title: "已付金额", dataIndex: "paidAmount", width: 120, render: formatCurrency },
       {
         title: "付款状态",
@@ -111,21 +197,16 @@ function SupplierExpensePage() {
         width: 120,
         render: (value?: string, record?: FinanceSupplierExpense) => <StatusTag variant={statusVariant(value)} label={record?.paymentStatusLabel || value || "-"} />,
       },
-      { title: "负责人", dataIndex: "ownerName", width: 140, render: (_: unknown, record) => <UserProfilePopover userId={record.ownerId} name={record.ownerName} compact /> },
+      { title: "负责人", dataIndex: "ownerName", width: 150, render: (_: unknown, record) => <UserProfilePopover userId={record.ownerId} name={record.ownerName} compact /> },
       { title: "创建时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
       {
         title: "操作",
         key: "actions",
-        width: 180,
+        width: 100,
         fixed: "right",
         render: (_: unknown, record) => (
           <div className="prototype-table-actions">
             <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>详情</Button>
-            {record.paymentStatus !== "PAID" ? (
-              <PermissionControl permission="finance:supplier-expense:pay">
-                <Button size="small" type="primary" onClick={() => openPay(record)}>确认付款</Button>
-              </PermissionControl>
-            ) : null}
           </div>
         ),
       },
@@ -133,15 +214,53 @@ function SupplierExpensePage() {
     [],
   );
 
+  const detailColumns: TableColumnsType<FinanceSupplierExpenseDetailItem> = [
+    { title: "序号", key: "index", width: 70, fixed: "left", render: (_: unknown, __: unknown, index: number) => index + 1 },
+    {
+      title: "姓名",
+      dataIndex: "studentName",
+      width: 150,
+      render: (_: unknown, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />,
+    },
+    { title: "性别", dataIndex: "gender", width: 80, render: textOrDash },
+    { title: "身份证号", dataIndex: "idCardNo", width: 180, render: textOrDash },
+    { title: "手机号", dataIndex: "phone", width: 130, render: textOrDash },
+    { title: "报考工种", dataIndex: "productName", width: 200, render: textOrDash },
+    { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: formatCurrency },
+    {
+      title: "到账账户",
+      key: "payeeAccount",
+      width: 300,
+      render: (_: unknown, record, index) => ({
+        children: (
+          <div className="space-y-1 text-xs leading-5 text-slate-700">
+            <div className="font-medium text-slate-900">{record.supplierName || "-"}</div>
+            <div className="whitespace-normal">{record.payeeAccountText || "-"}</div>
+          </div>
+        ),
+        props: { rowSpan: detailGroupMeta[index]?.rowSpan || 0 },
+      }),
+    },
+    {
+      title: "合计（元）",
+      key: "groupTotal",
+      width: 130,
+      render: (_: unknown, record, index) => ({
+        children: record.groupTotal === null || record.groupTotal === undefined ? "-" : formatCurrency(record.groupTotal),
+        props: { rowSpan: detailGroupMeta[index]?.rowSpan || 0 },
+      }),
+    },
+  ];
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
       <PageHeader title="供应商支出" />
-      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => setQueryKey((value) => value + 1))}>
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="prototype-filter-label">关键词</label>
-            <Input allowClear placeholder="支出单号 / 订单号 / 学员 / 供应商" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+            <Input allowClear placeholder="支出单号 / 申请单号 / 订单号 / 学员 / 供应商" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
           </div>
           <div>
             <label className="prototype-filter-label">付款状态</label>
@@ -160,7 +279,7 @@ function SupplierExpensePage() {
           </div>
         </div>
         <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={() => { setPage(1); setQueryKey((value) => value + 1); }}>查询</Button>
+          <Button type="primary" onClick={search}>查询</Button>
           <Button onClick={() => { setKeyword(""); setPaymentStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
         </div>
       </div>
@@ -171,48 +290,61 @@ function SupplierExpensePage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1850 }}
+          scroll={{ x: 1260 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
           }}
         />
       </div>
-      <Drawer open={Boolean(detail)} width={680} title="供应商支出详情" onClose={() => setDetail(null)}>
+      <Drawer
+        open={Boolean(detail)}
+        width={1120}
+        title="供应商支出详情"
+        extra={
+          detail ? (
+            <Space>
+              <PermissionControl permission="finance:supplier-expense:export">
+                <Button icon={<DownloadOutlined />} loading={exportingDetailId === detail.id} onClick={() => void exportDetailItems(detail)}>
+                  导出明细
+                </Button>
+              </PermissionControl>
+              {detail.paymentStatus !== "PAID" ? (
+                <PermissionControl permission="finance:supplier-expense:pay">
+                  <Button type="primary" loading={payingId === detail.id} onClick={() => confirmPay(detail)}>
+                    确认付款
+                  </Button>
+                </PermissionControl>
+              ) : null}
+            </Space>
+          ) : null
+        }
+        onClose={() => setDetail(null)}
+      >
         {detail ? (
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <Info label="支出单号" value={detail.expenseNo} />
-            <Info label="订单号" value={detail.orderNo} />
-            <Info label="供应商" value={detail.supplierNameSnapshot} />
-            <Info label="产品" value={detail.productNameSnapshot} />
-            <Info label="默认应付" value={formatCurrency(detail.defaultPayableAmount)} />
-            <Info label="实际应付" value={formatCurrency(detail.actualPayableAmount)} />
-            <Info label="已付金额" value={formatCurrency(detail.paidAmount)} />
-            <Info label="付款状态" value={detail.paymentStatusLabel || detail.paymentStatus} />
-            <Info label="付款时间" value={dateTimeOrDash(detail.paidAt)} />
-            <Info label="资金流水ID" value={detail.fundLedgerId} />
-            <Info label="处理人" value={detail.processorName} />
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <Info label="支出单号" value={detail.expenseNo} />
+              <Info label="来源申请" value={detail.sourceNo} />
+              <Info label="订单数" value={detail.orderCount || detail.items?.length || 1} />
+              <Info label="总金额" value={formatCurrency(detail.actualPayableAmount)} />
+              <Info label="付款状态" value={detail.paymentStatusLabel || detail.paymentStatus} />
+              <Info label="付款时间" value={dateTimeOrDash(detail.paidAt)} />
+              <Info label="资金流水ID" value={detail.fundLedgerId} />
+              <Info label="处理人" value={detail.processorName} />
+            </div>
+            <DataTable<FinanceSupplierExpenseDetailItem>
+              rowKey="id"
+              size="small"
+              columns={detailColumns}
+              dataSource={detail.items ?? []}
+              pagination={false}
+              scroll={{ x: 1390 }}
+            />
             <Info label="备注" value={detail.remark} />
           </div>
         ) : null}
       </Drawer>
-      <Modal
-        open={Boolean(payTarget)}
-        title="确认供应商付款"
-        okText="确认付款"
-        confirmLoading={paying}
-        onCancel={() => setPayTarget(null)}
-        onOk={() => void submitPay()}
-      >
-        <Form form={payForm} layout="vertical">
-          <Form.Item name="actualPayableAmount" label="实际付款金额" rules={[{ required: true, message: "请输入实际付款金额" }]}>
-            <InputNumber className="w-full" min={0} precision={2} />
-          </Form.Item>
-          <Form.Item name="remark" label="财务备注" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
-            <Input.TextArea rows={3} placeholder="如实际付款与默认金额不一致，请填写说明" />
-          </Form.Item>
-        </Form>
-      </Modal>
     </div>
   );
 }
@@ -221,7 +353,7 @@ function Info({ label, value }: { label: string; value?: string | number | null 
   return (
     <div>
       <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-medium text-slate-800">{value ?? "-"}</div>
+      <div className="mt-1 font-medium text-slate-800">{value || "-"}</div>
     </div>
   );
 }

@@ -21,7 +21,7 @@ import { confirmSupplierRefundReceivable } from "@/api/finance";
 
 const receivableTypeOptions = [
   { label: "B端合同应收", value: "B_CONTRACT" },
-  { label: "C端订单应收", value: "C_ORDER" },
+  { label: "订单应收", value: "C_ORDER" },
   { label: "鉴定费预收", value: "APPRAISAL_ADVANCE" },
   { label: "其他应收", value: "OTHER" },
 ];

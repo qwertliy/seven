@@ -20,3 +20,9 @@ class StudentSaveRequest(BaseModel):
 
 class StudentUpdateRequest(StudentSaveRequest):
     pass
+
+
+class StudentChangeApplicationCreateRequest(StudentSaveRequest):
+    """Submit a student profile change approval application."""
+
+    change_reason: str = Field(alias="changeReason", min_length=1, max_length=1000)

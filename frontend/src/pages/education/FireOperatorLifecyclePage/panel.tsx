@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Button, Card, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { useEffect, useMemo, useState, type Key } from "react";
+import { Button, Card, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message, type TableColumnsType } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
@@ -13,18 +13,25 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import type { FileAsset } from "@/api/storage";
 import {
   advanceFireOperatorLifecycle,
+  createFireOperatorAppraisalFeeAdvancePayment,
+  createFireOperatorAppraisalFeeApplication,
   createFireOperatorSyncTask,
   importFireOperatorExamTimeShortlist,
   fetchFireOperatorLifecycles,
   fetchFireOperatorLifecycleOverview,
+  previewFireOperatorAppraisalFeeApplication,
   saveFireOperatorCertificateReceive,
   updateFireOperatorExamArrangement,
+  type FireOperatorExamTimeImportResult,
+  type FireOperatorExamTimeImportResultRow,
   type LifecycleOverview,
   type LifecycleListResponse,
   type LifecycleNode,
   type LifecycleStudent,
 } from "@/api/educationLifecycle";
+import type { AppraisalFeeAdvancePaymentItem, AppraisalFeePreviewResponse } from "@/api/crm";
 import { formatDate, formatDateTime } from "@/utils/date";
+import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import StudentMaterialDrawer from "./StudentMaterialDrawer";
 import SyncTaskHistoryDrawer from "./SyncTaskHistoryDrawer";
@@ -54,6 +61,7 @@ type ExamArrangementFormValues = {
 type LifecycleScopedFilters = {
   materialStatus?: string;
   examTimeStage?: string;
+  appraisalFeeStatus?: string;
   examNextAction?: string;
   certificateStatus?: string;
 };
@@ -136,6 +144,7 @@ const DEFAULT_OVERVIEW: LifecycleOverview = {
       shortlistPending: 0,
       unselectedExamTime: 0,
       examTimeSelected: 0,
+      appraisalFeePending: 0,
       makeupPending: 0,
       makeupSingle: 0,
       makeupReapply: 0,
@@ -176,6 +185,7 @@ function FireOperatorLifecyclePanel() {
   const [activeNode, setActiveNode] = useState<LifecycleNode>("MATERIAL_REGISTRATION");
   const [activeMaterialStatus, setActiveMaterialStatus] = useState<string | undefined>();
   const [activeExamTimeStage, setActiveExamTimeStage] = useState<string | undefined>();
+  const [activeAppraisalFeeStatus, setActiveAppraisalFeeStatus] = useState<string | undefined>();
   const [activeExamNextAction, setActiveExamNextAction] = useState<string | undefined>();
   const [activeCertificateStatus, setActiveCertificateStatus] = useState<string | undefined>();
   const [activeSummaryKey, setActiveSummaryKey] = useState<string>("all");
@@ -185,6 +195,8 @@ function FireOperatorLifecyclePanel() {
   const [examDrawerOpen, setExamDrawerOpen] = useState(false);
   const [examDrawerOrderId, setExamDrawerOrderId] = useState<number>();
   const [examImportOpen, setExamImportOpen] = useState(false);
+  const [examImportResult, setExamImportResult] = useState<FireOperatorExamTimeImportResult>();
+  const [examImportResultOpen, setExamImportResultOpen] = useState(false);
   const [certificateReceiveForm] = Form.useForm<CertificateReceiveFormValues>();
   const [certificateReceiveOpen, setCertificateReceiveOpen] = useState(false);
   const [certificateReceiveMode, setCertificateReceiveMode] = useState<"view" | "edit">("edit");
@@ -196,6 +208,14 @@ function FireOperatorLifecyclePanel() {
   const [syncLoadingKey, setSyncLoadingKey] = useState<string | null>(null);
   const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
   const [syncHistoryRecord, setSyncHistoryRecord] = useState<LifecycleStudent | null>(null);
+  const [appraisalPreviewOpen, setAppraisalPreviewOpen] = useState(false);
+  const [appraisalPreview, setAppraisalPreview] = useState<AppraisalFeePreviewResponse>();
+  const [appraisalOrderIds, setAppraisalOrderIds] = useState<number[]>([]);
+  const [selectedAppraisalOrderIds, setSelectedAppraisalOrderIds] = useState<number[]>([]);
+  const [appraisalApplyReason, setAppraisalApplyReason] = useState("");
+  const [appraisalSubmitting, setAppraisalSubmitting] = useState(false);
+  const [advancePaymentLoadingId, setAdvancePaymentLoadingId] = useState<number | null>(null);
+  const [advancePayment, setAdvancePayment] = useState<AppraisalFeeAdvancePaymentItem | null>(null);
 
   async function loadData(
     nextPage = page,
@@ -207,11 +227,13 @@ function FireOperatorLifecyclePanel() {
     const filters = scopedFilters ?? {
       materialStatus: activeMaterialStatus ?? values.materialStatus,
       examTimeStage: activeExamTimeStage,
+      appraisalFeeStatus: activeAppraisalFeeStatus,
       examNextAction: activeExamNextAction,
       certificateStatus: activeCertificateStatus,
     };
     const currentMaterialStatus = node === "MATERIAL_REGISTRATION" ? filters.materialStatus : undefined;
     const currentExamTimeStage = node === "EXAM_TIME_CONFIRMING" ? filters.examTimeStage : undefined;
+    const currentAppraisalFeeStatus = node === "EXAM_TIME_CONFIRMING" ? filters.appraisalFeeStatus : undefined;
     const currentExamNextAction = node === "MAKEUP_STUDENT" ? filters.examNextAction : undefined;
     const currentCertificateStatus = node === "PASSED_STUDENT" ? filters.certificateStatus : undefined;
     setLoading(true);
@@ -220,6 +242,7 @@ function FireOperatorLifecyclePanel() {
         keyword: values.keyword?.trim(),
         currentNode: node,
         examTimeStage: currentExamTimeStage,
+        appraisalFeeStatus: currentAppraisalFeeStatus,
         examNextAction: currentExamNextAction,
         certificateStatus: currentCertificateStatus,
         materialStatus: currentMaterialStatus,
@@ -229,6 +252,7 @@ function FireOperatorLifecyclePanel() {
       setData(result);
       setPage(result.page);
       setPageSize(result.pageSize);
+      setSelectedAppraisalOrderIds([]);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "生命周期数据加载失败");
     } finally {
@@ -258,6 +282,7 @@ function FireOperatorLifecyclePanel() {
     return {
       materialStatus: activeNode === "MATERIAL_REGISTRATION" ? activeMaterialStatus ?? values.materialStatus : undefined,
       examTimeStage: activeNode === "EXAM_TIME_CONFIRMING" ? activeExamTimeStage : undefined,
+      appraisalFeeStatus: activeNode === "EXAM_TIME_CONFIRMING" ? activeAppraisalFeeStatus : undefined,
       examNextAction: activeNode === "MAKEUP_STUDENT" ? activeExamNextAction : undefined,
       certificateStatus: activeNode === "PASSED_STUDENT" ? activeCertificateStatus : undefined,
     };
@@ -320,20 +345,21 @@ function FireOperatorLifecyclePanel() {
         { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
         { key: "to-select", label: "待选择考试时间", count: overview.cards.unselectedExamTime, active: activeSummaryKey === "to-select", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("to-select", undefined, "TO_SELECT") },
         { key: "to-confirm", label: "已选择考试时间", count: overview.cards.examTimeSelected, active: activeSummaryKey === "to-confirm", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("to-confirm", undefined, "TO_CONFIRM") },
+        { key: "appraisal-pending", label: "待支出鉴定费", count: overview.cards.appraisalFeePending ?? 0, active: activeSummaryKey === "appraisal-pending", dotClassName: "bg-emerald-500", onClick: () => handleSummaryTabClick("appraisal-pending", undefined, undefined, "PENDING_PAYOUT") },
       ];
     }
     if (activeNode === "MAKEUP_STUDENT") {
       return [
         { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
-        { key: "makeup", label: "单科补考", count: overview.cards.makeupSingle, active: activeSummaryKey === "makeup", dotClassName: "bg-orange-500", onClick: () => handleSummaryTabClick("makeup", undefined, undefined, "MAKEUP") },
-        { key: "reapply", label: "重新缴费报名", count: overview.cards.makeupReapply, active: activeSummaryKey === "reapply", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("reapply", undefined, undefined, "REAPPLY") },
-        { key: "free-retake", label: "双科免费重考", count: overview.cards.makeupFreeRetake, active: activeSummaryKey === "free-retake", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("free-retake", undefined, undefined, "FREE_RETAKE") },
+        { key: "makeup", label: "单科补考", count: overview.cards.makeupSingle, active: activeSummaryKey === "makeup", dotClassName: "bg-orange-500", onClick: () => handleSummaryTabClick("makeup", undefined, undefined, undefined, "MAKEUP") },
+        { key: "reapply", label: "重新缴费报名", count: overview.cards.makeupReapply, active: activeSummaryKey === "reapply", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("reapply", undefined, undefined, undefined, "REAPPLY") },
+        { key: "free-retake", label: "双科免费重考", count: overview.cards.makeupFreeRetake, active: activeSummaryKey === "free-retake", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("free-retake", undefined, undefined, undefined, "FREE_RETAKE") },
       ];
     }
     return [
       { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
-      { key: "wait-certificate", label: "未领证", count: overview.cards.passedUnreceived, active: activeSummaryKey === "wait-certificate", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("wait-certificate", undefined, undefined, undefined, "WAIT_CERTIFICATE") },
-      { key: "certificate-received", label: "已领证", count: overview.cards.passedReceived, active: activeSummaryKey === "certificate-received", dotClassName: "bg-emerald-500", onClick: () => handleSummaryTabClick("certificate-received", undefined, undefined, undefined, "CERTIFICATE_RECEIVED") },
+      { key: "wait-certificate", label: "未领证", count: overview.cards.passedUnreceived, active: activeSummaryKey === "wait-certificate", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("wait-certificate", undefined, undefined, undefined, undefined, "WAIT_CERTIFICATE") },
+      { key: "certificate-received", label: "已领证", count: overview.cards.passedReceived, active: activeSummaryKey === "certificate-received", dotClassName: "bg-emerald-500", onClick: () => handleSummaryTabClick("certificate-received", undefined, undefined, undefined, undefined, "CERTIFICATE_RECEIVED") },
     ];
   }, [activeMaterialStatus, activeNode, activeNodeCount, activeSummaryKey, overview.cards]);
 
@@ -346,7 +372,9 @@ function FireOperatorLifecyclePanel() {
     }
     if (node !== "EXAM_TIME_CONFIRMING") {
       setActiveExamTimeStage(undefined);
+      setActiveAppraisalFeeStatus(undefined);
     }
+    setSelectedAppraisalOrderIds([]);
     if (node !== "MAKEUP_STUDENT") {
       setActiveExamNextAction(undefined);
     }
@@ -368,7 +396,7 @@ function FireOperatorLifecyclePanel() {
     loadData(1, pageSize, "MATERIAL_REGISTRATION", { materialStatus: status });
   }
 
-  function handleSummaryTabClick(key: string, materialStatus?: string, examTimeStage?: string, examNextAction?: string, certificateStatus?: string) {
+  function handleSummaryTabClick(key: string, materialStatus?: string, examTimeStage?: string, appraisalFeeStatus?: string, examNextAction?: string, certificateStatus?: string) {
     setActiveSummaryKey(key);
     if (activeNode === "MATERIAL_REGISTRATION") {
       handleMaterialCardClick(materialStatus);
@@ -380,7 +408,9 @@ function FireOperatorLifecyclePanel() {
     }
     if (activeNode === "EXAM_TIME_CONFIRMING") {
       setActiveExamTimeStage(examTimeStage);
-      loadData(1, pageSize, activeNode, { examTimeStage });
+      setActiveAppraisalFeeStatus(appraisalFeeStatus);
+      setSelectedAppraisalOrderIds([]);
+      loadData(1, pageSize, activeNode, { examTimeStage, appraisalFeeStatus });
       return;
     }
     if (activeNode === "MAKEUP_STUDENT") {
@@ -507,12 +537,12 @@ function FireOperatorLifecyclePanel() {
         : `确认将 ${record.studentName} 推进到「${nextNode.label}」吗？`,
       okText: isMakeupArrangement ? "安排补考" : "确认推进",
       cancelText: "取消",
-      onOk: async () => {
-        await advanceFireOperatorLifecycle(record.id, { toNode: isMakeupArrangement ? "MATERIAL_REGISTRATION" : nextNode.value });
-        message.success(isMakeupArrangement ? "已创建下一轮考试报名" : "节点已推进");
-        loadData();
-        loadOverview();
-      },
+    onOk: async () => {
+      await advanceFireOperatorLifecycle(record.id, { toNode: isMakeupArrangement ? "MATERIAL_REGISTRATION" : nextNode.value });
+      message.success(isMakeupArrangement ? "已创建下一轮考试报名" : "节点已推进");
+      loadData(page, pageSize, activeNode, currentScopedFilters());
+      loadOverview();
+    },
     });
   }
 
@@ -545,8 +575,89 @@ function FireOperatorLifecyclePanel() {
     const result = await importFireOperatorExamTimeShortlist(items);
     message.success(`匹配成功 ${result.matchedCount} 人，未匹配 ${result.unmatchedCount} 人`);
     setExamImportOpen(false);
-    loadData(1, pageSize, "EXAM_TIME_CONFIRMING");
+    setExamImportResult(result);
+    setExamImportResultOpen(true);
+    loadData(1, pageSize, "EXAM_TIME_CONFIRMING", currentScopedFilters());
     loadOverview();
+  }
+
+  function closeExamImportResult() {
+    setExamImportResultOpen(false);
+    setExamImportResult(undefined);
+  }
+
+  async function continueExamImportAppraisalPreview() {
+    const orderIds = examImportResult?.matchedOrderIds ?? [];
+    closeExamImportResult();
+    await openAppraisalPreview(orderIds);
+  }
+
+  async function openAppraisalPreview(orderIds: number[]) {
+    const uniqueIds = Array.from(new Set(orderIds)).filter(Boolean);
+    if (!uniqueIds.length) {
+      message.warning("请选择可申请鉴定费支出的学员");
+      return;
+    }
+    const preview = await previewFireOperatorAppraisalFeeApplication({
+      orderIds: uniqueIds,
+    });
+    setAppraisalOrderIds(uniqueIds);
+    setAppraisalPreview(preview);
+    setAppraisalPreviewOpen(true);
+  }
+
+  async function submitAppraisalFeeApplication() {
+    if (!appraisalPreview?.eligibleItems.length) return;
+    setAppraisalSubmitting(true);
+    try {
+      const application = await createFireOperatorAppraisalFeeApplication({
+        orderIds: appraisalOrderIds,
+        applyReason: appraisalApplyReason || undefined,
+      });
+      message.success(`已发起鉴定费支出申请 ${application.applicationNo}`);
+      setAppraisalPreviewOpen(false);
+      setAppraisalApplyReason("");
+      loadData(page, pageSize, activeNode, currentScopedFilters());
+      loadOverview();
+    } finally {
+      setAppraisalSubmitting(false);
+    }
+  }
+
+  async function handleAdvancePayment(record: LifecycleStudent) {
+    const orderId = record.orderId || record.id;
+    setAdvancePaymentLoadingId(orderId);
+    try {
+      const result = await createFireOperatorAppraisalFeeAdvancePayment(orderId);
+      setAdvancePayment(result);
+      message.success(result.reused ? "已打开未支付的代缴单据" : "代缴鉴定费单据已创建");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "发起代缴鉴定费失败");
+    } finally {
+      setAdvancePaymentLoadingId(null);
+    }
+  }
+
+  function canCreateAdvancePayment(record: LifecycleStudent) {
+    return record.appraisalFeeStatus === "NO_FEE" && !["MAKEUP", "FREE_RETAKE"].includes(record.makeupType || "");
+  }
+
+  function appraisalFeeStatusTag(record: LifecycleStudent) {
+    const status = record.appraisalFeeStatus || "NO_FEE";
+    const variant = status === "PAID"
+      ? "success"
+      : status === "PENDING_PAYOUT"
+        ? "warning"
+      : status === "APPROVING" || status === "PENDING_PAYMENT"
+        ? "info"
+          : "info";
+    const limit = record.appraisalFeePayoutLimit;
+    const count = record.appraisalFeePayoutCount;
+    const roundText = typeof limit === "number" && limit > 1 ? ` ${count ?? 0}/${limit}` : "";
+    const amountText = typeof record.appraisalFeeAmount === "number" && record.appraisalFeeAmount > 0 ? ` ¥${record.appraisalFeeAmount.toFixed(2)}` : "";
+    const label = `${record.appraisalFeeStatusName || "自行缴费"}${roundText}${status === "PENDING_PAYOUT" ? amountText : ""}`;
+    const tag = <StatusTag variant={variant} label={label} />;
+    return record.appraisalFeeApplyReason ? <Tooltip title={record.appraisalFeeApplyReason}>{tag}</Tooltip> : tag;
   }
 
   function studentColumns(): TableColumnsType<LifecycleStudent> {
@@ -621,6 +732,17 @@ function FireOperatorLifecyclePanel() {
       return [
         ...studentColumns(),
         { title: "考试批次", dataIndex: "roundNo", width: 90 },
+        {
+          title: "考试类型",
+          dataIndex: "makeupTypeName",
+          width: 100,
+          render: (value, record) => (
+            <StatusTag
+              variant={record.makeupType === "NORMAL" ? "info" : record.makeupType === "MAKEUP" ? "warning" : "success"}
+              label={value || "-"}
+            />
+          ),
+        },
         { title: "预报名号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
         { title: "预选时间", dataIndex: "preselectedExamTime", width: 170, render: (value) => examTimeText(value) },
         {
@@ -638,6 +760,12 @@ function FireOperatorLifecyclePanel() {
               ) : null}
             </Space>
           ),
+        },
+        {
+          title: "鉴定费",
+          dataIndex: "appraisalFeeStatusName",
+          width: 180,
+          render: (_, record) => appraisalFeeStatusTag(record),
         },
         {
           title: "考试时间状态",
@@ -663,6 +791,24 @@ function FireOperatorLifecyclePanel() {
               <PermissionControl permission="education:lifecycle:fire-operator:exam-time:update">
                 <Button size="small" color="primary" variant="filled" onClick={() => openExamArrangementModal(record)}>维护时间</Button>
               </PermissionControl>
+              {record.appraisalFeeCanApply ? (
+                <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:apply">
+                  <Button size="small" color="default" variant="filled" onClick={() => void openAppraisalPreview([record.orderId || record.id])}>申请支出</Button>
+                </PermissionControl>
+              ) : null}
+              {canCreateAdvancePayment(record) ? (
+                <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:advance-payment">
+                  <Button
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    loading={advancePaymentLoadingId === (record.orderId || record.id)}
+                    onClick={() => void handleAdvancePayment(record)}
+                  >
+                    代缴鉴定费
+                  </Button>
+                </PermissionControl>
+              ) : null}
               <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
               {syncHistoryButton(record)}
               <Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC")} onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button>
@@ -694,7 +840,7 @@ function FireOperatorLifecyclePanel() {
       { title: "教务老师", dataIndex: "teacherName", width: 140, render: (value, record) => <UserProfilePopover userId={record.teacherId} name={value || "未分配"} /> },
       { title: "操作", key: "actions", width: 240, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button></div> },
     ];
-    }, [activeNode, activeSummaryKey, syncLoadingKey, page, pageSize, activeMaterialStatus, activeExamTimeStage, activeExamNextAction, activeCertificateStatus]);
+    }, [activeNode, syncLoadingKey, advancePaymentLoadingId]);
 
   return (
     <div>
@@ -790,6 +936,7 @@ function FireOperatorLifecyclePanel() {
                   form.resetFields();
                   setActiveMaterialStatus(undefined);
                   setActiveExamTimeStage(undefined);
+                  setActiveAppraisalFeeStatus(undefined);
                   setActiveExamNextAction(undefined);
                   setActiveCertificateStatus(undefined);
                   loadData(1, pageSize, activeNode, {});
@@ -805,8 +952,15 @@ function FireOperatorLifecyclePanel() {
 
       <Card title={activeNodeLabel}>
         {activeNode === "EXAM_TIME_CONFIRMING" ? (
-          <div className="mb-3 flex justify-end">
-            <Button type="primary" onClick={() => setExamImportOpen(true)}>导入鉴定站名单</Button>
+          <div className="mb-3 flex flex-wrap items-end justify-end gap-3">
+            <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:apply">
+              <Button onClick={() => void openAppraisalPreview(selectedAppraisalOrderIds)}>
+                批量申请支出
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:apply">
+              <Button type="primary" onClick={() => setExamImportOpen(true)}>导入鉴定站名单</Button>
+            </PermissionControl>
           </div>
         ) : null}
         <DataTable<LifecycleStudent>
@@ -814,6 +968,15 @@ function FireOperatorLifecyclePanel() {
           loading={loading}
           columns={columns}
           dataSource={data.items}
+          rowSelection={activeNode === "EXAM_TIME_CONFIRMING" ? {
+            selectedRowKeys: selectedAppraisalOrderIds,
+            preserveSelectedRowKeys: false,
+            getCheckboxProps: (record) => ({
+              disabled: !record.appraisalFeeCanApply,
+              title: record.appraisalFeeCanApply ? "选择申请鉴定费支出" : record.appraisalFeeApplyReason || "不可申请",
+            }),
+            onChange: (_keys: Key[], rows: LifecycleStudent[]) => setSelectedAppraisalOrderIds(rows.map((row) => row.orderId || row.id)),
+          } : undefined}
           pagination={{
             current: page,
             pageSize,
@@ -885,10 +1048,114 @@ function FireOperatorLifecyclePanel() {
       <ExcelImportModal
         open={examImportOpen}
         title="导入鉴定站名单"
-        description="请上传鉴定站返回的入围名单 Excel，系统会按姓名、手机号、身份证号自动匹配学员并标记为已入围待选择考试时间。"
-        sampleColumns={["姓名", "手机号", "身份证号"]}
+        description="请上传鉴定站返回的入围名单 Excel，系统会按身份证号、职业方向、鉴定级别自动匹配学员并标记为已入围待选择考试时间。"
+        sampleColumns={["身份证号", "职业方向", "鉴定级别"]}
         onClose={() => setExamImportOpen(false)}
         onImport={handleImportExamTimeShortlist}
+      />
+      <Modal
+        title="鉴定站名单导入结果"
+        open={examImportResultOpen}
+        width={980}
+        okText="继续申请鉴定费"
+        cancelText="关闭"
+        okButtonProps={{ disabled: !examImportResult?.matchedOrderIds.length }}
+        onOk={continueExamImportAppraisalPreview}
+        onCancel={closeExamImportResult}
+        destroyOnClose
+      >
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-md bg-slate-50 px-3 py-2">
+            <div className="text-xs text-slate-600">导入总数</div>
+            <div className="mt-1 text-lg font-semibold text-slate-900">{examImportResult?.resultRows.length ?? 0}</div>
+          </div>
+          <div className="rounded-md bg-emerald-50 px-3 py-2">
+            <div className="text-xs text-emerald-700">成功数量</div>
+            <div className="mt-1 text-lg font-semibold text-emerald-900">{examImportResult?.matchedCount ?? 0}</div>
+          </div>
+          <div className="rounded-md bg-rose-50 px-3 py-2">
+            <div className="text-xs text-rose-700">失败数量</div>
+            <div className="mt-1 text-lg font-semibold text-rose-900">{examImportResult?.unmatchedCount ?? 0}</div>
+          </div>
+        </div>
+        <DataTable<FireOperatorExamTimeImportResultRow>
+          size="small"
+          rowKey={(record) => `${record.rowNo}-${record.idCardNo ?? ""}-${record.workDirection ?? ""}-${record.workLevel ?? ""}`}
+          pagination={{ defaultPageSize: 10, showSizeChanger: false }}
+          scroll={{ x: 880, y: 420 }}
+          columns={[
+            { title: "行号", dataIndex: "rowNo", width: 80 },
+            { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value?: string) => value || "-" },
+            { title: "职业方向", dataIndex: "workDirection", width: 180, render: (value?: string) => value || "-" },
+            { title: "鉴定级别", dataIndex: "workLevel", width: 140, render: (value?: string) => value || "-" },
+            {
+              title: "导入状态",
+              dataIndex: "status",
+              width: 110,
+              render: (value: FireOperatorExamTimeImportResultRow["status"]) => (
+                <StatusTag variant={value === "SUCCESS" ? "success" : "danger"} label={value === "SUCCESS" ? "导入成功" : "导入失败"} />
+              ),
+            },
+            { title: "结果说明", dataIndex: "reason", width: 300, render: (value?: string) => value || "-" },
+          ]}
+          dataSource={examImportResult?.resultRows ?? []}
+        />
+      </Modal>
+      <Modal
+        title="批量申请鉴定费支出"
+        open={appraisalPreviewOpen}
+        width={860}
+        okText="发起申请"
+        cancelText="稍后处理"
+        confirmLoading={appraisalSubmitting}
+        okButtonProps={{ disabled: !appraisalPreview?.eligibleItems.length }}
+        onOk={submitAppraisalFeeApplication}
+        onCancel={() => setAppraisalPreviewOpen(false)}
+        destroyOnClose
+      >
+        <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="rounded-md bg-emerald-50 px-3 py-2">
+            <div className="text-xs text-emerald-700">可申请人数</div>
+            <div className="mt-1 text-lg font-semibold text-emerald-900">{appraisalPreview?.eligibleCount ?? 0}</div>
+          </div>
+          <div className="rounded-md bg-rose-50 px-3 py-2">
+            <div className="text-xs text-rose-700">不可申请人数</div>
+            <div className="mt-1 text-lg font-semibold text-rose-900">{appraisalPreview?.ineligibleCount ?? 0}</div>
+          </div>
+          <div className="rounded-md bg-slate-50 px-3 py-2">
+            <div className="text-xs text-slate-600">申请金额</div>
+            <div className="mt-1 text-lg font-semibold text-slate-900">¥{(appraisalPreview?.totalAmount ?? 0).toFixed(2)}</div>
+          </div>
+        </div>
+        <div className="mb-4 grid grid-cols-1 gap-3">
+          <Input value={appraisalApplyReason} maxLength={500} placeholder="申请原因，可选" onChange={(event) => setAppraisalApplyReason(event.target.value)} />
+        </div>
+        <Table
+          size="small"
+          rowKey={(record) => `${record.orderId}-${record.orderFeeItemId ?? record.reason}`}
+          pagination={false}
+          scroll={{ x: 760, y: 360 }}
+          columns={[
+            { title: "订单号", dataIndex: "orderNo", width: 150 },
+            { title: "学员", dataIndex: "studentName", width: 140 },
+            { title: "产品", dataIndex: "productName", width: 180 },
+            { title: "金额", dataIndex: "feeAmount", width: 100, render: (value?: number) => `¥${(value ?? 0).toFixed(2)}` },
+            { title: "次数", dataIndex: "payoutRoundNo", width: 90, render: (value?: number) => (value ? `第${value}次` : "-") },
+            { title: "状态", dataIndex: "eligible", width: 100, render: (value: boolean) => <StatusTag variant={value ? "success" : "danger"} label={value ? "可申请" : "不可申请"} /> },
+            { title: "原因", dataIndex: "reason", width: 180, render: (value?: string) => value || "-" },
+          ]}
+          dataSource={[...(appraisalPreview?.eligibleItems ?? []), ...(appraisalPreview?.ineligibleItems ?? [])]}
+        />
+      </Modal>
+      <AppraisalFeeAdvancePaymentModal
+        open={Boolean(advancePayment)}
+        item={advancePayment}
+        onClose={() => setAdvancePayment(null)}
+        onPaid={() => {
+          setAdvancePayment(null);
+          loadData(page, pageSize, activeNode, currentScopedFilters());
+          loadOverview();
+        }}
       />
       <Modal
         title={certificateReceiveMode === "view" ? "领证信息" : "登记领证信息"}

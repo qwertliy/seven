@@ -11,6 +11,7 @@ from app.schemas.admin_manage import (
     SystemOrderChannelPriceSaveRequest,
     SystemOrderChannelUpdateRequest,
     SystemSupplierCreateRequest,
+    SystemSupplierPaymentAccountRequest,
     SystemSupplierProductPriceSaveRequest,
     SystemSupplierUpdateRequest,
 )
@@ -28,12 +29,18 @@ from app.services.system_order_channels import (
 )
 from app.services.system_suppliers import (
     create_system_supplier,
+    create_system_supplier_payment_account,
+    delete_system_supplier_payment_account,
     get_system_supplier_detail,
+    list_system_supplier_orders,
+    list_system_supplier_payment_accounts,
     list_system_supplier_options,
     list_system_suppliers,
     save_system_supplier_prices,
+    set_system_supplier_payment_account_default,
     set_system_supplier_status,
     update_system_supplier,
+    update_system_supplier_payment_account,
 )
 router = APIRouter()
 
@@ -208,6 +215,27 @@ def get_system_supplier_detail_route(
     return success_response(get_system_supplier_detail(db, supplier_id, current_user), get_request_id())
 
 
+@router.get("/system/suppliers/{supplier_id}/orders")
+def list_system_supplier_orders_route(
+    supplier_id: int,
+    keyword: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:orders")),
+):
+    """List orders bound to one supplier."""
+    items, total = list_system_supplier_orders(
+        db,
+        supplier_id,
+        current_user,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
 @router.post("/system/suppliers")
 @audit_log(module="system", module_name="系统管理", operation_type="CREATE", action="system:supplier:create", default_content="新增供应商")
 def create_system_supplier_route(
@@ -263,3 +291,63 @@ def save_system_supplier_prices_route(
 ):
     """Save supplier product prices."""
     return success_response(save_system_supplier_prices(db, supplier_id, payload.product_prices, current_user), get_request_id())
+
+
+@router.get("/system/suppliers/{supplier_id}/payment-accounts")
+def list_system_supplier_payment_accounts_route(
+    supplier_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:detail")),
+):
+    """List supplier payment accounts."""
+    return success_response(list_system_supplier_payment_accounts(db, supplier_id, current_user), get_request_id())
+
+
+@router.post("/system/suppliers/{supplier_id}/payment-accounts")
+@audit_log(module="system", module_name="系统管理", operation_type="CREATE", action="system:supplier:payment-account:manage", default_content="新增供应商收款账户")
+def create_system_supplier_payment_account_route(
+    supplier_id: int,
+    payload: SystemSupplierPaymentAccountRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:payment-account:manage")),
+):
+    """Create one supplier payment account."""
+    return success_response(create_system_supplier_payment_account(db, supplier_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/system/suppliers/{supplier_id}/payment-accounts/{account_id}")
+@audit_log(module="system", module_name="系统管理", operation_type="UPDATE", action="system:supplier:payment-account:manage", default_content="编辑供应商收款账户")
+def update_system_supplier_payment_account_route(
+    supplier_id: int,
+    account_id: int,
+    payload: SystemSupplierPaymentAccountRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:payment-account:manage")),
+):
+    """Update one supplier payment account."""
+    return success_response(update_system_supplier_payment_account(db, supplier_id, account_id, payload, current_user), get_request_id())
+
+
+@router.delete("/system/suppliers/{supplier_id}/payment-accounts/{account_id}")
+@audit_log(module="system", module_name="系统管理", operation_type="DELETE", action="system:supplier:payment-account:manage", default_content="删除供应商收款账户")
+def delete_system_supplier_payment_account_route(
+    supplier_id: int,
+    account_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:payment-account:manage")),
+):
+    """Delete one supplier payment account."""
+    delete_system_supplier_payment_account(db, supplier_id, account_id, current_user)
+    return success_response({"deleted": True}, get_request_id())
+
+
+@router.post("/system/suppliers/{supplier_id}/payment-accounts/{account_id}/default")
+@audit_log(module="system", module_name="系统管理", operation_type="UPDATE", action="system:supplier:payment-account:manage", default_content="设置默认供应商收款账户")
+def set_system_supplier_payment_account_default_route(
+    supplier_id: int,
+    account_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:payment-account:manage")),
+):
+    """Set one supplier payment account as default."""
+    return success_response(set_system_supplier_payment_account_default(db, supplier_id, account_id, current_user), get_request_id())

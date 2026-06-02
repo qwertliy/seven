@@ -212,6 +212,16 @@ class SystemSupplierProductPriceRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class SystemSupplierPaymentAccountRequest(BaseModel):
+    account_name: str = Field(alias="accountName", min_length=1, max_length=128)
+    taxpayer_no: str = Field(alias="taxpayerNo", min_length=1, max_length=64)
+    account_no: str = Field(alias="accountNo", min_length=1, max_length=128)
+    bank_name: str = Field(alias="bankName", min_length=1, max_length=200)
+    is_default: bool = Field(default=False, alias="isDefault")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class SystemSupplierCreateRequest(BaseModel):
     supplier_name: str = Field(alias="supplierName", min_length=1, max_length=200)
     supplier_type: str = Field(default="OUTSOURCED_TRAINING", alias="supplierType", max_length=32)
@@ -243,6 +253,13 @@ class FinanceSupplierExpensePayRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class FinanceSupplierExpenseApplicationSubmitRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1)
+    payee_account_id: int | None = Field(default=None, alias="payeeAccountId")
+    payee_account_ids: dict[int, int] | None = Field(default=None, alias="payeeAccountIds")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class FinanceSupplierRefundConfirmRequest(BaseModel):
     actual_refund_amount: float = Field(alias="actualRefundAmount", ge=0)
     received_at: str | None = Field(default=None, alias="receivedAt", max_length=64)
@@ -264,6 +281,7 @@ class FinanceRebateApplicationCreateRequest(BaseModel):
     rebate_type: str = Field(default="CHANNEL", alias="rebateType", max_length=32)
     source_no: str | None = Field(default=None, alias="sourceNo", max_length=64)
     rebate_reason: str = Field(alias="rebateReason", min_length=1, max_length=1000)
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
     remark: str | None = None
     items: list[FinanceRebateApplicationItemCreateRequest] = Field(default_factory=list)
 
@@ -284,6 +302,7 @@ class FinanceRebateApplicationSubmitRequest(BaseModel):
     rebate_type: str = Field(default="CHANNEL", alias="rebateType", max_length=32)
     source_no: str | None = Field(default=None, alias="sourceNo", max_length=64)
     rebate_reason: str = Field(alias="rebateReason", min_length=1, max_length=1000)
+    invoice_files: list[dict] = Field(default_factory=list, alias="invoiceFiles")
     remark: str | None = None
     submit: bool = Field(default=True)
     items: list[FinanceRebateApplicationItemCreateRequest] = Field(default_factory=list)

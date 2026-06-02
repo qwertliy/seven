@@ -40,6 +40,22 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "financeRemark",
     "rebateItems",
   ],
+  finance_supplier_expense: [
+    "applicationNo",
+    "supplierName",
+    "supplierGroups",
+    "orderCount",
+    "totalAmount",
+    "supplierExpenseItems",
+  ],
+  finance_appraisal_fee: [
+    "applicationNo",
+    "appraisalOrgName",
+    "totalAmount",
+    "itemCount",
+    "applyReason",
+    "appraisalFeeItems",
+  ],
   crm_c_free_service: [
     "orderNo",
     "studentName",
@@ -81,6 +97,47 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "receiptAccountName",
     "applicantName",
   ],
+  crm_c_order_product_change: [
+    "applicationNo",
+    "orderNo",
+    "sourceProductName",
+    "targetProductName",
+    "sourceTotalAmount",
+    "targetTotalAmount",
+    "totalDiffAmount",
+    "extraPaymentBeforeDiscount",
+    "discountAmount",
+    "discountReason",
+    "extraPaymentAmount",
+    "refundAmount",
+    "actualRefundableAmount",
+    "blockedRefundAmount",
+    "revenueDiffAmount",
+    "commissionDiffAmount",
+    "performanceBaseAmount",
+    "specialApprovalRequired",
+    "riskMessages",
+    "internalReferrerName",
+    "changeReason",
+  ],
+  education_student_basic_change: [
+    "applicationNo",
+    "applicationTypeLabel",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "changeReason",
+    "applicantName",
+  ],
+  education_student_replacement: [
+    "applicationNo",
+    "applicationTypeLabel",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "changeReason",
+    "applicantName",
+  ],
 };
 
 const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -94,6 +151,17 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   contract_no: "合同编号",
   studentName: "学员姓名",
   student_name: "学员姓名",
+  studentNo: "学员编号",
+  student_no: "学员编号",
+  applicationType: "申请类型编码",
+  applicationTypeLabel: "申请类型",
+  changeSummary: "变更摘要",
+  diffItems: "变更明细",
+  beforeSnapshot: "变更前信息",
+  afterSnapshot: "变更后信息",
+  fieldName: "字段",
+  oldValue: "变更前",
+  newValue: "变更后",
   customerName: "客户姓名",
   customer_name: "客户姓名",
   phone: "手机号",
@@ -119,6 +187,26 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   remark: "备注",
   applicationReason: "申请原因",
   application_reason: "申请原因",
+  sourceProductName: "原产品",
+  targetProductName: "目标产品",
+  sourceTotalAmount: "原费用合计",
+  targetTotalAmount: "目标费用合计",
+  totalDiffAmount: "总差价",
+  extraPaymentBeforeDiscount: "优惠前需补款金额",
+  discountAmount: "优惠抵扣金额",
+  discountReason: "优惠抵扣原因",
+  extraPaymentAmount: "需补款金额",
+  actualRefundableAmount: "实际可退金额",
+  blockedRefundAmount: "不可退金额",
+  revenueDiffAmount: "计收入差额",
+  commissionDiffAmount: "计业绩差额",
+  performanceBaseAmount: "业绩基数",
+  specialApprovalRequired: "是否特殊审批",
+  riskMessages: "风险提示",
+  riskSnapshot: "风险快照",
+  internalReferrerName: "内部推荐员工",
+  changeReason: "变更原因",
+  feeDiffItems: "费用差额明细",
   serviceFirstReason: "申请原因",
   service_first_reason: "申请原因",
   ledgerNo: "流水号",
@@ -137,6 +225,16 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   ledger_transaction_no: "银行交易流水号",
   receiptAccountName: "订单到账账户",
   receipt_account_name: "订单到账账户",
+  supplierName: "供应商",
+  supplier_name: "供应商",
+  payeeAccount: "收款账户",
+  payee_account: "收款账户",
+  supplierGroups: "供应商收款账户",
+  supplier_groups: "供应商收款账户",
+  totalAmount: "总金额",
+  total_amount: "总金额",
+  supplierExpenseItems: "供应商支出明细",
+  supplier_expense_items: "供应商支出明细",
 };
 
 const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -160,6 +258,8 @@ const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   start_date: "开始日期",
   endDate: "结束日期",
   end_date: "结束日期",
+  validityYears: "合同有效时间（年）",
+  validity_years: "合同有效时间（年）",
   ownerName: "负责人",
   owner_name: "负责人",
   attachmentCount: "附件数量",
@@ -249,6 +349,50 @@ const C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   receipt_account_name: "订单到账账户",
 };
 
+const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  orderNo: "订单编号",
+  sourceProductName: "原产品",
+  targetProductName: "目标产品",
+  sourceTotalAmount: "原费用合计",
+  targetTotalAmount: "目标费用合计",
+  totalDiffAmount: "总差价",
+  extraPaymentBeforeDiscount: "优惠前需补款金额",
+  discountAmount: "优惠抵扣金额",
+  discountReason: "优惠抵扣原因",
+  extraPaymentAmount: "需补款金额",
+  refundAmount: "需退款金额",
+  actualRefundableAmount: "实际可退金额",
+  blockedRefundAmount: "不可退金额",
+  revenueDiffAmount: "计收入差额",
+  commissionDiffAmount: "计业绩差额",
+  performanceBaseAmount: "业绩基数",
+  specialApprovalRequired: "是否特殊审批",
+  riskMessages: "风险提示",
+  riskSnapshot: "风险快照",
+  internalReferrerName: "内部推荐员工",
+  changeReason: "变更原因",
+  feeDiffItems: "费用差额明细",
+  applicantName: "提交人",
+};
+
+const STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  applicationType: "申请类型编码",
+  applicationTypeLabel: "申请类型",
+  studentId: "学员ID",
+  studentNo: "学员编号",
+  studentName: "学员姓名",
+  phone: "联系电话",
+  idCardNo: "身份证号",
+  changeReason: "申请原因",
+  changeSummary: "变更摘要",
+  diffItems: "变更明细",
+  beforeSnapshot: "变更前信息",
+  afterSnapshot: "变更后信息",
+  applicantName: "提交人",
+};
+
 const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicationNo: "退费申请单号",
   application_no: "退费申请单号",
@@ -295,8 +439,10 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   period_month: "申请月份",
   rebateItems: "返费明细",
   rebate_items: "返费明细",
-  invoiceFiles: "发票",
-  invoice_files: "发票",
+  invoiceFiles: "发票凭证池",
+  invoice_files: "发票凭证池",
+  invoiceCount: "发票数量",
+  invoice_count: "发票数量",
   transferScreenshotFiles: "转账截图",
   transfer_screenshot_files: "转账截图",
   financeProcessedAt: "财务处理时间",
@@ -321,6 +467,27 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   supplier_receivable_status: "供应商应收状态",
   applicantName: "提交人",
   applicant_name: "提交人",
+};
+
+const FINANCE_SUPPLIER_EXPENSE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  application_no: "申请单号",
+  supplierName: "供应商",
+  supplier_name: "供应商",
+  payeeAccount: "收款账户",
+  payee_account: "收款账户",
+  supplierGroups: "供应商收款账户",
+  supplier_groups: "供应商收款账户",
+  orderCount: "订单数量",
+  order_count: "订单数量",
+  totalAmount: "申请总金额",
+  total_amount: "申请总金额",
+  supplierExpenseItems: "供应商支出明细",
+  supplier_expense_items: "供应商支出明细",
+  defaultPayableAmount: "供应价格",
+  default_payable_amount: "供应价格",
+  actualPayableAmount: "申请金额",
+  actual_payable_amount: "申请金额",
 };
 
 const SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -356,13 +523,45 @@ const SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   sort: "序号",
 };
 
+const FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  application_no: "申请单号",
+  appraisalOrgName: "鉴定站名称",
+  appraisal_org_name: "鉴定站名称",
+  totalAmount: "鉴定费总额",
+  total_amount: "鉴定费总额",
+  itemCount: "学员人数",
+  item_count: "学员人数",
+  applyReason: "申请原因",
+  apply_reason: "申请原因",
+  appraisalFeeItems: "鉴定费明细",
+  appraisal_fee_items: "鉴定费明细",
+  orderNo: "订单编号",
+  order_no: "订单编号",
+  studentName: "学员姓名",
+  student_name: "学员姓名",
+  phone: "手机号",
+  productName: "产品名称",
+  product_name: "产品名称",
+  feeAmount: "鉴定费金额",
+  fee_amount: "鉴定费金额",
+  payoutRoundNo: "支出次数",
+  payout_round_no: "支出次数",
+};
+
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_free_service: C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
+  crm_c_order_product_change: C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS,
+  education_student_basic_change: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
+  education_student_replacement: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
+  finance_rebate: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
+  finance_supplier_expense: FINANCE_SUPPLIER_EXPENSE_SNAPSHOT_FIELD_LABELS,
+  finance_appraisal_fee: FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS,
   system_order_channel: SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS,
 };
 
@@ -388,6 +587,15 @@ const CURRENCY_FIELD_KEYS = new Set([
   "refundable_amount",
   "refundAmount",
   "refund_amount",
+  "totalDiffAmount",
+  "extraPaymentBeforeDiscount",
+  "discountAmount",
+  "extraPaymentAmount",
+  "actualRefundableAmount",
+  "blockedRefundAmount",
+  "revenueDiffAmount",
+  "commissionDiffAmount",
+  "performanceBaseAmount",
   "supplierReceivableAmount",
   "supplier_receivable_amount",
   "productPrice",
@@ -396,6 +604,12 @@ const CURRENCY_FIELD_KEYS = new Set([
   "base_price",
   "rebateAmount",
   "rebate_amount",
+  "totalAmount",
+  "total_amount",
+  "defaultPayableAmount",
+  "default_payable_amount",
+  "actualPayableAmount",
+  "actual_payable_amount",
   "ledgerAmount",
   "ledger_amount",
   "ledgerUnsettledAmount",
@@ -419,11 +633,15 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     FULL: "全额退费",
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
+    LEGACY_MANUAL: "财务手动退费",
+    MANUAL: "手动退费",
   },
   refund_method: {
     FULL: "全额退费",
     BY_SKU: "按SKU退费",
     PARTIAL: "部分退费",
+    LEGACY_MANUAL: "财务手动退费",
+    MANUAL: "手动退费",
   },
   rebateRate: {
     "0.1": "10%",
@@ -493,6 +711,10 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     PERSONAL: "个人",
     COMPANY: "企业",
   },
+  applicationType: {
+    BASIC_INFO_CHANGE: "学员基础信息变更",
+    STUDENT_REPLACEMENT: "学员换人",
+  },
 };
 
 function formatRefundSkuItem(value: Record<string, unknown>) {
@@ -521,7 +743,50 @@ function formatRebateItem(value: Record<string, unknown>, index: number) {
   const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
   const invoiceFiles = Array.isArray(value.invoiceFiles || value.invoice_files) ? (value.invoiceFiles || value.invoice_files) as unknown[] : [];
   const transferFiles = Array.isArray(value.transferScreenshotFiles || value.transfer_screenshot_files) ? (value.transferScreenshotFiles || value.transfer_screenshot_files) as unknown[] : [];
-  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，发票${invoiceFiles.length}项，转账截图${transferFiles.length}项`;
+  const invoiceText = invoiceFiles.length ? `，关联发票${invoiceFiles.length}项` : "，未关联发票";
+  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}${invoiceText}，转账截图${transferFiles.length}项`;
+}
+
+function formatSupplierExpenseItem(value: Record<string, unknown>, index: number) {
+  const orderNo = value.orderNo || value.order_no || "订单";
+  const studentName = value.studentName || value.student_name || "-";
+  const gender = value.gender || "-";
+  const idCardNo = value.idCardNo || value.id_card_no || "-";
+  const phone = value.phone || "-";
+  const productName = value.productName || value.product_name || "-";
+  const supplierName = value.supplierName || value.supplier_name || "-";
+  const payeeAccountText = value.payeeAccountText || value.payee_account_text || "-";
+  const defaultAmount = typeof value.defaultPayableAmount === "number" ? formatCurrency(value.defaultPayableAmount) : value.defaultPayableAmount || "-";
+  const actualAmount = typeof value.actualPayableAmount === "number" ? formatCurrency(value.actualPayableAmount) : value.actualPayableAmount || "-";
+  return `${index + 1}. ${orderNo}，${studentName} / ${gender} / ${idCardNo} / ${phone}，${productName}，合作价格：${defaultAmount}，供应商：${supplierName}，到账账户：${payeeAccountText}，申请金额：${actualAmount}`;
+}
+
+function formatPayeeAccount(value: Record<string, unknown>) {
+  const accountName = value.accountName || value.account_name || "-";
+  const taxpayerNo = value.taxpayerNo || value.taxpayer_no || "-";
+  const accountNo = value.accountNo || value.account_no || "-";
+  const bankName = value.bankName || value.bank_name || "-";
+  return `户名：${accountName}，纳税人识别号：${taxpayerNo}，账户：${accountNo}，开户行：${bankName}`;
+}
+
+function formatSupplierAccountGroup(value: Record<string, unknown>, index: number) {
+  const supplierName = value.supplierName || value.supplier_name || "-";
+  const orderCount = value.orderCount || value.order_count || 0;
+  const totalAmount = typeof value.totalAmount === "number" ? formatCurrency(value.totalAmount) : value.totalAmount || "-";
+  const account = value.payeeAccount || value.payee_account;
+  const accountText = typeof value.payeeAccountText === "string"
+    ? value.payeeAccountText
+    : account && typeof account === "object"
+      ? formatPayeeAccount(account as Record<string, unknown>)
+      : "-";
+  return `${index + 1}. ${supplierName}，${orderCount} 单，合计：${totalAmount}，${accountText}`;
+}
+
+function formatStudentChangeDiffItem(value: Record<string, unknown>, index: number) {
+  const fieldName = value.fieldName || value.field_name || "字段";
+  const oldValue = value.oldValue ?? value.old_value ?? "空";
+  const newValue = value.newValue ?? value.new_value ?? "空";
+  return `${index + 1}. ${fieldName}：${oldValue} -> ${newValue}`;
 }
 
 export function getApprovalSnapshotFieldLabel(
@@ -579,6 +844,18 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {
           return formatRebateItem(item as Record<string, unknown>, index);
         }
+        if (fieldKey === "supplierExpenseItems" || fieldKey === "supplier_expense_items") {
+          return formatSupplierExpenseItem(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "supplierGroups" || fieldKey === "supplier_groups") {
+          return formatSupplierAccountGroup(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "riskMessages") {
+          return JSON.stringify(item);
+        }
+        if (fieldKey === "diffItems" || fieldKey === "diff_items") {
+          return formatStudentChangeDiffItem(item as Record<string, unknown>, index);
+        }
         return JSON.stringify(item);
       })
       .filter(Boolean);
@@ -588,6 +865,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
     return formatSnapshotPrimitive(fieldKey, value);
   }
   if (typeof value === "object") {
+    if (fieldKey === "payeeAccount" || fieldKey === "payee_account") {
+      return formatPayeeAccount(value as Record<string, unknown>);
+    }
     return JSON.stringify(value);
   }
   return String(value);
@@ -602,11 +882,18 @@ export function buildApprovalSnapshotDisplayItems(
   const snapshot = instance?.snapshotJson || {};
   const preferredFieldKeys =
     QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE[instance?.bizType || ""] || [];
+  const hiddenKeys = new Set(
+    instance?.bizType === "crm_c_order_product_change"
+      ? ["riskSnapshot", "feeDiffItems"]
+      : instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement"
+        ? ["changeSummary", "diffItems", "beforeSnapshot", "afterSnapshot"]
+        : [],
+  );
   const orderedEntries = preferredFieldKeys
     .map((key) => [key, snapshot[key]] as const)
-    .filter(([, value]) => value !== undefined);
+    .filter(([key, value]) => value !== undefined && !hiddenKeys.has(key));
   const remainingEntries = Object.entries(snapshot).filter(
-    ([key]) => !preferredFieldKeys.includes(key),
+    ([key]) => !preferredFieldKeys.includes(key) && !hiddenKeys.has(key),
   );
   return [...orderedEntries, ...remainingEntries]
     .map(([key, value]) => ({

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Button,
   DatePicker,
@@ -43,6 +43,7 @@ type EditableSubject = {
   ruleSubjectId?: number;
   subjectType?: string;
   subjectName?: string;
+  passScore?: number | null;
   score?: number | null;
   passStatus: string;
   examTime?: string | null;
@@ -70,22 +71,13 @@ const MAKEUP_TYPE_LABELS: Record<string, string> = {
   NORMAL: "正考",
   MAKEUP: "补考",
   FREE_RETAKE: "免费重考",
-  RETAKE: "重考",
 };
 
 const MAKEUP_TYPE_COLORS: Record<string, string> = {
   NORMAL: "blue",
   MAKEUP: "orange",
   FREE_RETAKE: "green",
-  RETAKE: "purple",
 };
-
-const MAKEUP_TYPE_OPTIONS = [
-  { label: "正考", value: "NORMAL" },
-  { label: "补考", value: "MAKEUP" },
-  { label: "免费重考", value: "FREE_RETAKE" },
-  { label: "重考", value: "RETAKE" },
-];
 
 const PASS_STATUS_OPTIONS = [
   { label: "待考试", value: "UNKNOWN" },
@@ -94,9 +86,94 @@ const PASS_STATUS_OPTIONS = [
   { label: "缺考", value: "ABSENT" },
 ];
 
+const PASS_STATUS_LABELS: Record<string, string> = {
+  UNKNOWN: "待考试/待出成绩",
+  PASSED: "通过",
+  FAILED: "未通过",
+  ABSENT: "缺考",
+};
+
 /** Return display label for one exam attempt type. */
 function getMakeupTypeLabel(record: Pick<ExamScoreDetailRecord, "makeupType" | "makeupTypeName">) {
   return record.makeupTypeName || MAKEUP_TYPE_LABELS[record.makeupType] || record.makeupType || "-";
+}
+
+/** Return whether one exam attempt is a formal exam with fixed subjects. */
+function isNormalAttempt(attempt: Pick<EditableAttempt, "makeupType" | "roundNo" | "attemptNo">) {
+  return (attempt.roundNo || 1) === 1 && (attempt.attemptNo || 1) === 1 ? true : attempt.makeupType === "NORMAL";
+}
+
+/** Return whether an attempt uses system-generated fixed subjects. */
+function isFixedSubjectAttempt(attempt: Pick<EditableAttempt, "makeupType" | "roundNo" | "attemptNo">) {
+  return isNormalAttempt(attempt) || ["MAKEUP", "FREE_RETAKE"].includes(attempt.makeupType);
+}
+
+/** Derive one subject status from score and rule pass score. */
+function derivePassStatus(score?: number | null, passScore?: number | null) {
+  if (score === null || score === undefined || passScore === null || passScore === undefined) return "UNKNOWN";
+  return Number(score) >= Number(passScore) ? "PASSED" : "FAILED";
+}
+
+/** Return display label for a subject result. */
+function getPassStatusLabel(status?: string) {
+  return PASS_STATUS_LABELS[status || "UNKNOWN"] || status || "-";
+}
+
+/** Compare two exam attempt keys in chronological order. */
+function compareAttempt(left: Pick<EditableAttempt, "roundNo" | "paymentNo" | "attemptNo">, right: Pick<EditableAttempt, "roundNo" | "paymentNo" | "attemptNo">) {
+  return (left.roundNo - right.roundNo) || (left.paymentNo - right.paymentNo) || (left.attemptNo - right.attemptNo);
+}
+
+/** Return fixed-subject rows for a new or existing attempt. */
+function buildSubjectsFromOptions(
+  attemptKey: string,
+  options: Array<{ label: string; value: number; subjectCode: string; subjectName: string; passScore?: number | null }>,
+  previousSubjects: EditableSubject[] = [],
+) {
+  const previousByCode = new Map(previousSubjects.map((subject) => [subject.subjectType, subject]));
+  return options.map((option) => {
+    const previous = previousByCode.get(option.subjectCode);
+    const score = previous?.score ?? null;
+    return {
+      key: previous?.key || `fixed-${attemptKey}-${option.subjectCode}`,
+      id: previous?.id,
+      ruleSubjectId: option.value,
+      subjectType: option.subjectCode,
+      subjectName: option.subjectName,
+      passScore: option.passScore,
+      score,
+      passStatus: derivePassStatus(score, option.passScore),
+      examTime: previous?.examTime,
+      examTimePeriod: previous?.examTimePeriod,
+      remark: previous?.remark,
+    };
+  });
+}
+
+/** Return the default exam type for the next attempt from the current lifecycle action. */
+function nextAttemptType(detail: ExamScoreDetail | null, nextAttemptNo: number) {
+  if (nextAttemptNo === 1) return "NORMAL";
+  if (detail?.nextAction === "REAPPLY") return "NORMAL";
+  if (detail?.nextAction === "FREE_RETAKE") return "FREE_RETAKE";
+  return "MAKEUP";
+}
+
+/** Return the next editable attempt numbers for the selected business exam type. */
+function nextAttemptNumbers(attempts: EditableAttempt[], newPaidBatch = false) {
+  const maxRoundNo = Math.max(...attempts.map((item) => item.roundNo), 1);
+  if (newPaidBatch) {
+    return {
+      roundNo: maxRoundNo + 1,
+      paymentNo: maxRoundNo + 1,
+      attemptNo: 1,
+    };
+  }
+  const sameRoundAttempts = attempts.filter((item) => item.roundNo === maxRoundNo);
+  return {
+    roundNo: maxRoundNo,
+    paymentNo: maxRoundNo,
+    attemptNo: Math.max(...sameRoundAttempts.map((item) => item.attemptNo), 0) + 1,
+  };
 }
 
 /** Return whether the preselected and admission-ticket exam times differ. */
@@ -120,6 +197,7 @@ function toEditableAttempts(detail: ExamScoreDetail | null): EditableAttempt[] {
         ruleSubjectId: subject.ruleSubjectId,
         subjectType: subject.subjectType,
         subjectName: subject.subjectName,
+        passScore: subject.passScore,
         score: subject.score,
         passStatus: subject.passStatus || "UNKNOWN",
         examTime: subject.examTime,
@@ -136,9 +214,9 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [attempts, setAttempts] = useState<EditableAttempt[]>([]);
-  const [subjectOptions, setSubjectOptions] = useState<Array<{ label: string; value: number; subjectCode: string; subjectName: string }>>([]);
+  const [subjectOptions, setSubjectOptions] = useState<Array<{ label: string; value: number; subjectCode: string; subjectName: string; passScore?: number | null }>>([]);
 
-  const loadDetail = async () => {
+  const loadDetail = useCallback(async () => {
     if (!orderId) return;
     setLoading(true);
     try {
@@ -154,6 +232,7 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
             value: subject.id,
             subjectCode: subject.subjectCode,
             subjectName: subject.subjectName,
+            passScore: subject.passScore,
           })),
         );
       } else {
@@ -164,14 +243,52 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
     } finally {
       setLoading(false);
     }
-  };
+  }, [orderId]);
+
+  const fixedSubjectsForAttempt = useCallback(
+    (attempt: EditableAttempt, previousAttempts: EditableAttempt[]) => {
+      if (!isFixedSubjectAttempt(attempt)) return attempt.subjects;
+      if (attempt.makeupType === "MAKEUP") {
+        const previousAttempt = [...previousAttempts]
+          .filter((item) => compareAttempt(item, attempt) < 0)
+          .sort((left, right) => compareAttempt(right, left))[0];
+        const failedSubjectCodes = new Set(
+          (previousAttempt?.subjects || [])
+            .filter((subject) => ["FAILED", "ABSENT"].includes(subject.passStatus) || ["FAILED", "ABSENT"].includes(derivePassStatus(subject.score, subject.passScore)))
+            .map((subject) => subject.subjectType),
+        );
+        const makeupOptions = subjectOptions.filter((option) => failedSubjectCodes.has(option.subjectCode));
+        return buildSubjectsFromOptions(attempt.key, makeupOptions, attempt.subjects);
+      }
+      return buildSubjectsFromOptions(attempt.key, subjectOptions, attempt.subjects);
+    },
+    [subjectOptions],
+  );
+
+  const syncFixedSubjects = useCallback(
+    (items: EditableAttempt[]) =>
+      items.map((attempt) => {
+        if (!isFixedSubjectAttempt(attempt)) return attempt;
+        return {
+          ...attempt,
+          makeupType: isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType,
+          subjects: fixedSubjectsForAttempt(attempt, items),
+        };
+      }),
+    [fixedSubjectsForAttempt],
+  );
 
   useEffect(() => {
     if (!open) return;
     setDetail(null);
     setEditing(false);
     void loadDetail();
-  }, [open, orderId]);
+  }, [open, loadDetail]);
+
+  useEffect(() => {
+    if (!editing || subjectOptions.length === 0) return;
+    setAttempts((previous) => syncFixedSubjects(previous));
+  }, [editing, subjectOptions, syncFixedSubjects]);
 
   const updateAttempt = (key: string, patch: Partial<EditableAttempt>) => {
     setAttempts((previous) => previous.map((item) => (item.key === key ? { ...item, ...patch } : item)));
@@ -196,24 +313,28 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
       ruleSubjectId,
       subjectType: option?.subjectCode,
       subjectName: option?.subjectName,
+      passScore: option?.passScore,
     });
   };
 
   const addAttempt = () => {
-    const maxRoundNo = Math.max(...attempts.map((item) => item.roundNo), 1);
-    const sameRoundAttempts = attempts.filter((item) => item.roundNo === maxRoundNo);
-    const nextAttemptNo = Math.max(...sameRoundAttempts.map((item) => item.attemptNo), 0) + 1;
-    setAttempts((previous) => [
-      ...previous,
-      {
+    setAttempts((previous) => {
+      const maxRoundNo = Math.max(...previous.map((item) => item.roundNo), 1);
+      const sameRoundAttempts = previous.filter((item) => item.roundNo === maxRoundNo);
+      const nextAttemptNo = Math.max(...sameRoundAttempts.map((item) => item.attemptNo), 0) + 1;
+      const nextMakeupType = nextAttemptType(detail, nextAttemptNo);
+      const numbers = nextAttemptNumbers(previous, detail?.nextAction === "REAPPLY");
+      const makeupType = numbers.attemptNo === 1 ? "NORMAL" : nextMakeupType;
+      const nextAttempt = {
         key: `new-${Date.now()}`,
-        roundNo: maxRoundNo,
-        paymentNo: maxRoundNo,
-        attemptNo: nextAttemptNo,
-        makeupType: nextAttemptNo === 1 ? "NORMAL" : "MAKEUP",
+        roundNo: numbers.roundNo,
+        paymentNo: numbers.paymentNo,
+        attemptNo: numbers.attemptNo,
+        makeupType,
         subjects: [],
-      },
-    ]);
+      };
+      return [...previous, { ...nextAttempt, subjects: fixedSubjectsForAttempt(nextAttempt, previous) }];
+    });
   };
 
   const addSubject = (attemptKey: string) => {
@@ -247,8 +368,9 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
 
   const submit = async () => {
     if (!orderId) return;
+    const normalizedAttempts = syncFixedSubjects(attempts);
     const payload: { batches: ExamScoreAttemptSavePayload[] } = {
-      batches: attempts.map((attempt) => ({
+      batches: normalizedAttempts.map((attempt) => ({
         roundNo: attempt.roundNo,
         paymentNo: attempt.paymentNo,
         attemptNo: attempt.attemptNo,
@@ -259,7 +381,7 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
           subjectType: subject.subjectType,
           subjectName: subject.subjectName,
           score: subject.score,
-          passStatus: subject.passStatus,
+          passStatus: isFixedSubjectAttempt(attempt) ? derivePassStatus(subject.score, subject.passScore) : subject.passStatus,
           examTime: subject.examTime,
           examTimePeriod: subject.examTimePeriod,
           remark: subject.remark,
@@ -333,39 +455,70 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
                   <section key={attempt.key} className="rounded border border-slate-200 bg-white">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
                       <Space wrap>
-                        <InputNumber min={1} precision={0} value={attempt.roundNo} addonBefore="批次" onChange={(value) => updateAttempt(attempt.key, { roundNo: value || 1, paymentNo: value || 1 })} />
-                        <InputNumber min={1} precision={0} value={attempt.attemptNo} addonBefore="次数" onChange={(value) => updateAttempt(attempt.key, { attemptNo: value || 1 })} />
-                        <InputNumber min={1} precision={0} value={attempt.paymentNo} addonBefore="缴费" onChange={(value) => updateAttempt(attempt.key, { paymentNo: value || 1 })} />
-                        <Select className="w-32" options={MAKEUP_TYPE_OPTIONS} value={attempt.makeupType} onChange={(value) => updateAttempt(attempt.key, { makeupType: value })} />
+                        <InputNumber disabled min={1} precision={0} value={attempt.roundNo} addonBefore="批次" />
+                        <InputNumber disabled min={1} precision={0} value={attempt.attemptNo} addonBefore="次数" />
+                        <InputNumber disabled min={1} precision={0} value={attempt.paymentNo} addonBefore="缴费" />
+                        <Tag color={MAKEUP_TYPE_COLORS[isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType] || "default"}>
+                          {MAKEUP_TYPE_LABELS[isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType] || attempt.makeupType}
+                        </Tag>
                       </Space>
                       <Space>
-                        <Button size="small" icon={<PlusOutlined />} onClick={() => addSubject(attempt.key)}>新增科目</Button>
-                        <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
-                          <Button size="small" danger icon={<DeleteOutlined />} />
-                        </Popconfirm>
+                        {isFixedSubjectAttempt(attempt) ? null : <Button size="small" icon={<PlusOutlined />} onClick={() => addSubject(attempt.key)}>新增科目</Button>}
+                        {isFixedSubjectAttempt(attempt) ? null : (
+                          <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
+                            <Button size="small" danger icon={<DeleteOutlined />} />
+                          </Popconfirm>
+                        )}
                       </Space>
                     </div>
                     <div className="space-y-3 p-4">
                       {attempt.subjects.map((subject) => (
                         <div key={subject.key} className="grid grid-cols-1 gap-3 rounded border border-slate-100 bg-slate-50 p-3 md:grid-cols-6">
-                          <Select<number>
-                            allowClear
-                            placeholder="考试科目"
-                            options={subjectOptions}
-                            value={subject.ruleSubjectId}
-                            onChange={(value) => {
-                              if (value) {
-                                selectSubject(attempt.key, subject.key, value);
-                              } else {
-                                updateSubject(attempt.key, subject.key, { ruleSubjectId: undefined });
-                              }
-                            }}
-                          />
-                          <Input placeholder="科目名称" value={subject.subjectName} onChange={(event) => updateSubject(attempt.key, subject.key, { subjectName: event.target.value })} />
+                          {isFixedSubjectAttempt(attempt) ? (
+                            <div className="flex min-h-8 items-center rounded border border-slate-200 bg-white px-3 text-sm text-slate-700">{subject.subjectName || "-"}</div>
+                          ) : (
+                            <Select<number>
+                              allowClear
+                              placeholder="考试科目"
+                              options={subjectOptions}
+                              value={subject.ruleSubjectId}
+                              onChange={(value) => {
+                                if (value) {
+                                  selectSubject(attempt.key, subject.key, value);
+                                } else {
+                                  updateSubject(attempt.key, subject.key, { ruleSubjectId: undefined });
+                                }
+                              }}
+                            />
+                          )}
+                          {isFixedSubjectAttempt(attempt) ? (
+                            <div className="flex min-h-8 items-center rounded border border-slate-200 bg-white px-3 text-sm text-slate-500">及格分：{subject.passScore ?? "-"}</div>
+                          ) : (
+                            <Input placeholder="科目名称" value={subject.subjectName} onChange={(event) => updateSubject(attempt.key, subject.key, { subjectName: event.target.value })} />
+                          )}
                           <DatePicker className="w-full" value={subject.examTime ? dayjs(subject.examTime) : null} onChange={(value) => updateSubject(attempt.key, subject.key, { examTime: value?.toISOString() || null })} />
-                          <InputNumber className="w-full" min={0} max={1000} precision={2} placeholder="成绩" value={subject.score} onChange={(value) => updateSubject(attempt.key, subject.key, { score: value })} />
-                          <Select options={PASS_STATUS_OPTIONS} value={subject.passStatus} onChange={(value) => updateSubject(attempt.key, subject.key, { passStatus: value })} />
-                          <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>
+                          <InputNumber
+                            className="w-full"
+                            min={0}
+                            max={1000}
+                            precision={2}
+                            placeholder="成绩"
+                            value={subject.score}
+                            onChange={(value) =>
+                              updateSubject(attempt.key, subject.key, {
+	                                score: value,
+	                                passStatus: isFixedSubjectAttempt(attempt) ? derivePassStatus(value, subject.passScore) : subject.passStatus,
+                              })
+                            }
+                          />
+                          {isFixedSubjectAttempt(attempt) ? (
+                            <Tag className="m-0 flex min-h-8 items-center justify-center" color={derivePassStatus(subject.score, subject.passScore) === "PASSED" ? "green" : derivePassStatus(subject.score, subject.passScore) === "FAILED" ? "red" : "default"}>
+                              {getPassStatusLabel(derivePassStatus(subject.score, subject.passScore))}
+                            </Tag>
+                          ) : (
+                            <Select options={PASS_STATUS_OPTIONS} value={subject.passStatus} onChange={(value) => updateSubject(attempt.key, subject.key, { passStatus: value })} />
+                          )}
+                          {isFixedSubjectAttempt(attempt) ? null : <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>}
                         </div>
                       ))}
                     </div>

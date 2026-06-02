@@ -18,9 +18,7 @@ type OrderLedgerDrawerProps = {
 };
 
 function directionLabel(value?: string) {
-  if (value === "INCOME") return "收入";
-  if (value === "EXPENSE") return "支出";
-  return value || "-";
+  return enumLabel({}, "FUND_DIRECTION", value);
 }
 
 function directionVariant(value?: string) {
@@ -38,6 +36,9 @@ function statusLabel(record: COrderLedgerRecordItem) {
     FUND_LEDGER: ["FUND_CONFIRM_STATUS", "FUND_MATCH_STATUS"],
     SUPPLIER_EXPENSE: ["SUPPLIER_EXPENSE_PAYMENT_STATUS"],
     REBATE_APPLICATION: ["REBATE_PAYMENT_STATUS"],
+    APPRAISAL_FEE_APPLICATION: ["APPRAISAL_PAYMENT_STATUS", "REBATE_PAYMENT_STATUS"],
+    APPRAISAL_FEE_ADVANCE: ["C_PAYMENT_STATUS", "C_PAYMENT_ORDER_STATUS"],
+    PRODUCT_CHANGE: ["PRODUCT_CHANGE_STATUS"],
     RECEIVABLE: ["RECEIVABLE_STATUS"],
   };
   const codes = statusCodesByType[record.recordType] || ["REFUND_STATUS", "FUND_CONFIRM_STATUS", "RECEIVABLE_STATUS"];

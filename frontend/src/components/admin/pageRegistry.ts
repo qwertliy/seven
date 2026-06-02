@@ -58,7 +58,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "招标库管理",
   },
   "/crm/contracts": {
-    title: "合同管理",
+    title: "渠道合同",
   },
   "/auth/departments": {
     title: "组织管理",
@@ -182,6 +182,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/education/students": {
     title: "学员列表",
+  },
+  "/education/student-orders": {
+    title: "订单管理",
   },
   "/education/students/:id": {
     title: "学员详情",

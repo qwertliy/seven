@@ -22,6 +22,7 @@ import DataTable from "@/components/DataTable";
 import { formatCurrency } from "@/components/crm/crmShared";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import { FEE_COMPONENT_TYPE_LABELS } from "@/constants/product";
 import { formatDateTime } from "@/utils/date";
 import type { FileAsset } from "@/api/storage";
 
@@ -62,6 +63,76 @@ type RebateSnapshotOrderItem = {
   transferScreenshotFiles?: FileAsset[];
 };
 
+type RebateSnapshotInvoiceItem = FileAsset;
+
+type SupplierExpenseSnapshotItem = {
+  orderNo?: string;
+  order_no?: string;
+  studentName?: string;
+  gender?: string;
+  idCardNo?: string;
+  phone?: string;
+  productName?: string;
+  supplierName?: string;
+  payeeAccountText?: string;
+  groupKey?: string;
+  groupTotal?: number;
+  defaultPayableAmount?: number;
+  actualPayableAmount?: number;
+};
+
+type AppraisalFeeSnapshotItem = {
+  sourceType?: string;
+  source_type?: string;
+  orderNo?: string;
+  order_no?: string;
+  studentName?: string;
+  student_name?: string;
+  phone?: string;
+  productName?: string;
+  product_name?: string;
+  feeAmount?: number;
+  fee_amount?: number;
+  payoutRoundNo?: number;
+  payout_round_no?: number;
+  appraisalOrgName?: string;
+  appraisal_org_name?: string;
+  advancePaymentId?: number;
+  advance_payment_id?: number;
+};
+
+type ProductChangeFeeDiffItem = {
+  componentCode?: string;
+  component_code?: string;
+  componentName?: string;
+  component_name?: string;
+  componentType?: string;
+  component_type?: string;
+  sourceAmount?: number;
+  source_amount?: number;
+  targetAmount?: number;
+  target_amount?: number;
+  diffAmount?: number;
+  diff_amount?: number;
+  revenueIncluded?: boolean;
+  revenue_included?: boolean;
+  commissionIncluded?: boolean;
+  commission_included?: boolean;
+  refundable?: boolean;
+  payableRequired?: boolean;
+  payable_required?: boolean;
+};
+
+type StudentChangeDiffItem = {
+  field?: string;
+  fieldName?: string;
+  field_name?: string;
+  oldValue?: string;
+  old_value?: string;
+  newValue?: string;
+  new_value?: string;
+};
+
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> = [
   {
     title: "产品",
@@ -83,8 +154,62 @@ function isFinanceRebateApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "finance_rebate";
 }
 
+function isFinanceSupplierExpenseApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_supplier_expense";
+}
+
+function isFinanceAppraisalFeeApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_appraisal_fee";
+}
+
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
+}
+
+function isFileAssetList(value: unknown): value is RebateSnapshotInvoiceItem[] {
+  return Array.isArray(value) && value.every((item) => item && typeof item === "object");
+}
+
+function isSupplierExpenseItemList(value: unknown): value is SupplierExpenseSnapshotItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
+}
+
+function isAppraisalFeeItemList(value: unknown): value is AppraisalFeeSnapshotItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item || "feeAmount" in item || "fee_amount" in item));
+}
+
+function isProductChangeFeeDiffItemList(value: unknown): value is ProductChangeFeeDiffItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("diffAmount" in item || "diff_amount" in item || "sourceAmount" in item || "source_amount" in item || "targetAmount" in item || "target_amount" in item));
+}
+
+function isStudentChangeApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement";
+}
+
+function isStudentChangeDiffItemList(value: unknown): value is StudentChangeDiffItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("fieldName" in item || "field_name" in item || "oldValue" in item || "newValue" in item));
+}
+
+function appraisalFeeSourceLabel(value?: string) {
+  if (value === "ADVANCE_PAYMENT") return "代缴单据";
+  if (value === "ORDER_FEE_ITEM") return "订单费用";
+  return value || "-";
+}
+
+function feeComponentTypeLabel(value?: string) {
+  if (!value) return "-";
+  return FEE_COMPONENT_TYPE_LABELS[value as keyof typeof FEE_COMPONENT_TYPE_LABELS] || value;
+}
+
+function boolText(value?: boolean) {
+  return value ? "是" : "否";
+}
+
+function diffTextClass(value?: number) {
+  if (value === undefined || value === null) return "text-slate-500";
+  if (value > 0) return "text-emerald-600";
+  if (value < 0) return "text-rose-600";
+  return "text-slate-700";
 }
 
 /**
@@ -176,6 +301,34 @@ function ApprovalDetailDrawer({
     },
     [instance]
   );
+  const rebateInvoiceFiles = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.invoiceFiles || instance?.snapshotJson?.invoice_files;
+      return isFileAssetList(value) ? value : [];
+    },
+    [instance]
+  );
+  const appraisalFeeItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.appraisalFeeItems || instance?.snapshotJson?.appraisal_fee_items;
+      return isAppraisalFeeItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const productChangeFeeDiffItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.feeDiffItems || instance?.snapshotJson?.fee_diff_items;
+      return isProductChangeFeeDiffItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const studentChangeDiffItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.diffItems || instance?.snapshotJson?.diff_items;
+      return isStudentChangeDiffItemList(value) ? value : [];
+    },
+    [instance]
+  );
   const rebateOrderColumns = useMemo<TableColumnsType<RebateSnapshotOrderItem>>(
     () => [
       {
@@ -202,10 +355,9 @@ function ApprovalDetailDrawer({
         key: "attachments",
         width: 220,
         render: (_, record) => {
-          const invoiceFiles = record.invoiceFiles || [];
           const transferFiles = record.transferScreenshotFiles || [];
           const files = [
-            ...invoiceFiles.map((file, index) => ({ file, label: file.name || `发票${index + 1}` })),
+            ...(record.invoiceFiles || []).map((file, index) => ({ file, label: file.name || `发票${index + 1}` })),
             ...transferFiles.map((file, index) => ({ file, label: file.name || `转账截图${index + 1}` })),
           ];
           if (!files.length) {
@@ -228,6 +380,193 @@ function ApprovalDetailDrawer({
             </div>
           );
         },
+      },
+    ],
+    []
+  );
+  const supplierExpenseItems = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.supplierExpenseItems;
+      return isSupplierExpenseItemList(value) ? value : [];
+    },
+    [instance]
+  );
+  const supplierExpenseGroupMeta = useMemo(() => {
+    const firstIndexByKey = new Map<string, number>();
+    const countByKey = new Map<string, number>();
+    supplierExpenseItems.forEach((item, index) => {
+      const key = item.groupKey || `${item.supplierName || ""}-${item.payeeAccountText || ""}`;
+      if (!firstIndexByKey.has(key)) {
+        firstIndexByKey.set(key, index);
+      }
+      countByKey.set(key, (countByKey.get(key) || 0) + 1);
+    });
+    return supplierExpenseItems.map((item, index) => {
+      const key = item.groupKey || `${item.supplierName || ""}-${item.payeeAccountText || ""}`;
+      return { rowSpan: firstIndexByKey.get(key) === index ? countByKey.get(key) || 1 : 0 };
+    });
+  }, [supplierExpenseItems]);
+  const supplierExpenseColumns = useMemo<TableColumnsType<SupplierExpenseSnapshotItem>>(
+    () => [
+      { title: "序号", key: "index", width: 70, fixed: "left", render: (_: unknown, __: unknown, index: number) => index + 1 },
+      {
+        title: "姓名",
+        dataIndex: "studentName",
+        width: 150,
+        render: (_: unknown, record) => (
+          <StudentProfilePopover name={record.studentName} phone={record.phone} />
+        ),
+      },
+      { title: "性别", dataIndex: "gender", width: 80, render: (value?: string) => value || "-" },
+      { title: "身份证号", dataIndex: "idCardNo", width: 180, render: (value?: string) => value || "-" },
+      { title: "手机号", dataIndex: "phone", width: 130, render: (value?: string) => value || "-" },
+      { title: "报考工种", dataIndex: "productName", width: 200, render: (value?: string) => value || "-" },
+      { title: "合作价格（元）", dataIndex: "defaultPayableAmount", width: 130, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      {
+        title: "到账账户",
+        key: "payeeAccount",
+        width: 300,
+        render: (_: unknown, record, index) => ({
+          children: (
+            <div className="space-y-1 text-xs leading-5 text-slate-700">
+              <div className="font-medium text-slate-900">{record.supplierName || "-"}</div>
+              <div className="whitespace-normal">{record.payeeAccountText || "-"}</div>
+            </div>
+          ),
+          props: { rowSpan: supplierExpenseGroupMeta[index]?.rowSpan || 0 },
+        }),
+      },
+      {
+        title: "合计（元）",
+        key: "groupTotal",
+        width: 130,
+        render: (_: unknown, record, index) => ({
+          children: record.groupTotal === null || record.groupTotal === undefined ? "-" : formatCurrency(record.groupTotal),
+          props: { rowSpan: supplierExpenseGroupMeta[index]?.rowSpan || 0 },
+        }),
+      },
+    ],
+    [supplierExpenseGroupMeta]
+  );
+  const appraisalFeeColumns = useMemo<TableColumnsType<AppraisalFeeSnapshotItem>>(
+    () => [
+      {
+        title: "来源",
+        dataIndex: "sourceType",
+        width: 110,
+        render: (value: string | undefined, record) => appraisalFeeSourceLabel(value || record.source_type),
+      },
+      {
+        title: "订单编号",
+        dataIndex: "orderNo",
+        width: 160,
+        render: (value: string | undefined, record) => value || record.order_no || "-",
+      },
+      {
+        title: "学员",
+        dataIndex: "studentName",
+        width: 180,
+        render: (_, record) => (
+          <StudentProfilePopover name={record.studentName || record.student_name} phone={record.phone} />
+        ),
+      },
+      { title: "报名项目", dataIndex: "productName", width: 200, render: (value: string | undefined, record) => value || record.product_name || "-" },
+      { title: "鉴定费", dataIndex: "feeAmount", width: 120, render: (value: number | undefined, record) => (value === null || value === undefined ? (record.fee_amount === null || record.fee_amount === undefined ? "-" : formatCurrency(record.fee_amount)) : formatCurrency(value)) },
+      { title: "支出次数", dataIndex: "payoutRoundNo", width: 100, render: (value: number | undefined, record) => (value || record.payout_round_no ? `第${value || record.payout_round_no}次` : "-") },
+      { title: "鉴定站", dataIndex: "appraisalOrgName", width: 180, render: (value: string | undefined, record) => value || record.appraisal_org_name || "-" },
+    ],
+    []
+  );
+  const productChangeFeeDiffColumns = useMemo<TableColumnsType<ProductChangeFeeDiffItem>>(
+    () => [
+      {
+        title: "费用项",
+        dataIndex: "componentName",
+        width: 170,
+        fixed: "left",
+        render: (value: string | undefined, record) => value || record.component_name || record.componentCode || record.component_code || "-",
+      },
+      {
+        title: "费用类型",
+        dataIndex: "componentType",
+        width: 120,
+        render: (value: string | undefined, record) => feeComponentTypeLabel(value || record.component_type),
+      },
+      {
+        title: "原金额",
+        dataIndex: "sourceAmount",
+        width: 120,
+        align: "right",
+        render: (value: number | undefined, record) => formatCurrency(value ?? record.source_amount),
+      },
+      {
+        title: "新金额",
+        dataIndex: "targetAmount",
+        width: 120,
+        align: "right",
+        render: (value: number | undefined, record) => formatCurrency(value ?? record.target_amount),
+      },
+      {
+        title: "差额",
+        dataIndex: "diffAmount",
+        width: 120,
+        align: "right",
+        render: (value: number | undefined, record) => {
+          const diff = value ?? record.diff_amount;
+          return <span className={diffTextClass(diff)}>{formatCurrency(diff)}</span>;
+        },
+      },
+      {
+        title: "计收入",
+        dataIndex: "revenueIncluded",
+        width: 90,
+        align: "center",
+        render: (value: boolean | undefined, record) => boolText(value ?? record.revenue_included),
+      },
+      {
+        title: "计业绩",
+        dataIndex: "commissionIncluded",
+        width: 90,
+        align: "center",
+        render: (value: boolean | undefined, record) => boolText(value ?? record.commission_included),
+      },
+      {
+        title: "可退",
+        dataIndex: "refundable",
+        width: 80,
+        align: "center",
+        render: (value?: boolean) => boolText(value),
+      },
+      {
+        title: "生成应付",
+        dataIndex: "payableRequired",
+        width: 100,
+        align: "center",
+        render: (value: boolean | undefined, record) => boolText(value ?? record.payable_required),
+      },
+    ],
+    []
+  );
+  const studentChangeDiffColumns = useMemo<TableColumnsType<StudentChangeDiffItem>>(
+    () => [
+      {
+        title: "字段",
+        dataIndex: "fieldName",
+        width: 150,
+        fixed: "left",
+        render: (value: string | undefined, record) => value || record.field_name || "-",
+      },
+      {
+        title: "变更前",
+        dataIndex: "oldValue",
+        width: 260,
+        render: (value: string | undefined, record) => value || record.old_value || "空",
+      },
+      {
+        title: "变更后",
+        dataIndex: "newValue",
+        width: 260,
+        render: (value: string | undefined, record) => value || record.new_value || "空",
       },
     ],
     []
@@ -333,7 +672,7 @@ function ApprovalDetailDrawer({
       {contextHolder}
       <Drawer
         open={open}
-        width={760}
+        width={isFinanceSupplierExpenseApproval(instance) ? 1120 : 760}
         title="审批详情"
         onClose={onClose}
         destroyOnHidden
@@ -405,7 +744,29 @@ function ApprovalDetailDrawer({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                     {snapshotItems
-                      .filter((item) => item.key !== "productPrices" && item.key !== "rebateItems" && item.key !== "rebate_items")
+                      .filter(
+                        (item) =>
+                          ![
+                            "productPrices",
+                            "rebateItems",
+                            "rebate_items",
+                            "supplierExpenseItems",
+                            "supplier_expense_items",
+                            "supplierGroups",
+                            "supplier_groups",
+                            "appraisalFeeItems",
+                            "appraisal_fee_items",
+                            "feeDiffItems",
+                            "fee_diff_items",
+                            "changeSummary",
+                            "diffItems",
+                            "diff_items",
+                            "beforeSnapshot",
+                            "before_snapshot",
+                            "afterSnapshot",
+                            "after_snapshot",
+                          ].includes(item.key)
+                      )
                       .map((item) => (
                         <div
                           key={item.key}
@@ -421,17 +782,89 @@ function ApprovalDetailDrawer({
                       ))}
                   </div>
                   {isFinanceRebateApproval(instance) && rebateOrderItems.length > 0 ? (
+                    <div className="space-y-3">
+                      {rebateInvoiceFiles.length > 0 ? (
+                        <div className="rounded-[8px] border border-slate-100 bg-white">
+                          <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                            <span className="text-sm font-semibold text-slate-900">发票凭证池</span>
+                            <span className="text-xs text-slate-400">{rebateInvoiceFiles.length} 项</span>
+                          </div>
+                          <div className="flex flex-wrap gap-2 px-3 py-3">
+                            {rebateInvoiceFiles.map((file, index) => (
+                              <Button
+                                key={file.key || file.url || `${file.name}-${index}`}
+                                size="small"
+                                type="link"
+                                icon={<EyeOutlined />}
+                                className="h-auto px-0"
+                                onClick={() => setPreviewFile(file)}
+                              >
+                                {file.name || `发票${index + 1}`}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      <div className="rounded-[8px] border border-slate-100 bg-white">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                          <span className="text-sm font-semibold text-slate-900">返费订单明细</span>
+                          <span className="text-xs text-slate-400">{rebateOrderItems.length} 项</span>
+                        </div>
+                        <DataTable
+                          rowKey={(record, index) => `${record.orderNo || "rebate"}-${index}`}
+                          size="small"
+                          columns={rebateOrderColumns}
+                          dataSource={rebateOrderItems}
+                          pagination={false}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                  {isFinanceAppraisalFeeApproval(instance) && appraisalFeeItems.length > 0 ? (
                     <div className="rounded-[8px] border border-slate-100 bg-white">
                       <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-                        <span className="text-sm font-semibold text-slate-900">返费订单明细</span>
-                        <span className="text-xs text-slate-400">{rebateOrderItems.length} 项</span>
+                        <span className="text-sm font-semibold text-slate-900">鉴定费支出明细</span>
+                        <span className="text-xs text-slate-400">{appraisalFeeItems.length} 项</span>
                       </div>
-                      <DataTable
-                        rowKey={(record, index) => `${record.orderNo || "rebate"}-${index}`}
+                      <DataTable<AppraisalFeeSnapshotItem>
+                        rowKey={(record, index) => `${record.orderNo || record.order_no || record.advancePaymentId || record.advance_payment_id || "appraisal"}-${index}`}
                         size="small"
-                        columns={rebateOrderColumns}
-                        dataSource={rebateOrderItems}
+                        columns={appraisalFeeColumns}
+                        dataSource={appraisalFeeItems}
                         pagination={false}
+                        scroll={{ x: 980 }}
+                      />
+                    </div>
+                  ) : null}
+                  {productChangeFeeDiffItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">费用差额明细</span>
+                        <span className="text-xs text-slate-400">{productChangeFeeDiffItems.length} 项</span>
+                      </div>
+                      <DataTable<ProductChangeFeeDiffItem>
+                        rowKey={(record, index) => `${record.componentCode || record.component_code || "fee-diff"}-${index}`}
+                        size="small"
+                        columns={productChangeFeeDiffColumns}
+                        dataSource={productChangeFeeDiffItems}
+                        pagination={false}
+                        scroll={{ x: 1010 }}
+                      />
+                    </div>
+                  ) : null}
+                  {isStudentChangeApproval(instance) && studentChangeDiffItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">变更明细</span>
+                        <span className="text-xs text-slate-400">{studentChangeDiffItems.length} 项</span>
+                      </div>
+                      <DataTable<StudentChangeDiffItem>
+                        rowKey={(record, index) => `${record.field || record.fieldName || record.field_name || "student-change"}-${index}`}
+                        size="small"
+                        columns={studentChangeDiffColumns}
+                        dataSource={studentChangeDiffItems}
+                        pagination={false}
+                        scroll={{ x: 670 }}
                       />
                     </div>
                   ) : null}
@@ -447,6 +880,22 @@ function ApprovalDetailDrawer({
                         columns={channelProductPriceColumns}
                         dataSource={channelProductPrices}
                         pagination={false}
+                      />
+                    </div>
+                  ) : null}
+                  {isFinanceSupplierExpenseApproval(instance) && supplierExpenseItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">供应商支出明细</span>
+                        <span className="text-xs text-slate-400">{supplierExpenseItems.length} 项</span>
+                      </div>
+                      <DataTable<SupplierExpenseSnapshotItem>
+                        rowKey={(record, index) => `${record.orderNo || "supplier-expense"}-${index}`}
+                        size="small"
+                        columns={supplierExpenseColumns}
+                        dataSource={supplierExpenseItems}
+                        pagination={false}
+                        scroll={{ x: 1390 }}
                       />
                     </div>
                   ) : null}

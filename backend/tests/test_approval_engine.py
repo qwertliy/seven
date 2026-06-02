@@ -6,12 +6,13 @@ from sqlalchemy.orm import sessionmaker
 import app.models.approval  # noqa: F401
 from app.db.base import Base
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalSyncLog, ApprovalTask
-from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedUser
-from app.models.business import Contract, ContractProduct, Notification
+from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.business import COrder, Contract, ContractProduct, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, Notification
 from app.services import feishu_approval
 from app.services.approval_engine import (
     approve_task,
     publish_approval_definition_version,
+    submit_c_order_fund_ledger_for_approval,
     submit_contract_for_approval,
 )
 from app.services.feishu_approval import _looks_like_feishu_not_found, resolve_feishu_approval_group
@@ -246,9 +247,129 @@ def _seed_submitter_auto_approval_flow(db, *, approval_mode: str = "ANY_ONE"):
         owner_id=1,
         is_deleted=False,
     )
-    db.add_all([company, department, applicant, reviewer, definition, version, contract])
+    contract_product = ContractProduct(
+        id=1,
+        contract_id=1,
+        product_id=1,
+        product_name_snapshot="测试产品",
+        contract_price=60000,
+        channel_base_price=50000,
+        is_deleted=False,
+    )
+    db.add_all([company, department, applicant, reviewer, definition, version, contract, contract_product])
     db.commit()
     return applicant, reviewer
+
+
+def _seed_c_order_fund_ledger_auto_approval_flow(db):
+    """Seed a C-end order fund-ledger flow that auto approves the submitter."""
+    company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
+    department = UnifiedDepartment(
+        id=1,
+        company_id=1,
+        code="D001",
+        name="测试部门",
+        leader_user_id=1,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    applicant = UnifiedUser(
+        id=1,
+        username="applicant",
+        password_hash="hashed",
+        real_name="申请人",
+        department_id=1,
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    role = UnifiedRole(id=1, code="admin", name="管理员", data_scope="ALL", status="ACTIVE", is_deleted=False)
+    user_role = UnifiedUserRole(user_id=1, role_id=1)
+    definition = ApprovalDefinition(
+        id=1,
+        code="CRM_C_ORDER_FUND_LEDGER_APPROVAL",
+        name="订单流水确认审批",
+        biz_type="crm_c_order_fund_ledger",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=1,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    dsl_json = {
+        "meta": {"definitionCode": "CRM_C_ORDER_FUND_LEDGER_APPROVAL", "version": 1, "bizType": "crm_c_order_fund_ledger"},
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_finance",
+                "type": "approval",
+                "name": "财务确认",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+                "actions": {"autoApproveWhenSubmitterIsApprover": True},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_finance"},
+            {"source": "approve_finance", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "订单金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True, "rejectToApplicantOnly": True},
+    }
+    version = ApprovalDefinitionVersion(
+        id=1,
+        definition_id=1,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    customer = Customer(id=1, customer_name="张三", owner_id=1, phone="13800138000", status="ACTIVE", is_deleted=False)
+    order = COrder(
+        id=1,
+        order_no="CO202605280001",
+        customer_id=1,
+        owner_id=1,
+        customer_name="张三",
+        phone="13800138000",
+        product_id=1,
+        product_name="测试产品",
+        amount=1000,
+        paid_amount=0,
+        unpaid_amount=1000,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        deal_pay_method="BANK_TRANSFER",
+        fund_ledger_id=1,
+        fund_ledger_approval_status="PENDING_APPROVAL",
+        student_material_snapshot={"idCardNo": "110101199001011234", "sex": "1"},
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    ledger = FinanceFundLedger(
+        id=1,
+        ledger_no="FL202605280001",
+        direction="INCOME",
+        amount=1000,
+        settled_amount=0,
+        unsettled_amount=1000,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        account_name="测试收款账户",
+        counterparty_name="张三",
+        owner_id=1,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add_all([company, department, applicant, role, user_role, definition, version, customer, order, ledger])
+    db.commit()
+    return applicant
 
 
 def test_submit_contract_creates_site_notification_for_pending_approver(monkeypatch) -> None:
@@ -271,6 +392,41 @@ def test_submit_contract_creates_site_notification_for_pending_approver(monkeypa
         assert notification.biz_type == "approval_task"
         assert notification.link_url == f"/approval/todo?instanceId={instance.id}"
         assert db.query(ApprovalTask).filter(ApprovalTask.assignee_id == manager.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_c_order_fund_ledger_auto_approval_marks_order_paid(monkeypatch) -> None:
+    """Verify auto-approved fund-ledger approval applies the payment effects."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant = _seed_c_order_fund_ledger_auto_approval_flow(db)
+
+        instance = submit_c_order_fund_ledger_for_approval(
+            db,
+            order_id=1,
+            operator=applicant,
+            submit_source="AUTO",
+            comment="自动提交流水确认",
+        )
+
+        task = db.query(ApprovalTask).filter(ApprovalTask.instance_id == instance.id).one()
+        order = db.query(COrder).filter(COrder.id == 1).one()
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == 1).one()
+        allocation = db.query(FinanceFundLedgerAllocation).filter(FinanceFundLedgerAllocation.target_id == order.id).one()
+
+        assert task.status == "APPROVED"
+        assert instance.status == "APPROVED"
+        assert order.fund_ledger_approval_status == "APPROVED"
+        assert order.payment_status == "PAID"
+        assert order.status == "PAID"
+        assert float(order.paid_amount) == 1000
+        assert float(order.unpaid_amount) == 0
+        assert ledger.match_status == "MATCHED"
+        assert float(ledger.unsettled_amount) == 0
+        assert float(allocation.allocated_amount) == 1000
+        assert db.query(Notification).count() == 0
     finally:
         db.close()
 

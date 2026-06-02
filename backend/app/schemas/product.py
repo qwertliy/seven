@@ -72,6 +72,7 @@ class CourseProductFeeComponentRequest(BaseModel):
     refundable: bool = Field(default=True)
     payable_required: bool = Field(default=False, alias="payableRequired")
     payable_type: str = Field(default="NONE", alias="payableType", max_length=32)
+    payout_limit: int = Field(default=1, alias="payoutLimit", ge=1, le=100)
     payee_type: str | None = Field(default=None, alias="payeeType", max_length=32)
     payee_id: int | None = Field(default=None, alias="payeeId")
     payee_name: str | None = Field(default=None, alias="payeeName", max_length=200)

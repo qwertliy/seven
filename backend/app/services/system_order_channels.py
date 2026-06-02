@@ -12,6 +12,7 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.auth import UnifiedUser
 from app.models.business import (
     COrder,
+    ContractEntity,
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
     SystemOrderChannel,
@@ -37,6 +38,7 @@ CHANNEL_TYPE_LABELS = {
     "STATE_OWNED_ENTERPRISE": "国企",
     "SOCIAL_ORGANIZATION": "社会组织",
     "INDIVIDUAL": "个人",
+    "ENTERPRISE": "企业",
     "B_CONTRACT": "B端合同",
 }
 CHANNEL_STATUS_LABELS = {"ACTIVE": "启用", "DISABLED": "停用"}
@@ -171,6 +173,7 @@ def _serialize_channel(
     latest_applicant_name = request_applicant_map.get(latest_request.applicant_id) if latest_request and latest_request.applicant_id and request_applicant_map else None
     return {
         "id": item.id,
+        "entityId": item.entity_id,
         "channelCode": item.channel_code,
         "channelName": item.channel_name,
         "channelType": item.channel_type,
@@ -188,6 +191,7 @@ def _serialize_channel(
         "remark": item.remark,
         "createdBy": item.created_by,
         "creatorName": creator_name,
+        "entity": _serialize_channel_entity(getattr(item, "_entity", None)),
         "latestRequest": _serialize_change_request(latest_request, latest_applicant_name),
         "productPrices": [
             _serialize_product_price(price, price_creator_map.get(price.created_by) if price.created_by and price_creator_map else None)
@@ -195,6 +199,25 @@ def _serialize_channel(
         ],
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _serialize_channel_entity(item: ContractEntity | None) -> dict[str, Any] | None:
+    """Serialize one channel signing entity."""
+    if item is None:
+        return None
+    return {
+        "id": item.id,
+        "entityCode": item.entity_code,
+        "entityType": item.entity_type,
+        "entityName": item.entity_name,
+        "enterpriseId": item.enterprise_id,
+        "personName": item.person_name,
+        "personPhone": item.person_phone,
+        "organizationName": item.organization_name,
+        "contactName": item.contact_name,
+        "contactPhone": item.contact_phone,
+        "status": item.status,
     }
 
 
@@ -379,6 +402,14 @@ def list_system_order_channels(
     total = query.count()
     rows = query.order_by(SystemOrderChannel.created_at.desc(), SystemOrderChannel.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     channel_ids = [row.id for row in rows]
+    entity_map = {
+        row.id: row
+        for row in db.query(ContractEntity)
+        .filter(ContractEntity.id.in_([item.entity_id for item in rows if item.entity_id] or [-1]), ContractEntity.is_deleted.is_(False))
+        .all()
+    }
+    for row in rows:
+        setattr(row, "_entity", entity_map.get(row.entity_id))
     price_map = _channel_price_map(db, channel_ids)
     request_map = _latest_channel_request_map(db, channel_ids)
     all_prices = [price for prices in price_map.values() for price in prices]
@@ -428,6 +459,9 @@ def get_system_order_channel_detail(db: Session, channel_id: int, current_user: 
     """Get one order channel detail."""
     _ = current_user
     channel = _get_channel_or_404(db, channel_id)
+    if channel.entity_id:
+        entity = db.query(ContractEntity).filter(ContractEntity.id == channel.entity_id, ContractEntity.is_deleted.is_(False)).first()
+        setattr(channel, "_entity", entity)
     prices = (
         db.query(SystemOrderChannelProductPrice)
         .filter(SystemOrderChannelProductPrice.channel_id == channel.id, SystemOrderChannelProductPrice.is_deleted.is_(False))
@@ -559,6 +593,7 @@ def list_system_order_channel_orders(
 
 def create_system_order_channel(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Create one manual order channel and submit approval."""
+    raise AppError("SYSTEM-ORDER-CHANNEL-CONTRACT-ONLY", "渠道由渠道合同审批通过后自动生成，不允许手工维护", 400)
     channel_code = generate_channel_code(db, payload.channel_type, source_type="MANUAL")
     channel_payload = _channel_payload_from_request(payload, channel_code=channel_code)
     price_payloads = _normalize_price_payloads(db, payload.product_prices)
@@ -605,6 +640,7 @@ def create_system_order_channel(db: Session, payload, current_user: UnifiedUser)
 
 def update_system_order_channel(db: Session, channel_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Update one unapproved manual order channel."""
+    raise AppError("SYSTEM-ORDER-CHANNEL-CONTRACT-ONLY", "渠道由渠道合同审批通过后自动生成，不允许手工维护", 400)
     item = _get_channel_or_404(db, channel_id)
     if item.source_type == "B_CONTRACT" or item.channel_type == "B_CONTRACT":
         raise AppError("SYSTEM-ORDER-CHANNEL-LOCKED-001", "B端合同渠道不允许修改", 400)
@@ -645,6 +681,7 @@ def save_system_order_channel_prices(
     current_user: UnifiedUser,
 ) -> dict[str, Any]:
     """Submit new product prices for one channel approval."""
+    raise AppError("SYSTEM-ORDER-CHANNEL-CONTRACT-ONLY", "渠道底价由渠道合同审批通过后自动同步，不允许手工维护", 400)
     channel = _get_channel_or_404(db, channel_id)
     if channel.source_type == "B_CONTRACT" or channel.channel_type == "B_CONTRACT":
         raise AppError("SYSTEM-ORDER-CHANNEL-PRICE-LOCKED-001", "B端合同渠道底价不允许在渠道管理中修改", 400)
@@ -706,6 +743,7 @@ def resubmit_system_order_channel_price_request(
     current_user: UnifiedUser,
 ) -> dict[str, Any]:
     """Resubmit a rejected channel price approval request."""
+    raise AppError("SYSTEM-ORDER-CHANNEL-CONTRACT-ONLY", "渠道底价由渠道合同审批通过后自动同步，不允许手工维护", 400)
     channel = _get_channel_or_404(db, channel_id)
     source_request = (
         db.query(SystemOrderChannelChangeRequest)
@@ -757,6 +795,7 @@ def resubmit_system_order_channel_price_request(
 
 def delete_system_order_channel(db: Session, channel_id: int, current_user: UnifiedUser) -> None:
     """Disable one order channel."""
+    raise AppError("SYSTEM-ORDER-CHANNEL-CONTRACT-ONLY", "渠道由渠道合同审批通过后自动生成，不允许手工删除", 400)
     item = _get_channel_or_404(db, channel_id)
     if item.is_system:
         raise AppError("SYSTEM-ORDER-CHANNEL-DELETE-001", "系统内置渠道不能删除", 400)

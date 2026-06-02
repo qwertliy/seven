@@ -17,6 +17,7 @@ from app.reconciliation.c_crm_migrator import (
     verify_c_crm_migration,
 )
 from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync_legacy_exams
+from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
 from app.reconciliation.question_bank_migrator import clear_question_bank_data, sync_question_bank_data
 from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
@@ -110,6 +111,8 @@ def print_channel_verify() -> None:
     result = verify_channel_migration()
     print("Channel migration verification:")
     print(f"- source channels: {result['source']['channels']}")
+    print(f"- target entities: {result['target']['entities']}")
+    print(f"- target contracts: {result['target']['contracts']}")
     print(f"- target channels: {result['target']['channels']}")
     print(f"- source prices: {result['source']['prices']}")
     print(f"- target prices: {result['target']['prices']}")
@@ -206,6 +209,20 @@ def print_legacy_exam_summary() -> None:
     print(f"- exams: {counts.source_total}")
 
 
+def print_legacy_cost_summary() -> None:
+    """Print legacy student cost migration source counts."""
+    counts = get_legacy_cost_source_counts()
+    print("Legacy student cost source summary:")
+    print(f"- source total: {counts.source_total}")
+    print(f"- source active: {counts.source_active}")
+    print(f"- migrated legacy orders: {counts.matched_orders}")
+    print(f"- orphan cost rows: {counts.skipped_orphan_students}")
+    print(f"- deleted-student cost rows: {counts.skipped_deleted_students}")
+    print(f"- source pay amount: {counts.source_pay_amount}")
+    print(f"- source refund amount: {counts.source_refund_amount}")
+    print(f"- source payout amount: {counts.source_payout_amount}")
+
+
 def run_question_bank_clear() -> None:
     """Clear migrated question-bank data before a clean resync."""
     clear_question_bank_data()
@@ -247,6 +264,30 @@ def run_legacy_exam_sync() -> None:
     print(f"- skipped non-fire orders: {result.skipped_non_fire}")
     print(f"- arrangements upserted: {result.arrangement_rows_upserted}")
     print(f"- score rows upserted: {result.score_rows_upserted}")
+
+
+def run_legacy_cost_sync(sample_limit: int | None = None, dry_run: bool = False) -> None:
+    """Sync legacy student costs into finance tables."""
+    result = sync_legacy_costs(sample_limit=sample_limit, dry_run=dry_run)
+    print("Legacy student cost sync completed.")
+    print(f"- dry run: {dry_run}")
+    print(f"- source total: {result.source_total}")
+    print(f"- source active processed: {result.source_active}")
+    print(f"- matched cost rows: {result.matched_orders}")
+    print(f"- unmatched orders: {result.unmatched_orders}")
+    print(f"- receipt accounts upserted: {result.receipt_accounts_upserted}")
+    print(f"- fee items upserted: {result.fee_items_upserted}")
+    print(f"- payment records upserted: {result.payment_records_upserted}")
+    print(f"- income ledgers upserted: {result.income_ledgers_upserted}")
+    print(f"- refund applications upserted: {result.refund_applications_upserted}")
+    print(f"- refund ledgers upserted: {result.refund_ledgers_upserted}")
+    print(f"- payout ledgers upserted: {result.payout_ledgers_upserted}")
+    print(f"- legacy default fee items deleted: {result.legacy_default_fee_items_deleted}")
+    print(f"- orders recalculated: {result.orders_recalculated}")
+    print(f"- source pay amount: {result.source_pay_amount}")
+    print(f"- source refund amount: {result.source_refund_amount}")
+    print(f"- source payout amount: {result.source_payout_amount}")
+    print(f"- error count: {len(result.errors)}")
 
 
 def run_student_sync() -> None:

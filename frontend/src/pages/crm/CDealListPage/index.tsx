@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, Input, Tooltip, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType } from "antd";
+import type { Dayjs } from "dayjs";
 import {
   confirmCDeal,
   fetchCFieldOptions,
@@ -15,7 +16,9 @@ import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
+import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
+import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -27,6 +30,7 @@ import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
+import "./index.css";
 import {
   cOrderStatusOptions,
   ConfirmDealModal,
@@ -35,6 +39,8 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
+
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 
 /**
  * Render C-end deal order list. The list is the source of the deal module.
@@ -55,6 +61,8 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
+  const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [ownerId, setOwnerId] = useState<number>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -64,10 +72,12 @@ function CDealListPage() {
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
+  const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
+  const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
 
@@ -81,6 +91,11 @@ function CDealListPage() {
     Number(record.paidAmount || 0) > 0 &&
     remainingRefundAmount(record) > 0 &&
     !activeRefundStatuses.includes(record.refundStatus || "");
+  const canApplyProductChange = (record: COrderItem) =>
+    record.paymentStatus === "PAID" &&
+    record.orderEffectStatus !== "INVALID" &&
+    !activeRefundStatuses.includes(record.refundStatus || "") &&
+    !record.hasActiveProductChange;
 
   const loadMeta = async () => {
     try {
@@ -102,6 +117,10 @@ function CDealListPage() {
         keyword: keyword || undefined,
         status,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
+        createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
+        paidAtStart: paidAtRange?.[0]?.startOf("day").toISOString(),
+        paidAtEnd: paidAtRange?.[1]?.endOf("day").toISOString(),
         page,
         pageSize,
       });
@@ -285,6 +304,18 @@ function CDealListPage() {
                 </Button>
               </PermissionControl>
             ) : null}
+            {canApplyProductChange(record) ? (
+              <PermissionControl permission="crm:c-order:product-change-apply">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => setProductChangeOrder(record)}
+                >
+                  变更产品
+                </Button>
+              </PermissionControl>
+            ) : null}
             <PermissionControl permission="crm:c-deal:ledger-records">
               <Button
                 size="small"
@@ -310,6 +341,8 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
+    setCreatedAtRange(null);
+    setPaidAtRange(null);
     setOwnerId(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
@@ -326,6 +359,9 @@ function CDealListPage() {
           <div className="flex flex-wrap gap-2">
             <PermissionControl permission="crm:c-deal:rebate-apply">
               <Button onClick={() => setRebateOpen(true)}>申请反费</Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:c-deal:supplier-expense-apply">
+              <Button onClick={() => setSupplierExpenseOpen(true)}>申请供应商支出</Button>
             </PermissionControl>
             <PermissionControl permission="crm:c-deal:create">
               <Button type="primary" onClick={() => setDealOpen(true)}>
@@ -365,8 +401,8 @@ function CDealListPage() {
         />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <div>
+        <div className="c-deal-filter-grid">
+          <div className="c-deal-filter-keyword">
             <label className="prototype-filter-label">关键词</label>
             <Input
               allowClear
@@ -375,7 +411,7 @@ function CDealListPage() {
               onChange={(event) => setKeyword(event.target.value)}
             />
           </div>
-          <div>
+          <div className="c-deal-filter-status">
             <label className="prototype-filter-label">订单状态</label>
             <Select
               allowClear
@@ -386,8 +422,24 @@ function CDealListPage() {
               options={cOrderStatusOptions()}
             />
           </div>
+          <div className="c-deal-filter-date">
+            <label className="prototype-filter-label">创建时间</label>
+            <DatePicker.RangePicker
+              size="large"
+              value={createdAtRange}
+              onChange={(value) => setCreatedAtRange(value)}
+            />
+          </div>
+          <div className="c-deal-filter-date">
+            <label className="prototype-filter-label">支付时间</label>
+            <DatePicker.RangePicker
+              size="large"
+              value={paidAtRange}
+              onChange={(value) => setPaidAtRange(value)}
+            />
+          </div>
           {ownerScopeType !== "SELF" ? (
-            <div>
+            <div className="c-deal-filter-owner">
               <label className="prototype-filter-label">负责人</label>
               <Select
                 allowClear
@@ -398,12 +450,12 @@ function CDealListPage() {
               />
             </div>
           ) : null}
-        </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>
-            查询
-          </Button>
-          <Button onClick={resetSearch}>重置</Button>
+          <div className="c-deal-filter-actions">
+            <Button type="primary" onClick={search}>
+              查询
+            </Button>
+            <Button onClick={resetSearch}>重置</Button>
+          </div>
         </div>
       </div>
       <div className="prototype-table-card">
@@ -467,6 +519,16 @@ function CDealListPage() {
         order={ledgerOrder}
         onClose={() => setLedgerOrder(null)}
       />
+      <ProductChangeApplicationDrawer
+        open={Boolean(productChangeOrder)}
+        order={productChangeOrder}
+        users={users}
+        onClose={() => setProductChangeOrder(null)}
+        onSuccess={() => {
+          setProductChangeOrder(null);
+          void loadData();
+        }}
+      />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}
         order={approvalOrder}
@@ -475,6 +537,11 @@ function CDealListPage() {
       <RebateApplicationSubmitDrawer
         open={rebateOpen}
         onClose={() => setRebateOpen(false)}
+        onSubmitted={loadData}
+      />
+      <SupplierExpenseApplicationSubmitDrawer
+        open={supplierExpenseOpen}
+        onClose={() => setSupplierExpenseOpen(false)}
         onSubmitted={loadData}
       />
       <ConfirmDealModal
