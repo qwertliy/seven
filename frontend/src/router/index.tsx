@@ -108,6 +108,9 @@ const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
 );
 const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
+const StudentOrderListPage = lazy(
+  () => import("@/pages/education/StudentOrderListPage")
+);
 const TeacherListPage = lazy(() => import("@/pages/education/TeacherListPage"));
 const RefundApplicationPage = lazy(
   () => import("@/pages/finance/RefundApplicationPage")
@@ -122,6 +125,9 @@ const AppraisalFeeApplicationPage = lazy(
 );
 const SupplierExpensePage = lazy(
   () => import("@/pages/finance/SupplierExpensePage")
+);
+const SupplierExpenseApplicationPage = lazy(
+  () => import("@/pages/finance/SupplierExpenseApplicationPage")
 );
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
@@ -140,6 +146,9 @@ const SystemOrderChannelPage = lazy(
 );
 const SystemSupplierPage = lazy(
   () => import("@/pages/system/SystemSupplierPage")
+);
+const SystemSupplierDetailPage = lazy(
+  () => import("@/pages/system/SystemSupplierDetailPage")
 );
 
 const pageLoadingFallback = (
@@ -300,6 +309,10 @@ function AppRouter() {
               element: renderPage(<AppraisalFeeApplicationPage />),
             },
             {
+              path: "finance/payables/supplier-expense-applications",
+              element: renderPage(<SupplierExpenseApplicationPage />),
+            },
+            {
               path: "finance/payables/supplier-expenses",
               element: renderPage(<SupplierExpensePage />),
             },
@@ -376,6 +389,10 @@ function AppRouter() {
               element: renderPage(<SystemSupplierPage />),
             },
             {
+              path: "system/suppliers/:id",
+              element: renderPage(<SystemSupplierDetailPage />),
+            },
+            {
               path: "settings/crm-lead-rules",
               element: <Navigate to="/settings?tab=lead-rule" replace />,
             },
@@ -446,6 +463,10 @@ function AppRouter() {
             {
               path: "education/students",
               element: renderPage(<StudentListPage />),
+            },
+            {
+              path: "education/student-orders",
+              element: renderPage(<StudentOrderListPage />),
             },
             {
               path: "education/schedules",

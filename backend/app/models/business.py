@@ -281,7 +281,7 @@ class COrder(AuditMixin, Base):
     __tablename__ = "c_orders"
 
     order_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
     lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), index=True)
     student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
@@ -433,6 +433,11 @@ class COrderFeeItem(AuditMixin, Base):
     payable_status: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
     payable_biz_type: Mapped[str | None] = mapped_column(String(64))
     payable_biz_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    payout_limit: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    payout_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    payout_status: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
+    last_appraisal_application_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    last_paid_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
     payee_type: Mapped[str | None] = mapped_column(String(32))
     payee_id: Mapped[int | None] = mapped_column(Integer)
     payee_name: Mapped[str | None] = mapped_column(String(200))
@@ -479,6 +484,22 @@ class SystemSupplier(AuditMixin, Base):
     payment_account_snapshot: Mapped[dict | None] = mapped_column(JSON)
     qualification_files: Mapped[list[dict] | None] = mapped_column(JSON)
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class SystemSupplierPaymentAccount(AuditMixin, Base):
+    __tablename__ = "system_supplier_payment_accounts"
+
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("system_suppliers.id"), index=True, nullable=False)
+    account_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    taxpayer_no: Mapped[str | None] = mapped_column(String(64))
+    account_no: Mapped[str] = mapped_column(String(128), nullable=False)
+    bank_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
@@ -538,6 +559,36 @@ class Student(AuditMixin, Base):
     source_detail: Mapped[str | None] = mapped_column(String(255))
     legacy_primary_student_id: Mapped[int | None] = mapped_column(Integer, index=True)
     legacy_student_ids: Mapped[list[int] | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class StudentChangeApplication(AuditMixin, Base):
+    """Store one pending or finished student profile change approval."""
+
+    __tablename__ = "student_change_applications"
+    __table_args__ = (UniqueConstraint("application_no", name="uq_student_change_applications_no"),)
+
+    application_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
+    student_no_snapshot: Mapped[str | None] = mapped_column(String(64))
+    student_name_snapshot: Mapped[str | None] = mapped_column(String(64))
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32))
+    id_card_no_snapshot: Mapped[str | None] = mapped_column(String(32))
+    application_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    approval_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
+    approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
+    before_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    after_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    diff_items: Mapped[list[dict]] = mapped_column(JSON, default=list, nullable=False)
+    change_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    conflict_reason: Mapped[str | None] = mapped_column(Text)
+    applied_at: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[str | None] = mapped_column(String(64))
+    rejected_at: Mapped[str | None] = mapped_column(String(64))
+    canceled_at: Mapped[str | None] = mapped_column(String(64))
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
@@ -621,7 +672,10 @@ class CPaymentRecord(AuditMixin, Base):
     __tablename__ = "c_payment_records"
 
     payment_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("c_orders.id"), index=True)
+    target_type: Mapped[str | None] = mapped_column(String(32), index=True)
+    target_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    target_no: Mapped[str | None] = mapped_column(String(64))
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
     contract_id: Mapped[int | None] = mapped_column(ForeignKey("c_contracts.id"), index=True)
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
@@ -646,7 +700,10 @@ class CPaymentOrder(AuditMixin, Base):
     )
 
     payment_no: Mapped[str] = mapped_column(String(64), nullable=False)
-    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("c_orders.id"), index=True)
+    target_type: Mapped[str | None] = mapped_column(String(32), index=True)
+    target_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    target_no: Mapped[str | None] = mapped_column(String(64))
     provider: Mapped[str] = mapped_column(String(32), default="CHINAUMS", nullable=False)
     channel: Mapped[str] = mapped_column(String(32), default="BILLS_QR", nullable=False)
     bill_no: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -822,6 +879,8 @@ class FinanceSupplierExpense(AuditMixin, Base):
     __table_args__ = (UniqueConstraint("source_table", "source_id", name="uq_finance_supplier_expenses_source"),)
 
     expense_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("finance_supplier_expense_applications.id"), index=True)
+    application_item_id: Mapped[int | None] = mapped_column(ForeignKey("finance_supplier_expense_application_items.id"), index=True)
     source_table: Mapped[str] = mapped_column(String(64), default="c_orders", nullable=False)
     source_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
     source_no: Mapped[str | None] = mapped_column(String(64))
@@ -836,6 +895,8 @@ class FinanceSupplierExpense(AuditMixin, Base):
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("system_suppliers.id"), index=True)
     supplier_name_snapshot: Mapped[str | None] = mapped_column(String(200))
     supplier_product_price_id: Mapped[int | None] = mapped_column(ForeignKey("system_supplier_product_prices.id"), index=True)
+    payee_account_id: Mapped[int | None] = mapped_column(ForeignKey("system_supplier_payment_accounts.id"), index=True)
+    payee_account_snapshot: Mapped[dict | None] = mapped_column(JSON)
     default_payable_amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
     actual_payable_amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
     paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
@@ -844,6 +905,51 @@ class FinanceSupplierExpense(AuditMixin, Base):
     processor_id: Mapped[int | None] = mapped_column(Integer, index=True)
     fund_ledger_id: Mapped[int | None] = mapped_column(ForeignKey("finance_fund_ledgers.id"), index=True)
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class FinanceSupplierExpenseApplication(AuditMixin, Base):
+    __tablename__ = "finance_supplier_expense_applications"
+    __table_args__ = (UniqueConstraint("application_no", name="uq_finance_supplier_expense_applications_no"),)
+
+    application_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("system_suppliers.id"), index=True, nullable=False)
+    supplier_name_snapshot: Mapped[str] = mapped_column(String(200), nullable=False)
+    payee_account_id: Mapped[int | None] = mapped_column(ForeignKey("system_supplier_payment_accounts.id"), index=True)
+    payee_account_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    approval_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
+    approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
+    payment_status: Mapped[str] = mapped_column(String(32), default="PENDING_PAYMENT", index=True, nullable=False)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class FinanceSupplierExpenseApplicationItem(AuditMixin, Base):
+    __tablename__ = "finance_supplier_expense_application_items"
+
+    application_id: Mapped[int] = mapped_column(ForeignKey("finance_supplier_expense_applications.id"), index=True, nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    student_name_snapshot: Mapped[str | None] = mapped_column(String(128))
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32))
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    product_name_snapshot: Mapped[str | None] = mapped_column(String(200))
+    supplier_product_price_id: Mapped[int | None] = mapped_column(ForeignKey("system_supplier_product_prices.id"), index=True)
+    default_payable_amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    actual_payable_amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    expense_id: Mapped[int | None] = mapped_column(ForeignKey("finance_supplier_expenses.id"), index=True)
     source_snapshot: Mapped[dict | None] = mapped_column(JSON)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
@@ -898,6 +1004,108 @@ class FinanceRefundApplication(AuditMixin, Base):
 
 
 COrderRefundApplication = FinanceRefundApplication
+
+
+class COrderProductChangeApplication(AuditMixin, Base):
+    __tablename__ = "c_order_product_change_applications"
+    __table_args__ = (UniqueConstraint("application_no", name="uq_c_order_product_change_applications_no"),)
+
+    application_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    source_product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    source_product_name: Mapped[str | None] = mapped_column(String(200))
+    source_certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True)
+    source_certificate_name: Mapped[str | None] = mapped_column(String(200))
+    target_product_id: Mapped[int] = mapped_column(ForeignKey("course_products.id"), index=True, nullable=False)
+    target_product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    target_certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True)
+    target_certificate_name: Mapped[str | None] = mapped_column(String(200))
+    source_fee_items_snapshot: Mapped[list[dict] | None] = mapped_column(JSON)
+    target_fee_items_snapshot: Mapped[list[dict] | None] = mapped_column(JSON)
+    fee_diff_items: Mapped[list[dict] | None] = mapped_column(JSON)
+    source_total_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    target_total_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    total_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    revenue_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    commission_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    refundable_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    extra_payment_before_discount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    discount_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    discount_reason: Mapped[str | None] = mapped_column(Text)
+    discount_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    extra_payment_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    refund_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    actual_refundable_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    blocked_refund_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    performance_base_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    risk_flags: Mapped[list[str] | None] = mapped_column(JSON)
+    risk_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    internal_referrer_id: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"), index=True)
+    internal_referrer_name_snapshot: Mapped[str | None] = mapped_column(String(100))
+    internal_referrer_department_id: Mapped[int | None] = mapped_column(Integer)
+    internal_referrer_department_name_snapshot: Mapped[str | None] = mapped_column(String(200))
+    special_approval_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    approval_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
+    change_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
+    approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
+    extra_payment_order_id: Mapped[int | None] = mapped_column(ForeignKey("c_payment_orders.id"), index=True)
+    extra_fund_ledger_id: Mapped[int | None] = mapped_column(ForeignKey("finance_fund_ledgers.id"), index=True)
+    refund_application_id: Mapped[int | None] = mapped_column(ForeignKey("finance_refund_applications.id"), index=True)
+    payment_refund_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    applied_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    applied_by: Mapped[int | None] = mapped_column(Integer)
+    change_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class COrderPerformanceAttribution(AuditMixin, Base):
+    __tablename__ = "c_order_performance_attributions"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_type",
+            "source_id",
+            "attribution_role",
+            "user_id",
+            "reversal_of_id",
+            name="uq_c_order_performance_attributions_source_user",
+        ),
+    )
+
+    attribution_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    source_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    source_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    source_no: Mapped[str | None] = mapped_column(String(64))
+    attribution_role: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("unified_users.id"), index=True, nullable=False)
+    user_name_snapshot: Mapped[str | None] = mapped_column(String(100))
+    department_id_snapshot: Mapped[int | None] = mapped_column(Integer)
+    department_name_snapshot: Mapped[str | None] = mapped_column(String(200))
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    product_name_snapshot: Mapped[str | None] = mapped_column(String(200))
+    amount_base: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    signed_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    effective_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
+    reversal_of_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    snapshot_json: Mapped[dict | None] = mapped_column(JSON)
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
 
 
 class FinanceRebateApplication(AuditMixin, Base):
@@ -977,6 +1185,8 @@ class FinanceAppraisalFeeApplication(AuditMixin, Base):
     __table_args__ = (UniqueConstraint("application_no", name="uq_finance_appraisal_fee_applications_no"),)
 
     application_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_type: Mapped[str | None] = mapped_column(String(32), index=True)
+    source_batch_id: Mapped[int | None] = mapped_column(Integer, index=True)
     fee_type: Mapped[str | None] = mapped_column(String(32))
     student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
     student_name: Mapped[str | None] = mapped_column(String(64))
@@ -992,6 +1202,8 @@ class FinanceAppraisalFeeApplication(AuditMixin, Base):
     payee_name: Mapped[str | None] = mapped_column(String(200))
     payee_account_snapshot: Mapped[dict | None] = mapped_column(JSON)
     fee_amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    total_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    item_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     apply_reason: Mapped[str | None] = mapped_column(Text)
     approval_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
     payment_status: Mapped[str] = mapped_column(String(32), default="PENDING_PAYMENT", index=True, nullable=False)
@@ -1002,6 +1214,70 @@ class FinanceAppraisalFeeApplication(AuditMixin, Base):
     processor_id: Mapped[int | None] = mapped_column(Integer)
     failure_reason: Mapped[str | None] = mapped_column(Text)
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class FinanceAppraisalFeeAdvancePayment(AuditMixin, Base):
+    __tablename__ = "finance_appraisal_fee_advance_payments"
+    __table_args__ = (UniqueConstraint("advance_no", name="uq_finance_appraisal_fee_advance_payments_no"),)
+
+    advance_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    source_order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    student_name_snapshot: Mapped[str | None] = mapped_column(String(128))
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32))
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True)
+    certificate_name: Mapped[str | None] = mapped_column(String(200))
+    exam_arrangement_id: Mapped[int | None] = mapped_column(ForeignKey("education_exam_arrangements.id"), index=True)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", index=True, nullable=False)
+    payout_status: Mapped[str] = mapped_column(String(32), default="WAIT_PAYMENT", index=True, nullable=False)
+    payout_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    payout_limit: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    payment_order_id: Mapped[int | None] = mapped_column(ForeignKey("c_payment_orders.id"), index=True)
+    payment_record_id: Mapped[int | None] = mapped_column(ForeignKey("c_payment_records.id"), index=True)
+    fund_ledger_id: Mapped[int | None] = mapped_column(ForeignKey("finance_fund_ledgers.id"), index=True)
+    last_appraisal_application_id: Mapped[int | None] = mapped_column(ForeignKey("finance_appraisal_fee_applications.id"), index=True)
+    paid_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    last_paid_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class FinanceAppraisalFeeApplicationItem(AuditMixin, Base):
+    __tablename__ = "finance_appraisal_fee_application_items"
+
+    application_id: Mapped[int] = mapped_column(ForeignKey("finance_appraisal_fee_applications.id"), index=True, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), default="ORDER_FEE_ITEM", index=True, nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    student_name_snapshot: Mapped[str | None] = mapped_column(String(128))
+    phone_snapshot: Mapped[str | None] = mapped_column(String(32))
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
+    product_name_snapshot: Mapped[str | None] = mapped_column(String(200))
+    order_fee_item_id: Mapped[int | None] = mapped_column(ForeignKey("c_order_fee_items.id"), index=True)
+    advance_payment_id: Mapped[int | None] = mapped_column(ForeignKey("finance_appraisal_fee_advance_payments.id"), index=True)
+    fee_component_code: Mapped[str | None] = mapped_column(String(64))
+    fee_amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    payout_round_no: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    appraisal_org_name: Mapped[str | None] = mapped_column(String(200))
+    exam_arrangement_id: Mapped[int | None] = mapped_column(ForeignKey("education_exam_arrangements.id"), index=True)
+    validation_status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    validation_message: Mapped[str | None] = mapped_column(Text)
+    payment_status: Mapped[str] = mapped_column(String(32), default="PENDING_PAYMENT", nullable=False)
+    paid_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
     source_snapshot: Mapped[dict | None] = mapped_column(JSON)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)

@@ -80,6 +80,7 @@ type ProductCreateFeeRow = {
   refundable: boolean;
   payableRequired: boolean;
   payableType: string;
+  payoutLimit?: number;
 };
 
 const defaultStats: CourseProductStats = {
@@ -114,6 +115,7 @@ function createFeeRow(partial?: Partial<ProductCreateFeeRow>): ProductCreateFeeR
     refundable: partial?.refundable ?? true,
     payableRequired: partial?.payableRequired ?? true,
     payableType: partial?.payableType ?? "APPRAISAL_FEE",
+    payoutLimit: partial?.payoutLimit ?? 1,
   };
 }
 
@@ -214,6 +216,7 @@ function ProductCreateModal({
             refundable: true,
             payableRequired: false,
             payableType: "NONE",
+            payoutLimit: 1,
             sort: 0,
             status: "ACTIVE",
           },
@@ -227,6 +230,7 @@ function ProductCreateModal({
             refundable: item.refundable,
             payableRequired: item.payableRequired,
             payableType: resolvePayableType(item.componentType, item.payableRequired),
+            payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
             sort: index + 1,
             status: "ACTIVE",
           })),
@@ -425,19 +429,34 @@ function ProductCreateModal({
                       />
                     </div>
                     <div className="product-create-fee-payable">
-                      <Select
-                        value={row.payableRequired ? "YES" : "NO"}
-                        options={[
-                          { value: "YES", label: "生成应付" },
-                          { value: "NO", label: "不生成" },
-                        ]}
-                        onChange={(value) =>
-                          updateFeeRow(index, {
-                            payableRequired: value === "YES",
-                            payableType: resolvePayableType(row.componentType, value === "YES"),
-                          })
-                        }
-                      />
+                      {row.componentType === "APPRAISAL_FEE" ? (
+                        <div className="product-create-fee-payout">
+                          <span>支</span>
+                          <InputNumber
+                            min={1}
+                            max={100}
+                            precision={0}
+                            controls={false}
+                            value={row.payoutLimit ?? 1}
+                            onChange={(value) => updateFeeRow(index, { payoutLimit: value === null ? 1 : Number(value) })}
+                          />
+                          <span>次</span>
+                        </div>
+                      ) : (
+                        <Select
+                          value={row.payableRequired ? "YES" : "NO"}
+                          options={[
+                            { value: "YES", label: "生成应付" },
+                            { value: "NO", label: "不生成" },
+                          ]}
+                          onChange={(value) =>
+                            updateFeeRow(index, {
+                              payableRequired: value === "YES",
+                              payableType: resolvePayableType(row.componentType, value === "YES"),
+                            })
+                          }
+                        />
+                      )}
                     </div>
                     <div className="product-create-fee-action">
                       <Button

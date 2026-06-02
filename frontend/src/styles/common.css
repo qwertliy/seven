@@ -18,8 +18,13 @@
 }
 
 .prototype-filter-card .ant-select,
-.prototype-filter-card .ant-input-number {
+.prototype-filter-card .ant-input-number,
+.prototype-filter-card .ant-picker {
   width: 100%;
+}
+
+.prototype-filter-card .ant-picker-range .ant-picker-input {
+  min-width: 0;
 }
 
 .prototype-table-card {

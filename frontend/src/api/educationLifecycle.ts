@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { FileAsset } from "./storage";
+import type { AppraisalFeeAdvancePaymentItem, AppraisalFeePreviewResponse, FinanceAppraisalFeeApplicationItem } from "./crm";
 
 type ApiResponse<T> = {
   code: string;
@@ -150,6 +151,7 @@ export type ExamScoreStatus =
 export type ExamScoreSubjectSummary = {
   subjectType: string;
   subjectName: string;
+  passScore?: number | null;
   score?: number | null;
   passStatus: string;
   passStatusName: string;
@@ -238,6 +240,7 @@ export type ExamScoreDetailRecord = {
   subjects: Array<ExamScoreSubjectSummary & {
     id: number;
     ruleSubjectId?: number;
+    passScore?: number | null;
     makeupType: string;
     legacyExamId?: number;
     legacyStudentId?: number;
@@ -288,6 +291,7 @@ export type LifecycleOverview = {
     shortlistPending: number;
     unselectedExamTime: number;
     examTimeSelected: number;
+    appraisalFeePending?: number;
     makeupPending: number;
     makeupSingle: number;
     makeupReapply: number;
@@ -339,6 +343,16 @@ export type LifecycleStudent = {
   examSite?: string | null;
   examAddress?: string | null;
   paymentMethod?: string | null;
+  makeupType?: string | null;
+  makeupTypeName?: string | null;
+  appraisalFeeCanApply?: boolean;
+  appraisalFeeApplyReason?: string | null;
+  appraisalFeeStatus?: string | null;
+  appraisalFeeStatusName?: string | null;
+  appraisalFeeAmount?: number | null;
+  appraisalFeePayoutLimit?: number | null;
+  appraisalFeePayoutCount?: number | null;
+  appraisalFeeExamArrangementId?: number | null;
   examArrangementRemark?: string | null;
   timeMismatch?: boolean;
   preRegistrationNo?: string;
@@ -525,6 +539,7 @@ export async function fetchFireOperatorLifecycles(params: {
   keyword?: string;
   currentNode?: string;
   examTimeStage?: string;
+  appraisalFeeStatus?: string;
   examNextAction?: string;
   certificateStatus?: string;
   nodeStatus?: string;
@@ -648,13 +663,64 @@ export async function fetchFireOperatorSyncTasks(id: number, params?: { page?: n
   return response.data.data;
 }
 
+export type FireOperatorExamTimeImportResultRow = {
+  rowNo: number;
+  idCardNo?: string;
+  workDirection?: string;
+  workLevel?: string;
+  status: "SUCCESS" | "FAILED";
+  reason: string;
+  orderId?: number;
+};
+
+export type FireOperatorExamTimeImportResult = {
+  matchedCount: number;
+  unmatchedCount: number;
+  matchedOrderIds: number[];
+  unmatchedRows: Array<Record<string, unknown>>;
+  resultRows: FireOperatorExamTimeImportResultRow[];
+};
+
 export async function importFireOperatorExamTimeShortlist(items: Array<Record<string, unknown>>) {
+  const response = await apiClient.post<ApiResponse<FireOperatorExamTimeImportResult>>(
+    "/api/admin/education/lifecycle/fire-operator/exam-time/import",
+    { items },
+    { timeout: 120000 },
+  );
+  return response.data.data;
+}
+
+export async function previewFireOperatorAppraisalFeeApplication(payload: { orderIds: number[]; appraisalOrgName?: string }) {
+  const response = await apiClient.post<ApiResponse<AppraisalFeePreviewResponse>>(
+    "/api/admin/education/lifecycle/fire-operator/appraisal-fee-applications/preview",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function createFireOperatorAppraisalFeeApplication(payload: { orderIds: number[]; appraisalOrgName?: string; applyReason?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
+    "/api/admin/education/lifecycle/fire-operator/appraisal-fee-applications",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function createFireOperatorAppraisalFeeAdvancePayment(
+  id: number,
+  payload?: { amount?: number; remark?: string },
+) {
   const response = await apiClient.post<ApiResponse<{
-    matchedCount: number;
-    unmatchedCount: number;
-    matchedOrderIds: number[];
-    unmatchedRows: Array<Record<string, unknown>>;
-  }>>("/api/admin/education/lifecycle/fire-operator/exam-time/import", { items });
+    advancePaymentId: number;
+    advanceNo: string;
+    sourceOrderId: number;
+    sourceOrderNo: string;
+    amount: number;
+    reused: boolean;
+  } & AppraisalFeeAdvancePaymentItem>>(
+    `/api/admin/education/lifecycle/fire-operator/students/${id}/appraisal-fee-advance-payments`,
+    payload ?? {},
+  );
   return response.data.data;
 }
 

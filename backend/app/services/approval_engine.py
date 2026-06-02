@@ -54,10 +54,14 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
+    "finance_appraisal_fee": "鉴定费支出审批",
     "system_order_channel": "渠道审核",
     "crm_c_free_service": "免费服务审批",
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
+    "crm_c_order_product_change": "产品变更审批",
+    "education_student_basic_change": "学员基础信息变更审批",
+    "education_student_replacement": "学员换人审批",
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
@@ -302,8 +306,12 @@ def _evaluate_condition_group(group: dict[str, Any], variables: dict[str, Any]) 
 def _generate_instance_no(db: Session) -> str:
     """Generate one readable approval instance number."""
     prefix = datetime.now(UTC).strftime("AP%Y%m%d")
-    count = db.query(ApprovalInstance.id).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).count()
-    return f"{prefix}{count + 1:04d}"
+    latest_no = db.query(ApprovalInstance.instance_no).filter(ApprovalInstance.instance_no.like(f"{prefix}%")).order_by(ApprovalInstance.instance_no.desc()).first()
+    if latest_no and latest_no[0]:
+        suffix = str(latest_no[0])[-4:]
+        if suffix.isdigit():
+            return f"{prefix}{int(suffix) + 1:04d}"
+    return f"{prefix}0001"
 
 
 def _get_latest_biz_approval_instance(
@@ -2326,13 +2334,16 @@ def submit_c_free_service_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(
-        db,
-        instance=instance,
-        applicant=applicant,
-        operator_id=operator.id,
-    )
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(
+            db,
+            instance=instance,
+            applicant=applicant,
+            operator_id=operator.id,
+        )
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2448,8 +2459,11 @@ def submit_c_service_first_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2557,8 +2571,11 @@ def submit_c_order_fund_ledger_for_approval(
         comment,
         extra_json={"triggerType": trigger_type, "submitSource": submit_source},
     )
-    _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
-    _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+    else:
+        _sync_c_order_fund_ledger_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
     db.add(instance)
     db.commit()
     db.refresh(instance)
@@ -2604,6 +2621,16 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
 
         handle_rebate_approval_finished(db, instance, target_status, operator)
         return
+    if instance.biz_type == "finance_supplier_expense":
+        from app.services.finance import handle_supplier_expense_approval_finished
+
+        handle_supplier_expense_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type == "finance_appraisal_fee":
+        from app.services.finance import handle_appraisal_fee_approval_finished
+
+        handle_appraisal_fee_approval_finished(db, instance, target_status, operator)
+        return
     if instance.biz_type == "system_order_channel":
         from app.services.system_order_channel_approval import handle_channel_approval_finished
 
@@ -2642,6 +2669,16 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
                 approval_status=target_status,
                 operator_id=operator.id,
             )
+        return
+    if instance.biz_type == "crm_c_order_product_change":
+        from app.services.c_order_product_changes import handle_product_change_approval_finished
+
+        handle_product_change_approval_finished(db, instance, target_status, operator)
+        return
+    if instance.biz_type in {"education_student_basic_change", "education_student_replacement"}:
+        from app.services.student_change_applications import handle_student_change_approval_finished
+
+        handle_student_change_approval_finished(db, instance, target_status, operator)
         return
     elif instance.biz_type == "crm_c_contract":
         contract = (

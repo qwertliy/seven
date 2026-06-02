@@ -5,7 +5,7 @@ from app.models.auth import UnifiedUser
 from app.services.ai_phone import count_unbound_ai_phone_employees
 from app.services.approval_engine import count_my_pending_approval_tasks
 from app.services.c_order_refunds import count_pending_finance_refund_applications
-from app.services.finance import count_pending_finance_rebate_applications
+from app.services.finance import count_pending_finance_appraisal_fee_applications, count_pending_finance_rebate_applications
 from app.services.notifications import unread_notification_count
 from app.services.supplier_finance import count_pending_supplier_refund_receivables
 
@@ -30,6 +30,10 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
     if "finance:rebate-application:menu" in permission_codes:
         finance_rebate_pending_count = count_pending_finance_rebate_applications(db, current_user)
 
+    finance_appraisal_fee_pending_count = 0
+    if "finance:appraisal-fee-application:menu" in permission_codes:
+        finance_appraisal_fee_pending_count = count_pending_finance_appraisal_fee_applications(db, current_user)
+
     supplier_refund_receivable_pending_count = 0
     if "finance:supplier-refund-receivable:confirm" in permission_codes:
         supplier_refund_receivable_pending_count = count_pending_supplier_refund_receivables(db, current_user)
@@ -38,6 +42,7 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
         "approvalTodoCount": approval_todo_count,
         "financeRefundPendingCount": finance_refund_pending_count,
         "financeRebatePendingCount": finance_rebate_pending_count,
+        "financeAppraisalFeePendingCount": finance_appraisal_fee_pending_count,
         "supplierRefundReceivablePendingCount": supplier_refund_receivable_pending_count,
         "unreadNotificationCount": unread_notification_count(db, current_user),
         "aiPhoneEmployeeUnboundCount": ai_phone_employee_unbound_count,

@@ -212,6 +212,16 @@ class SystemSupplierProductPriceRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class SystemSupplierPaymentAccountRequest(BaseModel):
+    account_name: str = Field(alias="accountName", min_length=1, max_length=128)
+    taxpayer_no: str = Field(alias="taxpayerNo", min_length=1, max_length=64)
+    account_no: str = Field(alias="accountNo", min_length=1, max_length=128)
+    bank_name: str = Field(alias="bankName", min_length=1, max_length=200)
+    is_default: bool = Field(default=False, alias="isDefault")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class SystemSupplierCreateRequest(BaseModel):
     supplier_name: str = Field(alias="supplierName", min_length=1, max_length=200)
     supplier_type: str = Field(default="OUTSOURCED_TRAINING", alias="supplierType", max_length=32)
@@ -240,6 +250,13 @@ class FinanceSupplierExpensePayRequest(BaseModel):
     actual_payable_amount: float | None = Field(default=None, alias="actualPayableAmount", ge=0)
     paid_at: str | None = Field(default=None, alias="paidAt", max_length=64)
     payment_method: str | None = Field(default=None, alias="paymentMethod", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class FinanceSupplierExpenseApplicationSubmitRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1)
+    payee_account_id: int | None = Field(default=None, alias="payeeAccountId")
+    payee_account_ids: dict[int, int] | None = Field(default=None, alias="payeeAccountIds")
     remark: str | None = Field(default=None, max_length=1000)
 
 

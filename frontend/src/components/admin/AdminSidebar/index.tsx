@@ -62,8 +62,8 @@ function filterNavigationItem(
 ): NavigationItem | null {
   if (item.children) {
     const visibleChildren = item.children.filter((child) => {
-      if (child.disabled || !child.path) {
-        return true;
+      if (!child.path) {
+        return false;
       }
 
       return canAccessPath(user, child.path);
@@ -79,8 +79,8 @@ function filterNavigationItem(
     };
   }
 
-  if (item.disabled || !item.path) {
-    return item;
+  if (!item.path) {
+    return null;
   }
 
   return canAccessPath(user, item.path) ? item : null;

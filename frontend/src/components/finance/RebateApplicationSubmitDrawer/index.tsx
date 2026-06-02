@@ -62,6 +62,27 @@ type CompactFileUploaderProps = {
 };
 
 const CANDIDATE_PAGE_SIZE = 100;
+const SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT = 200;
+
+function channelHasProduct(channel: SystemOrderChannelOption | undefined, productId?: number) {
+  if (!channel) {
+    return false;
+  }
+  if (channel.channelType === "SPECIAL") {
+    return true;
+  }
+  if (!productId) return false;
+  return Boolean(channel.productPrices?.some((item) => item.productId === productId));
+}
+
+function channelOptionsForProduct(row: RebateSubmitRow | undefined, channelOptions: SystemOrderChannelOption[]) {
+  return channelOptions
+    .filter((item) => channelHasProduct(item, row?.productId))
+    .map((item) => ({
+      label: item.channelType === "SPECIAL" ? `${item.label}（特殊渠道）` : item.label,
+      value: item.value,
+    }));
+}
 
 function toSubmitRow(
   candidate: FinanceRebateApplicationCandidate,
@@ -99,9 +120,9 @@ function toSubmitRow(
     ...draftRow,
     isSpecialChannel: cap.isSpecial,
     channelBasePrice: cap.basePrice,
-    defaultRebateAmount: cap.maxAmount,
+    defaultRebateAmount: cap.defaultAmount,
     validationMessage: cap.validationMessage,
-    rebateAmount: cap.maxAmount,
+    rebateAmount: cap.defaultAmount,
   };
 }
 
@@ -124,6 +145,7 @@ function getChannelCap(
     return {
       isSpecial: false,
       basePrice: row?.channelBasePrice,
+      defaultAmount: row?.defaultRebateAmount,
       maxAmount: row?.defaultRebateAmount,
       validationMessage: row?.validationMessage || "请选择渠道",
     };
@@ -131,27 +153,41 @@ function getChannelCap(
   const channel = channelOptions.find((item) => item.value === row.channelId);
   const isSpecial = channel ? channel.channelType === "SPECIAL" : row.isSpecialChannel === true;
   if (isSpecial) {
+    const maxAmount = Number(row.orderAmount || 0);
     return {
       isSpecial,
       basePrice: undefined,
-      maxAmount: Number(row.orderAmount || 0),
+      defaultAmount: Math.min(SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT, maxAmount),
+      maxAmount,
       validationMessage: undefined,
     };
   }
   const matchedPrice = channel?.productPrices?.find((item) => item.productId === row.productId);
+  if (channel && !matchedPrice) {
+    return {
+      isSpecial,
+      basePrice: undefined,
+      defaultAmount: undefined,
+      maxAmount: undefined,
+      validationMessage: "当前产品未配置该渠道",
+    };
+  }
   const basePrice = matchedPrice?.basePrice ?? row.channelBasePrice;
   if (basePrice === undefined || basePrice === null) {
     return {
       isSpecial,
       basePrice,
+      defaultAmount: undefined,
       maxAmount: undefined,
       validationMessage: row.validationMessage || "未设置底价无法反费",
     };
   }
+  const maxAmount = Math.max(0, Number(row.orderAmount || 0) - Number(basePrice || 0));
   return {
     isSpecial,
     basePrice,
-    maxAmount: Math.max(0, Number(row.orderAmount || 0) - Number(basePrice || 0)),
+    defaultAmount: maxAmount,
+    maxAmount,
     validationMessage: undefined,
   };
 }
@@ -255,15 +291,6 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
   const [recordPageSize, setRecordPageSize] = useState(10);
   const [recordTotal, setRecordTotal] = useState(0);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
-
-  const channelSelectOptions = useMemo(
-    () =>
-      channelOptions.map((item) => ({
-        label: item.channelType === "SPECIAL" ? `${item.label}（特殊渠道）` : item.label,
-        value: item.value,
-      })),
-    [channelOptions],
-  );
 
   const totals = useMemo(() => {
     const rows = formItems || [];
@@ -411,9 +438,9 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
     row.channelType = channel?.channelType;
     row.isSpecialChannel = computed.isSpecial;
     row.channelBasePrice = computed.basePrice;
-    row.defaultRebateAmount = computed.maxAmount;
+    row.defaultRebateAmount = computed.defaultAmount;
     row.validationMessage = computed.validationMessage;
-    row.rebateAmount = computed.maxAmount;
+    row.rebateAmount = computed.defaultAmount;
     row.amountModified = false;
     if (!computed.isSpecial) {
       row.transferScreenshotFiles = [];
@@ -512,6 +539,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       width: 220,
       render: (_, field) => {
         const row = { ...rowSnapshots[field.name], ...formItems[field.name] };
+        const availableChannelOptions = channelOptionsForProduct(row, channelOptions);
         if (row.channelLocked) {
           return (
             <>
@@ -531,7 +559,8 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
             <Select
               allowClear
               placeholder="请选择渠道"
-              options={channelSelectOptions}
+              options={availableChannelOptions}
+              notFoundContent="当前产品暂无可用渠道"
               onChange={(value) => updateRowByChannel(field.name, value as number | undefined)}
             />
           </Form.Item>

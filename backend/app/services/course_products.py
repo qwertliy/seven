@@ -513,6 +513,7 @@ def serialize_fee_component(item: CourseProductFeeComponent) -> dict:
         "refundable": item.refundable,
         "payableRequired": item.payable_required,
         "payableType": item.payable_type,
+        "payoutLimit": item.payout_limit,
         "payeeType": item.payee_type,
         "payeeId": item.payee_id,
         "payeeName": item.payee_name,
@@ -546,6 +547,11 @@ def serialize_order_fee_item(item: COrderFeeItem) -> dict:
         "payableStatus": item.payable_status,
         "payableBizType": item.payable_biz_type,
         "payableBizId": item.payable_biz_id,
+        "payoutLimit": item.payout_limit,
+        "payoutCount": item.payout_count,
+        "payoutStatus": item.payout_status,
+        "lastAppraisalApplicationId": item.last_appraisal_application_id,
+        "lastPaidAt": item.last_paid_at.isoformat() if item.last_paid_at else None,
         "payeeType": item.payee_type,
         "payeeId": item.payee_id,
         "payeeName": item.payee_name,
@@ -651,6 +657,7 @@ def _replace_fee_components_without_commit(
         row.refundable = item.refundable
         row.payable_required = item.payable_required
         row.payable_type = item.payable_type
+        row.payout_limit = item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1
         row.payee_type = normalize_text(item.payee_type)
         row.payee_id = item.payee_id
         row.payee_name = normalize_text(item.payee_name)
@@ -765,6 +772,9 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
             payable_required=False,
             payable_type="NONE",
             payable_status="NONE",
+            payout_limit=1,
+            payout_count=0,
+            payout_status="NONE",
             owner_id=order.owner_id,
             created_by=operator_id or order.created_by,
             updated_by=operator_id or order.updated_by,
@@ -797,6 +807,9 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
                 payable_required=component_row.payable_required,
                 payable_type=component_row.payable_type,
                 payable_status="PENDING" if component_row.payable_required else "NONE",
+                payout_limit=component_row.payout_limit if component_row.component_type == "APPRAISAL_FEE" else 1,
+                payout_count=0,
+                payout_status="NONE",
                 payee_type=component_row.payee_type,
                 payee_id=component_row.payee_id,
                 payee_name=component_row.payee_name,
@@ -815,6 +828,7 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
                     "refundable": component_row.refundable,
                     "payableRequired": component_row.payable_required,
                     "payableType": component_row.payable_type,
+                    "payoutLimit": component_row.payout_limit if component_row.component_type == "APPRAISAL_FEE" else 1,
                 },
             )
             db.add(fee_item)

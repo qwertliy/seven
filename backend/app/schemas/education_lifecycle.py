@@ -116,6 +116,22 @@ class ExamTimeImportRequest(BaseModel):
     items: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class AppraisalFeeApplicationPreviewRequest(BaseModel):
+    order_ids: list[int] = Field(default_factory=list, alias="orderIds")
+    appraisal_org_name: str | None = Field(default=None, alias="appraisalOrgName", max_length=200)
+
+
+class AppraisalFeeApplicationCreateRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1)
+    appraisal_org_name: str | None = Field(default=None, alias="appraisalOrgName", max_length=200)
+    apply_reason: str | None = Field(default=None, alias="applyReason", max_length=1000)
+
+
+class AppraisalFeeAdvancePaymentRequest(BaseModel):
+    amount: float | None = Field(default=None, ge=0, le=100000)
+    remark: str | None = Field(default=None, max_length=500)
+
+
 class CertificateReceiveRequest(BaseModel):
     receiver_type: str = Field(alias="receiverType", min_length=1, max_length=32)
     received_at: str = Field(alias="receivedAt", min_length=1, max_length=64)

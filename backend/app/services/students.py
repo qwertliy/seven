@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 import re
 
-from sqlalchemy import func, or_
+from sqlalchemy import String, case, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -25,6 +25,17 @@ STUDENT_STATUS_LABELS = {
 GENDER_LABELS = {"0": "未知", "1": "男", "2": "女"}
 STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
+EFFECTIVE_ORDER_STATUSES = {"PAID", "PARTIAL_PAID", "FREE_SERVICE", "EFFECTIVE_PENDING_PAYMENT"}
+
+
+def _is_legacy_student_order_expr():
+    """Return SQL condition that identifies orders migrated from legacy students."""
+    return or_(COrder.source_type == "legacy_student", COrder.legacy_student_id.isnot(None), COrder.legacy_student_num.isnot(None))
+
+
+def _is_legacy_student_order(item: COrder) -> bool:
+    """Return whether one order was migrated from a legacy student row."""
+    return item.source_type == "legacy_student" or item.legacy_student_id is not None or bool(item.legacy_student_num)
 
 
 def _money(value: object | None) -> float:
@@ -179,12 +190,27 @@ def _apply_student_scope(query, visible_user_ids: set[int] | None):
     if not visible_user_ids:
         return query.filter(Student.id.in_([-1]))
     sorted_ids = sorted(visible_user_ids)
+    related_order_student_ids = (
+        query.session.query(COrder.student_id)
+        .filter(
+            COrder.student_id.isnot(None),
+            COrder.is_deleted.is_(False),
+            or_(
+                COrder.owner_id.in_(sorted_ids),
+                COrder.created_by.in_(sorted_ids),
+                COrder.recruiter_id.in_(sorted_ids),
+                COrder.source_owner_id.in_(sorted_ids),
+            ),
+        )
+        .distinct()
+    )
     return query.filter(
         or_(
             Student.owner_id.in_(sorted_ids),
             Student.source_owner_id.in_(sorted_ids),
             Student.recruiter_id.in_(sorted_ids),
             Student.created_by.in_(sorted_ids),
+            Student.id.in_(related_order_student_ids),
         )
     )
 
@@ -202,6 +228,30 @@ def _can_access_student(student: Student, visible_user_ids: set[int] | None) -> 
         student.created_by,
     }
     return any(user_id in visible_user_ids for user_id in related_ids if user_id is not None)
+
+
+def _can_access_student_by_related_order(db: Session, student_id: int, visible_user_ids: set[int] | None) -> bool:
+    """Return whether a student has at least one order related to the current user scope."""
+    if visible_user_ids is None:
+        return True
+    if not visible_user_ids:
+        return False
+    sorted_ids = sorted(visible_user_ids)
+    exists = (
+        db.query(COrder.id)
+        .filter(
+            COrder.student_id == student_id,
+            COrder.is_deleted.is_(False),
+            or_(
+                COrder.owner_id.in_(sorted_ids),
+                COrder.created_by.in_(sorted_ids),
+                COrder.recruiter_id.in_(sorted_ids),
+                COrder.source_owner_id.in_(sorted_ids),
+            ),
+        )
+        .first()
+    )
+    return exists is not None
 
 
 def _student_order_counts(db: Session, student_ids: list[int]) -> dict[int, int]:
@@ -277,6 +327,196 @@ def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, st
         "teacherName": (teacher_name_map or {}).get(item.teacher_id or -1),
         "createdAt": _serialize_timestamp(item.created_at),
     }
+
+
+def _effective_student_order_query(db: Session):
+    """Return base query for effective student orders."""
+    return db.query(COrder).filter(
+        COrder.is_deleted.is_(False),
+        COrder.product_id.isnot(None),
+        COrder.student_id.isnot(None),
+        COrder.order_effect_status == "VALID",
+        COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES)),
+    )
+
+
+def _student_order_effective_at_expr():
+    """Return the best available timestamp expression for order effect time."""
+    return case(
+        (
+            _is_legacy_student_order_expr(),
+            cast(COrder.created_at, String),
+        ),
+        (
+            (COrder.service_first.is_(True)) & (COrder.service_first_approval_status == "APPROVED"),
+            cast(COrder.service_first_approved_at, String),
+        ),
+        (
+            (COrder.status == "FREE_SERVICE") | (COrder.payment_status == "FREE_SERVICE"),
+            cast(COrder.updated_at, String),
+        ),
+        else_=COrder.paid_at,
+    )
+
+
+def _apply_student_order_scope(query, visible_user_ids: set[int] | None):
+    """Apply related-user data permission to student orders."""
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(COrder.id.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(
+        or_(
+            COrder.owner_id.in_(sorted_ids),
+            COrder.created_by.in_(sorted_ids),
+            COrder.recruiter_id.in_(sorted_ids),
+            COrder.source_owner_id.in_(sorted_ids),
+            COrder.teacher_id.in_(sorted_ids),
+        )
+    )
+
+
+def _serialize_student_order_list_item(
+    item: COrder,
+    student: Student | None,
+    owner_name: str | None,
+    teacher_name: str | None,
+) -> dict:
+    """Serialize one effective student order for the order management page."""
+    return {
+        "id": item.id,
+        "orderNo": item.order_no,
+        "studentId": item.student_id,
+        "studentName": student.student_name if student else item.customer_name,
+        "phone": student.phone if student else item.phone,
+        "idCardNo": student.id_card_no if student else None,
+        "gender": student.gender if student else None,
+        "productId": item.product_id,
+        "productName": item.product_name,
+        "certificateId": item.certificate_id,
+        "certificateName": item.certificate_name,
+        "amount": _money(item.amount),
+        "paidAmount": _money(item.paid_amount),
+        "paymentStatus": item.payment_status,
+        "status": item.status,
+        "dealPayMethod": item.deal_pay_method,
+        "orderEffectStatus": item.order_effect_status,
+        "orderEffectReason": item.order_effect_reason,
+        "enrollmentStatus": item.enrollment_status,
+        "examStatus": item.exam_status,
+        "examNextAction": item.exam_next_action,
+        "refundStatus": item.refund_status,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "teacherId": item.teacher_id,
+        "teacherName": teacher_name,
+        "sourceType": item.source_type,
+        "sourceId": item.source_id,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "paidAt": item.paid_at,
+        "effectiveAt": _serialize_timestamp(
+            item.created_at
+            if _is_legacy_student_order(item)
+            else item.service_first_approved_at
+            if item.service_first and item.service_first_approval_status == "APPROVED"
+            else item.updated_at
+            if item.status == "FREE_SERVICE" or item.payment_status == "FREE_SERVICE"
+            else item.paid_at
+        ),
+    }
+
+
+def list_student_orders(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    product_id: int | None = None,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    effective_start: str | None = None,
+    effective_end: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int, dict]:
+    """List effective student orders with backend pagination and filters."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
+    query = _apply_student_order_scope(_effective_student_order_query(db), visible_user_ids)
+    summary_query = _apply_student_order_scope(_effective_student_order_query(db), visible_user_ids)
+    if keyword:
+        like = f"%{keyword}%"
+        student_ids = db.query(Student.id).filter(
+            Student.is_deleted.is_(False),
+            or_(
+                Student.student_name.ilike(like),
+                Student.phone.ilike(like),
+                Student.id_card_no.ilike(like),
+                Student.student_no.ilike(like),
+            ),
+        )
+        keyword_filter = or_(
+            COrder.order_no.ilike(like),
+            COrder.customer_name.ilike(like),
+            COrder.phone.ilike(like),
+            COrder.student_id.in_(student_ids),
+        )
+        query = query.filter(keyword_filter)
+        summary_query = summary_query.filter(keyword_filter)
+    if product_id:
+        query = query.filter(COrder.product_id == product_id)
+        summary_query = summary_query.filter(COrder.product_id == product_id)
+    if certificate_id:
+        query = query.filter(COrder.certificate_id == certificate_id)
+        summary_query = summary_query.filter(COrder.certificate_id == certificate_id)
+    if work_type_id or work_level_id or work_direction_id:
+        query = query.join(Certificate, COrder.certificate_id == Certificate.id).filter(Certificate.is_deleted.is_(False))
+        summary_query = summary_query.join(Certificate, COrder.certificate_id == Certificate.id).filter(Certificate.is_deleted.is_(False))
+        if work_type_id:
+            query = query.filter(Certificate.work_type_id == work_type_id)
+            summary_query = summary_query.filter(Certificate.work_type_id == work_type_id)
+        if work_level_id:
+            query = query.filter(Certificate.work_level_id == work_level_id)
+            summary_query = summary_query.filter(Certificate.work_level_id == work_level_id)
+        if work_direction_id:
+            query = query.filter(Certificate.work_direction_id == work_direction_id)
+            summary_query = summary_query.filter(Certificate.work_direction_id == work_direction_id)
+    effective_at_expr = _student_order_effective_at_expr()
+    if effective_start:
+        query = query.filter(effective_at_expr >= effective_start)
+        summary_query = summary_query.filter(effective_at_expr >= effective_start)
+    if effective_end:
+        end_value = effective_end if "T" in effective_end or len(effective_end) > 10 else f"{effective_end}T23:59:59"
+        query = query.filter(effective_at_expr <= end_value)
+        summary_query = summary_query.filter(effective_at_expr <= end_value)
+
+    total = query.count()
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    student_map = {
+        row.id: row
+        for row in db.query(Student)
+        .filter(Student.id.in_([item.student_id for item in rows if item.student_id] or [-1]), Student.is_deleted.is_(False))
+        .all()
+    }
+    user_ids = {row.owner_id for row in rows if row.owner_id} | {row.teacher_id for row in rows if row.teacher_id}
+    user_map = _get_user_profile_map(db, user_ids)
+    stats = {
+        "total": summary_query.count(),
+        "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
+        "freeServiceCount": summary_query.filter(COrder.payment_status == "FREE_SERVICE").count(),
+        "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.amount), 0)).scalar()),
+        "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
+    }
+    return [
+        _serialize_student_order_list_item(
+            row,
+            student_map.get(row.student_id or -1),
+            user_map.get(row.owner_id or -1, {}).get("name"),
+            user_map.get(row.teacher_id or -1, {}).get("name"),
+        )
+        for row in rows
+    ], total, stats
 
 
 def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:
@@ -427,7 +667,7 @@ def list_students(
     enrolled_start: str | None = None,
     enrolled_end: str | None = None,
     page: int = 1,
-    page_size: int = 20,
+    page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
     """List student master records with backend pagination and filters."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, STUDENT_SCOPE_MODULE)
@@ -522,7 +762,7 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
     item = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
     if item is None:
         raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
-    if not _can_access_student(item, visible_user_ids):
+    if not _can_access_student(item, visible_user_ids) and not _can_access_student_by_related_order(db, item.id, visible_user_ids):
         raise AppError("STUDENT-FORBIDDEN", "无权查看该学员", 403)
     orders = (
         db.query(COrder)
@@ -588,7 +828,7 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
     item = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
     if item is None:
         raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
-    if not _can_access_student(item, visible_user_ids):
+    if not _can_access_student(item, visible_user_ids) and not _can_access_student_by_related_order(db, item.id, visible_user_ids):
         raise AppError("STUDENT-FORBIDDEN", "无权编辑该学员", 403)
     normalized_phone = _validate_student_payload(db, payload, student_id)
 
