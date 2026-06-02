@@ -3,7 +3,7 @@ import { message } from "antd";
 import { fetchCertificateOptions } from "@/api/certificates";
 import Select, { type AppSelectProps } from "@/components/Select";
 
-type CertificateSelectProps = Omit<AppSelectProps<number>, "options">;
+type CertificateSelectProps = Omit<AppSelectProps<number | number[]>, "options">;
 
 /**
  * 统一证书选择器，表单值使用证书 ID。
@@ -40,7 +40,7 @@ function CertificateSelect({
   return (
     <>
       {contextHolder}
-      <Select<number>
+      <Select<number | number[]>
         {...props}
         allowClear={allowClear}
         options={options}

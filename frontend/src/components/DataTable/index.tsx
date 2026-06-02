@@ -135,7 +135,11 @@ function DataTable<RecordType extends object = object>({
   const resolvedPagination =
     props.pagination === false
       ? false
-      : { size: "small" as const, ...props.pagination };
+      : {
+          size: "small" as const,
+          showTotal: (total: number) => `共 ${total} 条`,
+          ...props.pagination,
+        };
 
   return (
     <Table<RecordType>

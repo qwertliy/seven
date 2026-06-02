@@ -470,6 +470,35 @@ const TAG_MODULE_OPTIONS = [
   { label: "话术", value: "SCRIPT" },
 ];
 
+const TAG_COLOR_PRESETS = [
+  "#3D96FF",
+  "#22C55E",
+  "#F97316",
+  "#8B5CF6",
+  "#EC4899",
+  "#14B8A6",
+  "#F59E0B",
+  "#6366F1",
+  "#EF4444",
+  "#06B6D4",
+];
+
+function randomTagColor() {
+  return TAG_COLOR_PRESETS[Math.floor(Math.random() * TAG_COLOR_PRESETS.length)];
+}
+
+function normalizeTagModuleSelection(nextValue: string[], previousValue?: string[]) {
+  const next = nextValue || [];
+  const previous = previousValue || [];
+  if (!next.includes("ALL")) {
+    return next;
+  }
+  if (previous.includes("ALL") && next.length > 1) {
+    return next.filter((item) => item !== "ALL");
+  }
+  return ["ALL"];
+}
+
 function colorToHex(value: unknown) {
   if (typeof value === "string") {
     return value;
@@ -544,7 +573,7 @@ function TagManagementPanel() {
 
   const openCreateGroup = () => {
     setEditingGroup(null);
-    groupForm.setFieldsValue({ groupName: "", module: "CUSTOMER", sort: groups.length, status: "ACTIVE" });
+    groupForm.setFieldsValue({ groupName: "", module: ["CUSTOMER"], sort: groups.length, status: "ACTIVE" });
     setGroupModalOpen(true);
   };
 
@@ -552,7 +581,7 @@ function TagManagementPanel() {
     setEditingGroup(record);
     groupForm.setFieldsValue({
       groupName: record.groupName,
-      module: record.module,
+      module: record.modules ?? record.module.split(",").filter(Boolean),
       sort: record.sort,
       status: record.status,
       remark: record.remark,
@@ -592,7 +621,7 @@ function TagManagementPanel() {
       return;
     }
     setEditingTag(null);
-    tagForm.setFieldsValue({ tagName: "", color: "#3D96FF", sort: tags.length, status: "ACTIVE" });
+    tagForm.setFieldsValue({ tagName: "", color: randomTagColor(), sort: tags.length, status: "ACTIVE" });
     setTagModalOpen(true);
   };
 
@@ -807,8 +836,27 @@ function TagManagementPanel() {
           <Form.Item name="groupName" label="分组名称" rules={[{ required: true, message: "请输入分组名称" }, { max: 128, message: "分组名称不能超过128个字符" }]}>
             <Input placeholder="请输入分组名称" />
           </Form.Item>
-          <Form.Item name="module" label="适用对象" rules={[{ required: true, message: "请选择适用对象" }]}>
-            <Select searchMode="off" options={TAG_MODULE_OPTIONS} />
+          <Form.Item
+            name="module"
+            label="适用对象"
+            rules={[
+              {
+                validator: (_, value?: string[]) =>
+                  value?.length ? Promise.resolve() : Promise.reject(new Error("请选择适用对象")),
+              },
+            ]}
+          >
+            <Select<string[]>
+              mode="multiple"
+              searchMode="off"
+              options={TAG_MODULE_OPTIONS}
+              onChange={(value) => {
+                groupForm.setFieldValue(
+                  "module",
+                  normalizeTagModuleSelection(value, groupForm.getFieldValue("module"))
+                );
+              }}
+            />
           </Form.Item>
           <Form.Item name="sort" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
             <InputNumber min={0} max={9999} className="w-full" />

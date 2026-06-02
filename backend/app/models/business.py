@@ -63,6 +63,7 @@ class Lead(AuditMixin, Base):
     email: Mapped[str | None] = mapped_column(String(128))
     company_name: Mapped[str | None] = mapped_column(String(200))
     certificate_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    certificate_ids: Mapped[list[int] | None] = mapped_column(JSON)
     profession: Mapped[str | None] = mapped_column(String(255))
     clue_level: Mapped[str | None] = mapped_column(String(64))
     source_code: Mapped[str | None] = mapped_column(String(64))

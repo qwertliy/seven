@@ -47,6 +47,13 @@ export type FieldOptionGroups = Record<string, FieldOption[]>;
 
 export type RegionCodePath = string[];
 
+export type CrmTagSnapshot = {
+  tagId: number;
+  tagName: string;
+  color: string;
+  groupId: number;
+};
+
 export type CLeadItem = {
   id: number;
   legacyId?: number;
@@ -81,14 +88,18 @@ export type CLeadItem = {
   recycleCount?: number;
   conversionStatus?: string;
   status: string;
+  dealStatus?: string;
+  dealStatusLabel?: string;
   followStatus?: string;
   followCount?: number;
   certificateId?: number;
   certificateName?: string;
+  certificateIds?: number[];
+  certificateNames?: string[];
   profession?: string;
   clueLevel?: string;
   mediaSource?: string;
-  tags: Array<Record<string, unknown>>;
+  tags: CrmTagSnapshot[];
   adInfo: Record<string, unknown>;
   lastFollowTime?: string;
   latestFollowRecord?: FollowRecordItem;
@@ -118,7 +129,7 @@ export type CCustomerItem = {
   companyName?: string;
   education?: string;
   lifecycleStage?: string;
-  tags: Array<Record<string, unknown>>;
+  tags: CrmTagSnapshot[];
   lastFollowTime?: string;
   nextFollowTime?: string;
   status: string;
@@ -1634,6 +1645,7 @@ export type SystemTagGroup = {
   legacyId?: number;
   groupName: string;
   module: string;
+  modules?: string[];
   moduleLabel?: string;
   sort: number;
   status: string;
@@ -1656,9 +1668,13 @@ export type SystemTag = {
   updatedAt?: string;
 };
 
+export type SystemTagOptionGroup = SystemTagGroup & {
+  tags: SystemTag[];
+};
+
 export type SystemTagGroupPayload = {
   groupName: string;
-  module: string;
+  module: string[];
   sort: number;
   status: string;
   remark?: string;
@@ -2007,7 +2023,9 @@ export type CLeadFormPayload = {
   clueLevel?: string;
   mediaSource?: string;
   certificateId?: number;
+  certificateIds?: number[];
   profession?: string;
+  tags?: CrmTagSnapshot[];
   remark?: string;
 };
 
@@ -2027,6 +2045,7 @@ export type CCustomerFormPayload = {
   lifecycleStage?: string;
   sourceCode?: string;
   status: string;
+  tags?: CrmTagSnapshot[];
   remark?: string;
 };
 
@@ -2119,6 +2138,7 @@ export async function fetchCLeads(params?: {
   keyword?: string;
   channel?: string;
   stage?: string;
+  dealStatus?: string;
   followStatus?: string;
   assignStatus?: string;
   ownerId?: number;
@@ -2128,6 +2148,7 @@ export async function fetchCLeads(params?: {
   workDirectionId?: number;
   createdFrom?: string;
   createdTo?: string;
+  tagIds?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2270,6 +2291,7 @@ export async function fetchCCustomers(params?: {
   status?: string;
   ownerId?: number;
   city?: string;
+  tagIds?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3167,6 +3189,14 @@ export async function updateSystemTag(id: number, payload: SystemTagPayload) {
   const response = await apiClient.put<ApiResponse<SystemTag>>(
     `/api/admin/settings/tags/${id}`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemTagOptions(module: "LEAD" | "CUSTOMER") {
+  const response = await apiClient.get<ApiResponse<SystemTagOptionGroup[]>>(
+    "/api/admin/settings/tags/options",
+    { params: { module } },
   );
   return response.data.data;
 }

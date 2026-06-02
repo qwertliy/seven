@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Spin } from "antd";
+import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Tag } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
 import { formatDateTime } from "@/utils/date";
@@ -9,6 +9,7 @@ import type {
   CConfirmDealPayload,
   CCustomerFormPayload,
   CCustomerItem,
+  CrmTagSnapshot,
   CDealProductOption,
   CDealStudentMatchResult,
   CLeadFormPayload,
@@ -17,6 +18,7 @@ import type {
   FieldOptionGroups,
   OptionItem,
   ReceiptAccountItem,
+  SystemTagOptionGroup,
 } from "@/api/crm";
 import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
@@ -30,6 +32,277 @@ export const actionTypeLabelMap: Record<string, string> = {
   release: "退回公海",
   legacy: "历史操作",
 };
+
+type TagFormValue = Omit<CLeadFormPayload, "tags"> & {
+  tags?: number[];
+  certificateIds?: number[];
+};
+
+type CustomerTagFormValue = Omit<CCustomerFormPayload, "tags"> & {
+  tags?: number[];
+};
+
+function flattenTagOptions(groups: SystemTagOptionGroup[]) {
+  return groups.flatMap((group) =>
+    group.tags.map((tag) => ({
+      label: `${group.groupName} / ${tag.tagName}`,
+      value: tag.id,
+      tagName: tag.tagName,
+      color: tag.color,
+      groupId: group.id,
+    }))
+  );
+}
+
+export function buildTagSnapshots(selectedIds: number[] | undefined, groups: SystemTagOptionGroup[]): CrmTagSnapshot[] {
+  if (!selectedIds?.length) {
+    return [];
+  }
+  const optionMap = new Map(flattenTagOptions(groups).map((item) => [item.value, item]));
+  return selectedIds
+    .map((tagId) => optionMap.get(tagId))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .map((item) => ({
+      tagId: item.value,
+      tagName: item.tagName,
+      color: item.color,
+      groupId: item.groupId,
+    }));
+}
+
+function selectedTagNames(value: number[] | undefined, groups: SystemTagOptionGroup[]) {
+  if (!value?.length) return "";
+  const optionMap = new Map(flattenTagOptions(groups).map((item) => [item.value, item]));
+  return value
+    .map((tagId) => optionMap.get(tagId)?.tagName)
+    .filter(Boolean)
+    .join("、");
+}
+
+type TagChecklistPickerProps = {
+  value?: number[];
+  onChange?: (value: number[]) => void;
+  groups: SystemTagOptionGroup[];
+  title: string;
+  placeholder: string;
+  compact?: boolean;
+  disabled?: boolean;
+};
+
+export function TagChecklistPicker({
+  value = [],
+  onChange,
+  groups,
+  title,
+  placeholder,
+  compact = false,
+  disabled = false,
+}: TagChecklistPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [draftValue, setDraftValue] = useState<number[]>(value);
+  const [keyword, setKeyword] = useState("");
+  const selectedText = selectedTagNames(value, groups);
+  const optionMap = useMemo(
+    () => new Map(flattenTagOptions(groups).map((item) => [item.value, item])),
+    [groups]
+  );
+  const selectedTags = value
+    .map((tagId) => optionMap.get(tagId))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const selectedDraftTags = draftValue
+    .map((tagId) => optionMap.get(tagId))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const filteredGroups = useMemo(() => {
+    const normalizedKeyword = keyword.trim().toLowerCase();
+    if (!normalizedKeyword) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        tags: group.tags.filter(
+          (tag) =>
+            tag.tagName.toLowerCase().includes(normalizedKeyword) ||
+            group.groupName.toLowerCase().includes(normalizedKeyword)
+        ),
+      }))
+      .filter((group) => group.tags.length > 0);
+  }, [groups, keyword]);
+
+  const toggleTag = (tagId: number, checked: boolean) => {
+    setDraftValue((previous) => {
+      if (checked) {
+        return previous.includes(tagId) ? previous : [...previous, tagId];
+      }
+      return previous.filter((item) => item !== tagId);
+    });
+  };
+
+  const openPicker = () => {
+    setDraftValue(value);
+    setKeyword("");
+    setOpen(true);
+  };
+
+  return (
+    <>
+      {compact ? (
+        <Button
+          htmlType="button"
+          size="small"
+          shape="circle"
+          icon={<i className="bi bi-tags" />}
+          disabled={disabled}
+          onClick={openPicker}
+          title={title}
+        />
+      ) : (
+        <div
+          role="button"
+          tabIndex={0}
+          className={`min-h-[32px] rounded-[6px] border border-slate-200 bg-white px-2 py-1 transition ${
+            disabled ? "cursor-not-allowed bg-slate-50 text-slate-400" : "cursor-pointer hover:border-[#4096ff]"
+          }`}
+          onClick={() => {
+            if (!disabled) openPicker();
+          }}
+          onKeyDown={(event) => {
+            if (disabled) return;
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              openPicker();
+            }
+          }}
+        >
+          {selectedTags.length ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <i className="bi bi-tags mr-1 text-slate-400" />
+              {selectedTags.map((tag) => (
+                <Tag
+                  key={tag.value}
+                  closable
+                  color={tag.color}
+                  className="m-0 max-w-[180px] truncate"
+                  onClose={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onChange?.(value.filter((tagId) => tagId !== tag.value));
+                  }}
+                >
+                  {tag.tagName}
+                </Tag>
+              ))}
+              <Button
+                htmlType="button"
+                type="link"
+                size="small"
+                className="h-6 px-1"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onChange?.([]);
+                }}
+              >
+                清空全部
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-slate-400">
+              <i className="bi bi-tags" />
+              <span className="truncate">{selectedText || placeholder}</span>
+            </div>
+          )}
+        </div>
+        )}
+      <Modal
+        destroyOnHidden
+        open={open}
+        width={640}
+        title={title}
+        okText="确认"
+        cancelText="取消"
+        onCancel={() => setOpen(false)}
+        onOk={() => {
+          onChange?.(draftValue);
+          setOpen(false);
+        }}
+      >
+        <div className="mb-3 flex gap-2">
+          <Input
+            allowClear
+            placeholder="搜索标签或分组"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+          <Button htmlType="button" onClick={() => setKeyword("")} disabled={!keyword}>
+            清空搜索
+          </Button>
+        </div>
+        {selectedDraftTags.length ? (
+          <div className="mb-4 rounded-[6px] bg-slate-50 p-3">
+            <div className="mb-2 text-xs text-slate-500">已选择</div>
+            <div className="flex flex-wrap gap-1">
+              {selectedDraftTags.map((tag) => (
+                <Tag
+                  key={tag.value}
+                  closable
+                  color={tag.color}
+                  onClose={(event) => {
+                    event.preventDefault();
+                    toggleTag(tag.value, false);
+                  }}
+                >
+                  {tag.tagName}
+                </Tag>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <div className="max-h-[420px] overflow-y-auto pr-1">
+          {filteredGroups.length ? (
+            <div className="space-y-4">
+              {filteredGroups.map((group) => (
+                <section key={group.id}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-sm font-medium text-slate-700">
+                      {group.groupName}
+                    </span>
+                    <span className="text-xs text-slate-400">{group.moduleLabel}</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {group.tags.map((tag) => (
+                      <Checkbox
+                        key={tag.id}
+                        checked={draftValue.includes(tag.id)}
+                        onChange={(event) => toggleTag(tag.id, event.target.checked)}
+                      >
+                        <Tag color={tag.color}>{tag.tagName}</Tag>
+                      </Checkbox>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <Empty description="暂无可选标签" />
+          )}
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+export function renderCrmTags(tags?: CrmTagSnapshot[]) {
+  if (!tags?.length) {
+    return <span className="text-slate-400">-</span>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {tags.map((item) => (
+        <Tag key={item.tagId} color={item.color}>
+          {item.tagName}
+        </Tag>
+      ))}
+    </div>
+  );
+}
 
 export const fixedEnumLabels: Record<string, Record<string, string>> = {
   CLUE_CHANNEL: {
@@ -442,6 +715,7 @@ type LeadFormModalProps = {
   currentUser?: OptionItem | null;
   ownerScopeType?: string;
   fieldOptions: FieldOptionGroups;
+  tagOptionGroups?: SystemTagOptionGroup[];
   onCancel: () => void;
   onSubmit: (payload: CLeadFormPayload) => Promise<void>;
 };
@@ -455,11 +729,21 @@ export function LeadFormModal({
   currentUser,
   ownerScopeType,
   fieldOptions,
+  tagOptionGroups = [],
   onCancel,
   onSubmit,
 }: LeadFormModalProps) {
-  const [form] = Form.useForm<CLeadFormPayload>();
-  const submit = async () => onSubmit(await form.validateFields());
+  const [form] = Form.useForm<TagFormValue>();
+  const submit = async () => {
+    const values = await form.validateFields();
+    const certificateIds = values.certificateIds ?? [];
+    await onSubmit({
+      ...values,
+      certificateId: certificateIds[0],
+      certificateIds,
+      tags: buildTagSnapshots(values.tags, tagOptionGroups),
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -480,7 +764,14 @@ export function LeadFormModal({
       clueLevel: initialValues?.clueLevel,
       mediaSource: initialValues?.mediaSource,
       certificateId: initialValues?.certificateId,
+      certificateIds:
+        initialValues?.certificateIds?.length
+          ? initialValues.certificateIds
+          : initialValues?.certificateId
+            ? [initialValues.certificateId]
+            : [],
       profession: initialValues?.profession,
+      tags: initialValues?.tags?.map((item) => item.tagId) ?? [],
       remark: initialValues?.remark,
     });
   }, [defaultChannel, fieldOptions, form, initialValues, open]);
@@ -575,6 +866,13 @@ export function LeadFormModal({
               placeholder="请选择线索等级"
             />
           </Form.Item>
+          <Form.Item className="md:col-span-2" label="线索标签" name="tags">
+            <TagChecklistPicker
+              groups={tagOptionGroups}
+              title="选择线索标签"
+              placeholder="请选择线索标签"
+            />
+          </Form.Item>
           {showOwnerSelect ? (
             <Form.Item label="负责人" name="ownerId">
               <Select
@@ -588,8 +886,8 @@ export function LeadFormModal({
               <Input value={currentUser?.name ?? "本人"} disabled />
             </Form.Item>
           )}
-          <Form.Item label="意向证书" name="certificateId">
-            <CertificateSelect />
+          <Form.Item label="意向证书" name="certificateIds">
+            <CertificateSelect mode="multiple" placeholder="请选择意向证书" />
           </Form.Item>
           <Form.Item label="城市" name="city">
             <CityCascader />
@@ -624,6 +922,7 @@ type CustomerFormModalProps = {
   currentUser?: OptionItem | null;
   ownerScopeType?: string;
   fieldOptions: FieldOptionGroups;
+  tagOptionGroups?: SystemTagOptionGroup[];
   onCancel: () => void;
   onSubmit: (payload: CCustomerFormPayload) => Promise<void>;
 };
@@ -636,11 +935,15 @@ export function CustomerFormModal({
   currentUser,
   ownerScopeType,
   fieldOptions,
+  tagOptionGroups = [],
   onCancel,
   onSubmit,
 }: CustomerFormModalProps) {
-  const [form] = Form.useForm<CCustomerFormPayload>();
-  const submit = async () => onSubmit(await form.validateFields());
+  const [form] = Form.useForm<CustomerTagFormValue>();
+  const submit = async () => {
+    const values = await form.validateFields();
+    await onSubmit({ ...values, tags: buildTagSnapshots(values.tags, tagOptionGroups) });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -660,6 +963,7 @@ export function CustomerFormModal({
       lifecycleStage: initialValues?.lifecycleStage,
       sourceCode: initialValues?.sourceCode,
       status: initialValues?.status ?? "ACTIVE",
+      tags: initialValues?.tags?.map((item) => item.tagId) ?? [],
       remark: initialValues?.remark,
     });
   }, [fieldOptions, form, initialValues, open]);
@@ -698,6 +1002,13 @@ export function CustomerFormModal({
                 { label: "已成交", value: "DEAL" },
                 { label: "已流失", value: "LOST" },
               ]}
+            />
+          </Form.Item>
+          <Form.Item label="客户标签" name="tags">
+            <TagChecklistPicker
+              groups={tagOptionGroups}
+              title="选择客户标签"
+              placeholder="请选择客户标签"
             />
           </Form.Item>
           {showOwnerSelect ? (

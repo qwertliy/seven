@@ -109,6 +109,7 @@ from app.services.crm_c import (
     list_field_option_groups,
     list_receipt_account_options,
     list_receipt_accounts,
+    list_tag_options,
     list_tag_groups,
     list_tags,
     list_lead_assignment_records,
@@ -232,6 +233,7 @@ def list_c_leads_route(
     keyword: str | None = Query(default=None),
     channel: str | None = Query(default=None),
     stage: str | None = Query(default=None),
+    deal_status: str | None = Query(default=None, alias="dealStatus"),
     follow_status: str | None = Query(default=None, alias="followStatus"),
     assign_status: str | None = Query(default=None, alias="assignStatus"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
@@ -241,6 +243,7 @@ def list_c_leads_route(
     work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
     created_to: str | None = Query(default=None, alias="createdTo"),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -253,6 +256,7 @@ def list_c_leads_route(
         keyword=keyword,
         channel=channel,
         stage=stage,
+        deal_status=deal_status,
         follow_status=follow_status,
         assign_status=assign_status,
         owner_id=owner_id,
@@ -262,6 +266,7 @@ def list_c_leads_route(
         work_direction_id=work_direction_id,
         created_from=created_from,
         created_to=created_to,
+        tag_ids=tag_ids,
         in_public_pool=False,
         page=page,
         page_size=page_size,
@@ -443,13 +448,14 @@ def list_c_customers_route(
     status: str | None = Query(default=None),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     city: str | None = Query(default=None),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
 ):
     """List C-end customer records with pagination."""
-    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, page=page, page_size=page_size)
+    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, tag_ids=tag_ids, page=page, page_size=page_size)
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -1219,6 +1225,16 @@ def list_tags_route(
 ):
     """List tags under one group."""
     return success_response(list_tags(db, group_id, keyword=keyword), get_request_id())
+
+
+@router.get("/settings/tags/options")
+def list_tag_options_route(
+    module: str = Query(default="CUSTOMER"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:tag", "crm:c-lead:list", "crm:c-customer:list")),
+):
+    """List active tag options for CRM forms and filters."""
+    return success_response(list_tag_options(db, module=module), get_request_id())
 
 
 @router.post("/settings/tag-groups/{group_id}/tags")

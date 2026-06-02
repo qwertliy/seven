@@ -813,6 +813,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "product_name": "产品名称",
     "product_type": "产品类型",
     "profession": "报考专业",
+    "certificate_ids": "意向证书ID列表",
     "profit": "利润",
     "profit_rate": "利润率",
     "progress_percentage": "进度百分比",

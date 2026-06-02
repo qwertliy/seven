@@ -106,7 +106,9 @@ class CLeadCreateRequest(BaseModel):
     clue_level: str | None = Field(default=None, alias="clueLevel", max_length=64)
     media_source: str | None = Field(default=None, alias="mediaSource", max_length=128)
     certificate_id: int | None = Field(default=None, alias="certificateId")
+    certificate_ids: list[int] = Field(default_factory=list, alias="certificateIds", max_length=20)
     profession: str | None = Field(default=None, max_length=255)
+    tags: list[dict] = Field(default_factory=list, max_length=50)
     remark: str | None = None
 
 
@@ -157,6 +159,7 @@ class CCustomerCreateRequest(BaseModel):
     lifecycle_stage: str | None = Field(default=None, alias="lifecycleStage", max_length=64)
     source_code: str | None = Field(default=None, alias="sourceCode", max_length=64)
     status: str = Field(default="ACTIVE", max_length=32)
+    tags: list[dict] = Field(default_factory=list, max_length=50)
     remark: str | None = None
 
 
@@ -220,7 +223,7 @@ class SystemReceiptAccountStatusRequest(BaseModel):
 
 class SystemTagGroupCreateRequest(BaseModel):
     group_name: str = Field(alias="groupName", min_length=1, max_length=128)
-    module: str = Field(default="CUSTOMER", max_length=32)
+    module: str | list[str] = Field(default="CUSTOMER")
     sort: int = 0
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = Field(default=None, max_length=1000)

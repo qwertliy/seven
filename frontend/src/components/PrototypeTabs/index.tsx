@@ -6,6 +6,7 @@ export type PrototypeTabItem = {
   key: string;
   label: ReactNode;
   count?: number;
+  countColor?: string;
 };
 
 type PrototypeTabsProps = {
@@ -34,7 +35,17 @@ function PrototypeTabs({ activeKey, items, onChange, className }: PrototypeTabsP
             <span className="inline-flex items-center gap-2">
               <span>{item.label}</span>
               {typeof item.count === "number" ? (
-                <Badge count={item.count} size="small" overflowCount={9999} showZero />
+                <Badge
+                  count={item.count}
+                  size="small"
+                  overflowCount={9999}
+                  showZero
+                  style={
+                    item.countColor
+                      ? { backgroundColor: item.countColor }
+                      : undefined
+                  }
+                />
               ) : null}
             </span>
           ),

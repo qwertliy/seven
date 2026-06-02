@@ -17,14 +17,17 @@ import {
   fetchCFieldOptions,
   releaseCLead,
   updateCLead,
+  type CLeadItem,
   type COrderItem,
   type CLeadFormPayload,
   type CLeadDetailResponse,
   fetchCLeadDetail,
   fetchCCrmMetaOptions,
+  fetchSystemTagOptions,
   type FieldOptionGroups,
   type FollowRecordItem,
   type OptionItem,
+  type SystemTagOptionGroup,
 } from "@/api/crm";
 import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
@@ -39,6 +42,7 @@ import {
   enumLabel,
   optionMeta,
   regionOrDash,
+  renderCrmTags,
   textOrDash,
   userOptions,
 } from "../cCrmShared";
@@ -159,29 +163,31 @@ function OperationTimeline({ records }: { records: OperationLogItem[] }) {
     return <Empty description="暂无操作日志" />;
   }
   return (
-    <div className="crm-follow-timeline">
-      {records.map((record) => (
-        <div className="crm-follow-item" key={record.id}>
-          <span className="crm-follow-dot" />
-          <div className="crm-follow-content">
-            <div className="crm-follow-header">
-              {record.success === false ? (
-                <StatusTag variant="danger" label="失败" />
-              ) : (
-                <OperationTypeTag value={record.operationType} />
-              )}
-              <span className="crm-follow-time">
-                {dateTimeOrDash(record.createdAt)} | {record.operatorName || "系统"}
-              </span>
-            </div>
-            <div className="crm-follow-text">{record.content || "-"}</div>
-            <div className="crm-follow-meta">
-              <span>IP：{record.ip || "-"}</span>
-              <span>结果：{record.success === false ? "失败" : "成功"}</span>
+    <div className="crm-operation-scroll">
+      <div className="crm-follow-timeline">
+        {records.map((record) => (
+          <div className="crm-follow-item" key={record.id}>
+            <span className="crm-follow-dot" />
+            <div className="crm-follow-content">
+              <div className="crm-follow-header">
+                {record.success === false ? (
+                  <StatusTag variant="danger" label="失败" />
+                ) : (
+                  <OperationTypeTag value={record.operationType} />
+                )}
+                <span className="crm-follow-time">
+                  {dateTimeOrDash(record.createdAt)} | {record.operatorName || "系统"}
+                </span>
+              </div>
+              <div className="crm-follow-text">{record.content || "-"}</div>
+              <div className="crm-follow-meta">
+                <span>IP：{record.ip || "-"}</span>
+                <span>结果：{record.success === false ? "失败" : "成功"}</span>
+              </div>
             </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -194,6 +200,21 @@ const genderLabels: Record<string, string> = {
   "2": "女",
   "0": "未知",
 };
+
+function isDealLead(lead?: CLeadItem | null) {
+  if (!lead) return false;
+  return (
+    lead.dealStatus === "DEAL" ||
+    lead.status === "DEAL" ||
+    lead.conversionStatus === "DEAL" ||
+    lead.conversionStatus === "converted" ||
+    Boolean(lead.convertedCustomerId)
+  );
+}
+
+function leadDealStatusLabel(lead?: CLeadItem | null) {
+  return isDealLead(lead) ? "已成交线索" : "未成交线索";
+}
 
 function LinkCard({
   title,
@@ -323,6 +344,7 @@ function LeadDetailPage() {
   const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
+  const [tagOptionGroups, setTagOptionGroups] = useState<SystemTagOptionGroup[]>([]);
   const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -344,16 +366,18 @@ function LeadDetailPage() {
     if (!id) return;
     setLoading(true);
     try {
-      const [detailResponse, meta, options] = await Promise.all([
+      const [detailResponse, meta, options, tagGroups] = await Promise.all([
         fetchCLeadDetail(Number(id)),
         fetchCCrmMetaOptions(),
         fetchCFieldOptions(),
+        fetchSystemTagOptions("LEAD"),
       ]);
       setDetail(detailResponse);
       setUsers(meta.leadUsers);
       setCurrentUser(meta.currentUser);
       setOwnerScopeType(meta.leadOwnerScopeType);
       setFieldOptions(options);
+      setTagOptionGroups(tagGroups);
       try {
         const logResponse = await fetchTargetOperationLogs({
           targetType: "crm_c_lead",
@@ -527,6 +551,7 @@ function LeadDetailPage() {
                 },
                 { label: "工作单位", value: lead?.companyName },
                 { label: "职务", value: lead?.profession },
+                { label: "线索标签", node: renderCrmTags(lead?.tags) },
               ]}
             />
           </DetailSection>
@@ -648,6 +673,15 @@ function LeadDetailPage() {
                     />
                   ),
                 },
+                {
+                  label: "成交状态",
+                  node: (
+                    <StatusTag
+                      variant={isDealLead(lead) ? "success" : "warning"}
+                      label={leadDealStatusLabel(lead)}
+                    />
+                  ),
+                },
                 { label: "归属销售", value: lead?.ownerName },
                 { label: "创建时间", value: dateTimeOrDash(lead?.createdAt) },
                 {
@@ -662,6 +696,7 @@ function LeadDetailPage() {
                   label: "下次跟进",
                   value: dateTimeOrDash(lead?.nextFollowTime),
                 },
+                { label: "线索标签", node: renderCrmTags(lead?.tags) },
               ]}
             />
           </DetailSection>
@@ -803,6 +838,7 @@ function LeadDetailPage() {
         currentUser={currentUser}
         ownerScopeType={ownerScopeType}
         fieldOptions={fieldOptions}
+        tagOptionGroups={tagOptionGroups}
         onCancel={() => setEditOpen(false)}
         onSubmit={submitEdit}
       />

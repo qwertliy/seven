@@ -27,6 +27,7 @@ import {
   dateTimeOrDash,
   enumLabel,
   regionOrDash,
+  renderCrmTags,
   textOrDash,
 } from "../cCrmShared";
 
@@ -360,6 +361,7 @@ function CustomerDetailPage() {
                 )}
               />
             ) : null}
+            {renderCrmTags(customer?.tags)}
           </div>
           <div className="crm-customer-contact">
             <span>

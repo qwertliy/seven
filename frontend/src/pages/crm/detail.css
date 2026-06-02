@@ -78,6 +78,12 @@
   padding-right: 8px;
 }
 
+.crm-operation-scroll {
+  height: 360px;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
 .crm-follow-timeline::before {
   position: absolute;
   top: 0;
