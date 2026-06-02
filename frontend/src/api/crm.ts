@@ -1294,6 +1294,10 @@ export type ContractEntityPayload = {
   remark?: string;
 };
 
+export type ContractEntityCreatePayload = ContractEntityPayload & {
+  channelIds?: number[];
+};
+
 export type ContractEntityItem = {
   id: number;
   entityCode: string;
@@ -1640,6 +1644,40 @@ export type ReceiptAccountListResponse = {
   total: number;
 };
 
+export type InvoiceSubjectItem = {
+  id?: number;
+  subjectCode?: string;
+  subjectName: string;
+  sellerTaxNo: string;
+  taxUserName?: string;
+  orgCode?: string;
+  businessCode?: string;
+  normalInvoiceTypeCode: string;
+  specialInvoiceTypeCode: string;
+  defaultTaxRate: number;
+  goodsCode: string;
+  invoiceTerminalCode?: string;
+  taxDiskNo?: string;
+  drawer?: string;
+  checker?: string;
+  payee?: string;
+  sellerAddress?: string;
+  sellerPhone?: string;
+  sellerBankName?: string;
+  sellerBankAccount?: string;
+  paperInvoiceFlag: string;
+  autoSendPdfToStudent: boolean;
+  isDefault: boolean;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type InvoiceSubjectSettings = {
+  subjects: string[];
+  items: InvoiceSubjectItem[];
+};
+
 export type SystemTagGroup = {
   id: number;
   legacyId?: number;
@@ -1817,6 +1855,13 @@ export type ContractDetailResponse = {
   relatedOrders?: COrderItem[];
   relatedOrderTotal?: number;
   approvalRecords: ContractApprovalRecordItem[];
+};
+
+export type ContractRelatedOrderListResponse = {
+  items: COrderItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export type EnterpriseFormPayload = {
@@ -2113,6 +2158,19 @@ export type PublicCContractSigning = {
   signStatus: string;
   signedAt?: string;
   signUrlExpiresAt?: string;
+};
+
+export type PublicContractPayment = {
+  paymentOrderId: number;
+  paymentNo: string;
+  billNo: string;
+  billDate: string;
+  billQRCode?: string;
+  paymentUrl?: string;
+  expireAt?: string;
+  status: string;
+  orderId: number;
+  orderNo: string;
 };
 
 export async function fetchCrmMetaOptions() {
@@ -2669,6 +2727,13 @@ export async function signCContract(id: number) {
   return response.data.data;
 }
 
+export async function recordCContractDownload(id: number) {
+  const response = await apiClient.post<ApiResponse<{ id: number; contractNo: string }>>(
+    `/api/admin/crm/c-contracts/${id}/download-log`,
+  );
+  return response.data.data;
+}
+
 export async function fetchCContractTemplate() {
   const response = await apiClient.get<ApiResponse<CContractTemplateItem>>(
     "/api/admin/crm/c-contracts/template",
@@ -2794,6 +2859,14 @@ export async function submitPublicCContractSignature(payload: {
   const response = await apiClient.post<ApiResponse<PublicCContractSigning>>(
     "/api/public/contracts/signing/submit",
     payload,
+  );
+  return response.data.data;
+}
+
+export async function createPublicCContractPaymentQrCode(token: string) {
+  const response = await apiClient.post<ApiResponse<PublicContractPayment>>(
+    "/api/public/contracts/signing/payment/qrcode",
+    { token },
   );
   return response.data.data;
 }
@@ -3230,6 +3303,21 @@ export async function fetchSystemTagOptions(module: "LEAD" | "CUSTOMER") {
   return response.data.data;
 }
 
+export async function fetchInvoiceSubjects() {
+  const response = await apiClient.get<ApiResponse<InvoiceSubjectSettings>>(
+    "/api/admin/settings/invoice-subjects",
+  );
+  return response.data.data;
+}
+
+export async function updateInvoiceSubjects(subjects: InvoiceSubjectItem[]) {
+  const response = await apiClient.put<ApiResponse<InvoiceSubjectSettings>>(
+    "/api/admin/settings/invoice-subjects",
+    { subjects },
+  );
+  return response.data.data;
+}
+
 export async function fetchFieldDefinitions(params?: {
   keyword?: string;
   status?: string;
@@ -3569,7 +3657,7 @@ export async function fetchContractEntities(params?: {
   return response.data.data;
 }
 
-export async function createContractEntity(payload: ContractEntityPayload) {
+export async function createContractEntity(payload: ContractEntityCreatePayload) {
   const response = await apiClient.post<ApiResponse<ContractEntityItem>>(
     "/api/admin/crm/contract-entities",
     payload,
@@ -3606,6 +3694,17 @@ export async function updateContract(id: number, payload: ContractFormPayload) {
 export async function fetchContractDetail(id: number) {
   const response = await apiClient.get<ApiResponse<ContractDetailResponse>>(
     `/api/admin/crm/contracts/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchContractRelatedOrders(
+  id: number,
+  params?: { page?: number; pageSize?: number },
+) {
+  const response = await apiClient.get<ApiResponse<ContractRelatedOrderListResponse>>(
+    `/api/admin/crm/contracts/${id}/related-orders`,
+    { params },
   );
   return response.data.data;
 }

@@ -15,6 +15,7 @@ export type BadgeCounts = {
   financeRefundPendingCount: number;
   financeRebatePendingCount: number;
   financeAppraisalFeePendingCount: number;
+  financeInvoicePendingCount: number;
   supplierRefundReceivablePendingCount: number;
   unreadNotificationCount: number;
   aiPhoneEmployeeUnboundCount: number;

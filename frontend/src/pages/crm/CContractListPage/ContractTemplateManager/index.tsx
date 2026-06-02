@@ -26,6 +26,16 @@ type ContractTemplateManagerProps = {
 };
 
 /**
+ * Merge built-in variables with template-specific variables for editor insertion.
+ */
+function mergeContractVariables(baseVariables: ContractVariable[], templateVariables?: ContractVariable[]) {
+  const byCode = new Map<string, ContractVariable>();
+  baseVariables.forEach((item) => byCode.set(item.code, item));
+  (templateVariables || []).forEach((item) => byCode.set(item.code, item));
+  return Array.from(byCode.values());
+}
+
+/**
  * Render C-end contract template list, editor, variables and versions.
  */
 function ContractTemplateManager({ open, canUpdate, onClose }: ContractTemplateManagerProps) {
@@ -80,7 +90,7 @@ function ContractTemplateManager({ open, canUpdate, onClose }: ContractTemplateM
     if (target) {
       fetchCContractTemplateVersions(target.id).then(setVersions).catch(() => setVersions([]));
     }
-    const nextVariables = target?.variablesSchema || variables;
+    const nextVariables = target ? mergeContractVariables(variables, target.variablesSchema) : variables;
     setEditingVariables(nextVariables);
     form.setFieldsValue({
       templateName: target?.templateName || "",

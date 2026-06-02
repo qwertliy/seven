@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType } from "antd";
 import type { Dayjs } from "dayjs";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
@@ -18,11 +19,14 @@ import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
+import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
@@ -40,13 +44,22 @@ import {
   userOptions,
 } from "../cCrmShared";
 
+const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
+
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+type DealListLocationState = {
+  openOrder?: COrderItem;
+  openOrderId?: number;
+};
 
 /**
  * Render C-end deal order list. The list is the source of the deal module.
  */
 function CDealListPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [messageApi, contextHolder] = message.useMessage();
+  const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
@@ -78,10 +91,11 @@ function CDealListPage() {
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
   const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
 
-  const activeRefundStatuses = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
   const remainingRefundAmount = (record: COrderItem) =>
     Math.max(0, Number(record.paidAmount || 0) - Number(record.refundedAmount || 0));
   const canApplyRefund = (record: COrderItem) =>
@@ -90,12 +104,30 @@ function CDealListPage() {
     record.status !== "CANCELED" &&
     Number(record.paidAmount || 0) > 0 &&
     remainingRefundAmount(record) > 0 &&
-    !activeRefundStatuses.includes(record.refundStatus || "");
+    !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "");
   const canApplyProductChange = (record: COrderItem) =>
     record.paymentStatus === "PAID" &&
     record.orderEffectStatus !== "INVALID" &&
-    !activeRefundStatuses.includes(record.refundStatus || "") &&
+    !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "") &&
     !record.hasActiveProductChange;
+  const availableInvoiceAmount = (record: COrderItem) =>
+    Math.max(0, Number(record.availableInvoiceAmount ?? record.paidAmount ?? 0));
+  const canApplyInvoice = (record: COrderItem) =>
+    record.paymentStatus === "PAID" &&
+    record.status !== "CANCELLED" &&
+    record.status !== "CANCELED" &&
+    record.orderEffectStatus !== "INVALID" &&
+    availableInvoiceAmount(record) > 0;
+  const canApplyAdvanceInvoice = (record: COrderItem) =>
+    record.paymentStatus === "UNPAID" &&
+    record.status !== "CANCELLED" &&
+    record.status !== "CANCELED" &&
+    record.orderEffectStatus !== "INVALID" &&
+    Number(record.amount || 0) > 0;
+  const canApplyOrderInvoice = (record: COrderItem) =>
+    canApplyInvoice(record) || canApplyAdvanceInvoice(record);
+  const canSelectForBatch = (record: COrderItem) =>
+    record.paymentStatus !== "UNPAID" && (canApplyRefund(record) || canApplyInvoice(record));
 
   const loadMeta = async () => {
     try {
@@ -127,9 +159,8 @@ function CDealListPage() {
       setItems(response.items);
       setStats(response.stats);
       setTotal(response.total);
-      setSelectedOrderIds((previous) =>
-        previous.filter((id) => response.items.some((item) => item.id === id)),
-      );
+      const visibleOrderIds = new Set(response.items.map((item) => item.id));
+      setSelectedOrderIds((previous) => previous.filter((id) => visibleOrderIds.has(id)));
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载成交列表失败",
@@ -147,8 +178,29 @@ function CDealListPage() {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
 
-  const columns: TableColumnsType<COrderItem> = useMemo(
-    () => [
+  useEffect(() => {
+    const state = location.state as DealListLocationState | null;
+    if (!state?.openOrder && !state?.openOrderId) return;
+    let opened = false;
+    if (state.openOrder) {
+      setDetailOrder(state.openOrder);
+      opened = true;
+    } else {
+      const order = items.find((item) => item.id === state.openOrderId);
+      if (order) {
+        setDetailOrder(order);
+        opened = true;
+      }
+    }
+    if (opened) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [items, location.pathname, location.state, navigate]);
+
+  const columns: TableColumnsType<COrderItem> = useMemo(() => {
+    const can = (permission: string) => hasPermission(user, permission);
+
+    return [
       { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 240 },
       {
         title: "客户姓名",
@@ -269,69 +321,65 @@ function CDealListPage() {
       {
         title: "操作",
         key: "actions",
-        width: 270,
+        width: 150,
         fixed: "right",
-        render: (_, record) => (
-          <div className="prototype-table-actions">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => setDetailOrder(record)}
-            >
-              查看
-            </Button>
-            {record.status === "PENDING_PAY" ? (
-              <PermissionControl permission="crm:c-deal:pay">
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => setPaymentOrder(record)}
-                >
-                  去支付
-                </Button>
-              </PermissionControl>
-            ) : null}
-            {canApplyRefund(record) ? (
-              <PermissionControl permission="crm:c-deal:refund-apply">
-                <Button
-                  size="small"
-                  color="default"
-                  variant="filled"
-                  onClick={() => setRefundOrder(record)}
-                  >
-                  申请退款
-                </Button>
-              </PermissionControl>
-            ) : null}
-            {canApplyProductChange(record) ? (
-              <PermissionControl permission="crm:c-order:product-change-apply">
-                <Button
-                  size="small"
-                  color="default"
-                  variant="filled"
-                  onClick={() => setProductChangeOrder(record)}
-                >
-                  变更产品
-                </Button>
-              </PermissionControl>
-            ) : null}
-            <PermissionControl permission="crm:c-deal:ledger-records">
+        render: (_, record) => {
+          const moreItems: MenuProps["items"] = [];
+          if (record.status === "PENDING_PAY" && can("crm:c-deal:pay")) {
+            moreItems.push({ key: "pay", label: "去支付" });
+          }
+          if (canApplyRefund(record) && can("crm:c-deal:refund-apply")) {
+            moreItems.push({ key: "refund", label: "申请退款" });
+          }
+          if (canApplyProductChange(record) && can("crm:c-order:product-change-apply")) {
+            moreItems.push({ key: "product-change", label: "变更产品" });
+          }
+          if (can("crm:c-deal:ledger-records")) {
+            moreItems.push({ key: "ledger", label: "订单流水" });
+          }
+          if (canApplyOrderInvoice(record) && can("crm:c-deal:invoice-apply")) {
+            moreItems.push({ key: "invoice", label: "开票" });
+          }
+          const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+            if (key === "pay") setPaymentOrder(record);
+            if (key === "refund") setRefundOrder(record);
+            if (key === "product-change") setProductChangeOrder(record);
+            if (key === "ledger") setLedgerOrder(record);
+            if (key === "invoice") {
+              setInvoiceOrders([record]);
+              setInvoiceOpen(true);
+            }
+          };
+          return (
+            <div className="prototype-table-actions pr-2">
               <Button
                 size="small"
                 color="default"
                 variant="filled"
-                onClick={() => setLedgerOrder(record)}
+                onClick={() => setDetailOrder(record)}
               >
-                订单流水
+                查看
               </Button>
-            </PermissionControl>
-          </div>
-        ),
+              {moreItems.length ? (
+                <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
+                  <Button
+                    aria-label="更多操作"
+                    title="更多操作"
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    icon={<i className="bi bi-three-dots" />}
+                  >
+                    <span className="sr-only">更多操作</span>
+                  </Button>
+                </Dropdown>
+              ) : null}
+            </div>
+          );
+        },
       },
-    ],
-    [],
-  );
+    ];
+  }, [user]);
 
   const search = () => {
     setPage(1);
@@ -348,7 +396,19 @@ function CDealListPage() {
     setQueryKey((previous) => previous + 1);
   };
 
-  const selectedOrders = items.filter((item) => selectedOrderIds.includes(item.id));
+  const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
+  const selectedOrders = useMemo(
+    () => items.filter((item) => selectedOrderIdSet.has(item.id)),
+    [items, selectedOrderIdSet],
+  );
+  const selectedOrdersCanRefund = useMemo(
+    () => selectedOrders.length > 0 && selectedOrders.every(canApplyRefund),
+    [selectedOrders],
+  );
+  const selectedOrdersCanInvoice = useMemo(
+    () => selectedOrders.length > 0 && selectedOrders.every(canApplyInvoice),
+    [selectedOrders],
+  );
 
   return (
     <div className="prototype-page-shell">
@@ -366,14 +426,6 @@ function CDealListPage() {
             <PermissionControl permission="crm:c-deal:create">
               <Button type="primary" onClick={() => setDealOpen(true)}>
                 添加成交
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:refund-apply-batch">
-              <Button
-                disabled={selectedOrderIds.length === 0}
-                onClick={() => setBatchRefundOpen(true)}
-              >
-                批量退款
               </Button>
             </PermissionControl>
             <PermissionControl permission="crm:c-deal:export">
@@ -459,6 +511,40 @@ function CDealListPage() {
         </div>
       </div>
       <div className="prototype-table-card">
+        {selectedOrders.length > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-blue-100 bg-blue-50 px-4 py-3">
+            <div className="text-sm text-slate-700">
+              已选择 <span className="font-semibold text-blue-600">{selectedOrders.length}</span> 条成交订单
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <PermissionControl permission="crm:c-deal:refund-apply-batch">
+                <Button
+                  size="small"
+                  disabled={!selectedOrdersCanRefund}
+                  onClick={() => setBatchRefundOpen(true)}
+                >
+                  批量退款
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:c-deal:invoice-apply-batch">
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={!selectedOrdersCanInvoice}
+                  onClick={() => {
+                    setInvoiceOrders(selectedOrders);
+                    setInvoiceOpen(true);
+                  }}
+                >
+                  批量开票
+                </Button>
+              </PermissionControl>
+              <Button size="small" onClick={() => setSelectedOrderIds([])}>
+                清空选择
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <DataTable<COrderItem>
           rowKey="id"
           className="prototype-ant-table crm-table-spacious-pagination"
@@ -470,7 +556,7 @@ function CDealListPage() {
             selectedRowKeys: selectedOrderIds,
             onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
             getCheckboxProps: (record) => ({
-              disabled: !canApplyRefund(record),
+              disabled: !canSelectForBatch(record),
             }),
           }}
           scroll={{ x: 1990 }}
@@ -544,6 +630,19 @@ function CDealListPage() {
         onClose={() => setSupplierExpenseOpen(false)}
         onSubmitted={loadData}
       />
+      <InvoiceApprovalSubmitDrawer
+        open={invoiceOpen}
+        sourceMode="orders"
+        orders={invoiceOrders}
+        onClose={() => {
+          setInvoiceOpen(false);
+          setInvoiceOrders([]);
+        }}
+        onSubmitted={async () => {
+          await loadData();
+          setSelectedOrderIds([]);
+        }}
+      />
       <ConfirmDealModal
         open={dealOpen}
         loading={dealSubmitting}
@@ -556,7 +655,14 @@ function CDealListPage() {
             const result = await confirmCDeal(payload);
             messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
             setDealOpen(false);
-            await loadData();
+            navigate("/crm/deals", {
+              replace: true,
+              state: { openOrder: result.order } satisfies DealListLocationState,
+            });
+            if (location.pathname === "/crm/deals") {
+              setDetailOrder(result.order);
+              await loadData();
+            }
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

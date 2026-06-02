@@ -68,15 +68,48 @@ function ContractSignaturePanel({
     context.clearRect(0, 0, canvas.width, canvas.height);
   };
 
-  const hasSignatureInk = () => {
+  const getSignatureBounds = () => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
-    if (!canvas || !context) return false;
+    if (!canvas || !context) return null;
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    for (let index = 3; index < pixels.length; index += 4) {
-      if (pixels[index] > 0) return true;
+    let minX = canvas.width;
+    let minY = canvas.height;
+    let maxX = 0;
+    let maxY = 0;
+    for (let y = 0; y < canvas.height; y += 1) {
+      for (let x = 0; x < canvas.width; x += 1) {
+        const alpha = pixels[(y * canvas.width + x) * 4 + 3];
+        if (alpha <= 0) continue;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
     }
-    return false;
+    if (minX > maxX || minY > maxY) return null;
+    return { minX, minY, maxX, maxY };
+  };
+
+  const hasSignatureInk = () => Boolean(getSignatureBounds());
+
+  const buildSignatureImage = async () => {
+    const canvas = canvasRef.current;
+    const bounds = getSignatureBounds();
+    if (!canvas || !bounds) return null;
+    const padding = 0;
+    const sourceX = Math.max(0, bounds.minX - padding);
+    const sourceY = Math.max(0, bounds.minY - padding);
+    const sourceWidth = Math.max(1, Math.min(canvas.width - sourceX, bounds.maxX - bounds.minX + 1 + padding * 2));
+    const sourceHeight = Math.max(1, Math.min(canvas.height - sourceY, bounds.maxY - bounds.minY + 1 + padding * 2));
+    const outputCanvas = document.createElement("canvas");
+    outputCanvas.width = sourceWidth;
+    outputCanvas.height = sourceHeight;
+    const outputContext = outputCanvas.getContext("2d");
+    if (!outputContext) return null;
+    outputContext.drawImage(canvas, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, sourceWidth, sourceHeight);
+    const blob = await new Promise<Blob | null>((resolve) => outputCanvas.toBlob(resolve, "image/png"));
+    return blob ? { blob, width: sourceWidth, height: sourceHeight } : null;
   };
 
   const uploadSignatureImage = async (file: File) => {
@@ -115,13 +148,11 @@ function ContractSignaturePanel({
     try {
       let signatureImageUrl: string | undefined;
       if (canvasRef.current) {
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvasRef.current?.toBlob(resolve, "image/png"),
-        );
-        if (!blob) {
+        const signatureImage = await buildSignatureImage();
+        if (!signatureImage) {
           throw new Error("手写签名生成失败");
         }
-        const file = new File([blob], `signature-${Date.now()}.png`, {
+        const file = new File([signatureImage.blob], `signature-cropped-${signatureImage.width}x${signatureImage.height}-${Date.now()}.png`, {
           type: "image/png",
         });
         signatureImageUrl = await uploadSignatureImage(file);
@@ -164,8 +195,8 @@ function ContractSignaturePanel({
             <canvas
               ref={canvasRef}
               className="signature-canvas"
-              width={720}
-              height={220}
+              width={420}
+              height={140}
               onPointerDown={startDraw}
               onPointerMove={draw}
               onPointerUp={() => {

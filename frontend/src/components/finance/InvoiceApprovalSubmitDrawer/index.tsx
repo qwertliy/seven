@@ -1,0 +1,644 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Drawer, Form, Input, InputNumber, Radio, message, type TableColumnsType } from "antd";
+import { fetchInvoiceSubjects } from "@/api/crm";
+import DataTable from "@/components/DataTable";
+import Select from "@/components/Select";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
+import { formatCurrency } from "@/components/crm/crmShared";
+import { dateTimeOrDash } from "@/pages/crm/cCrmShared";
+import { type COrderItem } from "@/api/crm";
+import {
+  fetchFinanceInvoiceContractLedgerCandidates,
+  fetchFinanceInvoiceOrderCandidates,
+  submitFinanceInvoiceContractApprovalRequest,
+  submitFinanceInvoiceOrderApprovalRequest,
+  type FinanceInvoiceContractLedgerCandidate,
+  type FinanceInvoiceOrderCandidate,
+} from "@/api/finance";
+
+type InvoiceApprovalSubmitDrawerProps = {
+  open: boolean;
+  sourceMode: "orders" | "contract";
+  orders?: COrderItem[];
+  contractId?: number;
+  contractNo?: string;
+  onClose: () => void;
+  onSubmitted?: () => void | Promise<void>;
+};
+
+type InvoiceApprovalFormValues = {
+  batchInvoiceMode?: "INDEPENDENT" | "UNIFIED";
+  invoiceSubjectName?: string;
+  invoiceTitle?: string;
+  titleType?: string;
+  taxNo?: string;
+  personIdNo?: string;
+  invoiceType?: string;
+  buyerMobile?: string;
+  advanceReason?: string;
+  remark?: string;
+};
+
+type InvoiceInfoValues = {
+  invoiceTitle?: string;
+  titleType?: string;
+  taxNo?: string;
+  personIdNo?: string;
+  invoiceType?: string;
+  buyerMobile?: string;
+};
+
+const invoiceTypeOptions = [
+  { label: "普票", value: "NORMAL" },
+  { label: "专票", value: "SPECIAL" },
+];
+
+const titleTypeOptions = [
+  { label: "个人", value: "PERSONAL" },
+  { label: "企业", value: "ENTERPRISE" },
+];
+
+const batchModeOptions = [
+  { label: "统一开票", value: "UNIFIED" },
+  { label: "独立开票", value: "INDEPENDENT" },
+];
+
+const EMPTY_ORDERS: COrderItem[] = [];
+
+function validateInvoiceInfoComplete(info: InvoiceInfoValues) {
+  if (!info.invoiceTitle?.trim()) {
+    return "请填写发票抬头";
+  }
+  if (!info.titleType) {
+    return "请选择抬头类型";
+  }
+  if (!info.invoiceType) {
+    return "请选择发票类型";
+  }
+  const invoiceType = String(info.invoiceType).toUpperCase();
+  const titleType = String(info.titleType).toUpperCase();
+  if (titleType === "PERSONAL" && !info.personIdNo?.trim()) {
+    return "个人抬头必须填写身份证号";
+  }
+  if (titleType === "ENTERPRISE" && !info.taxNo?.trim()) {
+    return "企业抬头必须填写纳税识别号";
+  }
+  if (invoiceType === "SPECIAL") {
+    if (titleType !== "ENTERPRISE") {
+      return "专票必须选择企业抬头";
+    }
+    if (!info.taxNo?.trim()) {
+      return "专票必须填写纳税识别号";
+    }
+  }
+  return "";
+}
+
+/**
+ * Render the shared invoice approval submit drawer for deal orders and contract ledgers.
+ */
+function InvoiceApprovalSubmitDrawer({
+  open,
+  sourceMode,
+  orders = EMPTY_ORDERS,
+  contractId,
+  contractNo,
+  onClose,
+  onSubmitted,
+}: InvoiceApprovalSubmitDrawerProps) {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [form] = Form.useForm<InvoiceApprovalFormValues>();
+  const [orderCandidates, setOrderCandidates] = useState<FinanceInvoiceOrderCandidate[]>([]);
+  const [ledgerCandidates, setLedgerCandidates] = useState<FinanceInvoiceContractLedgerCandidate[]>([]);
+  const [selectedLedgerIds, setSelectedLedgerIds] = useState<number[]>([]);
+  const [amounts, setAmounts] = useState<Record<string, number>>({});
+  const [itemInvoiceInfo, setItemInvoiceInfo] = useState<Record<number, InvoiceInfoValues>>({});
+  const [invoiceSubjects, setInvoiceSubjects] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const batchInvoiceMode = Form.useWatch("batchInvoiceMode", form);
+  const titleType = Form.useWatch("titleType", form);
+
+  const isOrderMode = sourceMode === "orders";
+  const orderSelectionKey = orders
+    .map((item) => `${item.id}:${item.paymentStatus || ""}:${item.amount || 0}:${item.paidAmount || 0}`)
+    .join(",");
+  const selectedOrders = useMemo(
+    () => orders.filter(Boolean),
+    [orderSelectionKey],
+  );
+  const title = isOrderMode
+    ? selectedOrders.length > 1
+      ? `批量开票审批（${selectedOrders.length} 单）`
+      : "订单开票审批"
+    : `合同统一开票审批${contractNo ? `（${contractNo}）` : ""}`;
+  const selectedLedgerCandidates = ledgerCandidates.filter((item) =>
+    selectedLedgerIds.includes(item.allocationId),
+  );
+  const activeOrderCandidates = isOrderMode ? orderCandidates : [];
+  const activeLedgerCandidates = isOrderMode ? [] : selectedLedgerCandidates;
+  const independentMode = isOrderMode && selectedOrders.length > 1 && batchInvoiceMode === "INDEPENDENT";
+  const independentExpandedRowKeys = independentMode ? orderCandidates.map((item) => item.orderId) : [];
+  const isAdvanceInvoice = isOrderMode && selectedOrders.length === 1 && selectedOrders[0]?.paymentStatus === "UNPAID";
+  const totalRequestedAmount = useMemo(
+    () =>
+      Object.values(amounts).reduce(
+        (sum, value) => sum + (Number.isFinite(Number(value)) ? Number(value) : 0),
+        0,
+      ),
+    [amounts],
+  );
+  const loadInitialData = useCallback(async () => {
+    setLoading(true);
+    try {
+      if (isOrderMode) {
+        const orderIds = selectedOrders.map((item) => item.id);
+        if (!orderIds.length) {
+          return;
+        }
+        const response = await fetchFinanceInvoiceOrderCandidates({
+          orderIds,
+          page: 1,
+          pageSize: Math.max(orderIds.length, 10),
+        });
+        setOrderCandidates(response.items);
+        if (selectedOrders.length === 1 && response.items[0]) {
+          form.setFieldsValue({
+            invoiceTitle: response.items[0].studentName || response.items[0].customerName || selectedOrders[0]?.customerName || "",
+            personIdNo: response.items[0].personIdNo || "",
+            buyerMobile: response.items[0].phone || selectedOrders[0]?.phone || "",
+          });
+        }
+        setAmounts(
+          Object.fromEntries(
+            response.items.map((item) => [
+              `order-${item.orderId}`,
+              isAdvanceInvoice
+                ? Math.max(Number(item.orderAmount || 0), 0)
+                : Math.max(Number(item.availableAmount || 0), 0),
+            ]),
+          ),
+        );
+        setItemInvoiceInfo(
+          Object.fromEntries(
+            response.items.map((item) => [
+              item.orderId,
+              {
+                invoiceTitle: item.studentName || item.customerName || "",
+                titleType: "PERSONAL",
+                invoiceType: "NORMAL",
+                personIdNo: item.personIdNo || "",
+                buyerMobile: item.phone || "",
+              },
+            ]),
+          ),
+        );
+        return;
+      }
+
+      if (!contractId) {
+        return;
+      }
+      const response = await fetchFinanceInvoiceContractLedgerCandidates(contractId, {
+        onlyAvailable: true,
+        page: 1,
+        pageSize: 100,
+      });
+      setLedgerCandidates(response.items);
+      setSelectedLedgerIds(response.items.map((item) => item.allocationId));
+      setAmounts(
+        Object.fromEntries(
+          response.items.map((item) => [
+            `ledger-${item.allocationId}`,
+            Math.max(Number(item.availableAmount || 0), 0),
+          ]),
+        ),
+      );
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载开票候选数据失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [contractId, form, isAdvanceInvoice, isOrderMode, selectedOrders]);
+
+  const loadInvoiceSubjects = useCallback(async () => {
+    try {
+      const data = await fetchInvoiceSubjects();
+      setInvoiceSubjects(data.subjects);
+      if (data.subjects.length) {
+        form.setFieldValue("invoiceSubjectName", data.subjects[0]);
+      }
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载开票主体失败");
+    }
+  }, [form, messageApi]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    form.resetFields();
+    form.setFieldsValue({
+      batchInvoiceMode: selectedOrders.length > 1 ? "UNIFIED" : undefined,
+      titleType: "PERSONAL",
+      invoiceType: "NORMAL",
+      invoiceTitle: isOrderMode
+        ? selectedOrders[0]?.customerName || ""
+        : "",
+      buyerMobile: isOrderMode ? selectedOrders[0]?.phone || "" : "",
+    });
+    setOrderCandidates([]);
+    setLedgerCandidates([]);
+    setSelectedLedgerIds([]);
+    setAmounts({});
+    setItemInvoiceInfo({});
+    void loadInvoiceSubjects();
+    void loadInitialData();
+  }, [form, isOrderMode, loadInitialData, loadInvoiceSubjects, open, selectedOrders.length, sourceMode, contractId]);
+
+  const setItemAmount = (key: string, value?: number | null) => {
+    setAmounts((previous) => ({ ...previous, [key]: Number(value || 0) }));
+  };
+
+  const setOrderInvoiceInfo = (orderId: number, patch: Partial<InvoiceInfoValues>) => {
+    setItemInvoiceInfo((previous) => ({
+      ...previous,
+      [orderId]: {
+        ...(previous[orderId] || {}),
+        ...patch,
+      },
+    }));
+  };
+
+  const renderInvoiceInfoFields = (
+    value: InvoiceInfoValues,
+    onChange: (patch: Partial<InvoiceInfoValues>) => void,
+    compact = false,
+  ) => (
+    <div className={`grid grid-cols-1 gap-3 ${compact ? "md:grid-cols-[minmax(180px,1.5fr)_120px_120px_minmax(180px,1.2fr)_minmax(160px,1fr)]" : "md:grid-cols-3"}`}>
+      <div>
+        <label className="prototype-filter-label">发票抬头</label>
+        <Input
+          value={value.invoiceTitle}
+          maxLength={200}
+          placeholder="请输入发票抬头"
+          onChange={(event) => onChange({ invoiceTitle: event.target.value })}
+        />
+      </div>
+      <div>
+        <label className="prototype-filter-label">抬头类型</label>
+        <Select
+          searchMode="off"
+          value={value.titleType || "PERSONAL"}
+          options={titleTypeOptions}
+          onChange={(next) => onChange({ titleType: String(next) })}
+        />
+      </div>
+      <div>
+        <label className="prototype-filter-label">发票类型</label>
+        <Select
+          searchMode="off"
+          value={value.invoiceType || "NORMAL"}
+          options={invoiceTypeOptions}
+          onChange={(next) => onChange({ invoiceType: String(next) })}
+        />
+      </div>
+      {(value.titleType || "PERSONAL") === "ENTERPRISE" ? (
+        <div>
+          <label className="prototype-filter-label">纳税识别号</label>
+          <Input
+            value={value.taxNo}
+            maxLength={64}
+            placeholder="请输入纳税识别号"
+            onChange={(event) => onChange({ taxNo: event.target.value })}
+          />
+        </div>
+      ) : (
+        <div>
+          <label className="prototype-filter-label">身份证号</label>
+          <Input
+            value={value.personIdNo}
+            maxLength={64}
+            placeholder="请输入身份证号"
+            onChange={(event) => onChange({ personIdNo: event.target.value })}
+          />
+        </div>
+      )}
+      <div>
+        <label className="prototype-filter-label">接收手机号</label>
+        <Input value={value.buyerMobile} maxLength={64} onChange={(event) => onChange({ buyerMobile: event.target.value })} />
+      </div>
+    </div>
+  );
+
+  const orderColumns: TableColumnsType<FinanceInvoiceOrderCandidate> = [
+    { title: "订单编号", dataIndex: "orderNo", width: 170, fixed: "left" },
+    {
+      title: "学员",
+      dataIndex: "studentName",
+      width: 160,
+      render: (_, record) => (
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.studentName || record.customerName}
+          phone={record.phone}
+        />
+      ),
+    },
+    { title: "报名项目", dataIndex: "productName", width: 220, render: (value?: string) => value || "-" },
+    { title: "已收金额", dataIndex: "receivedAmount", width: 120, render: formatCurrency },
+    { title: "已开票金额", dataIndex: "issuedAmount", width: 120, render: formatCurrency },
+    { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: formatCurrency },
+    { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: formatCurrency },
+    {
+      title: "本次开票",
+      key: "requestedAmount",
+      width: 150,
+      fixed: "right",
+      render: (_, record) => (
+        <InputNumber
+          min={0.01}
+          precision={2}
+          className="w-full"
+          value={amounts[`order-${record.orderId}`]}
+          onChange={(value) => setItemAmount(`order-${record.orderId}`, value)}
+        />
+      ),
+    },
+  ];
+
+  const ledgerColumns: TableColumnsType<FinanceInvoiceContractLedgerCandidate> = [
+    { title: "流水号", dataIndex: "ledgerNo", width: 170, fixed: "left", render: (value?: string) => value || "-" },
+    { title: "关联订单", dataIndex: "orderNo", width: 170, render: (value?: string) => value || "-" },
+    {
+      title: "学员",
+      dataIndex: "studentName",
+      width: 150,
+      render: (_, record) => (
+        <StudentProfilePopover name={record.studentName} phone={record.phone} />
+      ),
+    },
+    { title: "流水金额", dataIndex: "ledgerAmount", width: 120, render: formatCurrency },
+    { title: "已分配金额", dataIndex: "allocatedAmount", width: 120, render: formatCurrency },
+    { title: "已开票金额", dataIndex: "issuedAmount", width: 120, render: formatCurrency },
+    { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: formatCurrency },
+    { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: formatCurrency },
+    { title: "收款时间", dataIndex: "occurredAt", width: 170, render: dateTimeOrDash },
+    {
+      title: "本次开票",
+      key: "requestedAmount",
+      width: 150,
+      fixed: "right",
+      render: (_, record) => (
+        <InputNumber
+          min={0.01}
+          precision={2}
+          className="w-full"
+          value={amounts[`ledger-${record.allocationId}`]}
+          onChange={(value) => setItemAmount(`ledger-${record.allocationId}`, value)}
+        />
+      ),
+    },
+  ];
+
+  async function submit() {
+    const values = await form.validateFields();
+    const advanceInvoice = isAdvanceInvoice;
+    if (isOrderMode && selectedOrders.length > 1 && selectedOrders.some((order) => order.paymentStatus === "UNPAID")) {
+      messageApi.warning("未支付订单不可参与批量开票");
+      return;
+    }
+    if (advanceInvoice && !values.advanceReason?.trim()) {
+      messageApi.warning("提前开票必须填写提前开票原因");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      if (isOrderMode) {
+        const items = activeOrderCandidates.map((item) => ({
+          orderId: item.orderId,
+          requestedAmount: Number(amounts[`order-${item.orderId}`] || 0),
+          ...(independentMode ? itemInvoiceInfo[item.orderId] || {} : {}),
+        }));
+        if (!items.length) {
+          messageApi.warning("请选择需要开票的订单");
+          return;
+        }
+        if (items.some((item) => item.requestedAmount <= 0)) {
+          messageApi.warning("本次开票金额必须大于 0");
+          return;
+        }
+        if (!independentMode) {
+          const invalidMessage = validateInvoiceInfoComplete(values);
+          if (invalidMessage) {
+            messageApi.warning(invalidMessage);
+            return;
+          }
+        }
+        if (independentMode) {
+          const invalidItem = activeOrderCandidates
+            .map((candidate) => ({
+              candidate,
+              message: validateInvoiceInfoComplete(itemInvoiceInfo[candidate.orderId] || {}),
+            }))
+            .find((item) => item.message);
+          if (invalidItem) {
+            messageApi.warning(`订单【${invalidItem.candidate.orderNo}】${invalidItem.message}`);
+            return;
+          }
+        }
+        await submitFinanceInvoiceOrderApprovalRequest({
+          ...values,
+          invoiceTitle: independentMode ? undefined : values.invoiceTitle,
+          invoiceType: independentMode ? undefined : values.invoiceType,
+          applicationMode: selectedOrders.length > 1 ? "BATCH" : "SINGLE",
+          batchInvoiceMode: selectedOrders.length > 1 ? values.batchInvoiceMode || "UNIFIED" : undefined,
+          items,
+        });
+      } else {
+        const items = activeLedgerCandidates.map((item) => ({
+          fundLedgerId: item.fundLedgerId,
+          allocationId: item.allocationId,
+          orderId: item.orderId,
+          requestedAmount: Number(amounts[`ledger-${item.allocationId}`] || 0),
+        }));
+        if (!items.length) {
+          messageApi.warning("请选择需要开票的收款流水");
+          return;
+        }
+        if (items.some((item) => item.requestedAmount <= 0)) {
+          messageApi.warning("本次开票金额必须大于 0");
+          return;
+        }
+        if (!contractId) {
+          messageApi.warning("合同信息不存在");
+          return;
+        }
+        const invalidMessage = validateInvoiceInfoComplete(values);
+        if (invalidMessage) {
+          messageApi.warning(invalidMessage);
+          return;
+        }
+        await submitFinanceInvoiceContractApprovalRequest(contractId, {
+          ...values,
+          items,
+        });
+      }
+      messageApi.success(advanceInvoice ? "提前开票审批已提交" : "开票审批已提交");
+      await onSubmitted?.();
+      onClose();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "提交开票审批失败");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <>
+      {contextHolder}
+      <Drawer
+        title={title}
+        width={1120}
+        open={open}
+        onClose={onClose}
+        destroyOnHidden
+        extra={
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-slate-500">
+              本次合计：<strong className="text-slate-900">{formatCurrency(totalRequestedAmount)}</strong>
+            </span>
+            <Button onClick={onClose}>取消</Button>
+            <Button type="primary" loading={submitting} onClick={() => void submit()}>
+              提交审批
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Form form={form} layout="vertical">
+            <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
+              {isOrderMode && selectedOrders.length > 1 ? (
+                <Form.Item
+                  label="批量开票模式"
+                  name="batchInvoiceMode"
+                  rules={[{ required: true, message: "请选择批量开票模式" }]}
+                >
+                  <Radio.Group optionType="button" buttonStyle="solid" options={batchModeOptions} />
+                </Form.Item>
+              ) : null}
+              <Form.Item
+                label="开票主体"
+                name="invoiceSubjectName"
+                rules={[{ required: true, message: "请选择开票主体" }]}
+              >
+                <Select
+                  searchMode="off"
+                  options={invoiceSubjects.map((item) => ({ label: item, value: item }))}
+                />
+              </Form.Item>
+              {!independentMode ? (
+                <>
+                  <Form.Item
+                    label="发票类型"
+                    name="invoiceType"
+                    rules={[{ required: true, message: "请选择发票类型" }]}
+                  >
+                    <Select searchMode="off" options={invoiceTypeOptions} />
+                  </Form.Item>
+                  <Form.Item
+                    label="抬头类型"
+                    name="titleType"
+                    rules={[{ required: true, message: "请选择抬头类型" }]}
+                  >
+                    <Select searchMode="off" options={titleTypeOptions} />
+                  </Form.Item>
+                  <Form.Item
+                    label="发票抬头"
+                    name="invoiceTitle"
+                    rules={[{ required: true, message: "请输入发票抬头" }, { max: 200, message: "发票抬头不能超过 200 个字符" }]}
+                  >
+                    <Input placeholder={titleType === "ENTERPRISE" ? "请输入单位名称" : "请输入姓名"} />
+                  </Form.Item>
+                  {titleType === "ENTERPRISE" ? (
+                    <Form.Item
+                      label="纳税识别号"
+                      name="taxNo"
+                      rules={[{ required: true, message: "请输入纳税识别号" }, { max: 64, message: "纳税识别号不能超过 64 个字符" }]}
+                    >
+                      <Input placeholder="请输入纳税识别号" />
+                    </Form.Item>
+                  ) : (
+                    <Form.Item
+                      label="身份证号"
+                      name="personIdNo"
+                      rules={[{ required: true, message: "请输入身份证号" }, { max: 64, message: "身份证号不能超过 64 个字符" }]}
+                    >
+                      <Input placeholder="请输入身份证号" />
+                    </Form.Item>
+                  )}
+                  <Form.Item label="接收手机号" name="buyerMobile" rules={[{ max: 64, message: "手机号不能超过 64 个字符" }]}>
+                    <Input />
+                  </Form.Item>
+                </>
+              ) : null}
+            </div>
+            {isAdvanceInvoice ? (
+              <Form.Item
+                label="提前开票原因"
+                name="advanceReason"
+                rules={[{ required: true, message: "请输入提前开票原因" }, { max: 1000, message: "提前开票原因不能超过 1000 个字符" }]}
+              >
+                <Input.TextArea rows={3} placeholder="当前订单未支付，系统将自动提交提前开票审批" />
+              </Form.Item>
+            ) : null}
+            <Form.Item label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+              <Input.TextArea rows={2} placeholder="可填写本次开票说明" />
+            </Form.Item>
+          </Form>
+
+          {isOrderMode ? (
+            <DataTable<FinanceInvoiceOrderCandidate>
+              rowKey="orderId"
+              loading={loading}
+              columns={orderColumns}
+              dataSource={orderCandidates}
+              pagination={false}
+              expandable={independentMode ? {
+                expandedRowKeys: independentExpandedRowKeys,
+                expandedRowRender: (record) => (
+                  <div className="rounded-[8px] border border-slate-100 bg-white px-3 py-2">
+                    {renderInvoiceInfoFields(
+                      itemInvoiceInfo[record.orderId] || {},
+                      (patch) => setOrderInvoiceInfo(record.orderId, patch),
+                      true,
+                    )}
+                  </div>
+                ),
+              } : undefined}
+              scroll={{ x: 1290 }}
+            />
+          ) : (
+            <DataTable<FinanceInvoiceContractLedgerCandidate>
+              rowKey="allocationId"
+              loading={loading}
+              columns={ledgerColumns}
+              dataSource={ledgerCandidates}
+              pagination={false}
+              rowSelection={{
+                selectedRowKeys: selectedLedgerIds,
+                onChange: (keys) => setSelectedLedgerIds(keys.map((key) => Number(key))),
+                getCheckboxProps: (record) => ({
+                  disabled: Number(record.availableAmount || 0) <= 0,
+                }),
+              }}
+              scroll={{ x: 1420 }}
+            />
+          )}
+        </div>
+      </Drawer>
+    </>
+  );
+}
+
+export default InvoiceApprovalSubmitDrawer;

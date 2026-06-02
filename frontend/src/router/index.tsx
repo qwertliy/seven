@@ -20,6 +20,9 @@ const AiPhoneMessagePage = lazy(
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
+const FeishuApprovalDetailPage = lazy(
+  () => import("@/pages/public/FeishuApprovalDetailPage")
+);
 const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
@@ -116,6 +119,9 @@ const RefundApplicationPage = lazy(
   () => import("@/pages/finance/RefundApplicationPage")
 );
 const FundLedgerPage = lazy(() => import("@/pages/finance/FundLedgerPage"));
+const InvoiceApplicationPage = lazy(
+  () => import("@/pages/finance/InvoiceApplicationPage")
+);
 const ReceivablePage = lazy(() => import("@/pages/finance/ReceivablePage"));
 const RebateApplicationPage = lazy(
   () => import("@/pages/finance/RebateApplicationPage")
@@ -184,6 +190,10 @@ function AppRouter() {
     {
       path: "/public/contracts/sign",
       element: renderPage(<ContractSignPage />),
+    },
+    {
+      path: "/public/approval/feishu/detail",
+      element: renderPage(<FeishuApprovalDetailPage />),
     },
     {
       path: "/public/education/schedules/:id/sign",
@@ -295,6 +305,10 @@ function AppRouter() {
             {
               path: "finance/funds/receivables",
               element: renderPage(<ReceivablePage />),
+            },
+            {
+              path: "finance/invoice-applications",
+              element: renderPage(<InvoiceApplicationPage />),
             },
             {
               path: "finance/payables/refund-applications",

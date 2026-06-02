@@ -64,7 +64,7 @@ from app.schemas.crm import (
     SystemTagGroupUpdateRequest,
     SystemTagUpdateRequest,
 )
-from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest
+from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest, SystemInvoiceSubjectsUpdateRequest
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.crm_c import (
     add_c_contract_template_variable,
@@ -117,6 +117,7 @@ from app.services.crm_c import (
     list_tag_groups,
     list_tags,
     list_lead_assignment_records,
+    record_c_contract_download,
     release_c_lead,
     confirm_c_deal,
     initiate_c_contract_signing,
@@ -161,7 +162,14 @@ from app.services.c_order_product_changes import (
     simulate_product_change_extra_payment,
     sync_product_change_payment_status,
 )
-from app.services.finance import bind_fund_ledger_to_channel, list_channel_matchable_fund_ledgers, list_contract_fund_allocations
+from app.services.finance import (
+    bind_fund_ledger_to_channel,
+    get_invoice_subject_options,
+    list_invoice_subject_settings,
+    list_channel_matchable_fund_ledgers,
+    list_contract_fund_allocations,
+    update_invoice_subject_options,
+)
 from app.services.crm import (
     create_bidding_library,
     create_bidding_library_from_bidding,
@@ -180,6 +188,7 @@ from app.services.crm import (
     get_contract_detail,
     get_opportunity_detail,
     get_project_detail,
+    list_contract_related_orders,
     list_contact_options,
     list_bidding_library,
     list_biddings,
@@ -1099,6 +1108,24 @@ def get_c_contract_detail_route(
     return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
 
 
+@router.post("/crm/c-contracts/{contract_id}/download-log")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="DOWNLOAD",
+    action="crm:c-contract:download",
+    default_content="下载C端电子合同PDF",
+    is_sensitive=True,
+)
+def record_c_contract_download_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:download")),
+):
+    """Record one C-end electronic contract PDF download."""
+    return success_response(record_c_contract_download(db, contract_id, current_user), get_request_id())
+
+
 @router.post("/crm/c-contracts/{contract_id}/sign")
 def sign_c_contract_route(
     contract_id: int,
@@ -1173,6 +1200,28 @@ def list_receipt_account_options_route(
 ):
     """List active receipt account options for deal confirmation."""
     return success_response(list_receipt_account_options(db), get_request_id())
+
+
+@router.get("/settings/invoice-subjects")
+def get_invoice_subjects_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply")),
+):
+    """List configured invoice subjects."""
+    _ = current_user
+    return success_response({"subjects": get_invoice_subject_options(db), "items": list_invoice_subject_settings(db)}, get_request_id())
+
+
+@router.put("/settings/invoice-subjects")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:invoice-subject:update", default_content="编辑开票主体配置")
+def update_invoice_subjects_route(
+    payload: SystemInvoiceSubjectsUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:invoice-subject:update")),
+):
+    """Update configured invoice subjects."""
+    items = update_invoice_subject_options(db, payload, current_user)
+    return success_response({"subjects": [item["subjectName"] for item in items], "items": items}, get_request_id())
 
 
 @router.post("/settings/receipt-accounts")
@@ -1800,7 +1849,7 @@ def list_contract_entities_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:contract", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply")),
 ):
     """List signing entities for channel contracts."""
     items, total = list_contract_entities(
@@ -1845,6 +1894,25 @@ def get_contract_detail_route(
 ):
     """Fetch one contract detail."""
     return success_response(get_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+@router.get("/crm/contracts/{contract_id}/related-orders")
+def list_contract_related_orders_route(
+    contract_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract")),
+):
+    """List C-end orders related to one B-end contract channel."""
+    items, total = list_contract_related_orders(
+        db,
+        contract_id,
+        current_user,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
 @router.get("/crm/contracts/{contract_id}/fund-ledger-allocations")

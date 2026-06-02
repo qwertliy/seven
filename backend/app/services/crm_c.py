@@ -1,5 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 from html.parser import HTMLParser
 import hashlib
@@ -41,6 +41,10 @@ from app.models.business import (
     FinanceAppraisalFeeApplicationItem,
     FinanceFundLedger,
     FinanceFundLedgerAllocation,
+    FinanceInvoiceApplication,
+    FinanceInvoiceApplicationItem,
+    FinanceInvoiceApprovalRequest,
+    FinanceInvoiceApprovalRequestItem,
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
     FinanceReceivable,
@@ -128,6 +132,7 @@ ACTIVE_PRODUCT_CHANGE_STATUSES = {
     "FINANCE_PENDING",
     "READY_TO_APPLY",
 }
+DEFAULT_C_CONTRACT_VALIDITY_YEARS = 1
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
@@ -171,9 +176,10 @@ DEFAULT_C_CONTRACT_TEMPLATE = """甲方（学员）：{{customerName}}
 
 一、培训项目：{{productName}}
 二、课程/证书：{{courseName}}
-三、合同金额：人民币 {{amount}} 元。
-四、双方确认以电子签方式签署本合同，签署完成后与纸质合同具有同等效力。
-五、学员应按订单约定完成支付，乙方按课程安排提供培训服务。
+三、合同金额：人民币 {{amount}} 元（大写：{{amountUpper}}）。
+四、协议有效期：本协议有效期为{{contractValidityYears}}年，{{contractStartDateCn}}至{{contractEndDateCn}}。
+五、双方确认以电子签方式签署本合同，签署完成后与纸质合同具有同等效力。
+六、学员应按订单约定完成支付，乙方按课程安排提供培训服务。
 {{specialTerms}}
 """
 
@@ -205,7 +211,9 @@ DEFAULT_C_CONTRACT_TEMPLATE_HTML = """
 <p>1、乙方负责提供教材及相关辅导资料，并统一组织甲方进行培训。</p>
 <p>2、乙方根据培训和考试进度，提前通知甲方参加培训。</p>
 <p><strong>三、培训费用及缴费方式</strong></p>
-<p>本次培训考试费用：共 {{amount}} 元/人。</p>
+<p>本次培训考试费用：共 {{amount}} 元/人（大写：{{amountUpper}}）。</p>
+<p><strong>四、协议有效期</strong></p>
+<p>本协议有效期为{{contractValidityYears}}年，{{contractStartDateCn}}至{{contractEndDateCn}}。</p>
 <p>{{specialTerms}}</p>
 <div class="contract-page-break"></div>
 <p>（签署页）</p>
@@ -227,6 +235,10 @@ DEFAULT_C_CONTRACT_VARIABLES = [
     {"code": "productName", "name": "培训项目", "required": True},
     {"code": "courseName", "name": "课程/证书", "required": False},
     {"code": "amount", "name": "合同金额", "required": True},
+    {"code": "amountUpper", "name": "合同金额大写", "required": True},
+    {"code": "contractValidityYears", "name": "协议有效期年限", "required": True},
+    {"code": "contractStartDateCn", "name": "协议开始日期", "required": True},
+    {"code": "contractEndDateCn", "name": "协议结束日期", "required": True},
     {"code": "specialTerms", "name": "特殊约定", "required": False},
     {"code": "signatureBlock", "name": "签署区", "required": True},
 ]
@@ -239,6 +251,18 @@ C_CONTRACT_VARIABLE_FIELD_GROUPS = [
             {"code": "contractName", "name": "合同名称", "source": "contract.contract_name"},
             {"code": "signDate", "name": "签订日期", "source": "system.today", "required": True},
             {"code": "amount", "name": "合同金额", "source": "contract.amount", "required": True},
+            {"code": "amountUpper", "name": "合同金额大写", "source": "contract.amount_upper", "required": True},
+            {"code": "contractValidityYears", "name": "协议有效期年限", "source": "contract.validity_years", "required": True},
+            {"code": "contractStartDate", "name": "协议开始日期（数字）", "source": "contract.start_date", "required": True},
+            {"code": "contractStartDateCn", "name": "协议开始日期", "source": "contract.start_date_cn", "required": True},
+            {"code": "contractStartYear", "name": "协议开始年份", "source": "contract.start_year", "required": True},
+            {"code": "contractStartMonth", "name": "协议开始月份", "source": "contract.start_month", "required": True},
+            {"code": "contractStartDay", "name": "协议开始日", "source": "contract.start_day", "required": True},
+            {"code": "contractEndDate", "name": "协议结束日期（数字）", "source": "contract.end_date", "required": True},
+            {"code": "contractEndDateCn", "name": "协议结束日期", "source": "contract.end_date_cn", "required": True},
+            {"code": "contractEndYear", "name": "协议结束年份", "source": "contract.end_year", "required": True},
+            {"code": "contractEndMonth", "name": "协议结束月份", "source": "contract.end_month", "required": True},
+            {"code": "contractEndDay", "name": "协议结束日", "source": "contract.end_day", "required": True},
             {"code": "standardAmount", "name": "标准金额", "source": "contract.standard_amount"},
             {"code": "specialTerms", "name": "特殊约定", "source": "contract.special_terms"},
             {"code": "signatureBlock", "name": "签署区", "source": "signature.block", "required": True},
@@ -354,6 +378,47 @@ def _money(value: object | None) -> float:
     return float(value or 0)
 
 
+def _decimal_money(value: object | None) -> Decimal:
+    """Convert one nullable amount into Decimal with two-decimal business precision."""
+    return Decimal(str(value or 0))
+
+
+def _order_effective_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
+    """Return issued invoice amount that still occupies one order amount."""
+    if db is None or not order_id:
+        return Decimal("0.00")
+    value = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0))
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+            FinanceInvoiceApplicationItem.order_id == order_id,
+        )
+        .scalar()
+    )
+    return _decimal_money(value)
+
+
+def _order_approving_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
+    """Return approval-request invoice amount that still occupies one order amount."""
+    if db is None or not order_id:
+        return Decimal("0.00")
+    value = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApprovalRequestItem.requested_amount), 0))
+        .join(FinanceInvoiceApprovalRequest, FinanceInvoiceApprovalRequest.id == FinanceInvoiceApprovalRequestItem.request_id)
+        .filter(
+            FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceInvoiceApprovalRequestItem.order_id == order_id,
+        )
+        .scalar()
+    )
+    return _decimal_money(value)
+
+
 def _safe_float(value: object | None) -> float:
     """Convert a nullable amount into float while preserving zero defaults."""
     return float(value or 0)
@@ -425,6 +490,99 @@ def _sex_label(value: str | None) -> str:
     """Return the Chinese label for one sex code."""
     normalized = (value or "").strip()
     return SEX_LABELS.get(normalized.upper()) or SEX_LABELS.get(normalized) or ""
+
+
+def _format_contract_amount(value: Any) -> str:
+    """Return one contract amount formatted with two decimal places."""
+    try:
+        amount = Decimal(str(value or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        amount = Decimal("0.00")
+    return f"{amount:.2f}"
+
+
+def _upper_money_integer(value: int) -> str:
+    """Return the Chinese uppercase text for a non-negative integer."""
+    if value == 0:
+        return "零"
+    digits = "零壹贰叁肆伍陆柒捌玖"
+    units = ["", "拾", "佰", "仟"]
+    group_units = ["", "万", "亿", "兆"]
+
+    def render_group(group_value: int) -> str:
+        parts: list[str] = []
+        zero_pending = False
+        for position in range(3, -1, -1):
+            divisor = 10 ** position
+            digit = group_value // divisor
+            group_value %= divisor
+            if digit == 0:
+                zero_pending = bool(parts)
+                continue
+            if zero_pending:
+                parts.append(digits[0])
+                zero_pending = False
+            parts.append(f"{digits[digit]}{units[position]}")
+        return "".join(parts)
+
+    groups: list[int] = []
+    remaining = value
+    while remaining:
+        groups.append(remaining % 10000)
+        remaining //= 10000
+
+    parts: list[str] = []
+    zero_group_pending = False
+    for index in range(len(groups) - 1, -1, -1):
+        group_value = groups[index]
+        if group_value == 0:
+            zero_group_pending = bool(parts)
+            continue
+        if parts and (zero_group_pending or group_value < 1000):
+            parts.append(digits[0])
+        parts.append(f"{render_group(group_value)}{group_units[index]}")
+        zero_group_pending = False
+    return "".join(parts)
+
+
+def _money_to_chinese_upper(value: Any) -> str:
+    """Return RMB amount text in Chinese uppercase for contract templates."""
+    try:
+        amount = Decimal(str(value or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        amount = Decimal("0.00")
+    negative = amount < 0
+    amount = abs(amount)
+    cents = int((amount * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    integer_part = cents // 100
+    jiao = cents % 100 // 10
+    fen = cents % 10
+
+    digits = "零壹贰叁肆伍陆柒捌玖"
+    text = f"{_upper_money_integer(integer_part)}元"
+    if jiao == 0 and fen == 0:
+        text += "整"
+    else:
+        if jiao:
+            text += f"{digits[jiao]}角"
+        elif integer_part and fen:
+            text += "零"
+        if fen:
+            text += f"{digits[fen]}分"
+    return f"负{text}" if negative else text
+
+
+def _add_contract_validity_years(start: date, years: int) -> date:
+    """Return the inclusive contract end date after adding validity years."""
+    try:
+        return start.replace(year=start.year + years) - timedelta(days=1)
+    except ValueError:
+        return start.replace(month=2, day=28, year=start.year + years) - timedelta(days=1)
+
+
+def _format_contract_date_cn(value: date) -> str:
+    """Return one date formatted for Chinese contract text."""
+    return f"{value.year}年{value.month}月{value.day}日"
 
 
 def _student_gender_code(value: str | None) -> str:
@@ -732,8 +890,13 @@ def _refresh_signature_image_sources(content: str) -> str:
         key = match.group("key")
         src = _signature_image_src(key)
         if re.search(r'\ssrc="[^"]*"', tag, flags=re.I):
-            return re.sub(r'\ssrc="[^"]*"', f' src="{src}"', tag, count=1, flags=re.I)
-        return tag.replace("<img", f'<img src="{src}"', 1)
+            tag = re.sub(r'\ssrc="[^"]*"', f' src="{src}"', tag, count=1, flags=re.I)
+        else:
+            tag = tag.replace("<img", f'<img src="{src}"', 1)
+        signature_style = ' style="width:120px;height:auto;max-height:48px;vertical-align:middle;object-fit:contain;"'
+        if re.search(r'\sstyle="[^"]*"', tag, flags=re.I):
+            return re.sub(r'\sstyle="[^"]*"', signature_style, tag, count=1, flags=re.I)
+        return tag.replace("<img", f"<img{signature_style}", 1)
 
     return re.sub(
         r'<img(?=[^>]*data-contract-signature-image="(?P<key>[^"]+)")[^>]*>',
@@ -750,9 +913,9 @@ def _apply_signature_to_contract_content(content: str, signature_image_url: str)
     image_key = signature_image_url.strip()
     safe_url = _signature_image_src(signature_image_url)
     signature_html = (
-        '<span class="contract-signature-result">'
+        '<span class="contract-signature-result" style="display:inline-flex;align-items:center;vertical-align:middle;">'
         f'<img src="{safe_url}" data-contract-signature-image="{escape(image_key, quote=True)}" alt="手写签名" '
-        'style="height:72px;max-width:220px;vertical-align:middle;object-fit:contain;" />'
+        'style="width:120px;height:auto;max-height:48px;vertical-align:middle;object-fit:contain;" />'
         "</span>"
     )
     signature_pattern = re.compile(r"\{\{\s*signatureBlock\s*\}\}")
@@ -1358,8 +1521,15 @@ def serialize_c_order(
     product_detail: dict | None = None,
     fee_items: list[dict] | None = None,
     channel: SystemOrderChannel | None = None,
+    db: Session | None = None,
 ) -> dict:
     """Serialize one C-end deal order."""
+    issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
+    approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
+    available_invoice_amount = max(
+        _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
+        Decimal("0.00"),
+    )
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -1413,6 +1583,10 @@ def serialize_c_order(
         "serviceFirstApprovedAt": _serialize_timestamp(item.service_first_approved_at),
         "serviceFirstReason": item.service_first_reason,
         "refundStatus": item.refund_status,
+        "invoiceStatus": item.invoice_status,
+        "issuedInvoiceAmount": _money(issued_invoice_amount),
+        "approvingInvoiceAmount": _money(approving_invoice_amount),
+        "availableInvoiceAmount": _money(available_invoice_amount),
         "orderEffectStatus": item.__dict__.get("order_effect_status", "VALID"),
         "orderEffectReason": item.__dict__.get("order_effect_reason"),
         "sourceType": item.source_type,
@@ -1689,6 +1863,7 @@ def serialize_c_contract(
     approval_summary: dict | None = None,
 ) -> dict:
     """Serialize one C-end electronic contract."""
+    content = _refresh_signature_image_sources(item.content) if item.sign_status == "SIGNED" else item.content
     return {
         "id": item.id,
         "contractNo": item.contract_no,
@@ -1707,7 +1882,7 @@ def serialize_c_contract(
         "standardAmount": _as_float(item.standard_amount),
         "hasSpecialTerms": item.has_special_terms,
         "specialTerms": item.special_terms,
-        "content": item.content,
+        "content": content,
         "contentHash": item.content_hash,
         "signMethod": item.sign_method,
         "signStatus": item.sign_status,
@@ -1814,6 +1989,7 @@ def _new_order_ledger_suppression() -> dict[str, set[Any]]:
         "refund_application_ids": set(),
         "fund_ledger_ids": set(),
         "fund_ledger_sources": set(),
+        "fund_ledger_payment_nos": set(),
     }
 
 
@@ -1827,6 +2003,12 @@ def _suppress_order_ledger_ref(suppression: dict[str, set[Any]], bucket: str, re
     """Suppress order-ledger related records by business reference."""
     if ref_type and ref_id:
         suppression[bucket].add((ref_type, int(ref_id)))
+
+
+def _suppress_order_ledger_value_pair(suppression: dict[str, set[Any]], bucket: str, first: object | None, second: object | None) -> None:
+    """Suppress order-ledger related records by two stable string values."""
+    if first and second:
+        suppression[bucket].add((str(first), str(second)))
 
 
 def _is_order_ledger_suppressed(
@@ -1922,6 +2104,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     for row in payment_records:
         if _is_order_ledger_suppressed(suppression, "payment_record_ids", row.id, "payment_record_refs", row.target_type, row.target_id):
             continue
+        _suppress_order_ledger_value_pair(suppression, "fund_ledger_payment_nos", row.transaction_no, row.payment_no)
         record_order = order_map.get(row.order_id, order)
         advance = next((item for item in advance_payments if row.target_type == "APPRAISAL_FEE_ADVANCE" and row.target_id == item.id), None)
         items.append(
@@ -2152,6 +2335,8 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     )
     for row in fund_ledgers:
         if _is_order_ledger_suppressed(suppression, "fund_ledger_ids", row.id, "fund_ledger_sources", row.source_table, row.source_id):
+            continue
+        if row.direction == "INCOME" and (str(row.transaction_no), str(row.source_no)) in suppression["fund_ledger_payment_nos"]:
             continue
         allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
         display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)
@@ -5034,10 +5219,16 @@ def _render_c_contract_content(
     """Render the electronic contract content from the default template."""
     special_terms = _normalize_text(payload.special_terms)
     student_snapshot = order.student_material_snapshot if order and isinstance(order.student_material_snapshot, dict) else {}
+    contract_amount = order.amount if order else payload.amount
+    unpaid_amount = order.unpaid_amount if order and order.unpaid_amount is not None else contract_amount
+    sign_date = date.today()
+    validity_years = DEFAULT_C_CONTRACT_VALIDITY_YEARS
+    contract_start_date = sign_date
+    contract_end_date = _add_contract_validity_years(contract_start_date, validity_years)
     replacements = {
         "contractNo": contract_no,
         "contractName": f"{(payload.customer_name or '').strip()}-{product.product_name}电子合同",
-        "signDate": date.today().isoformat(),
+        "signDate": sign_date.isoformat(),
         "customerName": payload.customer_name or "",
         "idCardNo": payload.id_card_no or "",
         "sex": _sex_label(payload.sex),
@@ -5053,14 +5244,22 @@ def _render_c_contract_content(
         "courseName": order.course_name if order and order.course_name else certificate_name or "-",
         "certificateName": order.certificate_name if order and order.certificate_name else certificate_name or "",
         "certificateNumber": order.certificate_number if order and order.certificate_number else "",
-        "amount": f"{float(order.amount):.2f}" if order else f"{payload.amount:.2f}",
+        "amount": _format_contract_amount(contract_amount),
+        "amountUpper": _money_to_chinese_upper(contract_amount),
         "standardAmount": f"{product.sale_price:.2f}" if product.sale_price is not None else "",
-        "paidAmount": f"{float(order.paid_amount):.2f}" if order else "0.00",
-        "unpaidAmount": (
-            f"{float(order.unpaid_amount):.2f}"
-            if order and order.unpaid_amount is not None
-            else f"{float(order.amount):.2f}" if order else f"{payload.amount:.2f}"
-        ),
+        "paidAmount": _format_contract_amount(order.paid_amount) if order else "0.00",
+        "unpaidAmount": _format_contract_amount(unpaid_amount),
+        "contractValidityYears": validity_years,
+        "contractStartDate": contract_start_date.isoformat(),
+        "contractStartDateCn": _format_contract_date_cn(contract_start_date),
+        "contractStartYear": contract_start_date.year,
+        "contractStartMonth": contract_start_date.month,
+        "contractStartDay": contract_start_date.day,
+        "contractEndDate": contract_end_date.isoformat(),
+        "contractEndDateCn": _format_contract_date_cn(contract_end_date),
+        "contractEndYear": contract_end_date.year,
+        "contractEndMonth": contract_end_date.month,
+        "contractEndDay": contract_end_date.day,
         "paymentStatus": order.payment_status if order else "未支付",
         "orderNo": order.order_no if order else "",
         "specialTerms": f"特殊约定：{special_terms}" if special_terms else "",
@@ -5075,12 +5274,25 @@ def _render_c_contract_content(
 def _build_public_contract_payload(contract: CContract, order: COrder | None, customer: Customer | None) -> dict:
     """Build the public C-end contract payload."""
     content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    payable = bool(
+        order
+        and order.payment_status not in {"PAID", "FREE_SERVICE", "REFUNDED"}
+        and order.refund_status not in {"REFUNDED", "REFUND_SUCCESS"}
+        and _money(order.unpaid_amount) > 0
+    )
     return {
         "id": contract.id,
         "contractNo": contract.contract_no,
         "contractName": contract.contract_name,
         "customerName": customer.customer_name if customer else order.customer_name if order else None,
         "phone": customer.phone if customer else order.phone if order else None,
+        "orderId": order.id if order else None,
+        "orderNo": order.order_no if order else None,
+        "amount": _money(order.amount) if order else _money(contract.amount),
+        "paidAmount": _money(order.paid_amount) if order else 0,
+        "unpaidAmount": _money(order.unpaid_amount) if order else _money(contract.amount),
+        "paymentStatus": order.payment_status if order else None,
+        "payable": payable,
         "content": content,
         "contentHash": contract.content_hash or _content_hash(contract.content),
         "status": contract.status,
@@ -5931,6 +6143,7 @@ def list_c_orders(
             product_map.get(row.product_id),
             fee_item_map.get(row.id),
             channel_map.get(row.channel_id),
+            db=db,
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
             "latestApproval": approval_summary_map.get(row.id),
@@ -5994,6 +6207,19 @@ def get_c_contract_detail(db: Session, contract_id: int, current_user: UnifiedUs
     owner_map = _get_user_profile_map(db, {contract.owner_id} - {None})
     approval = _get_c_contract_latest_approval_summary(db, [contract.id]).get(contract.id)
     return serialize_c_contract(contract, order, customer, owner_map.get(contract.owner_id, {}).get("name"), approval)
+
+
+def record_c_contract_download(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
+    """Record one C-end electronic contract PDF download operation."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    _audit_target(
+        "c_contract",
+        contract.id,
+        contract.contract_no,
+        f"下载C端电子合同【{contract.contract_no}】PDF",
+    )
+    return {"id": contract.id, "contractNo": contract.contract_no}
 
 
 def initiate_c_contract_signing(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
@@ -6160,6 +6386,57 @@ def submit_public_c_contract_signature(
     order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
     customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
     return _build_public_contract_payload(contract, order, customer)
+
+
+def create_public_c_contract_payment_qrcode(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict:
+    """Create one public payment QR code for a signed C-end contract."""
+    from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest
+    from app.services.chinaums_pay import create_chinaums_payment_qrcode
+
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status != "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-001", "合同签署完成后才能支付", 409)
+    order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
+    if order is None:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-002", "合同关联订单不存在", 404)
+    if order.payment_status == "FREE_SERVICE":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-003", "免费服务订单无需支付", 409)
+    if order.payment_status == "PAID":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-004", "订单已支付，无需重复支付", 409)
+    if order.payment_status == "REFUNDED" or order.refund_status in {"REFUNDED", "REFUND_SUCCESS"}:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-006", "订单已退款，不能继续支付", 409)
+    if _money(order.unpaid_amount) <= 0:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-007", "订单暂无待支付金额", 409)
+    operator_id = order.owner_id or order.created_by or contract.owner_id or contract.created_by
+    operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id, UnifiedUser.is_deleted.is_(False)).first() if operator_id else None
+    if operator is None:
+        operator = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False)).order_by(UnifiedUser.id.asc()).first()
+    if operator is None:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-005", "系统暂未配置支付操作用户，请联系工作人员", 500)
+    payload = ChinaumsBillQrCodeCreateRequest.model_validate(
+        {"orderId": order.id, "expireMinutes": 30, "remark": "学员签署合同后自助支付"}
+    )
+    payment = create_chinaums_payment_qrcode(db, payload, operator)
+    record_c_contract_access(
+        db,
+        contract=contract,
+        access_type="PAYMENT_QRCODE",
+        ip=ip,
+        user_agent=user_agent,
+        extra={"orderId": order.id, "paymentOrderId": payment.get("paymentOrderId")},
+    )
+    return {
+        **payment,
+        "paymentUrl": payment.get("billQRCode"),
+        "orderId": order.id,
+        "orderNo": order.order_no,
+    }
 
 
 def list_c_payment_records(

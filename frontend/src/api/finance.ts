@@ -54,6 +54,7 @@ export type FinanceRebateApplicationItem = {
   orderId: number;
   orderNo: string;
   studentId?: number;
+  personIdNo?: string;
   customerId?: number;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;
@@ -281,6 +282,7 @@ export type FinanceSupplierExpenseApplicationCandidate = {
   orderId: number;
   orderNo: string;
   studentId?: number;
+  personIdNo?: string;
   customerId?: number;
   customerName?: string;
   phone?: string;
@@ -438,6 +440,385 @@ export async function confirmSupplierRefundReceivable(id: number, payload: {
   const response = await apiClient.post<ApiResponse<{ applicationId: number; orderId: number; refundStatus: string }>>(
     `/api/admin/finance/receivables/${id}/confirm-supplier-refund`,
     payload,
+  );
+  return response.data.data;
+}
+
+export type FinanceInvoiceApplicationItem = {
+  id: number;
+  applicationId: number;
+  itemType: string;
+  orderId?: number;
+  orderNo?: string;
+  contractId?: number;
+  contractNo?: string;
+  fundLedgerId?: number;
+  ledgerNo?: string;
+  allocationId?: number;
+  studentId?: number;
+  studentNameSnapshot?: string;
+  phoneSnapshot?: string;
+  productNameSnapshot?: string;
+  invoiceAmount: number;
+  issuedAmount: number;
+  redFlushedAmount: number;
+  sourceSnapshot?: Record<string, unknown>;
+};
+
+export type FinanceInvoiceOrderCandidate = {
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  personIdNo?: string;
+  customerId?: number;
+  customerName?: string;
+  studentName?: string;
+  phone?: string;
+  productId?: number;
+  productName?: string;
+  orderAmount: number;
+  receivedAmount: number;
+  issuedAmount: number;
+  approvingAmount: number;
+  availableAmount: number;
+  paymentStatus?: string;
+  invoiceStatus?: string;
+};
+
+export type FinanceInvoiceContractLedgerCandidate = {
+  allocationId: number;
+  fundLedgerId: number;
+  ledgerNo?: string;
+  occurredAt?: string;
+  counterpartyName?: string;
+  ledgerAmount: number;
+  allocatedAmount: number;
+  orderId?: number;
+  orderNo?: string;
+  studentName?: string;
+  phone?: string;
+  issuedAmount: number;
+  approvingAmount: number;
+  availableAmount: number;
+};
+
+export type FinanceInvoiceApplication = {
+  id: number;
+  applicationNo: string;
+  requestId: number;
+  approvalInstanceId?: number;
+  applicationMode: string;
+  batchInvoiceMode?: string;
+  sourceType: string;
+  sourceNo?: string;
+  invoiceTitle?: string;
+  titleType: string;
+  taxNo?: string;
+  personIdNo?: string;
+  buyerPhone?: string;
+  buyerMobile?: string;
+  buyerEmail?: string;
+  buyerAddress?: string;
+  buyerBankName?: string;
+  buyerBankAccount?: string;
+  invoiceSubjectName?: string;
+  invoiceSubjectSnapshot?: Record<string, unknown>;
+  invoiceType?: string;
+  invoiceTypeLabel?: string;
+  invoiceAmount: number;
+  issuedAmount: number;
+  status: string;
+  statusLabel?: string;
+  invoiceNo?: string;
+  invoiceCode?: string;
+  issuedAt?: string;
+  invoiceFiles?: FileAsset[];
+  externalPlatform?: string;
+  externalSerialNo?: string;
+  externalRequestId?: string;
+  externalStatus?: string;
+  externalErrorCode?: string;
+  externalErrorMessage?: string;
+  eInvoiceUrl?: string;
+  invoiceQrCode?: string;
+  pdfStatus?: string;
+  pdfFetchedAt?: string;
+  studentMobileSnapshot?: string;
+  redConfirmUuid?: string;
+  redInfoNo?: string;
+  redIssueReason?: string;
+  redFlushedAmount: number;
+  redFlushStatus?: string;
+  redFlushReason?: string;
+  voidedAt?: string;
+  voidReason?: string;
+  exceptionReason?: string;
+  relatedInvoices?: {
+    blueInvoices: Array<{
+      id: number;
+      applicationNo: string;
+      sourceType?: string;
+      invoiceNo?: string;
+      invoiceCode?: string;
+      invoiceAmount: number;
+      status: string;
+      statusLabel?: string;
+      issuedAt?: string;
+    }>;
+    redInvoices: Array<{
+      id: number;
+      applicationNo: string;
+      sourceType?: string;
+      invoiceNo?: string;
+      invoiceCode?: string;
+      invoiceAmount: number;
+      status: string;
+      statusLabel?: string;
+      issuedAt?: string;
+    }>;
+  };
+  items?: FinanceInvoiceApplicationItem[];
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type FinanceInvoiceApplicationStats = {
+  totalCount: number;
+  pendingIssueCount: number;
+  issuedCount: number;
+  pendingRedFlushCount: number;
+  redFlushedCount: number;
+  exceptionCount: number;
+  issuedAmount: number;
+  unissuedAmount: number;
+};
+
+function buildRepeatedParams(params?: Record<string, unknown>) {
+  const searchParams = new URLSearchParams();
+  Object.entries(params ?? {}).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === "") {
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        if (item !== undefined && item !== null && item !== "") {
+          searchParams.append(key, String(item));
+        }
+      });
+      return;
+    }
+    searchParams.append(key, String(value));
+  });
+  return searchParams;
+}
+
+export async function fetchFinanceInvoiceOrderCandidates(params?: {
+  keyword?: string;
+  orderIds?: number[];
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceInvoiceOrderCandidate[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>("/api/admin/finance/invoice/candidates/orders", {
+    params: buildRepeatedParams(params),
+  });
+  return response.data.data;
+}
+
+export async function fetchFinanceInvoiceContractLedgerCandidates(
+  contractId: number,
+  params?: {
+    keyword?: string;
+    onlyAvailable?: boolean;
+    page?: number;
+    pageSize?: number;
+  },
+) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceInvoiceContractLedgerCandidate[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>(`/api/admin/finance/invoice/candidates/contracts/${contractId}/fund-ledgers`, {
+    params,
+  });
+  return response.data.data;
+}
+
+export type FinanceInvoiceOrderApprovalPayload = {
+  applicationMode: "SINGLE" | "BATCH";
+  batchInvoiceMode?: "INDEPENDENT" | "UNIFIED";
+  invoiceSubjectName?: string;
+  invoiceTitle?: string;
+  titleType?: string;
+  taxNo?: string;
+  personIdNo?: string;
+  invoiceType?: string;
+  buyerMobile?: string;
+  advanceReason?: string;
+  remark?: string;
+  items: Array<{
+    orderId: number;
+    requestedAmount: number;
+    invoiceTitle?: string;
+    titleType?: string;
+    taxNo?: string;
+    personIdNo?: string;
+    invoiceType?: string;
+    buyerMobile?: string;
+  }>;
+};
+
+export type FinanceInvoiceContractApprovalPayload = Omit<
+  FinanceInvoiceOrderApprovalPayload,
+  "applicationMode" | "batchInvoiceMode" | "items"
+> & {
+  items: Array<{
+    fundLedgerId: number;
+    allocationId: number;
+    orderId?: number;
+    requestedAmount: number;
+  }>;
+};
+
+export async function submitFinanceInvoiceOrderApprovalRequest(
+  payload: FinanceInvoiceOrderApprovalPayload,
+) {
+  const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
+    "/api/admin/crm/c-deals/invoice-approval-requests",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function submitFinanceInvoiceContractApprovalRequest(
+  contractId: number,
+  payload: FinanceInvoiceContractApprovalPayload,
+) {
+  const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
+    `/api/admin/crm/contracts/${contractId}/invoice-approval-requests`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchFinanceInvoiceApplications(params?: {
+  keyword?: string;
+  sourceType?: string;
+  status?: string;
+  statuses?: string[];
+  page?: number;
+  pageSize?: number;
+}) {
+  const searchParams = buildRepeatedParams(params);
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceInvoiceApplication[];
+    page: number;
+    pageSize: number;
+    total: number;
+    stats: FinanceInvoiceApplicationStats;
+  }>>("/api/admin/finance/invoice-applications", { params: searchParams });
+  return response.data.data;
+}
+
+export async function fetchFinanceInvoiceApplicationDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function issueFinanceInvoiceApplication(id: number, payload: {
+  invoiceNo: string;
+  invoiceCode?: string;
+  issuedAt: string;
+  issuedAmount: number;
+  invoiceFiles: FileAsset[];
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/issue`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function redFlushFinanceInvoiceApplication(id: number, payload: {
+  amount: number;
+  redFlushInvoiceNo?: string;
+  redFlushFiles?: FileAsset[];
+  reason: string;
+  triggerType?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/red-flush`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function voidFinanceInvoiceApplication(id: number, payload: {
+  reason: string;
+  files?: FileAsset[];
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/void`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export type FinanceInvoiceExternalRecord = {
+  id: number;
+  applicationId: number;
+  adjustmentId?: number;
+  operationType: string;
+  externalPlatform: string;
+  serialNo: string;
+  requestId: string;
+  status: string;
+  errorCode?: string;
+  errorMessage?: string;
+  retryCount: number;
+  submittedAt?: string;
+  completedAt?: string;
+  createdAt?: string;
+};
+
+export async function retryAutoIssueFinanceInvoiceApplication(id: number) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/retry-auto-issue`,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function retryAutoRedFlushFinanceInvoiceApplication(id: number) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/retry-auto-red-flush`,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function syncBaiwangFinanceInvoiceApplicationStatus(id: number) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/sync-status`,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function fetchFinanceInvoiceExternalRecords(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceInvoiceExternalRecord[]>>(
+    `/api/admin/finance/invoice-applications/${id}/external-records`,
   );
   return response.data.data;
 }

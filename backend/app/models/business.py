@@ -407,6 +407,40 @@ class SystemTag(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class SystemInvoiceSubject(AuditMixin, Base):
+    __tablename__ = "system_invoice_subjects"
+    __table_args__ = (UniqueConstraint("subject_code", name="uq_system_invoice_subjects_code"),)
+
+    subject_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    subject_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    seller_tax_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    tax_user_name: Mapped[str | None] = mapped_column(String(64))
+    org_code: Mapped[str | None] = mapped_column(String(64))
+    business_code: Mapped[str | None] = mapped_column(String(64))
+    normal_invoice_type_code: Mapped[str] = mapped_column(String(8), default="02", nullable=False)
+    special_invoice_type_code: Mapped[str] = mapped_column(String(8), default="01", nullable=False)
+    default_tax_rate: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False)
+    goods_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    invoice_terminal_code: Mapped[str | None] = mapped_column(String(64))
+    tax_disk_no: Mapped[str | None] = mapped_column(String(64))
+    drawer: Mapped[str | None] = mapped_column(String(128))
+    checker: Mapped[str | None] = mapped_column(String(128))
+    payee: Mapped[str | None] = mapped_column(String(128))
+    seller_address: Mapped[str | None] = mapped_column(String(300))
+    seller_phone: Mapped[str | None] = mapped_column(String(64))
+    seller_bank_name: Mapped[str | None] = mapped_column(String(200))
+    seller_bank_account: Mapped[str | None] = mapped_column(String(128))
+    paper_invoice_flag: Mapped[str] = mapped_column(String(2), default="N", nullable=False)
+    auto_send_pdf_to_student: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class SystemOrderChannel(AuditMixin, Base):
     __tablename__ = "system_order_channels"
     __table_args__ = (UniqueConstraint("channel_code", name="uq_system_order_channels_channel_code"),)

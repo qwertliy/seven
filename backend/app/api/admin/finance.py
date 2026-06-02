@@ -16,6 +16,11 @@ from app.schemas.crm import FinanceRefundProcessRequest
 from app.schemas.admin_manage import (
     FinanceFundLedgerAllocationRequest,
     FinanceFundLedgerIncomeCreateRequest,
+    FinanceInvoiceContractApprovalSubmitRequest,
+    FinanceInvoiceIssueRequest,
+    FinanceInvoiceOrderApprovalSubmitRequest,
+    FinanceInvoiceRedFlushRequest,
+    FinanceInvoiceVoidRequest,
     FinanceProcessRequest,
     FinanceRebateApplicationCreateRequest,
     FinanceRebateApplicationSubmitRequest,
@@ -39,11 +44,16 @@ from app.services.finance import (
     export_finance_appraisal_fee_applications,
     get_finance_appraisal_fee_application_detail,
     get_finance_fund_ledger_detail,
+    get_finance_invoice_application_detail,
     get_finance_rebate_application_detail,
     get_finance_receivable_detail,
     get_finance_supplier_expense_application_detail,
     confirm_receivable_income,
     list_fund_ledger_allocations,
+    list_finance_invoice_applications,
+    list_baiwang_invoice_external_records,
+    list_finance_invoice_contract_ledger_candidates,
+    list_finance_invoice_order_candidates,
     list_matchable_fund_ledgers,
     list_receivable_match_ledgers,
     list_finance_rebate_application_candidates,
@@ -55,6 +65,14 @@ from app.services.finance import (
     list_finance_receivables,
     pay_finance_appraisal_fee_application,
     pay_finance_rebate_application,
+    issue_finance_invoice_application,
+    retry_auto_issue_finance_invoice_application,
+    retry_auto_red_flush_finance_invoice_application,
+    sync_baiwang_invoice_application_status,
+    red_flush_finance_invoice_application,
+    void_finance_invoice_application,
+    submit_finance_invoice_contract_approval_request,
+    submit_finance_invoice_order_approval_request,
     submit_finance_supplier_expense_application_request,
     submit_finance_rebate_application,
     submit_finance_rebate_application_request,
@@ -203,6 +221,172 @@ def allocate_fund_ledger_route(
         remark=payload.remark,
     )
     return success_response({"id": allocation.id}, get_request_id(), status_code=201)
+
+
+@router.get("/finance/invoice/candidates/orders")
+def list_finance_invoice_order_candidates_route(
+    keyword: str | None = Query(default=None),
+    order_ids: list[int] | None = Query(default=None, alias="orderIds"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:invoice-apply")),
+):
+    """List order invoice candidates."""
+    items, total = list_finance_invoice_order_candidates(db, current_user, keyword=keyword, order_ids=order_ids, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/finance/invoice/candidates/contracts/{contract_id}/fund-ledgers")
+def list_finance_invoice_contract_ledger_candidates_route(
+    contract_id: int,
+    keyword: str | None = Query(default=None),
+    only_available: bool = Query(default=True, alias="onlyAvailable"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract:invoice-apply")),
+):
+    """List contract ledger allocation invoice candidates."""
+    items, total = list_finance_invoice_contract_ledger_candidates(
+        db,
+        contract_id,
+        current_user,
+        keyword=keyword,
+        only_available=only_available,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/crm/c-deals/invoice-approval-requests")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:invoice-apply", default_content="提交成交订单开票审批", is_sensitive=True)
+def submit_finance_invoice_order_approval_request_route(
+    payload: FinanceInvoiceOrderApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:invoice-apply")),
+):
+    """Submit an order invoice approval request."""
+    return success_response(submit_finance_invoice_order_approval_request(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/crm/contracts/{contract_id}/invoice-approval-requests")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:contract:invoice-apply", default_content="提交渠道合同统一开票审批", is_sensitive=True)
+def submit_finance_invoice_contract_approval_request_route(
+    contract_id: int,
+    payload: FinanceInvoiceContractApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:contract:invoice-apply")),
+):
+    """Submit a contract unified invoice approval request."""
+    return success_response(submit_finance_invoice_contract_approval_request(db, contract_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/finance/invoice-applications")
+def list_finance_invoice_applications_route(
+    keyword: str | None = Query(default=None),
+    source_type: str | None = Query(default=None, alias="sourceType"),
+    status: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:menu")),
+):
+    """List finance invoice applications."""
+    items, total, stats = list_finance_invoice_applications(db, current_user, keyword=keyword, source_type=source_type, status=status, statuses=statuses, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/finance/invoice-applications/{application_id}")
+def get_finance_invoice_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:detail")),
+):
+    """Get finance invoice application detail."""
+    return success_response(get_finance_invoice_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/issue")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:invoice-application:issue", default_content="确认开票", is_sensitive=True)
+def issue_finance_invoice_application_route(
+    application_id: int,
+    payload: FinanceInvoiceIssueRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:issue")),
+):
+    """Confirm one invoice application as issued."""
+    return success_response(issue_finance_invoice_application(db, application_id, payload, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/retry-auto-issue")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:invoice-application:retry-auto-issue", default_content="重试自动开票", is_sensitive=True)
+def retry_auto_issue_finance_invoice_application_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:retry-auto-issue")),
+):
+    """Retry one failed Baiwang automatic invoice issue."""
+    return success_response(retry_auto_issue_finance_invoice_application(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/retry-auto-red-flush")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:invoice-application:retry-auto-red-flush", default_content="重试自动红冲", is_sensitive=True)
+def retry_auto_red_flush_finance_invoice_application_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:retry-auto-red-flush")),
+):
+    """Retry one failed Baiwang automatic red flush."""
+    return success_response(retry_auto_red_flush_finance_invoice_application(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/sync-status")
+@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="finance:invoice-application:sync-status", default_content="同步百望开票状态", is_sensitive=True)
+def sync_baiwang_invoice_application_status_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:sync-status")),
+):
+    """Synchronize one Baiwang invoice application status."""
+    return success_response(sync_baiwang_invoice_application_status(db, application_id, current_user), get_request_id())
+
+
+@router.get("/finance/invoice-applications/{application_id}/external-records")
+@audit_log(module="finance", module_name="财务管理", operation_type="READ", action="finance:invoice-application:external-record", default_content="查看百望开票调用记录", is_sensitive=True)
+def list_baiwang_invoice_external_records_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:external-record")),
+):
+    """List Baiwang call records for one invoice application."""
+    return success_response(list_baiwang_invoice_external_records(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/red-flush")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:invoice-application:red-flush", default_content="红冲发票", is_sensitive=True)
+def red_flush_finance_invoice_application_route(
+    application_id: int,
+    payload: FinanceInvoiceRedFlushRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:red-flush")),
+):
+    """Red-flush one invoice application."""
+    return success_response(red_flush_finance_invoice_application(db, application_id, payload, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/void")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:invoice-application:void", default_content="作废发票", is_sensitive=True)
+def void_finance_invoice_application_route(
+    application_id: int,
+    payload: FinanceInvoiceVoidRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:void")),
+):
+    """Void one invoice application."""
+    return success_response(void_finance_invoice_application(db, application_id, payload, current_user), get_request_id())
 
 
 @router.get("/finance/receivables")

@@ -847,7 +847,9 @@ def _recalculate_order(target: Connection, order_id: int) -> None:
                 COALESCE(SUM(refunded_amount), 0) AS refunded_amount,
                 MAX(last_paid_at) AS last_paid_at,
                 COALESCE(SUM(CASE WHEN revenue_included THEN amount ELSE 0 END), 0) AS revenue_amount,
-                COALESCE(SUM(CASE WHEN commission_included THEN amount ELSE 0 END), 0) AS commission_base_amount
+                COALESCE(SUM(CASE WHEN commission_included THEN amount ELSE 0 END), 0) AS commission_base_amount,
+                COALESCE(SUM(CASE WHEN component_type = 'APPRAISAL_FEE' THEN amount ELSE 0 END), 0) AS appraisal_amount,
+                COALESCE(SUM(CASE WHEN component_type <> 'APPRAISAL_FEE' THEN amount ELSE 0 END), 0) AS non_appraisal_amount
             FROM c_order_fee_items
             WHERE order_id = :order_id
               AND is_deleted = FALSE
@@ -859,6 +861,10 @@ def _recalculate_order(target: Connection, order_id: int) -> None:
     amount = _amount(row.get("amount"))
     paid_amount = _amount(row.get("paid_amount"))
     refunded_amount = _amount(row.get("refunded_amount"))
+    appraisal_amount = _amount(row.get("appraisal_amount"))
+    non_appraisal_amount = _amount(row.get("non_appraisal_amount"))
+    if Decimal("0") < paid_amount < amount and appraisal_amount > 0 and paid_amount >= non_appraisal_amount:
+        amount = paid_amount
     unpaid_amount = max(amount - paid_amount, Decimal("0"))
     if amount <= 0:
         payment_status = "FREE_SERVICE"
