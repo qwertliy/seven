@@ -852,6 +852,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),
         ("crm:c-contract:template:update", "编辑合同模板", "BUTTON", None, None, "crm:c-contract:list", 4),
+        ("crm:c-contract:download", "下载电子合同", "BUTTON", None, None, "crm:c-contract:list", 5),
         ("crm:c-payment:create", "登记收款", "BUTTON", None, None, "crm:c-payment:list", 1),
         ("crm:c-payment:export", "导出收款", "BUTTON", None, None, "crm:c-payment:list", 2),
         ("crm:c-payment:detail", "收款详情", "BUTTON", None, None, "crm:c-payment:list", 3),

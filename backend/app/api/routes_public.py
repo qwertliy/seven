@@ -18,6 +18,7 @@ from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
 from app.services.chinaums_pay import handle_chinaums_payment_notify
 from app.services.crm_c import (
+    create_public_c_contract_payment_qrcode,
     create_public_c_contract_signature_upload_credential,
     get_public_c_contract_signing,
     record_c_contract_access,
@@ -54,6 +55,12 @@ class CContractSignatureUploadCredentialRequest(BaseModel):
 
     token: str
     filename: str
+
+
+class CContractPaymentRequest(BaseModel):
+    """Validate one public contract payment request."""
+
+    token: str
 
 
 def _render_error_html(message: str, status_code: int) -> HTMLResponse:
@@ -294,6 +301,30 @@ def submit_public_c_contract_signature_route(
             submit_public_c_contract_signature(
                 db,
                 payload,
+                ip=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent"),
+            ),
+            get_request_id(),
+        )
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/contracts/signing/payment/qrcode")
+def create_public_c_contract_payment_qrcode_route(
+    request: Request,
+    payload: CContractPaymentRequest,
+    db: Session = Depends(db_dependency),
+):
+    """Create one public payment QR code after contract signing."""
+    try:
+        return success_response(
+            create_public_c_contract_payment_qrcode(
+                db,
+                payload.token,
                 ip=request.client.host if request.client else None,
                 user_agent=request.headers.get("user-agent"),
             ),

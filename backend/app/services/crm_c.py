@@ -836,8 +836,13 @@ def _refresh_signature_image_sources(content: str) -> str:
         key = match.group("key")
         src = _signature_image_src(key)
         if re.search(r'\ssrc="[^"]*"', tag, flags=re.I):
-            return re.sub(r'\ssrc="[^"]*"', f' src="{src}"', tag, count=1, flags=re.I)
-        return tag.replace("<img", f'<img src="{src}"', 1)
+            tag = re.sub(r'\ssrc="[^"]*"', f' src="{src}"', tag, count=1, flags=re.I)
+        else:
+            tag = tag.replace("<img", f'<img src="{src}"', 1)
+        signature_style = ' style="width:120px;height:auto;max-height:48px;vertical-align:middle;object-fit:contain;"'
+        if re.search(r'\sstyle="[^"]*"', tag, flags=re.I):
+            return re.sub(r'\sstyle="[^"]*"', signature_style, tag, count=1, flags=re.I)
+        return tag.replace("<img", f"<img{signature_style}", 1)
 
     return re.sub(
         r'<img(?=[^>]*data-contract-signature-image="(?P<key>[^"]+)")[^>]*>',
@@ -854,9 +859,9 @@ def _apply_signature_to_contract_content(content: str, signature_image_url: str)
     image_key = signature_image_url.strip()
     safe_url = _signature_image_src(signature_image_url)
     signature_html = (
-        '<span class="contract-signature-result">'
+        '<span class="contract-signature-result" style="display:inline-flex;align-items:center;vertical-align:middle;">'
         f'<img src="{safe_url}" data-contract-signature-image="{escape(image_key, quote=True)}" alt="手写签名" '
-        'style="height:72px;max-width:220px;vertical-align:middle;object-fit:contain;" />'
+        'style="width:120px;height:auto;max-height:48px;vertical-align:middle;object-fit:contain;" />'
         "</span>"
     )
     signature_pattern = re.compile(r"\{\{\s*signatureBlock\s*\}\}")
@@ -1764,6 +1769,7 @@ def serialize_c_contract(
     approval_summary: dict | None = None,
 ) -> dict:
     """Serialize one C-end electronic contract."""
+    content = _refresh_signature_image_sources(item.content) if item.sign_status == "SIGNED" else item.content
     return {
         "id": item.id,
         "contractNo": item.contract_no,
@@ -1782,7 +1788,7 @@ def serialize_c_contract(
         "standardAmount": _as_float(item.standard_amount),
         "hasSpecialTerms": item.has_special_terms,
         "specialTerms": item.special_terms,
-        "content": item.content,
+        "content": content,
         "contentHash": item.content_hash,
         "signMethod": item.sign_method,
         "signStatus": item.sign_status,
@@ -4562,12 +4568,25 @@ def _render_c_contract_content(
 def _build_public_contract_payload(contract: CContract, order: COrder | None, customer: Customer | None) -> dict:
     """Build the public C-end contract payload."""
     content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    payable = bool(
+        order
+        and order.payment_status not in {"PAID", "FREE_SERVICE", "REFUNDED"}
+        and order.refund_status not in {"REFUNDED", "REFUND_SUCCESS"}
+        and _money(order.unpaid_amount) > 0
+    )
     return {
         "id": contract.id,
         "contractNo": contract.contract_no,
         "contractName": contract.contract_name,
         "customerName": customer.customer_name if customer else order.customer_name if order else None,
         "phone": customer.phone if customer else order.phone if order else None,
+        "orderId": order.id if order else None,
+        "orderNo": order.order_no if order else None,
+        "amount": _money(order.amount) if order else _money(contract.amount),
+        "paidAmount": _money(order.paid_amount) if order else 0,
+        "unpaidAmount": _money(order.unpaid_amount) if order else _money(contract.amount),
+        "paymentStatus": order.payment_status if order else None,
+        "payable": payable,
         "content": content,
         "contentHash": contract.content_hash or _content_hash(contract.content),
         "status": contract.status,
@@ -5483,6 +5502,19 @@ def get_c_contract_detail(db: Session, contract_id: int, current_user: UnifiedUs
     return serialize_c_contract(contract, order, customer, owner_map.get(contract.owner_id, {}).get("name"), approval)
 
 
+def record_c_contract_download(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
+    """Record one C-end electronic contract PDF download operation."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    _audit_target(
+        "c_contract",
+        contract.id,
+        contract.contract_no,
+        f"下载C端电子合同【{contract.contract_no}】PDF",
+    )
+    return {"id": contract.id, "contractNo": contract.contract_no}
+
+
 def initiate_c_contract_signing(db: Session, contract_id: int, current_user: UnifiedUser) -> dict:
     """Create or refresh one public signing link for a C-end contract."""
     contract = _get_c_contract_or_404(db, contract_id)
@@ -5647,6 +5679,57 @@ def submit_public_c_contract_signature(
     order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
     customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
     return _build_public_contract_payload(contract, order, customer)
+
+
+def create_public_c_contract_payment_qrcode(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict:
+    """Create one public payment QR code for a signed C-end contract."""
+    from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest
+    from app.services.chinaums_pay import create_chinaums_payment_qrcode
+
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status != "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-001", "合同签署完成后才能支付", 409)
+    order = _c_order_query(db).filter(COrder.id == contract.order_id).first()
+    if order is None:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-002", "合同关联订单不存在", 404)
+    if order.payment_status == "FREE_SERVICE":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-003", "免费服务订单无需支付", 409)
+    if order.payment_status == "PAID":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-004", "订单已支付，无需重复支付", 409)
+    if order.payment_status == "REFUNDED" or order.refund_status in {"REFUNDED", "REFUND_SUCCESS"}:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-006", "订单已退款，不能继续支付", 409)
+    if _money(order.unpaid_amount) <= 0:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-007", "订单暂无待支付金额", 409)
+    operator_id = order.owner_id or order.created_by or contract.owner_id or contract.created_by
+    operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id, UnifiedUser.is_deleted.is_(False)).first() if operator_id else None
+    if operator is None:
+        operator = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False)).order_by(UnifiedUser.id.asc()).first()
+    if operator is None:
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PAY-005", "系统暂未配置支付操作用户，请联系工作人员", 500)
+    payload = ChinaumsBillQrCodeCreateRequest.model_validate(
+        {"orderId": order.id, "expireMinutes": 30, "remark": "学员签署合同后自助支付"}
+    )
+    payment = create_chinaums_payment_qrcode(db, payload, operator)
+    record_c_contract_access(
+        db,
+        contract=contract,
+        access_type="PAYMENT_QRCODE",
+        ip=ip,
+        user_agent=user_agent,
+        extra={"orderId": order.id, "paymentOrderId": payment.get("paymentOrderId")},
+    )
+    return {
+        **payment,
+        "paymentUrl": payment.get("billQRCode"),
+        "orderId": order.id,
+        "orderNo": order.order_no,
+    }
 
 
 def list_c_payment_records(

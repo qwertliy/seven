@@ -2045,12 +2045,32 @@ export type PublicCContractSigning = {
   contractName: string;
   customerName?: string;
   phone?: string;
+  orderId?: number;
+  orderNo?: string;
+  amount?: number;
+  paidAmount?: number;
+  unpaidAmount?: number;
+  paymentStatus?: string;
+  payable?: boolean;
   content: string;
   contentHash: string;
   status: string;
   signStatus: string;
   signedAt?: string;
   signUrlExpiresAt?: string;
+};
+
+export type PublicContractPayment = {
+  paymentOrderId: number;
+  paymentNo: string;
+  billNo: string;
+  billDate: string;
+  billQRCode?: string;
+  paymentUrl?: string;
+  expireAt?: string;
+  status: string;
+  orderId: number;
+  orderNo: string;
 };
 
 export async function fetchCrmMetaOptions() {
@@ -2575,6 +2595,13 @@ export async function signCContract(id: number) {
   return response.data.data;
 }
 
+export async function recordCContractDownload(id: number) {
+  const response = await apiClient.post<ApiResponse<{ id: number; contractNo: string }>>(
+    `/api/admin/crm/c-contracts/${id}/download-log`,
+  );
+  return response.data.data;
+}
+
 export async function fetchCContractTemplate() {
   const response = await apiClient.get<ApiResponse<CContractTemplateItem>>(
     "/api/admin/crm/c-contracts/template",
@@ -2700,6 +2727,14 @@ export async function submitPublicCContractSignature(payload: {
   const response = await apiClient.post<ApiResponse<PublicCContractSigning>>(
     "/api/public/contracts/signing/submit",
     payload,
+  );
+  return response.data.data;
+}
+
+export async function createPublicCContractPaymentQrCode(token: string) {
+  const response = await apiClient.post<ApiResponse<PublicContractPayment>>(
+    "/api/public/contracts/signing/payment/qrcode",
+    { token },
   );
   return response.data.data;
 }

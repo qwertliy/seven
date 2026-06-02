@@ -10,7 +10,9 @@ import {
 import { submitBizApproval } from "@/api/approval";
 import {
   fetchCCrmMetaOptions,
+  fetchCContractDetail,
   fetchCContracts,
+  recordCContractDownload,
   signCContract,
   type CContractItem,
   type CContractSignInitiation,
@@ -27,6 +29,7 @@ import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
+import { Download } from "lucide-react";
 import "@/styles/common.css";
 import {
   cContractStatusOptions,
@@ -38,6 +41,89 @@ import {
 } from "../cCrmShared";
 import ContractTemplateManager from "./ContractTemplateManager";
 import SignInitiationModal from "./SignInitiationModal";
+
+/**
+ * Escape text for a small print window HTML document.
+ */
+function escapeHtml(value?: string | null) {
+  return String(value || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/**
+ * Return a filesystem-safe PDF filename for one contract.
+ */
+function contractPdfFilename(contract: CContractItem) {
+  const baseName = contract.contractName || contract.contractNo || "电子合同";
+  return `${baseName.replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
+}
+
+/**
+ * Open a blank print window from the user gesture.
+ */
+function openContractPrintWindow() {
+  return window.open("", "_blank", "width=960,height=720");
+}
+
+/**
+ * Render one printable contract document and trigger the browser PDF flow.
+ */
+function printContractPdf(contract: CContractItem, printWindow: Window) {
+  const filename = contractPdfFilename(contract);
+  printWindow.document.write(`<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(filename)}</title>
+  <style>
+    @page { size: A4; margin: 0; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f8fafc;
+      color: #0f172a;
+      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    }
+    .contract-print-page {
+      width: 794px;
+      min-height: 1123px;
+      margin: 0 auto;
+      padding: 74px 72px;
+      background: #fff;
+      font-size: 16px;
+      line-height: 2;
+    }
+    .contract-page-break { break-after: page; page-break-after: always; }
+    .contract-signature-result {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+    }
+    .contract-signature-result img {
+      width: 120px;
+      height: auto;
+      max-height: 48px;
+      object-fit: contain;
+    }
+    img { max-width: 100%; }
+    @media print {
+      body { background: #fff; }
+      .contract-print-page { width: auto; min-height: auto; margin: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="contract-print-page">${contract.content || ""}</main>
+</body>
+</html>`);
+  printWindow.document.close();
+  printWindow.focus();
+  window.setTimeout(() => printWindow.print(), 250);
+}
 
 /**
  * Render C-end electronic contract management page.
@@ -72,6 +158,7 @@ function CContractListPage() {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
+  const [pdfDownloadingId, setPdfDownloadingId] = useState<number | null>(null);
   const [signInitiation, setSignInitiation] =
     useState<CContractSignInitiation | null>(null);
 
@@ -117,6 +204,35 @@ function CContractListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
+
+  useEffect(() => {
+    const contractId = signInitiation?.contract.id;
+    if (!contractId || signInitiation.contract.signStatus === "SIGNED") return;
+    let stopped = false;
+    const pollSigningStatus = async () => {
+      try {
+        const latest = await fetchCContractDetail(contractId);
+        if (stopped) return;
+        if (latest.signStatus === "SIGNED") {
+          setSignInitiation((previous) =>
+            previous ? { ...previous, contract: latest } : previous,
+          );
+          messageApi.success("合同已完成签署");
+          void loadData();
+        }
+      } catch {
+        // Keep polling; a transient network failure should not close the signing modal.
+      }
+    };
+    void pollSigningStatus();
+    const timer = window.setInterval(() => {
+      void pollSigningStatus();
+    }, 5000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [signInitiation?.contract.id, signInitiation?.contract.signStatus]);
 
   const openTemplateList = () => {
     setTemplateDrawerOpen(true);
@@ -305,6 +421,24 @@ function CContractListPage() {
     setQueryKey((previous) => previous + 1);
   };
 
+  const downloadPreviewPdf = async (contract: CContractItem) => {
+    const printWindow = openContractPrintWindow();
+    if (!printWindow) {
+      messageApi.warning("浏览器拦截了下载窗口，请允许弹窗后重试");
+      return;
+    }
+    setPdfDownloadingId(contract.id);
+    try {
+      await recordCContractDownload(contract.id);
+      printContractPdf(contract, printWindow);
+    } catch (error) {
+      printWindow.close();
+      messageApi.error(error instanceof Error ? error.message : "下载记录失败");
+    } finally {
+      setPdfDownloadingId(null);
+    }
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -411,12 +545,41 @@ function CContractListPage() {
         open={Boolean(previewContract)}
         title="电子合同预览"
         width={940}
+        extra={
+          previewContract ? (
+            <PermissionControl permission="crm:c-contract:download">
+              <Button
+                type="primary"
+                icon={<Download size={16} />}
+                loading={pdfDownloadingId === previewContract.id}
+                onClick={() => void downloadPreviewPdf(previewContract)}
+              >
+                下载 PDF
+              </Button>
+            </PermissionControl>
+          ) : null
+        }
         onClose={() => setPreviewContract(null)}
       >
         <div
-          className="mx-auto min-h-[1123px] w-[794px] rounded-[4px] border border-slate-200 bg-white px-[72px] py-[74px] text-[16px] leading-8 text-slate-900 shadow-sm"
+          className="contract-admin-preview-paper mx-auto min-h-[1123px] w-[794px] rounded-[4px] border border-slate-200 bg-white px-[72px] py-[74px] text-[16px] leading-8 text-slate-900 shadow-sm"
           dangerouslySetInnerHTML={{ __html: previewContract?.content || "" }}
         />
+        <style>
+          {`
+            .contract-admin-preview-paper .contract-signature-result {
+              display: inline-flex;
+              align-items: center;
+              vertical-align: middle;
+            }
+            .contract-admin-preview-paper .contract-signature-result img {
+              width: 120px;
+              height: auto;
+              max-height: 48px;
+              object-fit: contain;
+            }
+          `}
+        </style>
       </Drawer>
       <ContractTemplateManager
         open={templateDrawerOpen}

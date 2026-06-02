@@ -12,11 +12,15 @@ type SignInitiationModalProps = {
  */
 function SignInitiationModal({ value, onClose }: SignInitiationModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
+  const signed = value?.contract.signStatus === "SIGNED";
   return (
     <Modal open={Boolean(value)} title="合同签署" footer={null} onCancel={onClose}>
       {contextHolder}
       <div className="flex flex-col items-center gap-4 py-2">
         <QRCode value={value?.signUrl || ""} size={220} />
+        <div className={signed ? "text-sm font-medium text-emerald-600" : "text-sm font-medium text-amber-600"}>
+          签署状态：{signed ? "已签署" : "等待签署"}
+        </div>
         <div className="w-full rounded-[8px] bg-slate-50 p-3 text-sm text-slate-700">
           <div className="mb-2 font-medium">签署地址</div>
           <Input.TextArea readOnly autoSize value={value?.signUrl} />

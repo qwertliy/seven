@@ -103,6 +103,7 @@ from app.services.crm_c import (
     list_receipt_account_options,
     list_receipt_accounts,
     list_lead_assignment_records,
+    record_c_contract_download,
     release_c_lead,
     confirm_c_deal,
     initiate_c_contract_signing,
@@ -1039,6 +1040,24 @@ def get_c_contract_detail_route(
 ):
     """Fetch one C-end electronic contract detail."""
     return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-contracts/{contract_id}/download-log")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="DOWNLOAD",
+    action="crm:c-contract:download",
+    default_content="下载C端电子合同PDF",
+    is_sensitive=True,
+)
+def record_c_contract_download_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:download")),
+):
+    """Record one C-end electronic contract PDF download."""
+    return success_response(record_c_contract_download(db, contract_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-contracts/{contract_id}/sign")
