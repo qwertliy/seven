@@ -116,8 +116,37 @@ class FinanceInvoiceVoidRequest(BaseModel):
     files: list[dict] = Field(default_factory=list)
 
 
+class SystemInvoiceSubjectItem(BaseModel):
+    id: int | None = None
+    subject_code: str | None = Field(default=None, alias="subjectCode", max_length=64)
+    subject_name: str = Field(alias="subjectName", min_length=1, max_length=128)
+    seller_tax_no: str = Field(default="", alias="sellerTaxNo", max_length=64)
+    tax_user_name: str | None = Field(default=None, alias="taxUserName", max_length=64)
+    org_code: str | None = Field(default=None, alias="orgCode", max_length=64)
+    business_code: str | None = Field(default=None, alias="businessCode", max_length=64)
+    normal_invoice_type_code: str = Field(default="02", alias="normalInvoiceTypeCode", max_length=8)
+    special_invoice_type_code: str = Field(default="01", alias="specialInvoiceTypeCode", max_length=8)
+    default_tax_rate: float = Field(default=0, alias="defaultTaxRate", ge=0, le=1)
+    goods_code: str = Field(default="", alias="goodsCode", max_length=64)
+    invoice_terminal_code: str | None = Field(default=None, alias="invoiceTerminalCode", max_length=64)
+    tax_disk_no: str | None = Field(default=None, alias="taxDiskNo", max_length=64)
+    drawer: str | None = Field(default=None, max_length=128)
+    checker: str | None = Field(default=None, max_length=128)
+    payee: str | None = Field(default=None, max_length=128)
+    seller_address: str | None = Field(default=None, alias="sellerAddress", max_length=300)
+    seller_phone: str | None = Field(default=None, alias="sellerPhone", max_length=64)
+    seller_bank_name: str | None = Field(default=None, alias="sellerBankName", max_length=200)
+    seller_bank_account: str | None = Field(default=None, alias="sellerBankAccount", max_length=128)
+    paper_invoice_flag: str = Field(default="N", alias="paperInvoiceFlag", max_length=2)
+    auto_send_pdf_to_student: bool = Field(default=False, alias="autoSendPdfToStudent")
+    is_default: bool = Field(default=False, alias="isDefault")
+    sort_order: int = Field(default=0, alias="sortOrder", ge=0)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class SystemInvoiceSubjectsUpdateRequest(BaseModel):
-    subjects: list[str] = Field(min_length=1, max_length=20)
+    subjects: list[SystemInvoiceSubjectItem] = Field(min_length=1, max_length=20)
 
 
 class CompanyCreateRequest(BaseModel):

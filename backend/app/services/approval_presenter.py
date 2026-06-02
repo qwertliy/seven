@@ -11,6 +11,12 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "contract_name": "合同名称",
     "contractType": "合同类型",
     "contract_type": "合同类型",
+    "subjectType": "签约对象类型",
+    "subject_type": "签约对象类型",
+    "entityType": "签约实体类型",
+    "entity_type": "签约实体类型",
+    "entityName": "签约实体",
+    "entity_name": "签约实体",
     "enterpriseName": "客户企业",
     "enterprise_name": "客户企业",
     "projectName": "关联合同项目",
@@ -142,6 +148,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "owner_name": "负责人",
     "attachmentCount": "附件数量",
     "attachment_count": "附件数量",
+    "attachments": "合同文件",
+    "products": "签约产品",
     "remark": "备注",
     "applicationReason": "申请原因",
     "application_reason": "申请原因",
@@ -214,6 +222,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "productName": "产品名称",
     "productNameSnapshot": "产品名称",
     "productPrice": "产品价格",
+    "contractPrice": "合同价",
+    "channelBasePrice": "渠道底价",
     "basePrice": "底价",
     "rebateAmount": "反费金额",
     "requestNo": "开票审批单号",
@@ -253,6 +263,26 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
         "PAPER": "纸质签署",
         "OFFLINE": "线下签署",
         "ONLINE": "线上签署",
+    },
+    "subjectType": {
+        "ENTERPRISE": "企业",
+        "SOCIAL_ORGANIZATION": "社会组织",
+        "INDIVIDUAL": "个人",
+    },
+    "subject_type": {
+        "ENTERPRISE": "企业",
+        "SOCIAL_ORGANIZATION": "社会组织",
+        "INDIVIDUAL": "个人",
+    },
+    "entityType": {
+        "ENTERPRISE": "企业",
+        "SOCIAL_ORGANIZATION": "社会组织",
+        "INDIVIDUAL": "个人",
+    },
+    "entity_type": {
+        "ENTERPRISE": "企业",
+        "SOCIAL_ORGANIZATION": "社会组织",
+        "INDIVIDUAL": "个人",
     },
     "refundMethod": {
         "FULL": "全额退费",
@@ -358,6 +388,10 @@ CURRENCY_FIELD_KEYS = {
     "supplier_receivable_amount",
     "productPrice",
     "product_price",
+    "contractPrice",
+    "contract_price",
+    "channelBasePrice",
+    "channel_base_price",
     "basePrice",
     "base_price",
     "rebateAmount",
@@ -414,6 +448,23 @@ def _format_product_price_item(value: dict[str, Any], index: int) -> str:
     base_price = _format_money(value.get("basePrice")) if value.get("basePrice") not in {None, ""} else "-"
     rebate_amount = _format_money(value.get("rebateAmount")) if value.get("rebateAmount") not in {None, ""} else "-"
     return f"{index + 1}. {name}{code}，产品价格：{product_price}，底价：{base_price}，反费金额：{rebate_amount}"
+
+
+def _format_contract_product_item(value: dict[str, Any], index: int) -> str:
+    """Format one contract product approval snapshot item."""
+    name = value.get("productNameSnapshot") or value.get("productName") or "未命名产品"
+    product_price = _format_money(value.get("productPrice")) if value.get("productPrice") not in {None, ""} else "-"
+    contract_price = _format_money(value.get("contractPrice")) if value.get("contractPrice") not in {None, ""} else "-"
+    channel_base_price = _format_money(value.get("channelBasePrice")) if value.get("channelBasePrice") not in {None, ""} else "-"
+    return f"{index + 1}. {name}，产品价格：{product_price}，合同价：{contract_price}，渠道底价：{channel_base_price}"
+
+
+def _format_file_asset_item(value: dict[str, Any], index: int) -> str:
+    """Format one file asset approval snapshot item."""
+    name = value.get("name") or value.get("key") or f"合同文件{index + 1}"
+    visibility = value.get("visibility")
+    visibility_text = "私有" if visibility == "PRIVATE" else "公开" if visibility == "PUBLIC" else ""
+    return f"{index + 1}. {name}（{visibility_text}）" if visibility_text else f"{index + 1}. {name}"
 
 
 def _format_rebate_item(value: dict[str, Any], index: int) -> str:
@@ -512,6 +563,18 @@ def format_snapshot_value(key: Any, value: Any) -> str:
         if field_key in {"productPrices", "product_prices"}:
             return "；".join(
                 _format_product_price_item(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
+        if field_key == "products":
+            return "；".join(
+                _format_contract_product_item(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
+        if field_key == "attachments":
+            return "；".join(
+                _format_file_asset_item(item, index)
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )

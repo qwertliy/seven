@@ -950,6 +950,9 @@ def _resolve_contract_entity(db: Session, payload: ContractCreateRequest, curren
     entity_payload = payload.entity_payload
     if entity_payload is None:
         raise AppError("CRM-CONTRACT-ENTITY-PAYLOAD-001", "请填写签约实体信息", 400)
+    entity_payload_type = (entity_payload.entity_type or subject_type).strip().upper()
+    if entity_payload_type != subject_type:
+        raise AppError("CRM-CONTRACT-ENTITY-TYPE-001", "签约实体类型与合同签约对象类型不一致", 400)
     if subject_type == "SOCIAL_ORGANIZATION":
         organization_name = _normalize_text(entity_payload.organization_name or entity_payload.entity_name)
         if not organization_name:

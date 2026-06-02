@@ -144,6 +144,7 @@ from app.services.c_order_product_changes import (
 from app.services.finance import (
     bind_fund_ledger_to_channel,
     get_invoice_subject_options,
+    list_invoice_subject_settings,
     list_channel_matchable_fund_ledgers,
     list_contract_fund_allocations,
     update_invoice_subject_options,
@@ -1098,7 +1099,7 @@ def get_invoice_subjects_route(
 ):
     """List configured invoice subjects."""
     _ = current_user
-    return success_response({"subjects": get_invoice_subject_options(db)}, get_request_id())
+    return success_response({"subjects": get_invoice_subject_options(db), "items": list_invoice_subject_settings(db)}, get_request_id())
 
 
 @router.put("/settings/invoice-subjects")
@@ -1109,7 +1110,8 @@ def update_invoice_subjects_route(
     current_user: UnifiedUser = Depends(require_permission("settings:invoice-subject:update")),
 ):
     """Update configured invoice subjects."""
-    return success_response({"subjects": update_invoice_subject_options(db, payload, current_user)}, get_request_id())
+    items = update_invoice_subject_options(db, payload, current_user)
+    return success_response({"subjects": [item["subjectName"] for item in items], "items": items}, get_request_id())
 
 
 @router.post("/settings/receipt-accounts")

@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 import json
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -30,6 +30,7 @@ from app.models.business import (
     FinanceInvoiceApplicationItem,
     FinanceInvoiceApprovalRequest,
     FinanceInvoiceApprovalRequestItem,
+    FinanceInvoiceExternalRecord,
     FinanceReceivable,
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
@@ -37,6 +38,7 @@ from app.models.business import (
     FinanceSupplierExpenseApplication,
     FinanceSupplierExpenseApplicationItem,
     Student,
+    SystemInvoiceSubject,
     SystemReceiptAccount,
     SystemOrderChannel,
     SystemOrderChannelProductPrice,
@@ -44,7 +46,7 @@ from app.models.business import (
     SystemSupplierPaymentAccount,
 )
 from app.models.education_lifecycle import EducationExamArrangement
-from app.models.product import CourseProduct
+from app.models.product import CourseProduct, CourseProductSku, CourseSku
 from app.services.approval_engine import (
     _create_action_log,
     _generate_instance_no,
@@ -1048,7 +1050,15 @@ def _normalize_invoice_subjects(values: list[str]) -> list[str]:
 
 
 def get_invoice_subject_options(db: Session) -> list[str]:
-    """Return active invoice subject names from system settings."""
+    """Return active invoice subject names from structured settings or legacy config."""
+    structured = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.status == "ACTIVE", SystemInvoiceSubject.is_deleted.is_(False))
+        .order_by(SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .all()
+    )
+    if structured:
+        return [item.subject_name for item in structured]
     row = (
         db.query(SystemConfig)
         .filter(
@@ -1068,31 +1078,111 @@ def get_invoice_subject_options(db: Session) -> list[str]:
     return _normalize_invoice_subjects([str(item) for item in parsed]) if parsed else DEFAULT_INVOICE_SUBJECTS
 
 
-def update_invoice_subject_options(db: Session, payload, current_user: UnifiedUser) -> list[str]:
-    """Update invoice subject names in system settings."""
-    subjects = _normalize_invoice_subjects(payload.subjects)
-    row = db.query(SystemConfig).filter(SystemConfig.config_key == INVOICE_SUBJECT_CONFIG_KEY).first()
-    if row is None:
-        row = SystemConfig(
-            config_key=INVOICE_SUBJECT_CONFIG_KEY,
-            config_name="开票主体配置",
-            config_value=json.dumps(subjects, ensure_ascii=False),
-            status="ACTIVE",
-            is_encrypted=False,
-            created_by=current_user.id,
-            updated_by=current_user.id,
-        )
-    else:
-        row.config_name = "开票主体配置"
-        row.config_value = json.dumps(subjects, ensure_ascii=False)
-        row.status = "ACTIVE"
+def _serialize_invoice_subject(row: SystemInvoiceSubject) -> dict[str, Any]:
+    """Serialize one invoice subject configuration."""
+    return {
+        "id": row.id,
+        "subjectCode": row.subject_code,
+        "subjectName": row.subject_name,
+        "sellerTaxNo": row.seller_tax_no,
+        "taxUserName": row.tax_user_name,
+        "orgCode": row.org_code,
+        "businessCode": row.business_code,
+        "normalInvoiceTypeCode": row.normal_invoice_type_code,
+        "specialInvoiceTypeCode": row.special_invoice_type_code,
+        "defaultTaxRate": float(row.default_tax_rate or 0),
+        "goodsCode": row.goods_code,
+        "invoiceTerminalCode": row.invoice_terminal_code,
+        "taxDiskNo": row.tax_disk_no,
+        "drawer": row.drawer,
+        "checker": row.checker,
+        "payee": row.payee,
+        "sellerAddress": row.seller_address,
+        "sellerPhone": row.seller_phone,
+        "sellerBankName": row.seller_bank_name,
+        "sellerBankAccount": row.seller_bank_account,
+        "paperInvoiceFlag": row.paper_invoice_flag,
+        "autoSendPdfToStudent": bool(row.auto_send_pdf_to_student),
+        "isDefault": bool(row.is_default),
+        "sortOrder": row.sort_order,
+        "status": row.status,
+        "remark": row.remark,
+    }
+
+
+def list_invoice_subject_settings(db: Session) -> list[dict[str, Any]]:
+    """List structured invoice subject settings."""
+    rows = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.is_deleted.is_(False))
+        .order_by(SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .all()
+    )
+    return [_serialize_invoice_subject(row) for row in rows]
+
+
+def update_invoice_subject_options(db: Session, payload, current_user: UnifiedUser) -> list[dict[str, Any]]:
+    """Replace structured invoice subject settings."""
+    subjects = payload.subjects
+    normalized_names = _normalize_invoice_subjects([item.subject_name for item in subjects])
+    if len(normalized_names) != len(subjects):
+        raise AppError("FINANCE-INVOICE-SUBJECT-004", "开票主体名称不能重复", 400)
+    rows = {row.id: row for row in db.query(SystemInvoiceSubject).filter(SystemInvoiceSubject.is_deleted.is_(False)).all()}
+    touched_ids: set[int] = set()
+    default_count = sum(1 for item in subjects if item.is_default and item.status == "ACTIVE")
+    if default_count > 1:
+        raise AppError("FINANCE-INVOICE-SUBJECT-005", "只能设置一个默认开票主体", 400)
+    for index, item in enumerate(subjects):
+        row = rows.get(item.id) if item.id else None
+        if row is None:
+            row = SystemInvoiceSubject(
+                subject_code=_normalize_text(item.subject_code) or _generate_biz_no(db, SystemInvoiceSubject, "subject_code", "INVSUB"),
+                created_by=current_user.id,
+            )
+        row.subject_name = _normalize_text(item.subject_name) or ""
+        row.seller_tax_no = _normalize_text(item.seller_tax_no) or ""
+        row.tax_user_name = _normalize_text(item.tax_user_name)
+        row.org_code = _normalize_text(item.org_code)
+        row.business_code = _normalize_text(item.business_code)
+        row.normal_invoice_type_code = _normalize_text(item.normal_invoice_type_code) or "02"
+        row.special_invoice_type_code = _normalize_text(item.special_invoice_type_code) or "01"
+        row.default_tax_rate = item.default_tax_rate
+        row.goods_code = _normalize_text(item.goods_code) or ""
+        row.invoice_terminal_code = _normalize_text(item.invoice_terminal_code)
+        row.tax_disk_no = _normalize_text(item.tax_disk_no)
+        row.drawer = _normalize_text(item.drawer)
+        row.checker = _normalize_text(item.checker)
+        row.payee = _normalize_text(item.payee)
+        row.seller_address = _normalize_text(item.seller_address)
+        row.seller_phone = _normalize_text(item.seller_phone)
+        row.seller_bank_name = _normalize_text(item.seller_bank_name)
+        row.seller_bank_account = _normalize_text(item.seller_bank_account)
+        row.paper_invoice_flag = (_normalize_text(item.paper_invoice_flag) or "N").upper()
+        row.auto_send_pdf_to_student = bool(item.auto_send_pdf_to_student)
+        row.is_default = bool(item.is_default)
+        row.sort_order = item.sort_order or index
+        row.status = (item.status or "ACTIVE").upper()
+        row.remark = _normalize_text(item.remark)
         row.updated_by = current_user.id
-    db.add(row)
+        db.add(row)
+        db.flush()
+        touched_ids.add(row.id)
+    for row_id, row in rows.items():
+        if row_id not in touched_ids:
+            row.is_deleted = True
+            row.updated_by = current_user.id
+            db.add(row)
+    legacy_row = db.query(SystemConfig).filter(SystemConfig.config_key == INVOICE_SUBJECT_CONFIG_KEY).first()
+    if legacy_row is not None:
+        legacy_row.config_value = json.dumps(normalized_names, ensure_ascii=False)
+        legacy_row.updated_by = current_user.id
+        db.add(legacy_row)
     db.commit()
-    set_audit_target("system_config", row.id, row.config_key)
-    set_audit_content(f"更新开票主体配置：{'、'.join(subjects)}")
-    set_audit_diff({"configKey": row.config_key, "subjects": subjects})
-    return subjects
+    result = list_invoice_subject_settings(db)
+    set_audit_target("system_invoice_subject", ",".join(str(item["id"]) for item in result), "开票主体配置")
+    set_audit_content(f"更新开票主体配置：{'、'.join(normalized_names)}")
+    set_audit_diff({"subjects": result})
+    return result
 
 
 def _validate_invoice_subject(db: Session, payload) -> dict[str, Any]:
@@ -1100,9 +1190,27 @@ def _validate_invoice_subject(db: Session, payload) -> dict[str, Any]:
     subject_name = _normalize_text(getattr(payload, "invoice_subject_name", None))
     if not subject_name:
         raise AppError("FINANCE-INVOICE-SUBJECT-002", "请选择开票主体", 400)
-    if subject_name not in get_invoice_subject_options(db):
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(
+            SystemInvoiceSubject.subject_name == subject_name,
+            SystemInvoiceSubject.status == "ACTIVE",
+            SystemInvoiceSubject.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if subject is None:
         raise AppError("FINANCE-INVOICE-SUBJECT-003", "开票主体不在系统配置范围内", 400)
-    return {"invoiceSubjectName": subject_name}
+    return {
+        "invoiceSubjectId": subject.id,
+        "invoiceSubjectName": subject.subject_name,
+        "sellerTaxNo": subject.seller_tax_no,
+        "sellerAddress": subject.seller_address,
+        "sellerPhone": subject.seller_phone,
+        "sellerBankName": subject.seller_bank_name,
+        "sellerBankAccount": subject.seller_bank_account,
+        "subjectSnapshot": _serialize_invoice_subject(subject),
+    }
 
 
 def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None = None) -> None:
@@ -1148,6 +1256,27 @@ def _order_person_id_no_for_invoice(db: Session, order: COrder) -> str | None:
     return None
 
 
+def _order_invoice_quantity(db: Session, order: COrder | None) -> int:
+    """Return the actual invoice quantity for one order's configured product items."""
+    if order is None or not order.product_id:
+        return 1
+    quantity = (
+        db.query(func.coalesce(func.sum(CourseProductSku.quantity), 0))
+        .join(CourseSku, CourseProductSku.sku_id == CourseSku.id)
+        .filter(
+            CourseProductSku.product_id == order.product_id,
+            CourseProductSku.status == "ACTIVE",
+            CourseSku.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    try:
+        normalized = int(quantity or 0)
+    except (TypeError, ValueError):
+        normalized = 0
+    return max(normalized, 1)
+
+
 def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
     """Build one order invoice candidate with realtime amount calculation."""
     received = _to_decimal(order.paid_amount)
@@ -1155,6 +1284,7 @@ def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
     approving = _sum_invoice_request_amount(db, order_id=order.id)
     available = max(received - issued - approving, Decimal("0.00"))
     person_id_no = _order_person_id_no_for_invoice(db, order)
+    order_quantity = _order_invoice_quantity(db, order)
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
@@ -1165,6 +1295,7 @@ def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
         "phone": order.phone,
         "productId": order.product_id,
         "productName": order.product_name,
+        "orderQuantity": order_quantity,
         "orderAmount": _money(order.amount),
         "receivedAmount": _money(received),
         "issuedAmount": _money(issued),
@@ -1223,6 +1354,7 @@ def _allocation_invoice_candidate(db: Session, allocation: FinanceFundLedgerAllo
         "orderNo": order.order_no if order else allocation.target_no,
         "studentName": order.customer_name if order else None,
         "phone": order.phone if order else None,
+        "orderQuantity": _order_invoice_quantity(db, order) if order else 1,
         "issuedAmount": _money(issued),
         "approvingAmount": _money(approving),
         "availableAmount": _money(allocation_available),
@@ -1540,8 +1672,9 @@ def _apply_invoice_tax_fields(row, payload, seller_snapshot: dict[str, Any] | No
     row.buyer_bank_account = _normalize_text(payload.buyer_bank_account)
     row.buyer_email = _normalize_text(payload.buyer_email)
     row.buyer_mobile = _normalize_text(payload.buyer_mobile)
-    row.invoice_subject_id = getattr(payload, "invoice_subject_id", None)
+    row.invoice_subject_id = seller_snapshot.get("invoiceSubjectId") or getattr(payload, "invoice_subject_id", None)
     row.invoice_subject_name = seller_snapshot.get("invoiceSubjectName")
+    row.invoice_subject_snapshot = seller_snapshot.get("subjectSnapshot")
     row.seller_tax_no_snapshot = seller_snapshot.get("sellerTaxNo")
     row.seller_address_snapshot = seller_snapshot.get("sellerAddress")
     row.seller_phone_snapshot = seller_snapshot.get("sellerPhone")
@@ -1682,8 +1815,9 @@ def _request_header_values(payload, seller_snapshot: dict[str, Any] | None = Non
         "buyer_bank_account": tax_payload["buyerBankAccount"],
         "buyer_email": tax_payload["buyerEmail"],
         "buyer_mobile": tax_payload["buyerMobile"],
-        "invoice_subject_id": getattr(payload, "invoice_subject_id", None),
+        "invoice_subject_id": tax_payload.get("invoiceSubjectId") or getattr(payload, "invoice_subject_id", None),
         "invoice_subject_name": tax_payload.get("invoiceSubjectName"),
+        "invoice_subject_snapshot": tax_payload.get("subjectSnapshot"),
         "seller_tax_no_snapshot": tax_payload.get("sellerTaxNo"),
         "seller_address_snapshot": tax_payload.get("sellerAddress"),
         "seller_phone_snapshot": tax_payload.get("sellerPhone"),
@@ -2133,6 +2267,7 @@ def _copy_invoice_application_header(application: FinanceInvoiceApplication, req
         "buyer_mobile",
         "invoice_subject_id",
         "invoice_subject_name",
+        "invoice_subject_snapshot",
         "seller_tax_no_snapshot",
         "seller_address_snapshot",
         "seller_phone_snapshot",
@@ -2165,7 +2300,21 @@ def _create_invoice_application_from_items(
     _copy_invoice_application_header(application, request)
     if len(items) == 1 and request.batch_invoice_mode == "INDEPENDENT":
         item_payload = _invoice_payload_from_item(request, items[0])
-        _apply_invoice_tax_fields(application, item_payload, {})
+        _apply_invoice_tax_fields(
+            application,
+            item_payload,
+            {
+                "invoiceSubjectId": request.invoice_subject_id,
+                "invoiceSubjectName": request.invoice_subject_name,
+                "subjectSnapshot": request.invoice_subject_snapshot,
+                "sellerTaxNo": request.seller_tax_no_snapshot,
+                "sellerAddress": request.seller_address_snapshot,
+                "sellerPhone": request.seller_phone_snapshot,
+                "sellerBankName": request.seller_bank_name_snapshot,
+                "sellerBankAccount": request.seller_bank_account_snapshot,
+            },
+        )
+    application.student_mobile_snapshot = application.buyer_mobile
     if len(items) == 1:
         application.order_id = items[0].order_id
         application.contract_id = items[0].contract_id
@@ -2257,7 +2406,12 @@ def handle_invoice_approval_finished(db: Session, instance: ApprovalInstance, ta
                 request.application_id = applications[0].id if applications else None
             else:
                 application = _create_invoice_application_from_items(db, request, items, operator.id)
+                applications = [application]
                 request.application_id = application.id
+            from app.services.baiwang_invoice import execute_auto_issue
+
+            for application in applications:
+                execute_auto_issue(db, application, operator_id=operator.id)
             request.approval_status = "CONVERTED"
             request.approved_at = _now_iso()
             request.converted_at = _now_iso()
@@ -2327,7 +2481,14 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "titleType": row.title_type,
         "taxNo": row.tax_no,
         "personIdNo": row.person_id_no,
+        "buyerPhone": row.buyer_phone,
+        "buyerMobile": row.buyer_mobile,
+        "buyerEmail": row.buyer_email,
+        "buyerAddress": row.buyer_address,
+        "buyerBankName": row.buyer_bank_name,
+        "buyerBankAccount": row.buyer_bank_account,
         "invoiceSubjectName": row.invoice_subject_name,
+        "invoiceSubjectSnapshot": row.invoice_subject_snapshot or {},
         "invoiceType": row.invoice_type,
         "invoiceTypeLabel": INVOICE_TYPE_LABELS.get(row.invoice_type, row.invoice_type),
         "invoiceAmount": _money(row.invoice_amount),
@@ -2338,15 +2499,80 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "invoiceCode": row.invoice_code,
         "issuedAt": row.issued_at.isoformat() if row.issued_at else None,
         "invoiceFiles": row.invoice_files or [],
+        "externalPlatform": row.external_platform,
+        "externalSerialNo": row.external_serial_no,
+        "externalRequestId": row.external_request_id,
+        "externalStatus": row.external_status,
+        "externalErrorCode": row.external_error_code,
+        "externalErrorMessage": row.external_error_message,
+        "eInvoiceUrl": row.e_invoice_url,
+        "invoiceQrCode": row.invoice_qr_code,
+        "pdfStatus": row.pdf_status,
+        "pdfFetchedAt": row.pdf_fetched_at.isoformat() if row.pdf_fetched_at else None,
+        "studentMobileSnapshot": row.student_mobile_snapshot,
+        "redConfirmUuid": row.red_confirm_uuid,
+        "redInfoNo": row.red_info_no,
+        "redIssueReason": row.red_issue_reason,
         "redFlushedAmount": _money(row.red_flushed_amount),
         "redFlushStatus": row.red_flush_status,
         "redFlushReason": row.red_flush_reason,
         "voidedAt": row.voided_at.isoformat() if row.voided_at else None,
+        "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
         "items": [_serialize_invoice_application_item(item) for item in (items or [])],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
+
+
+def _serialize_related_invoice_application(row: FinanceInvoiceApplication) -> dict[str, Any]:
+    """Serialize one related blue or red invoice record for the detail drawer."""
+    return {
+        "id": row.id,
+        "applicationNo": row.application_no,
+        "sourceType": row.source_type,
+        "invoiceNo": row.invoice_no,
+        "invoiceCode": row.invoice_code,
+        "invoiceAmount": _money(row.invoice_amount),
+        "status": row.status,
+        "statusLabel": INVOICE_APPLICATION_STATUS_LABELS.get(row.status, row.status),
+        "issuedAt": row.issued_at.isoformat() if row.issued_at else None,
+    }
+
+
+def _invoice_application_related_records(db: Session, row: FinanceInvoiceApplication) -> dict[str, list[dict[str, Any]]]:
+    """Return related blue/red invoice records for one invoice detail."""
+    snapshot = row.source_snapshot if isinstance(row.source_snapshot, dict) else {}
+    if row.source_type == "RED_FLUSH":
+        original_id = snapshot.get("originalApplicationId")
+        if not original_id:
+            return {"blueInvoices": [], "redInvoices": []}
+        blue = db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.id == original_id, FinanceInvoiceApplication.is_deleted.is_(False)).first()
+        return {"blueInvoices": [_serialize_related_invoice_application(blue)] if blue else [], "redInvoices": []}
+    adjustments = (
+        db.query(FinanceInvoiceAdjustmentRecord.id)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.application_id == row.id,
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "DONE",
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .all()
+    )
+    adjustment_ids = [item.id for item in adjustments]
+    if not adjustment_ids:
+        return {"blueInvoices": [], "redInvoices": []}
+    red_rows = (
+        db.query(FinanceInvoiceApplication)
+        .filter(
+            FinanceInvoiceApplication.source_table == "finance_invoice_adjustment_records",
+            FinanceInvoiceApplication.source_id.in_(adjustment_ids),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc())
+        .all()
+    )
+    return {"blueInvoices": [], "redInvoices": [_serialize_related_invoice_application(item) for item in red_rows]}
 
 
 def list_finance_invoice_applications(
@@ -2370,17 +2596,48 @@ def list_finance_invoice_applications(
         query = query.filter(FinanceInvoiceApplication.source_type == source_type)
     stats_query = query
     stats = {
+        "totalCount": stats_query.count(),
         "pendingIssueCount": stats_query.filter(FinanceInvoiceApplication.status == "PENDING_ISSUE").count(),
         "issuedCount": stats_query.filter(FinanceInvoiceApplication.status == "ISSUED").count(),
         "pendingRedFlushCount": stats_query.filter(FinanceInvoiceApplication.status == "PENDING_RED_FLUSH").count(),
         "redFlushedCount": stats_query.filter(FinanceInvoiceApplication.status.in_(["RED_FLUSHED", "PARTIAL_RED_FLUSHED"])).count(),
+        "exceptionCount": stats_query.filter(FinanceInvoiceApplication.status == "EXCEPTION").count(),
+        "issuedAmount": _money(
+            stats_query.with_entities(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (FinanceInvoiceApplication.status == "ISSUED", FinanceInvoiceApplication.issued_amount),
+                            (
+                                FinanceInvoiceApplication.status == "PARTIAL_RED_FLUSHED",
+                                FinanceInvoiceApplication.issued_amount - FinanceInvoiceApplication.red_flushed_amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                )
+            )
+            .scalar()
+        ),
+        "unissuedAmount": _money(
+            stats_query.filter(FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "PENDING_RED_FLUSH", "EXCEPTION"]))
+            .with_entities(func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount), 0))
+            .scalar()
+        ),
     }
     if status:
         query = query.filter(FinanceInvoiceApplication.status == status)
     elif statuses:
         query = query.filter(FinanceInvoiceApplication.status.in_([item for item in statuses if item]))
     total = query.count()
-    rows = query.order_by(FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    priority_order = case(
+        (FinanceInvoiceApplication.status == "PENDING_ISSUE", 0),
+        (FinanceInvoiceApplication.status == "EXCEPTION", 1),
+        (FinanceInvoiceApplication.status == "PENDING_RED_FLUSH", 2),
+        else_=3,
+    )
+    rows = query.order_by(priority_order.asc(), FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     return [_serialize_invoice_application(row) for row in rows], total, stats
 
 
@@ -2388,13 +2645,162 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
-    return _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result["relatedInvoices"] = _invoice_application_related_records(db, row)
+    return result
+
+
+def retry_auto_issue_finance_invoice_application(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Retry one failed Baiwang automatic invoice issue."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:retry-auto-issue")[1])
+    if application.external_serial_no:
+        raise AppError("BAIWANG-INVOICE-RETRY-SERIAL-001", "该开票申请已提交百望，请使用同步状态，不要重复开票", 409)
+    if application.status not in {"PENDING_ISSUE", "EXCEPTION"} or application.external_status not in {"NOT_SUBMITTED", "FAILED"}:
+        raise AppError("BAIWANG-INVOICE-RETRY-STATUS-001", "当前开票申请不可重试自动开票", 400)
+    from app.services.baiwang_invoice import execute_auto_issue
+
+    execute_auto_issue(db, application, operator_id=current_user.id)
+    db.commit()
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"重试开票申请【{application.application_no}】百望自动开票")
+    set_audit_diff({"applicationNo": application.application_no, "externalStatus": application.external_status})
+    return get_finance_invoice_application_detail(db, application.id, current_user)
+
+
+def retry_auto_red_flush_finance_invoice_application(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Retry the latest pending Baiwang refund-triggered red flush."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:retry-auto-red-flush")[1])
+    adjustment = (
+        db.query(FinanceInvoiceAdjustmentRecord)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.application_id == application.id,
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "PENDING",
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceAdjustmentRecord.created_at.desc(), FinanceInvoiceAdjustmentRecord.id.desc())
+        .first()
+    )
+    if adjustment is None:
+        raise AppError("BAIWANG-RED-RETRY-404", "未找到待重试的自动红冲记录", 404)
+    if adjustment.external_status in {"SUBMITTING", "PROCESSING", "SUCCEEDED"}:
+        raise AppError("BAIWANG-RED-RETRY-STATUS-001", "当前自动红冲正在处理或已经完成，不可重复提交", 409)
+    from app.services.baiwang_invoice import execute_auto_red_flush
+
+    execute_auto_red_flush(db, application, adjustment, operator_id=current_user.id)
+    db.commit()
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"重试开票申请【{application.application_no}】百望自动红冲")
+    set_audit_diff({"applicationNo": application.application_no, "adjustmentNo": adjustment.adjustment_no, "externalStatus": adjustment.external_status})
+    return get_finance_invoice_application_detail(db, application.id, current_user)
+
+
+def sync_baiwang_invoice_application_status(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Synchronize one Baiwang invoice application status."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:sync-status")[1])
+    pending_red_adjustment = (
+        db.query(FinanceInvoiceAdjustmentRecord)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.application_id == application.id,
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "PENDING",
+            FinanceInvoiceAdjustmentRecord.external_status.in_(["SUBMITTING", "PROCESSING", "FAILED"]),
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceAdjustmentRecord.updated_at.desc().nullslast(), FinanceInvoiceAdjustmentRecord.id.desc())
+        .first()
+    )
+    from app.services.baiwang_invoice import sync_invoice_result, sync_red_flush_result, sync_red_invoice_number
+
+    if application.source_table == "finance_invoice_adjustment_records" and application.source_id:
+        adjustment = (
+            db.query(FinanceInvoiceAdjustmentRecord)
+            .filter(
+                FinanceInvoiceAdjustmentRecord.id == application.source_id,
+                FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+                FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if adjustment is None:
+            raise AppError("BAIWANG-RED-SYNC-ADJUSTMENT-404", "未找到红票关联的红冲调整记录", 404)
+        blue_application = _get_invoice_application_or_404(db, adjustment.application_id)
+        sync_red_invoice_number(db, blue_application, adjustment, operator_id=current_user.id)
+        db.commit()
+        set_audit_target("finance_invoice_application", application.id, application.application_no)
+        set_audit_content(f"同步红冲发票【{application.application_no}】百望红票号码")
+        set_audit_diff({"applicationNo": application.application_no, "externalStatus": application.external_status, "status": application.status})
+        return get_finance_invoice_application_detail(db, application.id, current_user)
+
+    if pending_red_adjustment is not None:
+        sync_red_flush_result(db, application, pending_red_adjustment, operator_id=current_user.id)
+    else:
+        done_red_adjustments = (
+            db.query(FinanceInvoiceAdjustmentRecord)
+            .filter(
+                FinanceInvoiceAdjustmentRecord.application_id == application.id,
+                FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+                FinanceInvoiceAdjustmentRecord.status == "DONE",
+                FinanceInvoiceAdjustmentRecord.external_status == "SUCCEEDED",
+                FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+            )
+            .order_by(FinanceInvoiceAdjustmentRecord.updated_at.desc().nullslast(), FinanceInvoiceAdjustmentRecord.id.desc())
+            .all()
+        )
+        red_number_synced = False
+        for adjustment in done_red_adjustments:
+            red_application = (
+                db.query(FinanceInvoiceApplication)
+                .filter(
+                    FinanceInvoiceApplication.source_table == "finance_invoice_adjustment_records",
+                    FinanceInvoiceApplication.source_id == adjustment.id,
+                    FinanceInvoiceApplication.is_deleted.is_(False),
+                )
+                .first()
+            )
+            if red_application is not None and (not red_application.invoice_no or not red_application.e_invoice_url):
+                sync_red_invoice_number(db, application, adjustment, operator_id=current_user.id)
+                red_number_synced = True
+                break
+        if not red_number_synced:
+            sync_invoice_result(db, application, operator_id=current_user.id)
+    db.commit()
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"同步开票申请【{application.application_no}】百望开票结果")
+    set_audit_diff({"applicationNo": application.application_no, "externalStatus": application.external_status, "status": application.status})
+    return get_finance_invoice_application_detail(db, application.id, current_user)
+
+
+def list_baiwang_invoice_external_records(db: Session, application_id: int, current_user: UnifiedUser) -> list[dict[str, Any]]:
+    """List Baiwang call records for one visible invoice application."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:external-record")[1])
+    from app.services.baiwang_invoice import serialize_external_record
+
+    if application.source_table == "finance_invoice_adjustment_records" and application.source_id:
+        rows = (
+            db.query(FinanceInvoiceExternalRecord)
+            .filter(FinanceInvoiceExternalRecord.adjustment_id == application.source_id)
+            .order_by(FinanceInvoiceExternalRecord.created_at.desc(), FinanceInvoiceExternalRecord.id.desc())
+            .all()
+        )
+        return [serialize_external_record(row) for row in rows]
+    rows = (
+        db.query(FinanceInvoiceExternalRecord)
+        .filter(FinanceInvoiceExternalRecord.application_id == application.id)
+        .order_by(FinanceInvoiceExternalRecord.created_at.desc(), FinanceInvoiceExternalRecord.id.desc())
+        .all()
+    )
+    return [serialize_external_record(row) for row in rows]
 
 
 def issue_finance_invoice_application(db: Session, application_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Confirm one invoice application as issued."""
     application = _get_invoice_application_or_404(db, application_id)
-    if application.status != "PENDING_ISSUE":
+    if application.status not in {"PENDING_ISSUE", "EXCEPTION"}:
         raise AppError("FINANCE-INVOICE-ISSUE-STATUS-001", "当前开票申请不可确认开票", 400)
     amount = _to_decimal(payload.issued_amount)
     if amount != _to_decimal(application.invoice_amount):
@@ -2547,7 +2953,7 @@ def void_finance_invoice_application(db: Session, application_id: int, payload, 
 
 
 def auto_adjust_invoices_after_refund(db: Session, *, order_id: int, refund_amount: object, refund_application_no: str | None, operator: UnifiedUser) -> None:
-    """Mark issued invoices as waiting for manual red-flush after refund succeeds."""
+    """Automatically create and execute refund-triggered invoice red-flush tasks."""
     remaining = _to_decimal(refund_amount)
     if remaining <= Decimal("0"):
         return
@@ -2564,16 +2970,35 @@ def auto_adjust_invoices_after_refund(db: Session, *, order_id: int, refund_amou
         .all()
     )
     touched_application_ids: set[int] = set()
-    for _item, application in rows:
+    grouped: list[tuple[FinanceInvoiceApplication, list[FinanceInvoiceApplicationItem]]] = []
+    for item, application in rows:
+        if grouped and grouped[-1][0].id == application.id:
+            grouped[-1][1].append(item)
+        else:
+            grouped.append((application, [item]))
+    for application, items in grouped:
         if remaining <= Decimal("0"):
             break
-        application_remaining = max(_to_decimal(application.issued_amount) - _to_decimal(application.red_flushed_amount), Decimal("0"))
-        if application_remaining <= Decimal("0") or application.status == "PENDING_RED_FLUSH":
+        if application.status == "PENDING_RED_FLUSH":
             continue
-        mark_amount = min(application_remaining, remaining)
+        item_amounts: list[dict[str, Any]] = []
+        mark_amount = Decimal("0.00")
+        for item in items:
+            if remaining <= Decimal("0"):
+                break
+            item_remaining = max(_to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount), Decimal("0"))
+            if item_remaining <= Decimal("0"):
+                continue
+            item_mark_amount = min(item_remaining, remaining)
+            item_amounts.append({"itemId": item.id, "amount": float(item_mark_amount)})
+            mark_amount += item_mark_amount
+            remaining -= item_mark_amount
+        if mark_amount <= Decimal("0.00"):
+            continue
         application.red_flush_status = "PENDING_RED_FLUSH"
         application.status = "PENDING_RED_FLUSH"
-        application.red_flush_reason = f"学员退费待财务手动红冲，退费申请：{refund_application_no or '-'}"
+        application.red_flush_reason = f"学员退费自动红冲，退费申请：{refund_application_no or '-'}"
+        application.red_issue_reason = "3"
         application.updated_by = operator.id
         db.add(application)
         adjustment = FinanceInvoiceAdjustmentRecord(
@@ -2587,16 +3012,22 @@ def auto_adjust_invoices_after_refund(db: Session, *, order_id: int, refund_amou
             original_invoice_no=application.invoice_no,
             reason=application.red_flush_reason,
             status="PENDING",
+            external_status="NOT_SUBMITTED",
+            red_issue_reason="3",
+            source_snapshot={"itemAmounts": item_amounts},
             created_by=operator.id,
             updated_by=operator.id,
         )
         db.add(adjustment)
+        db.flush()
+        from app.services.baiwang_invoice import execute_auto_red_flush
+
+        execute_auto_red_flush(db, application, adjustment, operator_id=operator.id)
         touched_application_ids.add(application.id)
-        remaining -= mark_amount
     if touched_application_ids:
         _sync_order_invoice_status(db, order_id, operator.id)
         set_audit_target("c_order", order_id, refund_application_no)
-        set_audit_content(f"学员退费后标记订单发票待红冲，退费申请：{refund_application_no or '-'}")
+        set_audit_content(f"学员退费后自动执行订单发票红冲，退费申请：{refund_application_no or '-'}")
         set_audit_diff({"orderId": order_id, "refundApplicationNo": refund_application_no, "pendingRedFlushApplicationIds": sorted(touched_application_ids)})
 
 
@@ -4980,9 +5411,9 @@ def count_pending_finance_appraisal_fee_applications(db: Session, current_user: 
 
 
 def count_pending_finance_invoice_applications(db: Session, current_user: UnifiedUser) -> int:
-    """Count invoice applications waiting for invoice issuing."""
+    """Count invoice applications requiring finance attention."""
     query = db.query(FinanceInvoiceApplication.id).filter(
-        FinanceInvoiceApplication.status == "PENDING_ISSUE",
+        FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "EXCEPTION", "PENDING_RED_FLUSH"]),
         FinanceInvoiceApplication.is_deleted.is_(False),
     )
     query = _apply_related_scope(

@@ -62,6 +62,7 @@ const categoryOptions = [
 const handlerOptions = [
   { label: "AI消息同步", value: "ai_phone_message_sync" },
   { label: "鉴定站同步", value: "fire_operator_station_sync" },
+  { label: "百望开票补偿", value: "baiwang_invoice_compensation" },
 ];
 
 function runStatusNode(value?: string) {

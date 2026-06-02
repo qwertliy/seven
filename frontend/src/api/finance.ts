@@ -515,7 +515,14 @@ export type FinanceInvoiceApplication = {
   titleType: string;
   taxNo?: string;
   personIdNo?: string;
+  buyerPhone?: string;
+  buyerMobile?: string;
+  buyerEmail?: string;
+  buyerAddress?: string;
+  buyerBankName?: string;
+  buyerBankAccount?: string;
   invoiceSubjectName?: string;
+  invoiceSubjectSnapshot?: Record<string, unknown>;
   invoiceType?: string;
   invoiceTypeLabel?: string;
   invoiceAmount: number;
@@ -526,21 +533,64 @@ export type FinanceInvoiceApplication = {
   invoiceCode?: string;
   issuedAt?: string;
   invoiceFiles?: FileAsset[];
+  externalPlatform?: string;
+  externalSerialNo?: string;
+  externalRequestId?: string;
+  externalStatus?: string;
+  externalErrorCode?: string;
+  externalErrorMessage?: string;
+  eInvoiceUrl?: string;
+  invoiceQrCode?: string;
+  pdfStatus?: string;
+  pdfFetchedAt?: string;
+  studentMobileSnapshot?: string;
+  redConfirmUuid?: string;
+  redInfoNo?: string;
+  redIssueReason?: string;
   redFlushedAmount: number;
   redFlushStatus?: string;
   redFlushReason?: string;
   voidedAt?: string;
+  voidReason?: string;
   exceptionReason?: string;
+  relatedInvoices?: {
+    blueInvoices: Array<{
+      id: number;
+      applicationNo: string;
+      sourceType?: string;
+      invoiceNo?: string;
+      invoiceCode?: string;
+      invoiceAmount: number;
+      status: string;
+      statusLabel?: string;
+      issuedAt?: string;
+    }>;
+    redInvoices: Array<{
+      id: number;
+      applicationNo: string;
+      sourceType?: string;
+      invoiceNo?: string;
+      invoiceCode?: string;
+      invoiceAmount: number;
+      status: string;
+      statusLabel?: string;
+      issuedAt?: string;
+    }>;
+  };
   items?: FinanceInvoiceApplicationItem[];
   createdAt?: string;
   updatedAt?: string;
 };
 
 export type FinanceInvoiceApplicationStats = {
+  totalCount: number;
   pendingIssueCount: number;
   issuedCount: number;
   pendingRedFlushCount: number;
   redFlushedCount: number;
+  exceptionCount: number;
+  issuedAmount: number;
+  unissuedAmount: number;
 };
 
 function buildRepeatedParams(params?: Record<string, unknown>) {
@@ -722,5 +772,53 @@ export async function voidFinanceInvoiceApplication(id: number, payload: {
     payload,
   );
   notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export type FinanceInvoiceExternalRecord = {
+  id: number;
+  applicationId: number;
+  adjustmentId?: number;
+  operationType: string;
+  externalPlatform: string;
+  serialNo: string;
+  requestId: string;
+  status: string;
+  errorCode?: string;
+  errorMessage?: string;
+  retryCount: number;
+  submittedAt?: string;
+  completedAt?: string;
+  createdAt?: string;
+};
+
+export async function retryAutoIssueFinanceInvoiceApplication(id: number) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/retry-auto-issue`,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function retryAutoRedFlushFinanceInvoiceApplication(id: number) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/retry-auto-red-flush`,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function syncBaiwangFinanceInvoiceApplicationStatus(id: number) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/sync-status`,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function fetchFinanceInvoiceExternalRecords(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceInvoiceExternalRecord[]>>(
+    `/api/admin/finance/invoice-applications/${id}/external-records`,
+  );
   return response.data.data;
 }

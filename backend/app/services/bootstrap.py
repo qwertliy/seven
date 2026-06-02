@@ -315,6 +315,10 @@ def seed_initial_data(db: Session) -> None:
         ("finance:invoice-application:export", "导出开票台账", "BUTTON", None, None, "finance:invoice-application:menu", 3),
         ("finance:invoice-application:red-flush", "红冲发票", "BUTTON", None, None, "finance:invoice-application:menu", 4),
         ("finance:invoice-application:void", "作废发票", "BUTTON", None, None, "finance:invoice-application:menu", 5),
+        ("finance:invoice-application:retry-auto-issue", "重试自动开票", "BUTTON", None, None, "finance:invoice-application:menu", 6),
+        ("finance:invoice-application:sync-status", "同步开票状态", "BUTTON", None, None, "finance:invoice-application:menu", 7),
+        ("finance:invoice-application:external-record", "查看百望调用记录", "BUTTON", None, None, "finance:invoice-application:menu", 8),
+        ("finance:invoice-application:retry-auto-red-flush", "重试自动红冲", "BUTTON", None, None, "finance:invoice-application:menu", 9),
         ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
         ("finance:payable:menu", "应付账款", "MENU", "/finance/payables", None, "finance:menu", 11),
         (
@@ -1214,6 +1218,20 @@ def seed_initial_data(db: Session) -> None:
                 "defaultStationPassword": "Gg123456*",
                 "workerIntervalSeconds": 5,
                 "saveFullSnapshot": True,
+            },
+        },
+        {
+            "job_code": "BAIWANG_INVOICE_COMPENSATION",
+            "job_name": "百望开票结果与PDF补偿",
+            "category": "PAYMENT",
+            "handler_key": "baiwang_invoice_compensation",
+            "interval_minutes": 10,
+            "lookback_minutes": 1440,
+            "enabled": False,
+            "settings": {
+                "queryDocsReady": False,
+                "redConfirmDocsReady": False,
+                "autoSendPdfReserved": True,
             },
         },
     ]

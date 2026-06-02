@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Form, Input, InputNumber, Modal, Space, Switch, Tag, message, type TableColumnsType } from "antd";
+import { Alert, Button, Collapse, Form, Input, InputNumber, Modal, Space, Switch, Tag, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -13,6 +13,7 @@ import {
   updateReceiptAccountStatus,
   type CrmLeadRule,
   type LeadRulePayload,
+  type InvoiceSubjectItem,
   type ReceiptAccountItem,
   type ReceiptAccountPayload,
 } from "@/api/crm";
@@ -216,6 +217,22 @@ function RulePanel({
 
 function statusLabel(value?: string) {
   return value === "ACTIVE" ? "启用" : "停用";
+}
+
+function createEmptyInvoiceSubject(): InvoiceSubjectItem {
+  return {
+    subjectName: "",
+    sellerTaxNo: "",
+    normalInvoiceTypeCode: "02",
+    specialInvoiceTypeCode: "01",
+    defaultTaxRate: 0,
+    goodsCode: "",
+    paperInvoiceFlag: "N",
+    autoSendPdfToStudent: false,
+    isDefault: false,
+    sortOrder: 0,
+    status: "ACTIVE",
+  };
 }
 
 function ReceiptAccountPanel() {
@@ -455,14 +472,14 @@ function ReceiptAccountPanel() {
 
 function InvoiceSubjectPanel() {
   const [messageApi, contextHolder] = message.useMessage();
-  const [form] = Form.useForm<{ subjects: string[] }>();
+  const [form] = Form.useForm<{ subjects: InvoiceSubjectItem[] }>();
   const [loading, setLoading] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
     try {
       const data = await fetchInvoiceSubjects();
-      form.setFieldsValue({ subjects: data.subjects.length ? data.subjects : [""] });
+      form.setFieldsValue({ subjects: data.items.length ? data.items : [createEmptyInvoiceSubject()] });
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载开票主体失败");
     } finally {
@@ -476,7 +493,7 @@ function InvoiceSubjectPanel() {
 
   const submitSubjects = async () => {
     const values = await form.validateFields();
-    const subjects = (values.subjects || []).map((item) => item?.trim()).filter(Boolean);
+    const subjects = values.subjects || [];
     if (!subjects.length) {
       messageApi.warning("请至少填写一个开票主体");
       return;
@@ -484,7 +501,7 @@ function InvoiceSubjectPanel() {
     setLoading(true);
     try {
       const result = await updateInvoiceSubjects(subjects);
-      form.setFieldsValue({ subjects: result.subjects });
+      form.setFieldsValue({ subjects: result.items });
       messageApi.success("开票主体已保存");
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "保存开票主体失败");
@@ -497,26 +514,83 @@ function InvoiceSubjectPanel() {
     <div>
       {contextHolder}
       <SettingsCard title="开票主体">
+        <Alert
+          className="mb-4"
+          type="info"
+          showIcon
+          message="自动开票按主体读取税号、税率和税收分类编码。未配置完整时审批仍可提交，但自动开票会进入异常队列。"
+        />
         <Form form={form} layout="vertical" disabled={loading}>
           <Form.List name="subjects">
             {(fields, { add, remove }) => (
               <div className="space-y-3">
                 {fields.map((field) => (
-                  <div key={field.key} className="flex items-start gap-2">
-                    <Form.Item
-                      {...field}
-                      className="mb-0 max-w-[420px] flex-1"
-                      rules={[{ required: true, message: "请输入开票主体" }, { max: 50, message: "开票主体不能超过50个字符" }]}
-                    >
-                      <Input placeholder="请输入开票主体名称" />
-                    </Form.Item>
-                    <Button danger onClick={() => remove(field.name)} disabled={fields.length <= 1}>
-                      删除
-                    </Button>
+                  <div key={field.key} className="rounded-[8px] border border-slate-200 bg-slate-50 p-4">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <div className="text-sm font-semibold text-slate-900">开票主体 {field.name + 1}</div>
+                      <Button danger size="small" onClick={() => remove(field.name)} disabled={fields.length <= 1}>
+                        删除
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-4">
+                      <Form.Item name={[field.name, "subjectName"]} label="主体名称" rules={[{ required: true, message: "请输入主体名称" }]}>
+                        <Input maxLength={128} />
+                      </Form.Item>
+                      <Form.Item name={[field.name, "sellerTaxNo"]} label="纳税人识别号">
+                        <Input maxLength={64} />
+                      </Form.Item>
+                      <Form.Item name={[field.name, "defaultTaxRate"]} label="税率" rules={[{ required: true, message: "请输入税率" }]}>
+                        <InputNumber min={0} max={1} precision={4} step={0.01} className="w-full" />
+                      </Form.Item>
+                      <Form.Item name={[field.name, "goodsCode"]} label="税收分类编码">
+                        <Input maxLength={64} />
+                      </Form.Item>
+                      <Form.Item name={[field.name, "normalInvoiceTypeCode"]} label="普票代码" rules={[{ required: true, message: "请输入普票代码" }]}>
+                        <Input maxLength={8} />
+                      </Form.Item>
+                      <Form.Item name={[field.name, "specialInvoiceTypeCode"]} label="专票代码" rules={[{ required: true, message: "请输入专票代码" }]}>
+                        <Input maxLength={8} />
+                      </Form.Item>
+                      <Form.Item name={[field.name, "status"]} label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+                        <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+                      </Form.Item>
+                      <div className="flex items-center gap-6 pb-6 pt-7">
+                        <Form.Item name={[field.name, "isDefault"]} valuePropName="checked" noStyle>
+                          <Switch checkedChildren="默认" unCheckedChildren="非默认" />
+                        </Form.Item>
+                        <Form.Item name={[field.name, "autoSendPdfToStudent"]} valuePropName="checked" noStyle>
+                          <Switch checkedChildren="PDF发送" unCheckedChildren="暂不发送" />
+                        </Form.Item>
+                      </div>
+                    </div>
+                    <Collapse
+                      ghost
+                      size="small"
+                      items={[{
+                        key: "advanced",
+                        label: "百望高级配置",
+                        children: (
+                          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-4">
+                            <Form.Item name={[field.name, "taxUserName"]} label="数电账号"><Input maxLength={64} /></Form.Item>
+                            <Form.Item name={[field.name, "orgCode"]} label="组织机构编码"><Input maxLength={64} /></Form.Item>
+                            <Form.Item name={[field.name, "businessCode"]} label="业务单元编码"><Input maxLength={64} /></Form.Item>
+                            <Form.Item name={[field.name, "invoiceTerminalCode"]} label="开票终端代码"><Input maxLength={64} /></Form.Item>
+                            <Form.Item name={[field.name, "taxDiskNo"]} label="税控设备编号"><Input maxLength={64} /></Form.Item>
+                            <Form.Item name={[field.name, "drawer"]} label="开票人"><Input maxLength={128} /></Form.Item>
+                            <Form.Item name={[field.name, "checker"]} label="复核人"><Input maxLength={128} /></Form.Item>
+                            <Form.Item name={[field.name, "payee"]} label="收款人"><Input maxLength={128} /></Form.Item>
+                            <Form.Item name={[field.name, "sellerAddress"]} label="销方地址"><Input maxLength={300} /></Form.Item>
+                            <Form.Item name={[field.name, "sellerPhone"]} label="销方电话"><Input maxLength={64} /></Form.Item>
+                            <Form.Item name={[field.name, "sellerBankName"]} label="销方开户行"><Input maxLength={200} /></Form.Item>
+                            <Form.Item name={[field.name, "sellerBankAccount"]} label="销方账号"><Input maxLength={128} /></Form.Item>
+                          </div>
+                        ),
+                      }]}
+                    />
                   </div>
                 ))}
                 <div className="flex gap-2">
-                  <Button onClick={() => add("")}>新增主体</Button>
+                  <Button onClick={() => add(createEmptyInvoiceSubject())}>新增主体</Button>
                   <PermissionControl permission="settings:invoice-subject:update">
                     <Button type="primary" loading={loading} onClick={submitSubjects}>
                       保存配置

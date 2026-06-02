@@ -237,6 +237,12 @@ const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   contract_name: "合同名称",
   contractType: "合同类型",
   contract_type: "合同类型",
+  subjectType: "签约对象类型",
+  subject_type: "签约对象类型",
+  entityType: "签约实体类型",
+  entity_type: "签约实体类型",
+  entityName: "签约实体",
+  entity_name: "签约实体",
   enterpriseName: "客户企业",
   enterprise_name: "客户企业",
   projectName: "关联合同项目",
@@ -257,6 +263,8 @@ const CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   owner_name: "负责人",
   attachmentCount: "附件数量",
   attachment_count: "附件数量",
+  attachments: "合同文件",
+  products: "签约产品",
 };
 
 const C_CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -620,6 +628,10 @@ const CURRENCY_FIELD_KEYS = new Set([
   "supplier_receivable_amount",
   "productPrice",
   "product_price",
+  "contractPrice",
+  "contract_price",
+  "channelBasePrice",
+  "channel_base_price",
   "basePrice",
   "base_price",
   "rebateAmount",
@@ -779,6 +791,26 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     PERSONAL: "个人",
     ENTERPRISE: "企业",
   },
+  subjectType: {
+    ENTERPRISE: "企业",
+    SOCIAL_ORGANIZATION: "社会组织",
+    INDIVIDUAL: "个人",
+  },
+  subject_type: {
+    ENTERPRISE: "企业",
+    SOCIAL_ORGANIZATION: "社会组织",
+    INDIVIDUAL: "个人",
+  },
+  entityType: {
+    ENTERPRISE: "企业",
+    SOCIAL_ORGANIZATION: "社会组织",
+    INDIVIDUAL: "个人",
+  },
+  entity_type: {
+    ENTERPRISE: "企业",
+    SOCIAL_ORGANIZATION: "社会组织",
+    INDIVIDUAL: "个人",
+  },
   invoiceType: {
     NORMAL: "普票",
     SPECIAL: "专票",
@@ -802,6 +834,20 @@ function formatProductPriceItem(value: Record<string, unknown>, index: number) {
   const basePrice = typeof value.basePrice === "number" ? formatCurrency(value.basePrice) : value.basePrice || "-";
   const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
   return `${index + 1}. ${productName}${productCode}，产品价格：${productPrice}，底价：${basePrice}，反费金额：${rebateAmount}`;
+}
+
+function formatContractProductItem(value: Record<string, unknown>, index: number) {
+  const productName = value.productNameSnapshot || value.productName || "未命名产品";
+  const productPrice = typeof value.productPrice === "number" ? formatCurrency(value.productPrice) : value.productPrice || "-";
+  const contractPrice = typeof value.contractPrice === "number" ? formatCurrency(value.contractPrice) : value.contractPrice || "-";
+  const channelBasePrice = typeof value.channelBasePrice === "number" ? formatCurrency(value.channelBasePrice) : value.channelBasePrice || "-";
+  return `${index + 1}. ${productName}，产品价格：${productPrice}，合同价：${contractPrice}，渠道底价：${channelBasePrice}`;
+}
+
+function formatFileAssetItem(value: Record<string, unknown>, index: number) {
+  const name = value.name || value.key || `合同文件${index + 1}`;
+  const visibility = value.visibility === "PRIVATE" ? "私有" : value.visibility === "PUBLIC" ? "公开" : "";
+  return visibility ? `${index + 1}. ${name}（${visibility}）` : `${index + 1}. ${name}`;
 }
 
 function formatRebateItem(value: Record<string, unknown>, index: number) {
@@ -918,6 +964,12 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (fieldKey === "productPrices" || fieldKey === "product_prices") {
           return formatProductPriceItem(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "products") {
+          return formatContractProductItem(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "attachments") {
+          return formatFileAssetItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {
           return formatRebateItem(item as Record<string, unknown>, index);

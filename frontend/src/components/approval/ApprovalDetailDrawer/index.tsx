@@ -50,6 +50,15 @@ type ChannelProductPriceSnapshot = {
   rebateAmount?: number;
 };
 
+type ContractProductSnapshotItem = {
+  productName?: string;
+  productNameSnapshot?: string;
+  productPrice?: number;
+  contractPrice?: number;
+  channelBasePrice?: number;
+  remark?: string;
+};
+
 type RebateSnapshotOrderItem = {
   orderNo?: string;
   studentName?: string;
@@ -194,6 +203,14 @@ function isFinanceInvoiceApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "finance_invoice";
 }
 
+function isCrmContractApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "crm_contract";
+}
+
+function isContractProductList(value: unknown): value is ContractProductSnapshotItem[] {
+  return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("productNameSnapshot" in item || "contractPrice" in item || "channelBasePrice" in item));
+}
+
 function appraisalFeeSourceLabel(value?: string) {
   if (value === "ADVANCE_PAYMENT") return "代缴单据";
   if (value === "ORDER_FEE_ITEM") return "订单费用";
@@ -333,6 +350,20 @@ function ApprovalDetailDrawer({
     },
     [instance]
   );
+  const contractFiles = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.attachments;
+      return isFileAssetList(value) ? value : [];
+    },
+    [instance]
+  );
+  const contractProducts = useMemo(
+    () => {
+      const value = instance?.snapshotJson?.products;
+      return isContractProductList(value) ? value : [];
+    },
+    [instance]
+  );
   const rebateOrderColumns = useMemo<TableColumnsType<RebateSnapshotOrderItem>>(
     () => [
       {
@@ -380,8 +411,8 @@ function ApprovalDetailDrawer({
                 >
                   {label}
                 </Button>
-              ))}
-            </div>
+                      ))}
+                  </div>
           );
         },
       },
@@ -569,6 +600,48 @@ function ApprovalDetailDrawer({
       { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       { title: "本次开票", dataIndex: "requestedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+    ],
+    []
+  );
+  const contractFileColumns = useMemo<TableColumnsType<FileAsset>>(
+    () => [
+      {
+        title: "文件名称",
+        dataIndex: "name",
+        width: 260,
+        fixed: "left",
+        render: (value: string | undefined, record) => (
+          <Button
+            size="small"
+            type="link"
+            icon={<EyeOutlined />}
+            className="h-auto px-0"
+            onClick={() => setPreviewFile(record)}
+          >
+            {value || record.key || "合同文件"}
+          </Button>
+        ),
+      },
+      { title: "文件类型", dataIndex: "type", width: 140, render: (value?: string) => value || "-" },
+      { title: "存储权限", dataIndex: "visibility", width: 100, render: (value?: string) => (value === "PRIVATE" ? "私有" : value === "PUBLIC" ? "公开" : "-") },
+      { title: "上传时间", dataIndex: "uploadedAt", width: 160, render: (value?: string) => formatDateTime(value) },
+      { title: "上传人", key: "uploadedBy", width: 140, render: (_, record) => record.uploadedBy?.name || "-" },
+    ],
+    []
+  );
+  const contractProductColumns = useMemo<TableColumnsType<ContractProductSnapshotItem>>(
+    () => [
+      {
+        title: "产品",
+        dataIndex: "productNameSnapshot",
+        width: 240,
+        fixed: "left",
+        render: (value: string | undefined, record) => value || record.productName || "-",
+      },
+      { title: "产品价格", dataIndex: "productPrice", width: 120, align: "right", render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "合同价", dataIndex: "contractPrice", width: 120, align: "right", render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "渠道底价", dataIndex: "channelBasePrice", width: 120, align: "right", render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "备注", dataIndex: "remark", width: 180, render: (value?: string) => value || "-" },
     ],
     []
   );
@@ -761,6 +834,7 @@ function ApprovalDetailDrawer({
                             "fee_diff_items",
                             "invoiceItems",
                             "invoice_items",
+                            ...(isCrmContractApproval(instance) ? ["attachments", "products"] : []),
                           ].includes(item.key)
                       )
                       .map((item) => (
@@ -777,6 +851,38 @@ function ApprovalDetailDrawer({
                         </div>
                       ))}
                   </div>
+                  {isCrmContractApproval(instance) && contractFiles.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">合同文件</span>
+                        <span className="text-xs text-slate-400">{contractFiles.length} 项</span>
+                      </div>
+                      <DataTable<FileAsset>
+                        rowKey={(record, index) => record.key || record.url || `${record.name || "contract-file"}-${index}`}
+                        size="small"
+                        columns={contractFileColumns}
+                        dataSource={contractFiles}
+                        pagination={false}
+                        scroll={{ x: 900 }}
+                      />
+                    </div>
+                  ) : null}
+                  {isCrmContractApproval(instance) && contractProducts.length > 0 ? (
+                    <div className="rounded-[8px] border border-slate-100 bg-white">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-semibold text-slate-900">签约产品</span>
+                        <span className="text-xs text-slate-400">{contractProducts.length} 项</span>
+                      </div>
+                      <DataTable<ContractProductSnapshotItem>
+                        rowKey={(record, index) => `${record.productNameSnapshot || record.productName || "contract-product"}-${index}`}
+                        size="small"
+                        columns={contractProductColumns}
+                        dataSource={contractProducts}
+                        pagination={false}
+                        scroll={{ x: 860 }}
+                      />
+                    </div>
+                  ) : null}
                   {isFinanceRebateApproval(instance) && rebateOrderItems.length > 0 ? (
                     <div className="space-y-3">
                       {rebateInvoiceFiles.length > 0 ? (

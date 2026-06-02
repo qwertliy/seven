@@ -17,6 +17,7 @@ DEFAULT_STATION_PASSWORD = "Gg123456*"
 HANDLER_LABELS = {
     "ai_phone_message_sync": "AI消息同步",
     "fire_operator_station_sync": "鉴定站同步",
+    "baiwang_invoice_compensation": "百望开票补偿",
 }
 
 CATEGORY_LABELS = {
@@ -213,9 +214,6 @@ def append_scheduled_job_run_log(
         level=str(level or "INFO").strip().upper()[:16],
         message=str(message or "").strip()[:500] or " ",
         detail=detail,
-        created_by=run.operator_id,
-        updated_by=run.operator_id,
-        remark=None,
     )
     db.add(log_row)
     db.flush()

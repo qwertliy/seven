@@ -92,6 +92,13 @@ function ContractFormModal({
 
   const submit = async () => {
     const values = await form.validateFields();
+    const entityPayload =
+      values.subjectType !== "ENTERPRISE" && values.entityPayload
+        ? {
+            ...values.entityPayload,
+            entityType: values.entityPayload.entityType || values.subjectType || subjectType,
+          }
+        : values.entityPayload;
     await onSubmit({
       ...values,
       currency: "CNY",
@@ -100,6 +107,7 @@ function ContractFormModal({
       endDate: undefined,
       attachments: values.attachments || [],
       products: values.products || [],
+      entityPayload,
     });
   };
 

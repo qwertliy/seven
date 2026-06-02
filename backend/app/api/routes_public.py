@@ -16,6 +16,7 @@ from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
 from app.services.chinaums_pay import handle_chinaums_payment_notify
+from app.services.baiwang_invoice import handle_baiwang_invoice_callback
 from app.services.crm_c import (
     create_public_c_contract_signature_upload_credential,
     get_public_c_contract_signing,
@@ -277,6 +278,36 @@ async def chinaums_payment_notify_route(
         return JSONResponse(
             status_code=exc.status_code,
             content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@router.post("/invoices/baiwang/callback")
+async def baiwang_invoice_callback_route(
+    request: Request,
+    db: Session = Depends(db_dependency),
+):
+    """Handle one public Baiwang invoice callback."""
+    try:
+        content_type = request.headers.get("content-type", "").lower()
+        if "application/json" in content_type:
+            payload_data = await request.json()
+        elif "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+            payload_data = dict(await request.form())
+        else:
+            body = await request.body()
+            if body:
+                try:
+                    payload_data = await request.json()
+                except Exception:
+                    payload_data = dict(await request.form())
+            else:
+                payload_data = {}
+        result = handle_baiwang_invoice_callback(db, payload_data, request.headers.get("x-baiwang-verify-token"))
+        return JSONResponse(content=jsonable_encoder(result))
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder({"success": False, "code": exc.code, "message": exc.message}),
         )
 
 

@@ -1272,7 +1272,7 @@ export type ContractItem = {
 };
 
 export type ContractEntityPayload = {
-  entityType: string;
+  entityType?: string;
   entityName?: string;
   personName?: string;
   personPhone?: string;
@@ -1283,6 +1283,10 @@ export type ContractEntityPayload = {
   contactName?: string;
   contactPhone?: string;
   remark?: string;
+};
+
+export type ContractEntityCreatePayload = ContractEntityPayload & {
+  entityType: string;
 };
 
 export type ContractEntityItem = {
@@ -1637,8 +1641,38 @@ export type ReceiptAccountListResponse = {
   total: number;
 };
 
+export type InvoiceSubjectItem = {
+  id?: number;
+  subjectCode?: string;
+  subjectName: string;
+  sellerTaxNo: string;
+  taxUserName?: string;
+  orgCode?: string;
+  businessCode?: string;
+  normalInvoiceTypeCode: string;
+  specialInvoiceTypeCode: string;
+  defaultTaxRate: number;
+  goodsCode: string;
+  invoiceTerminalCode?: string;
+  taxDiskNo?: string;
+  drawer?: string;
+  checker?: string;
+  payee?: string;
+  sellerAddress?: string;
+  sellerPhone?: string;
+  sellerBankName?: string;
+  sellerBankAccount?: string;
+  paperInvoiceFlag: string;
+  autoSendPdfToStudent: boolean;
+  isDefault: boolean;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
 export type InvoiceSubjectSettings = {
   subjects: string[];
+  items: InvoiceSubjectItem[];
 };
 
 export type FieldManagementOption = {
@@ -3063,7 +3097,7 @@ export async function fetchInvoiceSubjects() {
   return response.data.data;
 }
 
-export async function updateInvoiceSubjects(subjects: string[]) {
+export async function updateInvoiceSubjects(subjects: InvoiceSubjectItem[]) {
   const response = await apiClient.put<ApiResponse<InvoiceSubjectSettings>>(
     "/api/admin/settings/invoice-subjects",
     { subjects },
@@ -3410,7 +3444,7 @@ export async function fetchContractEntities(params?: {
   return response.data.data;
 }
 
-export async function createContractEntity(payload: ContractEntityPayload) {
+export async function createContractEntity(payload: ContractEntityCreatePayload) {
   const response = await apiClient.post<ApiResponse<ContractEntityItem>>(
     "/api/admin/crm/contract-entities",
     payload,
@@ -3419,12 +3453,21 @@ export async function createContractEntity(payload: ContractEntityPayload) {
 }
 
 function normalizeContractPayload(payload: ContractFormPayload): ContractFormPayload {
+  const subjectType = payload.subjectType || "ENTERPRISE";
+  const entityPayload =
+    subjectType !== "ENTERPRISE" && payload.entityPayload
+      ? {
+          ...payload.entityPayload,
+          entityType: payload.entityPayload.entityType || subjectType,
+        }
+      : payload.entityPayload;
   return {
     ...payload,
     status: "DRAFT",
     currency: "CNY",
     startDate: undefined,
     endDate: undefined,
+    entityPayload,
   };
 }
 
