@@ -20,6 +20,9 @@ const AiPhoneMessagePage = lazy(
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
+const FeishuApprovalDetailPage = lazy(
+  () => import("@/pages/public/FeishuApprovalDetailPage")
+);
 const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
@@ -184,6 +187,10 @@ function AppRouter() {
     {
       path: "/public/contracts/sign",
       element: renderPage(<ContractSignPage />),
+    },
+    {
+      path: "/public/approval/feishu/detail",
+      element: renderPage(<FeishuApprovalDetailPage />),
     },
     {
       path: "/public/education/schedules/:id/sign",

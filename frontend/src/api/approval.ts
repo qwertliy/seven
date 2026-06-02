@@ -3,6 +3,11 @@ import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const APPROVAL_TODO_BADGE_REFRESH_EVENT = "approval-todo-badge-refresh";
 
+const publicApiBaseURL =
+  typeof import.meta.env.VITE_API_BASE_URL === "string"
+    ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/$/, "")
+    : "";
+
 type ApiResponse<T> = {
   code: string;
   message: string;
@@ -141,6 +146,20 @@ export type ApprovalTimelineItem = {
 
 export type ApprovalHistoryItem = ApprovalInstanceItem;
 
+export type PublicFeishuApprovalAction = {
+  taskId: number;
+  nodeName?: string;
+  actionToken: string;
+};
+
+export type PublicFeishuApprovalDetail = {
+  instance: ApprovalInstanceItem;
+  tasks: ApprovalTaskItem[];
+  logs: ApprovalTimelineItem[];
+  ccRecords: ApprovalCcItem[];
+  currentAction?: PublicFeishuApprovalAction | null;
+};
+
 export type ApprovalDefinitionListResponse = {
   items: ApprovalDefinitionItem[];
   page: number;
@@ -194,6 +213,19 @@ export type SaveApprovalDslPayload = {
   variablesSchema: Array<Record<string, unknown>>;
   remark?: string;
 };
+
+function buildPublicApiUrl(path: string) {
+  return `${publicApiBaseURL}${path}`;
+}
+
+async function readPublicJsonResponse<T>(response: Response): Promise<T> {
+  const payload = await response.json().catch(() => null) as ApiResponse<T> | { message?: string } | null;
+  if (!response.ok || !payload || (payload as ApiResponse<T>).code !== "SUCCESS") {
+    const message = payload?.message || "请求失败，请稍后重试";
+    throw new Error(message);
+  }
+  return (payload as ApiResponse<T>).data;
+}
 
 export async function fetchApprovalDefinitions(params?: {
   keyword?: string;
@@ -382,6 +414,38 @@ export async function fetchApprovalInstanceDetail(instanceId: number) {
     ccRecords: ApprovalCcItem[];
   }>>(`/api/admin/approval/instances/${instanceId}`);
   return response.data.data;
+}
+
+export async function fetchPublicFeishuApprovalDetail(token: string) {
+  const params = new URLSearchParams({ token });
+  const response = await fetch(
+    buildPublicApiUrl(`/api/public/approval/feishu/detail?${params.toString()}`),
+    { headers: { Accept: "application/json" } },
+  );
+  return readPublicJsonResponse<PublicFeishuApprovalDetail>(response);
+}
+
+export async function submitPublicFeishuApprovalAction(payload: {
+  token: string;
+  action: "APPROVE" | "REJECT";
+  comment?: string;
+}) {
+  const response = await fetch(
+    buildPublicApiUrl("/api/public/approval/feishu/action"),
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  return readPublicJsonResponse<{
+    taskId: number;
+    status: string;
+    actedAt?: string;
+  }>(response);
 }
 
 export async function cancelApprovalInstance(instanceId: number, comment?: string) {
