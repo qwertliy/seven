@@ -302,6 +302,20 @@ function renderCallBindStatus(status?: string | null, record?: AiPhoneCallRecord
   return <Tag color={item?.color}>{record?.bindStatusLabel || item?.text || displayText(status)}</Tag>;
 }
 
+function renderRunStatus(status?: string | null) {
+  const normalized = String(status || "").toUpperCase();
+  const itemMap: Record<string, { text: string; color: string }> = {
+    RUNNING: { text: "运行中", color: "processing" },
+    SUCCESS: { text: "成功", color: "success" },
+    PARTIAL_SUCCESS: { text: "部分成功", color: "warning" },
+    SKIPPED: { text: "无数据", color: "blue" },
+    FAILED: { text: "失败", color: "error" },
+    CANCELED: { text: "已取消", color: "default" },
+  };
+  const item = itemMap[normalized];
+  return <Tag color={item?.color}>{item?.text || displayText(status)}</Tag>;
+}
+
 function renderCallMatches(matches?: AiPhoneCallRecordItem["matches"]) {
   if (!matches?.length) {
     return <div className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">暂无客户或线索匹配</div>;
@@ -1440,7 +1454,7 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
           columns={[
             { title: "开始时间", dataIndex: "startedAt", width: 170, render: (value?: string) => formatDateTime(value) },
             { title: "结束时间", dataIndex: "finishedAt", width: 170, render: (value?: string) => formatDateTime(value) },
-            { title: "状态", dataIndex: "status", width: 110, render: displayText },
+            { title: "状态", dataIndex: "status", width: 110, render: renderRunStatus },
             { title: "拉取", dataIndex: "fetchedCount", width: 90, render: displayText },
             { title: "新增", dataIndex: "createdCount", width: 90, render: displayText },
             { title: "更新", dataIndex: "updatedCount", width: 90, render: displayText },

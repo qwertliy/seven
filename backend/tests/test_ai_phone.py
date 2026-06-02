@@ -10,7 +10,16 @@ from sqlalchemy.orm import sessionmaker
 import app.models  # noqa: F401
 from app.services import ai_phone
 from app.services import ai_phone_messages
-from app.models.ai_phone import AiPhoneCallRecord, AiPhoneCallRecordDetail, AiPhoneCallRecordMatch, AiPhoneEmployee
+from app.models.ai_phone import (
+    AiPhoneCallRecord,
+    AiPhoneCallRecordDetail,
+    AiPhoneCallRecordMatch,
+    AiPhoneDepartment,
+    AiPhoneEmployee,
+    AiPhoneSmsRecord,
+    AiPhoneVisitRecord,
+    AiPhoneWechatCallRecord,
+)
 from app.db.base import Base
 from app.models.auth import UnifiedUser
 from app.models.business import Customer, FollowRecord, Lead
@@ -407,3 +416,168 @@ def test_sync_ai_phone_call_records_marks_multi_match(monkeypatch, db_session: S
     assert call.matched_customer_count == 1
     assert call.matched_lead_count == 1
     assert db_session.query(AiPhoneCallRecordMatch).filter(AiPhoneCallRecordMatch.call_record_id == call.id).count() == 2
+
+
+def test_sync_ai_phone_departments_flattens_tree(monkeypatch, db_session: Session) -> None:
+    """Verify AI phone department trees are flattened and upserted locally."""
+    class FakeClient:
+        def list_departments(self):
+            return [
+                {
+                    "departmentId": "D001",
+                    "departmentName": "总部",
+                    "children": [{"departmentId": "D002", "departmentName": "销售部"}],
+                }
+            ]
+
+    monkeypatch.setattr(ai_phone_messages, "AiPhoneClient", lambda: FakeClient())
+    monkeypatch.setattr(ai_phone_messages, "_now", lambda: datetime(2026, 5, 27, 9, 0, tzinfo=UTC))
+
+    result = ai_phone_messages.sync_ai_phone_departments(db_session)
+    db_session.commit()
+
+    rows = db_session.query(AiPhoneDepartment).order_by(AiPhoneDepartment.external_id.asc()).all()
+    assert result["createdCount"] == 2
+    assert [row.external_id for row in rows] == ["D001", "D002"]
+    assert rows[1].parent_external_id == "D001"
+    assert rows[1].department_path == "总部/销售部"
+
+
+def test_sync_ai_phone_other_message_records(monkeypatch, db_session: Session) -> None:
+    """Verify SMS, WeChat call and visit records are synchronized locally."""
+    local_user = UnifiedUser(
+        username="ai_phone_message_owner",
+        password_hash="x",
+        real_name="AI消息负责人",
+        phone="13800006666",
+        status="ACTIVE",
+    )
+    db_session.add(local_user)
+    db_session.flush()
+    db_session.add(
+        AiPhoneEmployee(
+            external_id="E006",
+            employee_name="AI消息负责人",
+            mobile="13800006666",
+            local_user_id=local_user.id,
+            bind_status="BOUND",
+            is_deleted=False,
+        )
+    )
+    db_session.flush()
+
+    class FakeClient:
+        def list_sms_records(self, page: int, page_size: int):
+            return {
+                "items": [
+                    {
+                        "smsAutoId": "SMS001",
+                        "userId": "E006",
+                        "userName": "AI消息负责人",
+                        "senderNumber": "13800006666",
+                        "receiverNumber": "13900007777",
+                        "smsContent": "报名资料已发送",
+                        "sendTime": "2026-05-27T08:00:00+00:00",
+                    }
+                ],
+                "total": 1,
+            }
+
+        def list_wechat_call_records(self, page: int, page_size: int):
+            return {
+                "items": [
+                    {
+                        "wxCallAutoId": "WX001",
+                        "userId": "E006",
+                        "userName": "AI消息负责人",
+                        "wechatNickname": "客户微信",
+                        "duration": 88,
+                        "callTime": "2026-05-27T08:10:00+00:00",
+                    }
+                ],
+                "total": 1,
+            }
+
+        def list_visit_records(self, page: int, page_size: int):
+            return {
+                "items": [
+                    {
+                        "visitAutoId": "VISIT001",
+                        "userId": "E006",
+                        "userName": "AI消息负责人",
+                        "customerName": "拜访客户",
+                        "customerPhone": "13900008888",
+                        "visitTime": "2026-05-27T08:20:00+00:00",
+                        "startLocation": "重庆",
+                    }
+                ],
+                "total": 1,
+            }
+
+    monkeypatch.setattr(ai_phone_messages, "AiPhoneClient", lambda: FakeClient())
+    monkeypatch.setattr(ai_phone_messages, "_now", lambda: datetime(2026, 5, 27, 9, 0, tzinfo=UTC))
+
+    sms_result = ai_phone_messages.sync_ai_phone_sms_records(db_session, lookback_minutes=120, page_size=100, max_pages=1)
+    wechat_result = ai_phone_messages.sync_ai_phone_wechat_call_records(db_session, lookback_minutes=120, page_size=100, max_pages=1)
+    visit_result = ai_phone_messages.sync_ai_phone_visit_records(db_session, lookback_minutes=120, page_size=100, max_pages=1)
+    db_session.commit()
+
+    sms = db_session.query(AiPhoneSmsRecord).filter(AiPhoneSmsRecord.external_id == "SMS001").one()
+    wechat = db_session.query(AiPhoneWechatCallRecord).filter(AiPhoneWechatCallRecord.external_id == "WX001").one()
+    visit = db_session.query(AiPhoneVisitRecord).filter(AiPhoneVisitRecord.external_id == "VISIT001").one()
+    assert sms_result["createdCount"] == 1
+    assert wechat_result["createdCount"] == 1
+    assert visit_result["createdCount"] == 1
+    assert sms.local_user_id == local_user.id
+    assert sms.content == "报名资料已发送"
+    assert wechat.duration_seconds == 88
+    assert visit.customer_name == "拜访客户"
+
+
+def test_sync_ai_phone_sms_records_uses_checkpoint_and_retry(monkeypatch, db_session: Session) -> None:
+    """Verify consistency sync retries transient page errors and advances checkpoint."""
+    calls: list[int] = []
+
+    class FakeClient:
+        def list_sms_records(self, page: int, page_size: int):
+            calls.append(page)
+            if len(calls) == 1:
+                raise TimeoutError("The read operation timed out")
+            return {
+                "items": [
+                    {
+                        "smsAutoId": f"SMS{page:03d}",
+                        "userName": "AI消息负责人",
+                        "senderNumber": "13800006666",
+                        "receiverNumber": "13900007777",
+                        "smsContent": f"第{page}页短信",
+                        "sendTime": "2026-05-27T08:00:00+00:00",
+                    }
+                ],
+                "total": 10,
+            }
+
+    monkeypatch.setattr(ai_phone_messages, "AiPhoneClient", lambda: FakeClient())
+    monkeypatch.setattr(ai_phone_messages, "_now", lambda: datetime(2026, 5, 27, 9, 0, tzinfo=UTC))
+    monkeypatch.setattr(ai_phone_messages.time, "sleep", lambda _seconds: None)
+
+    result = ai_phone_messages.sync_ai_phone_sms_records(
+        db_session,
+        lookback_minutes=120,
+        page_size=1,
+        max_pages=2,
+        checkpoint_job_code="AI_PHONE_SMS_CONSISTENCY_DAILY",
+        retry_times=2,
+        retry_backoff_seconds=[0],
+    )
+    db_session.commit()
+
+    checkpoint = ai_phone_messages.get_scheduled_job_checkpoint(
+        db_session,
+        job_code="AI_PHONE_SMS_CONSISTENCY_DAILY",
+        sync_type="SMS",
+    )
+    assert calls == [1, 1, 2]
+    assert result["createdCount"] == 2
+    assert result["pageFailedCount"] == 0
+    assert checkpoint.last_page_no == 2

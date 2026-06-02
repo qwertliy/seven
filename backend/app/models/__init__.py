@@ -109,7 +109,7 @@ from app.models.education_lifecycle import (
     WorkMaterialTemplate,
     WorkMaterialTemplateField,
 )
-from app.models.scheduled_job import ScheduledJob, ScheduledJobRun, ScheduledJobRunLog
+from app.models.scheduled_job import ScheduledJob, ScheduledJobCheckpoint, ScheduledJobRun, ScheduledJobRunLog
 from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.question_bank import (
     ExamPaper,
@@ -214,6 +214,7 @@ __all__ = [
     "ReminderTask",
     "ReminderTaskSchedule",
     "ScheduledJob",
+    "ScheduledJobCheckpoint",
     "ScheduledJobRun",
     "ScheduledJobRunLog",
     "Student",

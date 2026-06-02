@@ -61,6 +61,7 @@ const categoryOptions = [
 
 const handlerOptions = [
   { label: "AI消息同步", value: "ai_phone_message_sync" },
+  { label: "AI手机员工同步", value: "ai_phone_employee_sync" },
   { label: "鉴定站同步", value: "fire_operator_station_sync" },
 ];
 
@@ -71,6 +72,8 @@ function runStatusNode(value?: string) {
 
 function lastRunStatusNode(value?: string | null) {
   if (value === "SUCCESS") return <StatusTag variant="success" label="成功" />;
+  if (value === "PARTIAL_SUCCESS") return <StatusTag variant="warning" label="部分成功" />;
+  if (value === "SKIPPED") return <StatusTag variant="info" label="无数据" />;
   if (value === "FAILED") return <StatusTag variant="danger" label="失败" />;
   return <StatusTag variant="warning" label="未执行" />;
 }

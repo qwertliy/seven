@@ -79,3 +79,27 @@ class ScheduledJobRunLog(AuditMixin, Base):
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
+
+
+class ScheduledJobCheckpoint(AuditMixin, Base):
+    """Checkpoint state for resumable scheduled jobs."""
+
+    __tablename__ = "scheduled_job_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("job_code", "sync_type", "cursor_type", name="uq_scheduled_job_checkpoints_cursor"),
+    )
+
+    job_code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    sync_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    cursor_type: Mapped[str] = mapped_column(String(64), default="PAGE", nullable=False, index=True)
+    cursor_value: Mapped[str | None] = mapped_column(String(255))
+    last_page_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_business_time: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_external_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    checkpoint_status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, index=True)
+    last_success_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    extra_state: Mapped[dict | None] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)

@@ -17,8 +17,12 @@ from app.services.ai_phone_customers import sync_ai_phone_customers
 from app.services.ai_phone_messages import (
     sync_ai_phone_call_consistency,
     sync_ai_phone_call_records,
+    sync_ai_phone_departments,
     sync_ai_phone_message_consistency,
     sync_ai_phone_message_records,
+    sync_ai_phone_sms_records,
+    sync_ai_phone_visit_records,
+    sync_ai_phone_wechat_call_records,
 )
 from app.services.scheduled_jobs import DEFAULT_STATION_PASSWORD, append_scheduled_job_run_log
 
@@ -219,16 +223,21 @@ def _write_station_log(
 def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:
     """Run AI phone message synchronization."""
     settings = job.settings if isinstance(job.settings, dict) else {}
-    raw_sync_type = str(settings.get("syncType") or "CALL").strip().upper()
-    sync_type = "CALL" if raw_sync_type == "ALL" else raw_sync_type
+    sync_type = str(settings.get("syncType") or "ALL").strip().upper()
     mode = str(settings.get("mode") or "INCREMENTAL").strip().upper()
     page_size = _int_setting(settings, "pageSize", 100, minimum=1, maximum=200)
     max_pages = _int_setting(settings, "maxPages", 200, minimum=1)
+    retry_times = _int_setting(settings, "retryTimes", 3, minimum=1, maximum=10)
+    retry_backoff_seconds = settings.get("retryBackoffSeconds")
+    if not isinstance(retry_backoff_seconds, list):
+        retry_backoff_seconds = None
     detail_sync_enabled = _bool_setting(settings.get("detailSyncEnabled"), True)
     detail_concurrency = _int_setting(settings, "detailConcurrency", 5, minimum=1, maximum=10)
     detail_limit = _int_setting(settings, "detailLimit", 200, minimum=0)
+    lookback_minutes = _ai_phone_message_lookback_minutes(job, sync_type, settings)
+    checkpoint_job_code = job.job_code if _ai_phone_message_should_checkpoint(sync_type, settings) else None
     window_end = _now()
-    window_start = window_end - timedelta(minutes=max(1, job.lookback_minutes))
+    window_start = window_end - timedelta(minutes=max(1, lookback_minutes))
     consistency_mode = mode in {"CONSISTENCY", "FULL", "FULL_SYNC"}
     if mode == "BACKFILL":
         configured_start = _parse_datetime(settings.get("startTime"))
@@ -241,135 +250,131 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
             window_end = configured_end or _now()
             window_start = configured_start or (window_end - timedelta(days=lookback_days))
     results: list[dict[str, Any]] = []
-    if sync_type == "CALL":
-        call_result = sync_ai_phone_call_records(
-            db,
-            lookback_minutes=job.lookback_minutes,
-            page_size=page_size,
-            max_pages=max_pages,
-            window_start=window_start,
-            window_end=window_end,
-            detail_sync_enabled=detail_sync_enabled,
-            detail_concurrency=detail_concurrency,
-            detail_limit=detail_limit,
-        )
-        results.append(call_result)
-        append_scheduled_job_run_log(
-            db,
-            run=run,
-            job=job,
-            stage="CALL",
-            level="ERROR" if call_result.get("failedCount") else "INFO",
-            message=(
-                f"同步AI手机通话记录，拉取{call_result.get('fetchedCount', 0)}条，"
-                f"新增{call_result.get('createdCount', 0)}条，更新{call_result.get('updatedCount', 0)}条，"
-                f"自动创建线索{call_result.get('autoCreatedLeadCount', 0)}条"
-            ),
-            detail=call_result,
-            commit=True,
-        )
-        detail_snapshot = (call_result.get("snapshot") or {}).get("detail") if isinstance(call_result.get("snapshot"), dict) else {}
-        append_scheduled_job_run_log(
-            db,
-            run=run,
-            job=job,
-            stage="DETAIL",
-            level="ERROR" if call_result.get("detailFailedCount") else "INFO",
-            message=(
-                f"补齐AI手机通话详情，目标{call_result.get('detailTargetCount', 0)}条，"
-                f"成功{call_result.get('detailBackfillSyncedCount', 0)}条，失败{call_result.get('detailFailedCount', 0)}条"
-            ),
-            detail=detail_snapshot,
-            commit=True,
-        )
-    if sync_type == "VERIFY":
-        verify_result = sync_ai_phone_call_consistency(
-            db,
-            page_size=page_size,
-            max_pages=max_pages,
-            detail_sync_enabled=detail_sync_enabled,
-            detail_concurrency=detail_concurrency,
-            detail_limit=detail_limit,
-        )
-        results.append(verify_result)
-        append_scheduled_job_run_log(
-            db,
-            run=run,
-            job=job,
-            stage="VERIFY",
-            level="INFO" if not verify_result.get("hasMore") else "WARN",
-            message=(
-                f"校验AI手机通话一致性，三方{verify_result.get('thirdPartyTotal', 0)}条，"
-                f"本地校验前{verify_result.get('localTotalBefore', 0)}条，"
-                f"校验后{verify_result.get('localTotalAfter', 0)}条，"
-                f"新增{verify_result.get('createdCount', 0)}条"
-            ),
-            detail=verify_result,
-            commit=True,
-        )
-        detail_snapshot = (verify_result.get("snapshot") or {}).get("detail") if isinstance(verify_result.get("snapshot"), dict) else {}
-        append_scheduled_job_run_log(
-            db,
-            run=run,
-            job=job,
-            stage="DETAIL",
-            level="ERROR" if verify_result.get("detailFailedCount") else "INFO",
-            message=(
-                f"补齐AI手机通话详情，目标{verify_result.get('detailTargetCount', 0)}条，"
-                f"成功{verify_result.get('detailBackfillSyncedCount', 0)}条，失败{verify_result.get('detailFailedCount', 0)}条"
-            ),
-            detail=detail_snapshot,
-            commit=True,
-        )
-    if sync_type in {"SMS", "WECHAT_CALL", "VISIT"}:
-        if consistency_mode:
-            message_result = sync_ai_phone_message_consistency(
+
+    for current_sync_type in _ai_phone_message_sync_types(sync_type):
+        if current_sync_type == "DEPARTMENT":
+            result = sync_ai_phone_departments(db)
+        elif current_sync_type == "CALL" and consistency_mode:
+            result = sync_ai_phone_call_consistency(
                 db,
-                sync_type=sync_type,
                 page_size=page_size,
                 max_pages=max_pages,
+                detail_sync_enabled=detail_sync_enabled,
+                detail_concurrency=detail_concurrency,
+                detail_limit=detail_limit,
             )
-        else:
-            message_result = sync_ai_phone_message_records(
+        elif current_sync_type == "CALL":
+            result = sync_ai_phone_call_records(
                 db,
-                sync_type=sync_type,
-                lookback_minutes=job.lookback_minutes,
+                lookback_minutes=lookback_minutes,
                 page_size=page_size,
                 max_pages=max_pages,
                 window_start=window_start,
                 window_end=window_end,
+                detail_sync_enabled=detail_sync_enabled,
+                detail_concurrency=detail_concurrency,
+                detail_limit=detail_limit,
             )
-        results.append(message_result)
+        elif current_sync_type == "SMS" and consistency_mode:
+            result = sync_ai_phone_message_consistency(
+                db,
+                sync_type=current_sync_type,
+                page_size=page_size,
+                max_pages=max_pages,
+            )
+        elif current_sync_type == "SMS":
+            result = sync_ai_phone_sms_records(
+                db,
+                lookback_minutes=lookback_minutes,
+                page_size=page_size,
+                max_pages=max_pages,
+                checkpoint_job_code=checkpoint_job_code,
+                retry_times=retry_times,
+                retry_backoff_seconds=retry_backoff_seconds,
+            )
+        elif current_sync_type == "WECHAT_CALL" and consistency_mode:
+            result = sync_ai_phone_message_consistency(
+                db,
+                sync_type=current_sync_type,
+                page_size=page_size,
+                max_pages=max_pages,
+            )
+        elif current_sync_type == "WECHAT_CALL":
+            result = sync_ai_phone_wechat_call_records(
+                db,
+                lookback_minutes=lookback_minutes,
+                page_size=page_size,
+                max_pages=max_pages,
+                checkpoint_job_code=checkpoint_job_code,
+                retry_times=retry_times,
+                retry_backoff_seconds=retry_backoff_seconds,
+            )
+        elif current_sync_type == "VISIT" and consistency_mode:
+            result = sync_ai_phone_message_consistency(
+                db,
+                sync_type=current_sync_type,
+                page_size=page_size,
+                max_pages=max_pages,
+            )
+        elif current_sync_type == "VISIT":
+            result = sync_ai_phone_visit_records(
+                db,
+                lookback_minutes=lookback_minutes,
+                page_size=page_size,
+                max_pages=max_pages,
+                checkpoint_job_code=checkpoint_job_code,
+                retry_times=retry_times,
+                retry_backoff_seconds=retry_backoff_seconds,
+            )
+        else:
+            append_scheduled_job_run_log(
+                db,
+                run=run,
+                job=job,
+                stage=current_sync_type,
+                level="WARN",
+                message=f"当前处理器暂不支持{current_sync_type}同步",
+                detail={"syncType": current_sync_type, "settings": _jsonable(settings)},
+                commit=True,
+            )
+            continue
+        results.append(result)
+
         append_scheduled_job_run_log(
             db,
             run=run,
             job=job,
-            stage=sync_type,
-            level="ERROR" if message_result.get("failedCount") else ("WARN" if message_result.get("hasMore") else "INFO"),
+            stage=current_sync_type,
+            level="ERROR" if result.get("failedCount") else ("WARN" if result.get("hasMore") else "INFO"),
             message=(
-                f"同步{message_result.get('label') or sync_type}，拉取{message_result.get('fetchedCount', 0)}条，"
-                f"处理{message_result.get('queuedCount', 0)}条，新增{message_result.get('createdCount', 0)}条，"
-                f"更新{message_result.get('updatedCount', 0)}条"
+                f"同步{result.get('label') or _ai_phone_sync_type_label(current_sync_type)}，拉取{result.get('fetchedCount', 0)}条，"
+                f"处理{result.get('queuedCount', 0)}条，新增{result.get('createdCount', 0)}条，"
+                f"更新{result.get('updatedCount', 0)}条，失败{result.get('failedCount', 0)}条"
             ),
-            detail=message_result,
+            detail=result,
             commit=True,
         )
-    unsupported_types = {"DEPARTMENT"}
-    if sync_type in unsupported_types:
-        append_scheduled_job_run_log(
-            db,
-            run=run,
-            job=job,
-            stage=sync_type,
-            level="WARN",
-            message=f"当前处理器暂未执行{sync_type}同步，本次仅支持通话记录同步",
-            detail={"syncType": sync_type, "mode": mode, "settings": _jsonable(settings)},
-            commit=True,
-        )
+        if current_sync_type == "CALL":
+            detail_snapshot = (result.get("snapshot") or {}).get("detail") if isinstance(result.get("snapshot"), dict) else {}
+            append_scheduled_job_run_log(
+                db,
+                run=run,
+                job=job,
+                stage="DETAIL",
+                level="ERROR" if result.get("detailFailedCount") else "INFO",
+                message=(
+                    f"补齐AI手机通话详情，目标{result.get('detailTargetCount', 0)}条，"
+                    f"成功{result.get('detailBackfillSyncedCount', 0)}条，失败{result.get('detailFailedCount', 0)}条"
+                ),
+                detail=detail_snapshot,
+                commit=True,
+            )
     scanned_count = sum(int(item.get("scannedCount") or 0) for item in results)
     queued_count = sum(int(item.get("queuedCount") or 0) for item in results)
     success_count = sum(int(item.get("successCount") or 0) for item in results)
     failed_count = sum(int(item.get("failedCount") or 0) for item in results)
+    page_failed_count = sum(int(item.get("pageFailedCount") or 0) for item in results)
+    run_status = "PARTIAL_SUCCESS" if page_failed_count and success_count else ("FAILED" if page_failed_count else None)
     summary = {
         "jobCode": job.job_code,
         "syncType": sync_type,
@@ -380,6 +385,7 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
         "queuedCount": queued_count,
         "successCount": success_count,
         "failedCount": failed_count,
+        "pageFailedCount": page_failed_count,
         "fetchedCount": scanned_count,
         "createdCount": sum(int(item.get("createdCount") or 0) for item in results),
         "updatedCount": sum(int(item.get("updatedCount") or 0) for item in results),
@@ -393,7 +399,8 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
         "localTotalBefore": sum(int(item.get("localTotalBefore") or 0) for item in results),
         "localTotalAfter": sum(int(item.get("localTotalAfter") or 0) for item in results),
         "remainingDiffCount": sum(int(item.get("remainingDiffCount") or 0) for item in results),
-        "snapshot": {"settings": _jsonable(settings), "results": results},
+        "runStatus": run_status,
+        "snapshot": {"settings": _jsonable(settings), "lookbackMinutes": lookback_minutes, "results": results},
     }
     _write_station_log(
         db,
@@ -406,6 +413,37 @@ def _run_ai_phone_message_sync(db: Session, job: ScheduledJob, run: ScheduledJob
         snapshot=summary,
     )
     return summary
+
+
+def _ai_phone_message_sync_types(sync_type: str) -> list[str]:
+    """Return concrete AI phone message sync types for one task setting."""
+    if sync_type in {"ALL", "VERIFY"}:
+        return ["DEPARTMENT", "CALL", "SMS", "WECHAT_CALL", "VISIT"]
+    return [sync_type]
+
+
+def _ai_phone_message_lookback_minutes(job: ScheduledJob, sync_type: str, settings: dict[str, Any]) -> int:
+    """Return lookback minutes for normal sync or integrity verification."""
+    if sync_type == "VERIFY":
+        return max(job.lookback_minutes, _int_setting(settings, "verifyLookbackMinutes", 10080, minimum=1))
+    return job.lookback_minutes
+
+
+def _ai_phone_message_should_checkpoint(sync_type: str, settings: dict[str, Any]) -> bool:
+    """Return whether this AI phone sync should use checkpoint pagination."""
+    mode = str(settings.get("mode") or "").strip().upper()
+    return sync_type == "VERIFY" or mode == "CONSISTENCY" or _bool_setting(settings.get("checkpointEnabled"), False)
+
+
+def _ai_phone_sync_type_label(sync_type: str) -> str:
+    """Return Chinese label for one AI phone sync type."""
+    return {
+        "DEPARTMENT": "AI手机组织架构",
+        "CALL": "AI手机通话记录",
+        "SMS": "AI手机短信记录",
+        "WECHAT_CALL": "AI手机微信语音记录",
+        "VISIT": "AI手机面谈拜访记录",
+    }.get(sync_type, sync_type)
 
 
 def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:

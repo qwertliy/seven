@@ -221,10 +221,11 @@ def _run_scheduled_job_inline(db: Session, job_id: int, *, trigger_type: str = "
         next_run_at = _next_run_at(job, now)
         snapshot = run_result.get("snapshot") if isinstance(run_result, dict) else {}
         summary = {key: value for key, value in run_result.items() if key != "snapshot"} if isinstance(run_result, dict) else {"result": run_result}
+        run_status = _scheduled_job_result_status(summary)
         finalize_scheduled_job_run(
             db,
             run=run,
-            status="SUCCESS",
+            status=run_status,
             duration_ms=int((time.monotonic() - started) * 1000),
             scanned_count=int(summary.get("scannedCount") or 0),
             queued_count=int(summary.get("queuedCount") or 0),
@@ -237,10 +238,10 @@ def _run_scheduled_job_inline(db: Session, job_id: int, *, trigger_type: str = "
             db,
             job.id,
             last_run_at=now,
-            last_success_at=now,
+            last_success_at=now if run_status in {"SUCCESS", "PARTIAL_SUCCESS", "SKIPPED"} else None,
             next_run_at=next_run_at,
             last_error=None,
-            last_run_status="SUCCESS",
+            last_run_status=run_status,
             last_run_summary={
                 "triggerType": trigger_type,
                 "operatorId": operator_id,
@@ -256,7 +257,7 @@ def _run_scheduled_job_inline(db: Session, job_id: int, *, trigger_type: str = "
             operator_id=operator_id,
             success=True,
             duration_ms=int((time.monotonic() - started) * 1000),
-            result_message="执行成功",
+            result_message="执行成功" if run_status == "SUCCESS" else run_status,
         )
         db.commit()
         return run_result
@@ -402,6 +403,23 @@ def _mark_scheduled_job_timeout(
         result_message=message,
     )
     db.commit()
+
+
+def _scheduled_job_result_status(summary: dict[str, object]) -> str:
+    """Return persisted run status from one handler summary."""
+    explicit_status = str(summary.get("runStatus") or summary.get("status") or "").strip().upper()
+    if explicit_status in {"SUCCESS", "PARTIAL_SUCCESS", "FAILED", "SKIPPED"}:
+        return explicit_status
+    failed_count = int(summary.get("failedCount") or 0)
+    success_count = int(summary.get("successCount") or 0)
+    queued_count = int(summary.get("queuedCount") or 0)
+    if failed_count and success_count:
+        return "PARTIAL_SUCCESS"
+    if failed_count and not success_count:
+        return "FAILED"
+    if queued_count == 0 and success_count == 0:
+        return "SKIPPED"
+    return "SUCCESS"
 
 
 def _write_scheduled_job_log(

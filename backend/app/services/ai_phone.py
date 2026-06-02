@@ -25,6 +25,7 @@ SCRM_PREFIX = "/api-scrm/scrm"
 LOGIN_PATH = "/enterprise/adminUnifiedLogin"
 USER_LIST_PATH = "/enterprise/getEnterpriseUserList"
 LEGACY_USER_LIST_PATH = "/scrm/enterprise/getEnterpriseUserList"
+DEPARTMENT_TREE_PATH = "/enterprise/getAdminEnterpriseDepartmentTree"
 CALL_RECORD_LIST_PATH = "/user/getCallRecordList"
 CALL_RECORD_DETAIL_PATH = "/user/getCallRecordDetailForAdmin"
 SMS_LIST_PATH = "/user/getSmsList"
@@ -500,6 +501,47 @@ class AiPhoneClient:
         items = _extract_list_items(response)
         if not isinstance(items, list):
             raise AppError("AI-PHONE-CALL-LIST-001", "AI 手机通话记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_departments(self) -> list[dict[str, Any]]:
+        """Fetch AI phone enterprise departments."""
+        response = self._post_with_auth_refresh(DEPARTMENT_TREE_PATH, {})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-DEPARTMENT-LIST-001", "AI 手机组织架构返回格式异常", 502)
+        return [item for item in items if isinstance(item, dict)]
+
+    def list_sms_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone SMS records."""
+        response = self._post_with_auth_refresh(SMS_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-SMS-LIST-001", "AI 手机短信记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_wechat_call_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone WeChat call records."""
+        response = self._post_with_auth_refresh(WECHAT_CALL_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-WECHAT-CALL-LIST-001", "AI 手机微信语音记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_visit_records(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of AI phone visit records."""
+        response = self._post_with_auth_refresh(VISIT_RECORD_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-VISIT-LIST-001", "AI 手机面谈拜访记录返回格式异常", 502)
         return {
             "items": [item for item in items if isinstance(item, dict)],
             "total": _extract_total(response, len(items)),

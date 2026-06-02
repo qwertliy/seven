@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from urllib.parse import urlencode
 
 from sqlalchemy import String, and_, cast, func, inspect, or_, tuple_
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session, load_only
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.ai_phone import AiPhoneEmployee
 from app.models.auth import UnifiedUser
 from app.models.business import (
     CContract,
@@ -48,6 +50,7 @@ from app.models.business import (
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
+from app.services.ai_phone_openapi import AiPhoneOpenApiClient
 from app.services.course_products import (
     ensure_product_fee_snapshot,
     fee_component_map,
@@ -56,6 +59,7 @@ from app.services.course_products import (
     serialize_product,
 )
 from app.schemas.crm import (
+    CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
     CConfirmDealRequest,
@@ -2273,6 +2277,261 @@ def batch_assign_c_leads(db: Session, payload: CLeadBatchAssignRequest, current_
         {"leadIds": unique_ids, "ownerId": payload.owner_id, "assignedCount": assigned_count},
     )
     return {"assignedCount": assigned_count}
+
+
+def sync_c_leads_to_ai_phone(
+    db: Session,
+    payload: CCrmAiPhoneSyncRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Batch import visible C-end leads into AI phone SCRM."""
+    lead_ids = _unique_int_ids(payload.ids)
+    rows = _visible_leads_by_ids(db, lead_ids, current_user)
+    ordered_rows = [rows[item_id] for item_id in lead_ids if item_id in rows]
+    if len(ordered_rows) != len(lead_ids):
+        raise AppError("CRM-C-AI-PHONE-LEAD-404", "部分线索不存在或无权同步", 404)
+    result = _sync_crm_rows_to_ai_phone(
+        db,
+        "lead",
+        ordered_rows,
+        current_user,
+        "线索",
+        lambda row: _lead_ai_phone_clue(row),
+    )
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in lead_ids[:20]),
+        f"同步AI手机线索{result['submittedCount']}条",
+        _ai_phone_audit_content("线索", result),
+        result,
+    )
+    return result
+
+
+def sync_c_customers_to_ai_phone(
+    db: Session,
+    payload: CCrmAiPhoneSyncRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Batch import visible C-end customers into AI phone SCRM."""
+    customer_ids = _unique_int_ids(payload.ids)
+    rows = _visible_customers_by_ids(db, customer_ids, current_user)
+    ordered_rows = [rows[item_id] for item_id in customer_ids if item_id in rows]
+    if len(ordered_rows) != len(customer_ids):
+        raise AppError("CRM-C-AI-PHONE-CUSTOMER-404", "部分客户不存在或无权同步", 404)
+    result = _sync_crm_rows_to_ai_phone(
+        db,
+        "customer",
+        ordered_rows,
+        current_user,
+        "客户",
+        lambda row: _customer_ai_phone_clue(row),
+    )
+    _audit_target(
+        "crm_c_customer",
+        ",".join(str(item_id) for item_id in customer_ids[:20]),
+        f"同步AI手机客户{result['submittedCount']}条",
+        _ai_phone_audit_content("客户", result),
+        result,
+    )
+    return result
+
+
+def _unique_int_ids(values: list[int]) -> list[int]:
+    """Return positive ids preserving request order."""
+    return list(dict.fromkeys(int(value) for value in values if int(value) > 0))
+
+
+def _visible_leads_by_ids(
+    db: Session,
+    lead_ids: list[int],
+    current_user: UnifiedUser,
+) -> dict[int, Lead]:
+    """Return visible lead rows keyed by id."""
+    if not lead_ids:
+        return {}
+    query = db.query(Lead).filter(Lead.id.in_(lead_ids), Lead.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead"])
+    query = _apply_related_scope(query, Lead.owner_id, Lead.created_by, visible_user_ids)
+    return {row.id: row for row in query.all()}
+
+
+def _visible_customers_by_ids(
+    db: Session,
+    customer_ids: list[int],
+    current_user: UnifiedUser,
+) -> dict[int, Customer]:
+    """Return visible customer rows keyed by id."""
+    if not customer_ids:
+        return {}
+    query = db.query(Customer).filter(Customer.id.in_(customer_ids), Customer.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["customer"])
+    query = _apply_related_scope(query, Customer.owner_id, Customer.created_by, visible_user_ids)
+    return {row.id: row for row in query.all()}
+
+
+def _sync_crm_rows_to_ai_phone(
+    db: Session,
+    biz_type: str,
+    rows: list[Lead] | list[Customer],
+    current_user: UnifiedUser,
+    biz_label: str,
+    clue_builder,
+) -> dict:
+    """Import CRM rows to AI phone in OpenAPI-sized batches."""
+    owner_ids = {row.owner_id for row in rows if row.owner_id}
+    ai_user_map = _ai_phone_user_id_map_by_local_user(db, owner_ids)
+    clues: list[dict[str, Any]] = []
+    item_snapshots: list[dict[str, Any]] = []
+    skipped_items: list[dict[str, Any]] = []
+    for row in rows:
+        clue = clue_builder(row)
+        if not clue.get("mobile") and not clue.get("weixin"):
+            skipped_items.append({
+                "id": row.id,
+                "name": _crm_row_name(row),
+                "reason": "缺少手机号和微信号",
+            })
+            continue
+        ai_user_id = ai_user_map.get(row.owner_id)
+        if ai_user_id:
+            clue["userId"] = ai_user_id
+        clues.append(clue)
+        item_snapshots.append({
+            "id": row.id,
+            "name": _crm_row_name(row),
+            "phone": getattr(row, "phone", None),
+            "wechat": getattr(row, "wechat", None),
+            "ownerId": row.owner_id,
+            "aiUserId": ai_user_id,
+        })
+    imported_total = 0
+    assigned_total = 0
+    failed_total = 0
+    updated_total = 0
+    created_total = 0
+    responses: list[dict[str, Any]] = []
+    if not clues:
+        return {
+            "bizType": biz_type,
+            "bizLabel": biz_label,
+            "requestedCount": len(rows),
+            "submittedCount": 0,
+            "skippedCount": len(skipped_items),
+            "importedCount": 0,
+            "createdCount": 0,
+            "updatedCount": 0,
+            "failedCount": 0,
+            "assignedCount": 0,
+            "items": item_snapshots,
+            "skippedItems": skipped_items,
+            "responses": responses,
+        }
+    client = AiPhoneOpenApiClient()
+    for index in range(0, len(clues), 50):
+        batch = clues[index:index + 50]
+        request_id = f"jh-{biz_type}-ai-phone-{int(time.time())}-{current_user.id}-{index // 50 + 1}"
+        response = client.import_clues(batch, request_id)
+        responses.append({
+            "requestId": request_id,
+            "total": response.get("total", 0),
+            "created": response.get("created", 0),
+            "updated": response.get("updated", 0),
+            "failed": response.get("failed", 0),
+            "assigned": response.get("assigned", 0),
+            "assignErrors": response.get("assignErrors", []),
+        })
+        imported_total += int(response.get("total") or 0)
+        created_total += int(response.get("created") or 0)
+        updated_total += int(response.get("updated") or 0)
+        failed_total += int(response.get("failed") or 0)
+        assigned_total += int(response.get("assigned") or 0)
+    return {
+        "bizType": biz_type,
+        "bizLabel": biz_label,
+        "requestedCount": len(rows),
+        "submittedCount": len(clues),
+        "skippedCount": len(skipped_items),
+        "importedCount": imported_total,
+        "createdCount": created_total,
+        "updatedCount": updated_total,
+        "failedCount": failed_total,
+        "assignedCount": assigned_total,
+        "items": item_snapshots,
+        "skippedItems": skipped_items,
+        "responses": responses,
+    }
+
+
+def _ai_phone_user_id_map_by_local_user(
+    db: Session,
+    local_user_ids: set[int | None],
+) -> dict[int, str]:
+    """Return AI phone user ids keyed by local user id."""
+    ids = {int(user_id) for user_id in local_user_ids if user_id}
+    if not ids:
+        return {}
+    rows = (
+        db.query(AiPhoneEmployee)
+        .filter(
+            AiPhoneEmployee.local_user_id.in_(ids),
+            AiPhoneEmployee.bind_status == "BOUND",
+            AiPhoneEmployee.is_deleted.is_(False),
+        )
+        .all()
+    )
+    return {
+        int(row.local_user_id): row.external_id
+        for row in rows
+        if row.local_user_id and row.external_id
+    }
+
+
+def _lead_ai_phone_clue(row: Lead) -> dict[str, Any]:
+    """Build one AI phone OpenAPI clue from a C-end lead."""
+    remark_parts = ["来源：金慧系统线索"]
+    if row.remark:
+        remark_parts.append(row.remark)
+    return {
+        "mobile": row.phone,
+        "weixin": row.wechat,
+        "name": row.lead_name,
+        "source": "金慧系统线索",
+        "remark": "；".join(remark_parts),
+    }
+
+
+def _customer_ai_phone_clue(row: Customer) -> dict[str, Any]:
+    """Build one AI phone OpenAPI clue from a C-end customer."""
+    remark_parts = ["来源：金慧系统客户"]
+    if row.remark:
+        remark_parts.append(row.remark)
+    return {
+        "mobile": row.phone,
+        "weixin": row.wechat,
+        "name": row.customer_name,
+        "source": "金慧系统客户",
+        "remark": "；".join(remark_parts),
+    }
+
+
+def _crm_row_name(row: Lead | Customer) -> str:
+    """Return a display name for one CRM row."""
+    return getattr(row, "lead_name", None) or getattr(row, "customer_name", None) or str(row.id)
+
+
+def _ai_phone_audit_content(biz_label: str, result: dict) -> str:
+    """Return Chinese audit content for AI phone sync."""
+    assigned_items = [
+        f"{item['name']}->{item.get('aiUserId') or '待分配'}"
+        for item in result.get("items", [])[:10]
+    ]
+    suffix = f"，分配明细：{'、'.join(assigned_items)}" if assigned_items else ""
+    return (
+        f"同步{biz_label}到AI手机：提交{result['submittedCount']}条，"
+        f"导入{result['importedCount']}条，成功分配{result['assignedCount']}条，"
+        f"跳过{result['skippedCount']}条，失败{result['failedCount']}条{suffix}"
+    )
 
 
 def claim_c_lead(db: Session, lead_id: int, current_user: UnifiedUser) -> Lead:
