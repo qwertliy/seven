@@ -75,6 +75,7 @@ from app.schemas.crm import (
     CContractTemplateVariableRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
+    CLeadBatchClaimRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
@@ -2447,13 +2448,18 @@ def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: Unifie
 def update_c_lead(db: Session, lead_id: int, payload: CLeadUpdateRequest, current_user: UnifiedUser) -> Lead:
     """Update one C-end lead."""
     item = _get_lead_or_404(db, lead_id)
-    _assert_related_access(
-        db=db,
-        current_user=current_user,
-        module=CRM_C_SCOPE_MODULES["lead"],
-        owner_id=item.owner_id,
-        created_by=item.created_by,
-    )
+    if item.in_public_pool:
+        _, visible_pool_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["lead_pool"])
+        if visible_pool_user_ids is not None and current_user.id not in visible_pool_user_ids:
+            raise AppError("AUTH-FORBIDDEN-003", "无权访问该线索", 403)
+    else:
+        _assert_related_access(
+            db=db,
+            current_user=current_user,
+            module=CRM_C_SCOPE_MODULES["lead"],
+            owner_id=item.owner_id,
+            created_by=item.created_by,
+        )
     data = payload.model_dump(by_alias=False)
     tag_snapshots = _normalize_tag_snapshots(db, data.get("tags"), "LEAD")
     before = {
@@ -2965,6 +2971,72 @@ def claim_c_lead(db: Session, lead_id: int, current_user: UnifiedUser) -> Lead:
     db.refresh(item)
     _audit_target("crm_c_lead", item.id, item.lead_name, f"从公海领取线索【{item.lead_name}】")
     return item
+
+
+def batch_claim_c_leads(db: Session, payload: CLeadBatchClaimRequest, current_user: UnifiedUser) -> dict:
+    """Batch claim visible leads from the public pool."""
+    unique_ids = list(dict.fromkeys(payload.lead_ids))
+    rows = (
+        db.query(Lead)
+        .filter(Lead.id.in_(unique_ids), Lead.is_deleted.is_(False))
+        .with_for_update()
+        .all()
+    )
+    row_map = {int(item.id): item for item in rows}
+    failed_items: list[dict] = []
+    rule = _get_or_create_rule(db)
+    today_start = datetime.combine(date.today(), datetime.min.time())
+    claimed_today = db.query(LeadAssignmentRecord).filter(
+        LeadAssignmentRecord.action_type == "claim",
+        LeadAssignmentRecord.to_owner_id == current_user.id,
+        LeadAssignmentRecord.created_at >= today_start,
+    ).count()
+    owned_count = db.query(Lead).filter(
+        Lead.owner_id == current_user.id,
+        Lead.in_public_pool.is_(False),
+        Lead.is_deleted.is_(False),
+    ).count()
+    daily_remaining = None if not rule.max_claim_per_day else max(rule.max_claim_per_day - claimed_today, 0)
+    owned_remaining = None if not rule.max_owned_leads else max(rule.max_owned_leads - owned_count, 0)
+    capacity_candidates = [item for item in [daily_remaining, owned_remaining] if item is not None]
+    remaining_capacity = min(capacity_candidates) if capacity_candidates else len(unique_ids)
+    claimed_count = 0
+    for lead_id in unique_ids:
+        item = row_map.get(lead_id)
+        if item is None:
+            failed_items.append({"id": lead_id, "name": f"线索{lead_id}", "reason": "线索不存在或已删除"})
+            continue
+        if not item.in_public_pool:
+            failed_items.append({
+                "id": item.id,
+                "name": item.lead_name,
+                "reason": "线索已被其他成员领取或已不在公海池",
+            })
+            continue
+        if remaining_capacity <= 0:
+            reason = "今日领取数量已达上限" if daily_remaining == 0 else "当前负责线索数量已达上限"
+            failed_items.append({"id": item.id, "name": item.lead_name, "reason": reason})
+            continue
+        previous_owner_id = item.owner_id
+        item.owner_id = current_user.id
+        item.in_public_pool = False
+        item.assign_status = "claimed"
+        item.receive_count = (item.receive_count or 0) + 1
+        item.updated_by = current_user.id
+        db.add(_build_assignment_record(item, "claim", previous_owner_id, current_user.id, None, current_user))
+        db.add(item)
+        claimed_count += 1
+        remaining_capacity -= 1
+    db.commit()
+    failed_count = len(failed_items)
+    _audit_target(
+        "crm_c_lead",
+        ",".join(str(item_id) for item_id in unique_ids[:20]),
+        f"批量领取线索成功{claimed_count}条失败{failed_count}条",
+        f"从公海批量领取线索：成功 {claimed_count} 条，失败 {failed_count} 条",
+        {"leadIds": unique_ids, "claimedCount": claimed_count, "failedCount": failed_count, "failedItems": failed_items[:20]},
+    )
+    return {"claimedCount": claimed_count, "failedCount": failed_count, "failedItems": failed_items}
 
 
 def release_c_lead(db: Session, lead_id: int, payload: CLeadReleaseRequest, current_user: UnifiedUser) -> Lead:

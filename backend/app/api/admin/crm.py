@@ -23,6 +23,7 @@ from app.schemas.crm import (
     CContractTemplateVariableRequest,
     CLeadAssignRequest,
     CLeadBatchAssignRequest,
+    CLeadBatchClaimRequest,
     CLeadCreateRequest,
     CLeadReleaseRequest,
     CLeadReminderUpdateRequest,
@@ -68,6 +69,7 @@ from app.services.crm_c import (
     add_c_contract_template_variable,
     assign_c_lead,
     batch_assign_c_leads,
+    batch_claim_c_leads,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
@@ -290,8 +292,15 @@ def list_c_lead_pool_route(
     keyword: str | None = Query(default=None),
     channel: str | None = Query(default=None),
     stage: str | None = Query(default=None),
+    deal_status: str | None = Query(default=None, alias="dealStatus"),
+    follow_status: str | None = Query(default=None, alias="followStatus"),
+    city: str | None = Query(default=None),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
     created_to: str | None = Query(default=None, alias="createdTo"),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -304,8 +313,15 @@ def list_c_lead_pool_route(
         keyword=keyword,
         channel=channel,
         stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
         created_from=created_from,
         created_to=created_to,
+        tag_ids=tag_ids,
         in_public_pool=True,
         page=page,
         page_size=page_size,
@@ -416,6 +432,17 @@ def claim_c_lead_route(
 ):
     """Claim one C-end lead from public pool."""
     return success_response(serialize_c_lead(claim_c_lead(db, lead_id, current_user)), get_request_id())
+
+
+@router.post("/crm/c-leads/batch-claim")
+@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_CLAIM", action="crm:c-lead:claim", default_content="批量领取C端线索")
+def batch_claim_c_leads_route(
+    payload: CLeadBatchClaimRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:claim")),
+):
+    """Batch claim C-end leads from public pool."""
+    return success_response(batch_claim_c_leads(db, payload, current_user), get_request_id())
 
 
 @router.post("/crm/c-leads/{lead_id}/release")

@@ -2163,8 +2163,15 @@ export async function fetchCLeadPool(params?: {
   keyword?: string;
   channel?: string;
   stage?: string;
+  dealStatus?: string;
+  followStatus?: string;
+  city?: string;
+  workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
   createdFrom?: string;
   createdTo?: string;
+  tagIds?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2245,6 +2252,20 @@ export async function syncCLeadsToAiPhone(ids: number[]) {
 export async function claimCLead(id: number) {
   const response = await apiClient.post<ApiResponse<CLeadItem>>(
     `/api/admin/crm/c-leads/${id}/claim`,
+  );
+  return response.data.data;
+}
+
+export type BatchClaimCLeadsResult = {
+  claimedCount: number;
+  failedCount: number;
+  failedItems: Array<{ id: number; name: string; reason: string }>;
+};
+
+export async function batchClaimCLeads(leadIds: number[]) {
+  const response = await apiClient.post<ApiResponse<BatchClaimCLeadsResult>>(
+    "/api/admin/crm/c-leads/batch-claim",
+    { leadIds },
   );
   return response.data.data;
 }
