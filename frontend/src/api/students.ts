@@ -219,6 +219,63 @@ export type StudentUpdatePayload = {
   remark?: string;
 };
 
+export type StudentChangeApplicationType = "BASIC_INFO_CHANGE" | "STUDENT_REPLACEMENT";
+
+export type StudentChangeApprovalStatus =
+  | "PENDING_APPROVAL"
+  | "APPROVING"
+  | "APPROVED"
+  | "APPROVAL_REJECTED"
+  | "CANCELED"
+  | "TERMINATED"
+  | "APPLIED"
+  | "APPLY_CONFLICT";
+
+export type StudentChangeDiffItem = {
+  field: string;
+  fieldName: string;
+  oldValue: string;
+  newValue: string;
+};
+
+export type StudentChangeApplicationPayload = StudentUpdatePayload & {
+  changeReason: string;
+};
+
+export type StudentChangeApplicationItem = {
+  id: number;
+  applicationNo: string;
+  studentId: number;
+  studentNo?: string;
+  studentName?: string;
+  phone?: string;
+  idCardNo?: string;
+  applicationType: StudentChangeApplicationType;
+  applicationTypeLabel?: string;
+  approvalStatus: StudentChangeApprovalStatus;
+  approvalInstanceId?: number;
+  beforeSnapshot?: Record<string, unknown>;
+  afterSnapshot?: Record<string, unknown>;
+  diffItems: StudentChangeDiffItem[];
+  changeReason?: string;
+  conflictReason?: string;
+  applicantName?: string;
+  appliedAt?: string;
+  approvedAt?: string;
+  rejectedAt?: string;
+  canceledAt?: string;
+  createdBy?: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type StudentChangeApplicationListResponse = {
+  items: StudentChangeApplicationItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
 export async function fetchStudents(params: StudentQuery) {
   const response = await apiClient.get<ApiResponse<StudentListResponse>>(
     "/api/admin/students",
@@ -251,9 +308,31 @@ export async function createStudent(payload: StudentUpdatePayload) {
 }
 
 export async function updateStudent(id: number, payload: StudentUpdatePayload) {
-  const response = await apiClient.put<ApiResponse<StudentDetail>>(
+  const response = await apiClient.put<ApiResponse<StudentChangeApplicationItem>>(
     `/api/admin/students/${id}`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function submitStudentChangeApplication(
+  id: number,
+  payload: StudentChangeApplicationPayload,
+) {
+  const response = await apiClient.post<ApiResponse<StudentChangeApplicationItem>>(
+    `/api/admin/students/${id}/change-applications`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchStudentChangeApplications(
+  id: number,
+  params: { page?: number; pageSize?: number } = {},
+) {
+  const response = await apiClient.get<ApiResponse<StudentChangeApplicationListResponse>>(
+    `/api/admin/students/${id}/change-applications`,
+    { params },
   );
   return response.data.data;
 }

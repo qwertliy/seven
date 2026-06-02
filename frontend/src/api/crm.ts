@@ -1125,6 +1125,9 @@ export type FollowRecordItem = {
   nextAction?: string;
   nextFollowTime?: string;
   attachments: FileAsset[];
+  externalSource?: string;
+  externalId?: string;
+  externalPayload?: Record<string, unknown>;
   fromStage?: string;
   toStage?: string;
   createdBy: number;
@@ -2098,12 +2101,32 @@ export type PublicCContractSigning = {
   contractName: string;
   customerName?: string;
   phone?: string;
+  orderId?: number;
+  orderNo?: string;
+  amount?: number;
+  paidAmount?: number;
+  unpaidAmount?: number;
+  paymentStatus?: string;
+  payable?: boolean;
   content: string;
   contentHash: string;
   status: string;
   signStatus: string;
   signedAt?: string;
   signUrlExpiresAt?: string;
+};
+
+export type PublicContractPayment = {
+  paymentOrderId: number;
+  paymentNo: string;
+  billNo: string;
+  billDate: string;
+  billQRCode?: string;
+  paymentUrl?: string;
+  expireAt?: string;
+  status: string;
+  orderId: number;
+  orderNo: string;
 };
 
 export async function fetchCrmMetaOptions() {
@@ -2211,6 +2234,26 @@ export async function batchAssignCLeads(payload: { leadIds: number[]; ownerId: n
   return response.data.data;
 }
 
+export type AiPhoneSyncResult = {
+  requestedCount: number;
+  submittedCount: number;
+  skippedCount: number;
+  importedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  failedCount: number;
+  assignedCount: number;
+  skippedItems: Array<{ id: number; name: string; reason: string }>;
+};
+
+export async function syncCLeadsToAiPhone(ids: number[]) {
+  const response = await apiClient.post<ApiResponse<AiPhoneSyncResult>>(
+    "/api/admin/crm/c-leads/sync/ai-phone",
+    { ids },
+  );
+  return response.data.data;
+}
+
 export async function claimCLead(id: number) {
   const response = await apiClient.post<ApiResponse<CLeadItem>>(
     `/api/admin/crm/c-leads/${id}/claim`,
@@ -2301,6 +2344,14 @@ export async function createCCustomerFollowRecord(id: number, payload: FollowRec
   return response.data.data;
 }
 
+export async function syncCCustomersToAiPhone(ids: number[]) {
+  const response = await apiClient.post<ApiResponse<AiPhoneSyncResult>>(
+    "/api/admin/crm/c-customers/sync/ai-phone",
+    { ids },
+  );
+  return response.data.data;
+}
+
 export async function fetchCFollowRecords(params?: {
   bizType?: string;
   keyword?: string;
@@ -2363,6 +2414,10 @@ export async function fetchCDeals(params?: {
   status?: string;
   paymentStatus?: string;
   ownerId?: number;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  paidAtStart?: string;
+  paidAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2596,6 +2651,13 @@ export async function signCContract(id: number) {
   return response.data.data;
 }
 
+export async function recordCContractDownload(id: number) {
+  const response = await apiClient.post<ApiResponse<{ id: number; contractNo: string }>>(
+    `/api/admin/crm/c-contracts/${id}/download-log`,
+  );
+  return response.data.data;
+}
+
 export async function fetchCContractTemplate() {
   const response = await apiClient.get<ApiResponse<CContractTemplateItem>>(
     "/api/admin/crm/c-contracts/template",
@@ -2721,6 +2783,14 @@ export async function submitPublicCContractSignature(payload: {
   const response = await apiClient.post<ApiResponse<PublicCContractSigning>>(
     "/api/public/contracts/signing/submit",
     payload,
+  );
+  return response.data.data;
+}
+
+export async function createPublicCContractPaymentQrCode(token: string) {
+  const response = await apiClient.post<ApiResponse<PublicContractPayment>>(
+    "/api/public/contracts/signing/payment/qrcode",
+    { token },
   );
   return response.data.data;
 }

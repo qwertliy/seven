@@ -66,6 +66,7 @@ function AdminLayout() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [todoBadgeCount, setTodoBadgeCount] = useState(0);
   const [financeRefundBadgeCount, setFinanceRefundBadgeCount] = useState(0);
+  const [aiPhoneEmployeeUnboundCount, setAiPhoneEmployeeUnboundCount] = useState(0);
   const [financeRebateBadgeCount, setFinanceRebateBadgeCount] = useState(0);
   const [financeAppraisalFeeBadgeCount, setFinanceAppraisalFeeBadgeCount] = useState(0);
   const [financeInvoiceBadgeCount, setFinanceInvoiceBadgeCount] = useState(0);
@@ -83,6 +84,7 @@ function AdminLayout() {
           if (active) {
             setTodoBadgeCount(response.approvalTodoCount || 0);
             setFinanceRefundBadgeCount(response.financeRefundPendingCount || 0);
+            setAiPhoneEmployeeUnboundCount(response.aiPhoneEmployeeUnboundCount || 0);
             setFinanceRebateBadgeCount(response.financeRebatePendingCount || 0);
             setFinanceAppraisalFeeBadgeCount(response.financeAppraisalFeePendingCount || 0);
             setFinanceInvoiceBadgeCount(response.financeInvoicePendingCount || 0);
@@ -97,6 +99,7 @@ function AdminLayout() {
             setFinanceInvoiceBadgeCount(0);
             setSupplierRefundReceivableBadgeCount(0);
             setTodoBadgeCount(0);
+            setAiPhoneEmployeeUnboundCount(0);
           }
         });
     };
@@ -182,6 +185,7 @@ function AdminLayout() {
           "/finance/payables/rebate-applications": financeRebateBadgeCount,
           "/finance/payables/appraisal-fee-applications": financeAppraisalFeeBadgeCount,
           "/finance/special/refund-applications": financeRefundBadgeCount,
+          "/ai-phone/employees": aiPhoneEmployeeUnboundCount,
         }}
         onToggleMenu={toggleMenu}
         onToggleSidebar={toggleSidebar}

@@ -142,6 +142,24 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "internalReferrerName",
     "changeReason",
   ],
+  education_student_basic_change: [
+    "applicationNo",
+    "applicationTypeLabel",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "changeReason",
+    "applicantName",
+  ],
+  education_student_replacement: [
+    "applicationNo",
+    "applicationTypeLabel",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "changeReason",
+    "applicantName",
+  ],
 };
 
 const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -155,6 +173,17 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   contract_no: "合同编号",
   studentName: "学员姓名",
   student_name: "学员姓名",
+  studentNo: "学员编号",
+  student_no: "学员编号",
+  applicationType: "申请类型编码",
+  applicationTypeLabel: "申请类型",
+  changeSummary: "变更摘要",
+  diffItems: "变更明细",
+  beforeSnapshot: "变更前信息",
+  afterSnapshot: "变更后信息",
+  fieldName: "字段",
+  oldValue: "变更前",
+  newValue: "变更后",
   customerName: "客户姓名",
   customer_name: "客户姓名",
   phone: "手机号",
@@ -377,6 +406,23 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicantName: "提交人",
 };
 
+const STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  applicationType: "申请类型编码",
+  applicationTypeLabel: "申请类型",
+  studentId: "学员ID",
+  studentNo: "学员编号",
+  studentName: "学员姓名",
+  phone: "联系电话",
+  idCardNo: "身份证号",
+  changeReason: "申请原因",
+  changeSummary: "变更摘要",
+  diffItems: "变更明细",
+  beforeSnapshot: "变更前信息",
+  afterSnapshot: "变更后信息",
+  applicantName: "提交人",
+};
+
 const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicationNo: "退费申请单号",
   application_no: "退费申请单号",
@@ -585,6 +631,8 @@ const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
   crm_c_order_product_change: C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS,
+  education_student_basic_change: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
+  education_student_replacement: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
   finance_rebate: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
   finance_supplier_expense: FINANCE_SUPPLIER_EXPENSE_SNAPSHOT_FIELD_LABELS,
@@ -819,6 +867,14 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     NORMAL: "普票",
     SPECIAL: "专票",
   },
+  applicationType: {
+    BASIC_INFO_CHANGE: "学员基础信息变更",
+    STUDENT_REPLACEMENT: "学员换人",
+  },
+  application_type: {
+    BASIC_INFO_CHANGE: "学员基础信息变更",
+    STUDENT_REPLACEMENT: "学员换人",
+  },
 };
 
 function formatRefundSkuItem(value: Record<string, unknown>) {
@@ -913,6 +969,13 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
   return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
 }
 
+function formatStudentChangeDiffItem(value: Record<string, unknown>, index: number) {
+  const fieldName = value.fieldName || value.field_name || "字段";
+  const oldValue = value.oldValue ?? value.old_value ?? "空";
+  const newValue = value.newValue ?? value.new_value ?? "空";
+  return `${index + 1}. ${fieldName}：${oldValue} -> ${newValue}`;
+}
+
 export function getApprovalSnapshotFieldLabel(
   bizType: string | undefined,
   fieldKey: string,
@@ -986,6 +1049,9 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "riskMessages") {
           return JSON.stringify(item);
         }
+        if (fieldKey === "diffItems" || fieldKey === "diff_items") {
+          return formatStudentChangeDiffItem(item as Record<string, unknown>, index);
+        }
         return JSON.stringify(item);
       })
       .filter(Boolean);
@@ -1012,7 +1078,13 @@ export function buildApprovalSnapshotDisplayItems(
   const snapshot = instance?.snapshotJson || {};
   const preferredFieldKeys =
     QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE[instance?.bizType || ""] || [];
-  const hiddenKeys = new Set(instance?.bizType === "crm_c_order_product_change" ? ["riskSnapshot", "feeDiffItems"] : []);
+  const hiddenKeys = new Set(
+    instance?.bizType === "crm_c_order_product_change"
+      ? ["riskSnapshot", "feeDiffItems"]
+      : instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement"
+        ? ["changeSummary", "diffItems", "beforeSnapshot", "afterSnapshot"]
+        : [],
+  );
   const orderedEntries = preferredFieldKeys
     .map((key) => [key, snapshot[key]] as const)
     .filter(([key, value]) => value !== undefined && !hiddenKeys.has(key));

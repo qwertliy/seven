@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType } from "antd";
+import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType } from "antd";
+import type { Dayjs } from "dayjs";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
@@ -32,6 +34,7 @@ import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
+import "./index.css";
 import {
   cOrderStatusOptions,
   ConfirmDealModal,
@@ -43,10 +46,18 @@ import {
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+type DealListLocationState = {
+  openOrder?: COrderItem;
+  openOrderId?: number;
+};
+
 /**
  * Render C-end deal order list. The list is the source of the deal module.
  */
 function CDealListPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
@@ -63,6 +74,8 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
+  const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [ownerId, setOwnerId] = useState<number>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -136,6 +149,10 @@ function CDealListPage() {
         keyword: keyword || undefined,
         status,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
+        createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
+        paidAtStart: paidAtRange?.[0]?.startOf("day").toISOString(),
+        paidAtEnd: paidAtRange?.[1]?.endOf("day").toISOString(),
         page,
         pageSize,
       });
@@ -160,6 +177,25 @@ function CDealListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
+
+  useEffect(() => {
+    const state = location.state as DealListLocationState | null;
+    if (!state?.openOrder && !state?.openOrderId) return;
+    let opened = false;
+    if (state.openOrder) {
+      setDetailOrder(state.openOrder);
+      opened = true;
+    } else {
+      const order = items.find((item) => item.id === state.openOrderId);
+      if (order) {
+        setDetailOrder(order);
+        opened = true;
+      }
+    }
+    if (opened) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [items, location.pathname, location.state, navigate]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
     const can = (permission: string) => hasPermission(user, permission);
@@ -353,6 +389,8 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
+    setCreatedAtRange(null);
+    setPaidAtRange(null);
     setOwnerId(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
@@ -415,8 +453,8 @@ function CDealListPage() {
         />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <div>
+        <div className="c-deal-filter-grid">
+          <div className="c-deal-filter-keyword">
             <label className="prototype-filter-label">关键词</label>
             <Input
               allowClear
@@ -425,7 +463,7 @@ function CDealListPage() {
               onChange={(event) => setKeyword(event.target.value)}
             />
           </div>
-          <div>
+          <div className="c-deal-filter-status">
             <label className="prototype-filter-label">订单状态</label>
             <Select
               allowClear
@@ -436,8 +474,24 @@ function CDealListPage() {
               options={cOrderStatusOptions()}
             />
           </div>
+          <div className="c-deal-filter-date">
+            <label className="prototype-filter-label">创建时间</label>
+            <DatePicker.RangePicker
+              size="large"
+              value={createdAtRange}
+              onChange={(value) => setCreatedAtRange(value)}
+            />
+          </div>
+          <div className="c-deal-filter-date">
+            <label className="prototype-filter-label">支付时间</label>
+            <DatePicker.RangePicker
+              size="large"
+              value={paidAtRange}
+              onChange={(value) => setPaidAtRange(value)}
+            />
+          </div>
           {ownerScopeType !== "SELF" ? (
-            <div>
+            <div className="c-deal-filter-owner">
               <label className="prototype-filter-label">负责人</label>
               <Select
                 allowClear
@@ -448,12 +502,12 @@ function CDealListPage() {
               />
             </div>
           ) : null}
-        </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>
-            查询
-          </Button>
-          <Button onClick={resetSearch}>重置</Button>
+          <div className="c-deal-filter-actions">
+            <Button type="primary" onClick={search}>
+              查询
+            </Button>
+            <Button onClick={resetSearch}>重置</Button>
+          </div>
         </div>
       </div>
       <div className="prototype-table-card">
@@ -601,7 +655,14 @@ function CDealListPage() {
             const result = await confirmCDeal(payload);
             messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
             setDealOpen(false);
-            await loadData();
+            navigate("/crm/deals", {
+              replace: true,
+              state: { openOrder: result.order } satisfies DealListLocationState,
+            });
+            if (location.pathname === "/crm/deals") {
+              setDetailOrder(result.order);
+              await loadData();
+            }
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

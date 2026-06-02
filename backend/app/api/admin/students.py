@@ -7,9 +7,15 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
-from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
+from app.schemas.students import StudentChangeApplicationCreateRequest, StudentSaveRequest, StudentUpdateRequest
 from app.services.education_lifecycle import get_student_material_context, save_student_material_context
-from app.services.students import create_student, get_student_detail, list_student_orders, list_students, update_student
+from app.services.students import create_student, get_student_detail, list_student_orders, list_students
+from app.services.student_change_applications import (
+    create_student_change_application,
+    get_student_change_application_detail,
+    list_student_change_applications,
+    update_student_via_change_application,
+)
 
 
 router = APIRouter()
@@ -148,14 +154,55 @@ def create_student_route(
     module="education",
     module_name="教务管理",
     operation_type="UPDATE",
-    action="education:student:update",
-    default_content="修改学员",
+    action="education:student:change-apply",
+    default_content="提交学员信息变更审批",
 )
 def update_student_route(
     student_id: int,
     payload: StudentUpdateRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student:update")),
+    current_user: UnifiedUser = Depends(require_permission("education:student:change-apply")),
 ):
-    """Update one student master profile."""
-    return success_response(update_student(db, current_user, student_id, payload), get_request_id())
+    """Submit one student master profile change for approval."""
+    return success_response(update_student_via_change_application(db, current_user, student_id, payload), get_request_id())
+
+
+@router.post("/students/{student_id}/change-applications")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="CREATE",
+    action="education:student:change-apply",
+    default_content="提交学员信息变更审批",
+)
+def create_student_change_application_route(
+    student_id: int,
+    payload: StudentChangeApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:change-apply")),
+):
+    """Submit one student profile change application."""
+    return success_response(create_student_change_application(db, current_user, student_id, payload), get_request_id(), status_code=201)
+
+
+@router.get("/students/{student_id}/change-applications")
+def list_student_change_applications_route(
+    student_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:change-history")),
+):
+    """List student profile change application history."""
+    items, total = list_student_change_applications(db, current_user, student_id, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/student-change-applications/{application_id}")
+def get_student_change_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:change-history")),
+):
+    """Fetch one student profile change application."""
+    return success_response(get_student_change_application_detail(db, current_user, application_id), get_request_id())

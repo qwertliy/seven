@@ -21,7 +21,6 @@ import StudentFormModal from "@/pages/education/StudentFormModal";
 import {
   fetchStudents,
   type StudentListItem,
-  type StudentDetail,
 } from "@/api/students";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
@@ -153,7 +152,7 @@ function StudentListPage() {
               详情
             </Button>
           </PermissionControl>
-          <PermissionControl permission="education:student:update">
+          <PermissionControl permission="education:student:change-apply">
             <Button
               size="small"
               color="default"
@@ -239,26 +238,8 @@ function StudentListPage() {
         <StudentFormModal
           student={editingStudent}
           onClose={() => setEditingStudent(null)}
-          onSaved={(saved: StudentDetail) => {
+          onSaved={() => {
             setEditingStudent(null);
-            setItems((prevItems) =>
-              prevItems.map((item) =>
-                item.id === saved.id
-                  ? {
-                      ...item,
-                      studentName: saved.studentName,
-                      phone: saved.phone,
-                      idCardNo: saved.idCardNo,
-                      gender: saved.gender,
-                      age: saved.age,
-                      wechat: saved.wechat,
-                      studentStatus: saved.studentStatus,
-                      remark: saved.remark,
-                      updatedAt: saved.updatedAt,
-                    }
-                  : item,
-              ),
-            );
             loadStudents(page, pageSize);
           }}
         />

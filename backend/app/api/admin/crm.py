@@ -17,6 +17,7 @@ from app.schemas.crm import (
     ContractUpdateRequest,
     CCustomerCreateRequest,
     CCustomerUpdateRequest,
+    CCrmAiPhoneSyncRequest,
     CConfirmDealRequest,
     CContractTemplateSaveRequest,
     CContractTemplateVariableRequest,
@@ -102,11 +103,14 @@ from app.services.crm_c import (
     list_receipt_account_options,
     list_receipt_accounts,
     list_lead_assignment_records,
+    record_c_contract_download,
     release_c_lead,
     confirm_c_deal,
     initiate_c_contract_signing,
     simulate_c_order_payment,
     sort_field_options,
+    sync_c_customers_to_ai_phone,
+    sync_c_leads_to_ai_phone,
     update_c_customer,
     update_default_c_contract_template,
     update_c_contract_template,
@@ -384,6 +388,17 @@ def batch_assign_c_leads_route(
     return success_response(batch_assign_c_leads(db, payload, current_user), get_request_id())
 
 
+@router.post("/crm/c-leads/sync/ai-phone")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-lead:sync-ai-phone", default_content="同步线索到AI手机")
+def sync_c_leads_to_ai_phone_route(
+    payload: CCrmAiPhoneSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:sync-ai-phone")),
+):
+    """Batch import C-end leads into AI phone SCRM."""
+    return success_response(sync_c_leads_to_ai_phone(db, payload, current_user), get_request_id())
+
+
 @router.post("/crm/c-leads/{lead_id}/claim")
 @audit_log(module="crm", module_name="CRM管理", operation_type="CLAIM", action="crm:c-lead:claim", default_content="领取C端线索")
 def claim_c_lead_route(
@@ -478,6 +493,17 @@ def create_c_customer_follow_record_route(
 ):
     """Create one C-end customer follow record."""
     return success_response(serialize_follow_record(create_customer_follow_record(db, customer_id, payload, current_user)), get_request_id(), status_code=201)
+
+
+@router.post("/crm/c-customers/sync/ai-phone")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-customer:sync-ai-phone", default_content="同步客户到AI手机")
+def sync_c_customers_to_ai_phone_route(
+    payload: CCrmAiPhoneSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:sync-ai-phone")),
+):
+    """Batch import C-end customers into AI phone SCRM."""
+    return success_response(sync_c_customers_to_ai_phone(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-follow-records")
@@ -576,6 +602,10 @@ def list_c_orders_route(
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
+    paid_at_end: str | None = Query(default=None, alias="paidAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -589,6 +619,10 @@ def list_c_orders_route(
         status=status,
         payment_status=payment_status,
         owner_id=owner_id,
+        created_at_start=created_at_start,
+        created_at_end=created_at_end,
+        paid_at_start=paid_at_start,
+        paid_at_end=paid_at_end,
         page=page,
         page_size=page_size,
     )
@@ -1014,6 +1048,24 @@ def get_c_contract_detail_route(
 ):
     """Fetch one C-end electronic contract detail."""
     return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-contracts/{contract_id}/download-log")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="DOWNLOAD",
+    action="crm:c-contract:download",
+    default_content="下载C端电子合同PDF",
+    is_sensitive=True,
+)
+def record_c_contract_download_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:download")),
+):
+    """Record one C-end electronic contract PDF download."""
+    return success_response(record_c_contract_download(db, contract_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-contracts/{contract_id}/sign")

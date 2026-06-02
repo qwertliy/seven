@@ -1,10 +1,13 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Button, Empty, Tabs, message } from "antd";
-import { Link, useParams } from "react-router-dom";
+import { Button, Empty, Tabs, Tooltip, message, type TableColumnsType } from "antd";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import ReminderModal from "@/components/ReminderModal";
 import StatusTag from "@/components/StatusTag";
+import COrderStatusTag from "@/components/COrderStatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import {
   confirmCDeal,
   createCCustomerFollowRecord,
@@ -12,12 +15,17 @@ import {
   fetchCFieldOptions,
   fetchCCustomerDetail,
   type CCustomerDetailResponse,
+  type CConfirmDealPayload,
   type FieldOptionGroups,
   type CLeadItem,
+  type COrderItem,
   type FollowRecordItem,
   type OptionItem,
 } from "@/api/crm";
 import { formatCurrency } from "@/components/crm/crmShared";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
 import "../detail.css";
 import {
@@ -101,7 +109,7 @@ function FollowTimeline({ records }: { records: FollowRecordItem[] }) {
                 {record.creatorName || "系统"}
               </span>
             </div>
-            <div className="crm-follow-text">{record.content}</div>
+            <div className="crm-follow-text">{renderFollowMarkdown(record.content)}</div>
             <div className="crm-follow-meta">
               {record.nextAction ? (
                 <span>下一步：{record.nextAction}</span>
@@ -182,25 +190,101 @@ function LeadCard({
   );
 }
 
-function DealOrderList({ detail }: { detail: CCustomerDetailResponse | null }) {
+function DealOrderList({
+  detail,
+  onOpen,
+}: {
+  detail: CCustomerDetailResponse | null;
+  onOpen: (order: COrderItem) => void;
+}) {
   const orders = detail?.dealOrders ?? [];
-  if (!orders.length) return <Empty description="暂无成交订单" />;
-  return (
-    <div className="space-y-3">
-      {orders.map((order) => (
-        <div key={order.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-800">{order.productName}</span>
-            <span className="font-semibold text-emerald-600">{formatCurrency(order.amount)}</span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-            <span>订单：{order.orderNo}</span>
-            <span>支付状态：{enumLabel({}, "C_PAYMENT_STATUS", order.paymentStatus)}</span>
-            <span>创建：{dateTimeOrDash(order.createdAt)}</span>
-          </div>
+  const columns: TableColumnsType<COrderItem> = [
+    { title: "订单编号", dataIndex: "orderNo", width: 210 },
+    {
+      title: "学员",
+      dataIndex: "customerName",
+      width: 150,
+      render: (_, record) => (
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.customerName}
+          phone={record.phone}
+        />
+      ),
+    },
+    {
+      title: "报名项目",
+      dataIndex: "productName",
+      width: 220,
+      ellipsis: { showTitle: false },
+      render: (value?: string) => (
+        <Tooltip placement="topLeft" title={value || "-"}>
+          <span>{value || "-"}</span>
+        </Tooltip>
+      ),
+    },
+    {
+      title: "成交金额",
+      dataIndex: "amount",
+      width: 120,
+      render: (value?: number) => (
+        <span className="font-semibold text-emerald-600">
+          {formatCurrency(value)}
+        </span>
+      ),
+    },
+    { title: "已收金额", dataIndex: "paidAmount", width: 120, render: formatCurrency },
+    {
+      title: "订单状态",
+      dataIndex: "status",
+      width: 150,
+      render: (value: string | undefined, record) => (
+        <COrderStatusTag
+          status={value}
+          refundStatus={record.refundStatus}
+          orderEffectStatus={record.orderEffectStatus}
+          orderEffectReason={record.orderEffectReason}
+          paidAmount={record.paidAmount}
+          refundedAmount={record.refundedAmount}
+        />
+      ),
+    },
+    {
+      title: "支付状态",
+      dataIndex: "paymentStatus",
+      width: 120,
+      render: (value?: string) => enumLabel({}, "C_PAYMENT_STATUS", value),
+    },
+    { title: "创建时间", dataIndex: "createdAt", width: 170, render: dateTimeOrDash },
+    { title: "支付时间", dataIndex: "paidAt", width: 170, render: dateTimeOrDash },
+    {
+      title: "操作",
+      key: "actions",
+      width: 90,
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <Button
+            size="small"
+            color="default"
+            variant="filled"
+            onClick={() => onOpen(record)}
+          >
+            查看
+          </Button>
         </div>
-      ))}
-    </div>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable<COrderItem>
+      rowKey="id"
+      columns={columns}
+      dataSource={orders}
+      pagination={false}
+      locale={{ emptyText: <Empty description="暂无成交订单" /> }}
+      scroll={{ x: 1390 }}
+    />
   );
 }
 
@@ -232,6 +316,7 @@ function ContractList({ detail }: { detail: CCustomerDetailResponse | null }) {
 
 function CustomerDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const [detail, setDetail] = useState<CCustomerDetailResponse | null>(null);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
@@ -242,8 +327,11 @@ function CustomerDetailPage() {
   const [dealOpen, setDealOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState("follow");
+  const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const customer = detail?.customer;
   const customerRegion = regionOrDash(customer?.city);
+  const latestStudentOrder = detail?.dealOrders?.find((order) => order.studentId) ?? null;
 
   const loadData = async () => {
     if (!id) return;
@@ -293,6 +381,34 @@ function CustomerDetailPage() {
       { label: "创建时间", value: dateTimeOrDash(customer?.createdAt) },
     ],
     [customer, customerRegion, fieldOptions]
+  );
+  const dealInitialValues = useMemo<Partial<CConfirmDealPayload>>(
+    () => {
+      if (!customer) return {};
+      if (latestStudentOrder?.studentId) {
+        return {
+          studentDealMode: "EXISTING",
+          studentId: latestStudentOrder.studentId,
+          customerName: latestStudentOrder.customerName || customer.customerName,
+          phone: latestStudentOrder.phone || customer.phone,
+          sex: customer.sex,
+          wechat: customer.wechat,
+          education: customer.education,
+          city: customer.city,
+          address: customer.address,
+        };
+      }
+      return {
+        customerName: customer.customerName,
+        phone: customer.phone,
+        sex: customer.sex,
+        wechat: customer.wechat,
+        education: customer.education,
+        city: customer.city,
+        address: customer.address,
+      };
+    },
+    [customer, latestStudentOrder],
   );
 
   return (
@@ -403,15 +519,9 @@ function CustomerDetailPage() {
               icon={<i className="bi bi-check-circle" />}
               onClick={() => setDealOpen(true)}
             >
-              确认成交
+              添加成交
             </Button>
           </PermissionControl>
-          <Button
-            icon={<i className="bi bi-telephone" />}
-            disabled={!customer?.phone}
-          >
-            拨打电话
-          </Button>
         </div>
       </div>
 
@@ -429,12 +539,17 @@ function CustomerDetailPage() {
                   : ""
               }`,
             },
+            {
+              key: "orders",
+              label: `订单 ${
+                detail?.dealOrders?.length ? `(${detail.dealOrders.length})` : ""
+              }`,
+            },
             { key: "follow", label: "跟进记录" },
             {
               key: "contract",
               label: `合同 ${detail?.contracts?.length ? `(${detail.contracts.length})` : ""}`,
             },
-            { key: "payment", label: "收款" },
           ]}
         />
       </div>
@@ -562,9 +677,9 @@ function CustomerDetailPage() {
         </DetailSection>
       ) : null}
 
-      {activeTab === "payment" ? (
-        <DetailSection title="成交订单">
-          <DealOrderList detail={detail} />
+      {activeTab === "orders" ? (
+        <DetailSection title={`成交订单 共 ${detail?.dealOrders?.length ?? 0} 单`}>
+          <DealOrderList detail={detail} onOpen={setOrderDetail} />
         </DetailSection>
       ) : null}
 
@@ -600,18 +715,12 @@ function CustomerDetailPage() {
         <ConfirmDealModal
           open={dealOpen}
           loading={submitting}
+          title="添加成交"
           sourceType="customer"
           sourceId={customer.id}
           fieldOptions={fieldOptions}
-          initialValues={{
-            customerName: customer.customerName,
-            phone: customer.phone,
-            sex: customer.sex,
-            wechat: customer.wechat,
-            education: customer.education,
-            city: customer.city,
-            address: customer.address,
-          }}
+          lockStudentBinding={Boolean(latestStudentOrder?.studentId)}
+          initialValues={dealInitialValues}
           onCancel={() => setDealOpen(false)}
           onSubmit={async (payload) => {
             setSubmitting(true);
@@ -619,14 +728,16 @@ function CustomerDetailPage() {
               const result = await confirmCDeal(payload);
               messageApi.success(
                 result.requiresApproval
-                  ? "成交已确认，合同待审批"
-                  : "成交已确认，电子合同已生成"
+                  ? "成交已添加，合同待审批"
+                  : "成交已添加，电子合同已生成"
               );
               setDealOpen(false);
-              await loadData();
+              navigate("/crm/deals", {
+                state: { openOrder: result.order },
+              });
             } catch (error) {
               messageApi.error(
-                error instanceof Error ? error.message : "确认成交失败"
+                error instanceof Error ? error.message : "添加成交失败"
               );
             } finally {
               setSubmitting(false);
@@ -634,6 +745,23 @@ function CustomerDetailPage() {
           }}
         />
       ) : null}
+      <COrderDetailDrawer
+        open={Boolean(orderDetail)}
+        order={orderDetail}
+        onClose={() => setOrderDetail(null)}
+        onPay={(order) => setPaymentOrder(order)}
+      />
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        onClose={() => setPaymentOrder(null)}
+        onPaid={async () => {
+          await loadData();
+          setPaymentOrder(null);
+          setOrderDetail(null);
+          messageApi.success("订单支付成功");
+        }}
+      />
     </div>
   );
 }

@@ -14,7 +14,6 @@ import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { enumLabel } from "@/pages/crm/cCrmShared";
 import "@/styles/common.css";
-import "./index.css";
 
 type FilterValues = {
   keyword?: string;
@@ -208,7 +207,7 @@ function StudentOrderListPage() {
               <ProductCascadeSelector placeholder="工种/等级/方向/证书/产品" />
             </Form.Item>
             <Form.Item label="生效时间" name="effectiveRange" className="mb-0">
-              <DatePicker.RangePicker size="large" className="student-order-date-range w-full" />
+              <DatePicker.RangePicker size="large" />
             </Form.Item>
             <Form.Item label=" " className="mb-0">
               <Space>

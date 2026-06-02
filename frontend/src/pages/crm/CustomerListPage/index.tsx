@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, Input, Space, message, type TableColumnsType } from "antd";
+import { Button, Input, Modal, Space, message, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import {
   createCCustomer,
@@ -8,12 +8,14 @@ import {
   fetchCCrmMetaOptions,
   fetchCCustomers,
   fetchCFieldOptions,
+  syncCCustomersToAiPhone,
   updateCCustomer,
   type CCustomerFormPayload,
   type CCustomerItem,
   type FieldOptionGroups,
   type OptionItem,
 } from "@/api/crm";
+import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
 import CityCascader from "@/components/CityCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
@@ -35,6 +37,8 @@ import {
 
 function CustomerListPage() {
   const [messageApi, contextHolder] = message.useMessage();
+  const { permissionCodes } = useAuth();
+  const canSyncAiPhone = permissionCodes.includes("crm:c-customer:sync-ai-phone");
   const [items, setItems] = useState<CCustomerItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [currentUser, setCurrentUser] = useState<OptionItem | null>(null);
@@ -60,6 +64,7 @@ function CustomerListPage() {
   const [followCustomer, setFollowCustomer] = useState<CCustomerItem | null>(
     null
   );
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
 
   const loadMeta = async () => {
     try {
@@ -228,6 +233,26 @@ function CustomerListPage() {
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+  const handleSyncAiPhone = () => {
+    if (!selectedCustomerIds.length) {
+      messageApi.warning("请先选择要同步的客户");
+      return;
+    }
+    Modal.confirm({
+      title: "同步AI手机",
+      content: `确定将选中的 ${selectedCustomerIds.length} 条客户同步到AI手机后台吗？已绑定AI手机员工的负责人会直接作为分配员工。`,
+      okText: "确认同步",
+      cancelText: "取消",
+      centered: true,
+      onOk: async () => {
+        const result = await syncCCustomersToAiPhone(selectedCustomerIds);
+        messageApi.success(
+          `已提交${result.submittedCount}条，成功分配${result.assignedCount}条，跳过${result.skippedCount}条`
+        );
+        setSelectedCustomerIds([]);
+      },
+    });
+  };
 
   return (
     <div className="prototype-page-shell">
@@ -251,6 +276,16 @@ function CustomerListPage() {
                 新增客户
               </Button>
             </PermissionControl>
+            {selectedCustomerIds.length ? (
+              <PermissionControl permission="crm:c-customer:sync-ai-phone">
+                <Button
+                  icon={<i className="bi bi-phone" />}
+                  onClick={handleSyncAiPhone}
+                >
+                  同步AI手机
+                </Button>
+              </PermissionControl>
+            ) : null}
           </Space>
         }
       />
@@ -279,16 +314,15 @@ function CustomerListPage() {
             />
           </div>
           <div>
-            <label className="prototype-filter-label">状态</label>
+            <label className="prototype-filter-label">客户状态</label>
             <Select
               allowClear
               value={status}
               onChange={setStatus}
-              placeholder="全部状态"
+              placeholder="全部客户状态"
               options={[
-                { label: "活跃", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "已流失", value: "LOST" },
+                { label: "待成交", value: "PENDING_DEAL" },
               ]}
             />
           </div>
@@ -328,6 +362,15 @@ function CustomerListPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          rowSelection={
+            canSyncAiPhone
+              ? {
+                  selectedRowKeys: selectedCustomerIds,
+                  onChange: (keys) =>
+                    setSelectedCustomerIds(keys.map((key) => Number(key))),
+                }
+              : undefined
+          }
           scroll={{ x: 1280 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

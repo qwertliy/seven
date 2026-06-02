@@ -57,6 +57,7 @@ export type WorkDimensionTreeNode = WorkTypeItem & {
 export type CertificateItem = {
   id: number;
   certificateName: string;
+  certificateShortName?: string;
   certificateCode: string;
   certificateCategory?: string;
   workTypeId: number;
@@ -85,6 +86,7 @@ export type CertificateListResponse = {
 export type CertificateOptionItem = {
   id: number;
   certificateName: string;
+  certificateShortName?: string;
   certificateCode: string;
   workTypeId: number;
   workLevelId?: number;
@@ -118,6 +120,7 @@ export type WorkDirectionFormPayload = {
 
 export type CertificateFormPayload = {
   certificateName: string;
+  certificateShortName?: string;
   certificateCategory?: string;
   workTypeId: number;
   workLevelId?: number;

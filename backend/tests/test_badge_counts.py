@@ -17,15 +17,18 @@ def test_admin_badge_counts_route_returns_aggregated_counts() -> None:
     original_approval_count = badge_counts_service.count_my_pending_approval_tasks
     original_refund_count = badge_counts_service.count_pending_finance_refund_applications
     original_unread_count = badge_counts_service.unread_notification_count
+    original_unbound_count = badge_counts_service.count_unbound_ai_phone_employees
 
     try:
         badge_counts_service._get_user_permission_codes = lambda db, current_user: {
             "approval:task",
             "finance:refund-application:menu",
+            "ai-phone:employee:list",
         }
         badge_counts_service.count_my_pending_approval_tasks = lambda db, current_user: 7
         badge_counts_service.count_pending_finance_refund_applications = lambda db, current_user: 3
         badge_counts_service.unread_notification_count = lambda db, current_user: 11
+        badge_counts_service.count_unbound_ai_phone_employees = lambda db: 5
 
         response = client.get("/api/admin/badge-counts")
     finally:
@@ -34,6 +37,7 @@ def test_admin_badge_counts_route_returns_aggregated_counts() -> None:
         badge_counts_service.count_my_pending_approval_tasks = original_approval_count
         badge_counts_service.count_pending_finance_refund_applications = original_refund_count
         badge_counts_service.unread_notification_count = original_unread_count
+        badge_counts_service.count_unbound_ai_phone_employees = original_unbound_count
 
     assert response.status_code == 200
     payload = response.json()
@@ -45,4 +49,5 @@ def test_admin_badge_counts_route_returns_aggregated_counts() -> None:
         "financeInvoicePendingCount": 0,
         "supplierRefundReceivablePendingCount": 0,
         "unreadNotificationCount": 11,
+        "aiPhoneEmployeeUnboundCount": 5,
     }

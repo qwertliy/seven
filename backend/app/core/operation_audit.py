@@ -194,6 +194,8 @@ def _default_meta_for_request(request: Request) -> AuditMeta | None:
         return AuditMeta("approval", "审批中心", "APPROVE", "approval:feishu-action", "飞书审批动作", True, False, "FEISHU")
     if path.startswith("/api/public/contracts/signing") and method != "GET":
         return AuditMeta("crm", "CRM管理", "SIGN", "crm:c-contract:public-sign", "公开合同签署动作", True, False, "PUBLIC")
+    if path.startswith("/api/public/education/schedules/") and path.endswith("/signing/submit"):
+        return AuditMeta("education", "教务管理", "SIGN", "education:teaching-plan:public-sign", "学员扫码签到", True, False, "PUBLIC")
     if path.startswith("/api/admin/") and method in {"POST", "PUT", "PATCH", "DELETE"}:
         operation_type = {
             "POST": "CREATE",

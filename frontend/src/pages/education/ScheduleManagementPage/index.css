@@ -53,3 +53,15 @@
 .schedule-calendar .ant-picker-cell-today .ant-picker-calendar-date::before {
   border: 0;
 }
+
+.schedule-calendar-course {
+  border-color: var(--schedule-course-border);
+  background: var(--schedule-course-bg);
+  color: var(--schedule-course-text);
+}
+
+.schedule-calendar-course:hover,
+.schedule-calendar-course:focus-visible {
+  background: var(--schedule-course-hover);
+  color: var(--schedule-course-text);
+}

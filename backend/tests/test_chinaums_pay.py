@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer
+from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer, FinanceFundLedger
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay import (
     create_chinaums_payment_qrcode,
@@ -268,6 +268,85 @@ def test_simulated_payment_reuses_active_payment_order_and_ledger_shows_one_inco
         assert payment_order.pay_seq_id == payment_order.bill_no
         assert payment_record.transaction_no == payment_order.bill_no
         assert [item["recordType"] for item in ledger["items"]] == ["PAYMENT_RECORD"]
+    finally:
+        db.close()
+
+
+def test_order_ledger_hides_legacy_income_fund_ledger_when_payment_record_exists() -> None:
+    """Verify migrated legacy income is not double-counted in the order ledger timeline."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db, order_amount=295.0)
+        payment_record = CPaymentRecord(
+            payment_no="CPLEG00051387",
+            order_id=order.id,
+            target_type="C_ORDER",
+            target_id=order.id,
+            target_no=order.order_no,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            amount=295,
+            pay_method="LEGACY_MANUAL",
+            transaction_no="LEGACY-COST-51387",
+            paid_at="2025-12-10",
+            status="PAID",
+            created_by=user.id,
+            updated_by=user.id,
+            remark="旧系统 costs 收款迁移，legacy_cost_id=51387",
+        )
+        income_ledger = FinanceFundLedger(
+            ledger_no="FLLEGI00051387",
+            direction="INCOME",
+            amount=295,
+            occurred_at=datetime(2025, 12, 10, tzinfo=UTC),
+            biz_type="LEGACY_STUDENT_COST_INCOME",
+            source_table="legacy_costs",
+            source_id=51387,
+            source_no="CPLEG00051387",
+            counterparty_type="STUDENT",
+            customer_id=order.customer_id,
+            order_id=order.id,
+            pay_method="LEGACY_MANUAL",
+            transaction_no="LEGACY-COST-51387",
+            match_status="CONFIRMED",
+            confirm_status="CONFIRMED",
+            settled_amount=295,
+            unsettled_amount=0,
+            owner_id=order.owner_id,
+            created_by=user.id,
+            updated_by=user.id,
+            remark="旧系统费用收款流水，legacy_cost_id=51387",
+        )
+        payout_ledger = FinanceFundLedger(
+            ledger_no="FLLEGP00051387",
+            direction="EXPENSE",
+            amount=295,
+            occurred_at=datetime(2026, 1, 9, tzinfo=UTC),
+            biz_type="LEGACY_COST_PAYOUT",
+            source_table="legacy_costs",
+            source_id=51387,
+            source_no="LEGACYCOST00051387",
+            counterparty_type="LEGACY_PAYEE",
+            customer_id=order.customer_id,
+            order_id=order.id,
+            pay_method="LEGACY_MANUAL",
+            transaction_no="LEGACY-COST-PAYOUT-51387",
+            match_status="CONFIRMED",
+            confirm_status="CONFIRMED",
+            settled_amount=295,
+            unsettled_amount=0,
+            owner_id=order.owner_id,
+            created_by=user.id,
+            updated_by=user.id,
+            remark="旧系统费用支出流水，legacy_cost_id=51387",
+        )
+        db.add_all([payment_record, income_ledger, payout_ledger])
+        db.commit()
+
+        ledger = list_c_order_ledger_records(db, user, order.id)
+        assert [item["recordNo"] for item in ledger["items"]] == ["FLLEGP00051387", "CPLEG00051387"]
+        assert sum(item["amount"] if item["direction"] == "INCOME" else -item["amount"] for item in ledger["items"]) == 0
     finally:
         db.close()
 

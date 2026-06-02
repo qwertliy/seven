@@ -53,6 +53,13 @@ function renderUserStatus(value?: string) {
   return <StatusTag variant="info" label={userStatusLabelMap[value || ""] || "未知"} />;
 }
 
+function renderBindStatus(value?: string) {
+  if (value === "BOUND") {
+    return <StatusTag variant="success" label="已绑定" />;
+  }
+  return <StatusTag variant="warning" label="未绑定" />;
+}
+
 function LocalUserDetailModal({
   user,
   onClose,
@@ -105,7 +112,7 @@ function AiPhoneEmployeePage() {
   const [items, setItems] = useState<AiPhoneEmployeeItem[]>([]);
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [queryKey, setQueryKey] = useState(0);
@@ -175,18 +182,24 @@ function AiPhoneEmployeePage() {
         width: 140,
         render: (value: string | undefined) => displayText(value),
       },
-      {
-        title: "手机号",
-        dataIndex: "mobile",
-        width: 140,
-        render: (value: string | undefined) => displayText(value),
-      },
-      {
-        title: "部门",
-        dataIndex: "department",
-        width: 180,
-        render: (value: string | undefined) => displayText(value),
-      },
+        {
+          title: "手机号",
+          dataIndex: "mobile",
+          width: 140,
+          render: (value: string | undefined) => displayText(value),
+        },
+        {
+          title: "绑定状态",
+          dataIndex: "bindStatus",
+          width: 110,
+          render: (value: string | undefined) => renderBindStatus(value),
+        },
+        {
+          title: "部门",
+          dataIndex: "department",
+          width: 180,
+          render: (value: string | undefined) => displayText(value),
+        },
       {
         title: "职务",
         dataIndex: "position",
@@ -221,16 +234,16 @@ function AiPhoneEmployeePage() {
               }}
               style={{ width: 260 }}
             />
-            <Button
-              onClick={() => {
-                setKeyword("");
-                setPage(1);
-                setQueryKey((value) => value + 1);
-              }}
-            >
-              重置
-            </Button>
-          </Space>
+          <Button
+            onClick={() => {
+              setKeyword("");
+              setPage(1);
+              setQueryKey((value) => value + 1);
+            }}
+          >
+            重置
+          </Button>
+        </Space>
         }
       />
 

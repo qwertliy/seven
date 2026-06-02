@@ -4,7 +4,9 @@ import { Button, Descriptions, Drawer, Empty, Modal, Tag, message } from "antd";
 import {
   fetchCDealDetail,
   fetchCOrderProductChangeApplications,
+  signCContract,
   type AppraisalFeeAdvancePaymentItem,
+  type CContractSignInitiation,
   type COrderFeeItem,
   type COrderItem,
   type COrderProductChangeApplication,
@@ -27,6 +29,7 @@ import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFee
 import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
 
 type LabelMap = Record<string, string>;
@@ -82,6 +85,8 @@ function COrderDetailDrawer({
   const [advancePaymentOrders, setAdvancePaymentOrders] = useState<AppraisalFeeAdvancePaymentItem[]>([]);
   const [productChangeApplications, setProductChangeApplications] = useState<COrderProductChangeApplication[]>([]);
   const [productChangeListOpen, setProductChangeListOpen] = useState(false);
+  const [contractSigning, setContractSigning] = useState(false);
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
   const unpaid = detailOrder?.status === "PENDING_PAY";
@@ -89,6 +94,11 @@ function COrderDetailDrawer({
   const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
   const hasSupplier = Boolean(detailOrder?.supplierId);
+  const canStartContractSign = Boolean(
+    detailOrder?.contractId &&
+    detailOrder.signStatus !== "SIGNED" &&
+    ["APPROVED", "ACTIVE"].includes(detailOrder.contractStatus || ""),
+  );
 
   useEffect(() => {
     if (!open || !order?.id) {
@@ -123,6 +133,25 @@ function COrderDetailDrawer({
     };
   }, [messageApi, open, order]);
 
+  useEffect(() => {
+    if (!open || !signInitiation || signInitiation.contract.signStatus === "SIGNED") return;
+    const timer = window.setInterval(() => {
+      if (!detailOrder?.id) return;
+      void fetchCDealDetail(detailOrder.id)
+        .then((response) => {
+          setDetailOrder(response.order);
+          setFeeItems(response.feeItems || response.order.feeItems || []);
+          setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+          if (response.order.signStatus === "SIGNED") {
+            setSignInitiation((current) => current ? { ...current, contract: { ...current.contract, signStatus: "SIGNED" } } : current);
+            messageApi.success("合同已签署");
+          }
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [detailOrder?.id, messageApi, open, signInitiation]);
+
   async function handlePay() {
     if (!detailOrder) return;
     setPaying(true);
@@ -132,6 +161,24 @@ function COrderDetailDrawer({
       messageApi.error(error instanceof Error ? error.message : "支付失败");
     } finally {
       setPaying(false);
+    }
+  }
+
+  async function handleStartContractSign() {
+    if (!detailOrder?.contractId) return;
+    setContractSigning(true);
+    try {
+      const response = await signCContract(detailOrder.contractId);
+      setSignInitiation(response);
+      messageApi.success("签署链接已生成");
+      const latest = await fetchCDealDetail(detailOrder.id);
+      setDetailOrder(latest.order);
+      setFeeItems(latest.feeItems || latest.order.feeItems || []);
+      setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "发起签署失败");
+    } finally {
+      setContractSigning(false);
     }
   }
 
@@ -153,6 +200,13 @@ function COrderDetailDrawer({
             <Button color="default" variant="filled" onClick={() => setApprovalHistoryOpen(true)}>
               审批记录
             </Button>
+          ) : null}
+          {canStartContractSign ? (
+            <PermissionControl permission="crm:c-contract:sign">
+              <Button color="default" variant="filled" loading={contractSigning} onClick={handleStartContractSign}>
+                签署合同
+              </Button>
+            </PermissionControl>
           ) : null}
           {unpaid ? (
             <PermissionControl permission="crm:c-deal:pay">
@@ -612,6 +666,10 @@ function COrderDetailDrawer({
             });
           }
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
       />
     </Drawer>
   );

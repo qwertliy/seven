@@ -1,0 +1,43 @@
+.c-deal-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.15fr) minmax(150px, 0.8fr) repeat(2, minmax(240px, 1.25fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.c-deal-filter-keyword,
+.c-deal-filter-status,
+.c-deal-filter-date,
+.c-deal-filter-owner {
+  min-width: 0;
+}
+
+.c-deal-filter-actions {
+  display: flex;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .c-deal-filter-grid:has(.c-deal-filter-owner) {
+    grid-template-columns: minmax(170px, 1fr) minmax(145px, 0.75fr) repeat(2, minmax(220px, 1.15fr)) minmax(150px, 0.8fr) auto;
+  }
+}
+
+@media (max-width: 1279px) {
+  .c-deal-filter-grid,
+  .c-deal-filter-grid:has(.c-deal-filter-owner) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .c-deal-filter-actions {
+    align-self: end;
+  }
+}
+
+@media (max-width: 767px) {
+  .c-deal-filter-grid,
+  .c-deal-filter-grid:has(.c-deal-filter-owner) {
+    grid-template-columns: 1fr;
+  }
+}

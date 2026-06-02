@@ -22,6 +22,8 @@ import {
   previewFireOperatorAppraisalFeeApplication,
   saveFireOperatorCertificateReceive,
   updateFireOperatorExamArrangement,
+  type FireOperatorExamTimeImportResult,
+  type FireOperatorExamTimeImportResultRow,
   type LifecycleOverview,
   type LifecycleListResponse,
   type LifecycleNode,
@@ -193,6 +195,8 @@ function FireOperatorLifecyclePanel() {
   const [examDrawerOpen, setExamDrawerOpen] = useState(false);
   const [examDrawerOrderId, setExamDrawerOrderId] = useState<number>();
   const [examImportOpen, setExamImportOpen] = useState(false);
+  const [examImportResult, setExamImportResult] = useState<FireOperatorExamTimeImportResult>();
+  const [examImportResultOpen, setExamImportResultOpen] = useState(false);
   const [certificateReceiveForm] = Form.useForm<CertificateReceiveFormValues>();
   const [certificateReceiveOpen, setCertificateReceiveOpen] = useState(false);
   const [certificateReceiveMode, setCertificateReceiveMode] = useState<"view" | "edit">("edit");
@@ -571,11 +575,21 @@ function FireOperatorLifecyclePanel() {
     const result = await importFireOperatorExamTimeShortlist(items);
     message.success(`匹配成功 ${result.matchedCount} 人，未匹配 ${result.unmatchedCount} 人`);
     setExamImportOpen(false);
-    if (result.matchedOrderIds.length > 0) {
-      await openAppraisalPreview(result.matchedOrderIds);
-    }
+    setExamImportResult(result);
+    setExamImportResultOpen(true);
     loadData(1, pageSize, "EXAM_TIME_CONFIRMING", currentScopedFilters());
     loadOverview();
+  }
+
+  function closeExamImportResult() {
+    setExamImportResultOpen(false);
+    setExamImportResult(undefined);
+  }
+
+  async function continueExamImportAppraisalPreview() {
+    const orderIds = examImportResult?.matchedOrderIds ?? [];
+    closeExamImportResult();
+    await openAppraisalPreview(orderIds);
   }
 
   async function openAppraisalPreview(orderIds: number[]) {
@@ -1034,11 +1048,59 @@ function FireOperatorLifecyclePanel() {
       <ExcelImportModal
         open={examImportOpen}
         title="导入鉴定站名单"
-        description="请上传鉴定站返回的入围名单 Excel，系统会按姓名、手机号、身份证号自动匹配学员并标记为已入围待选择考试时间。"
-        sampleColumns={["姓名", "手机号", "身份证号"]}
+        description="请上传鉴定站返回的入围名单 Excel，系统会按身份证号、职业方向、鉴定级别自动匹配学员并标记为已入围待选择考试时间。"
+        sampleColumns={["身份证号", "职业方向", "鉴定级别"]}
         onClose={() => setExamImportOpen(false)}
         onImport={handleImportExamTimeShortlist}
       />
+      <Modal
+        title="鉴定站名单导入结果"
+        open={examImportResultOpen}
+        width={980}
+        okText="继续申请鉴定费"
+        cancelText="关闭"
+        okButtonProps={{ disabled: !examImportResult?.matchedOrderIds.length }}
+        onOk={continueExamImportAppraisalPreview}
+        onCancel={closeExamImportResult}
+        destroyOnClose
+      >
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-md bg-slate-50 px-3 py-2">
+            <div className="text-xs text-slate-600">导入总数</div>
+            <div className="mt-1 text-lg font-semibold text-slate-900">{examImportResult?.resultRows.length ?? 0}</div>
+          </div>
+          <div className="rounded-md bg-emerald-50 px-3 py-2">
+            <div className="text-xs text-emerald-700">成功数量</div>
+            <div className="mt-1 text-lg font-semibold text-emerald-900">{examImportResult?.matchedCount ?? 0}</div>
+          </div>
+          <div className="rounded-md bg-rose-50 px-3 py-2">
+            <div className="text-xs text-rose-700">失败数量</div>
+            <div className="mt-1 text-lg font-semibold text-rose-900">{examImportResult?.unmatchedCount ?? 0}</div>
+          </div>
+        </div>
+        <DataTable<FireOperatorExamTimeImportResultRow>
+          size="small"
+          rowKey={(record) => `${record.rowNo}-${record.idCardNo ?? ""}-${record.workDirection ?? ""}-${record.workLevel ?? ""}`}
+          pagination={{ defaultPageSize: 10, showSizeChanger: false }}
+          scroll={{ x: 880, y: 420 }}
+          columns={[
+            { title: "行号", dataIndex: "rowNo", width: 80 },
+            { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value?: string) => value || "-" },
+            { title: "职业方向", dataIndex: "workDirection", width: 180, render: (value?: string) => value || "-" },
+            { title: "鉴定级别", dataIndex: "workLevel", width: 140, render: (value?: string) => value || "-" },
+            {
+              title: "导入状态",
+              dataIndex: "status",
+              width: 110,
+              render: (value: FireOperatorExamTimeImportResultRow["status"]) => (
+                <StatusTag variant={value === "SUCCESS" ? "success" : "danger"} label={value === "SUCCESS" ? "导入成功" : "导入失败"} />
+              ),
+            },
+            { title: "结果说明", dataIndex: "reason", width: 300, render: (value?: string) => value || "-" },
+          ]}
+          dataSource={examImportResult?.resultRows ?? []}
+        />
+      </Modal>
       <Modal
         title="批量申请鉴定费支出"
         open={appraisalPreviewOpen}

@@ -9,7 +9,7 @@ import {
 
 const rawBaseURL = import.meta.env.VITE_API_BASE_URL;
 const baseURL =
-  (typeof rawBaseURL === "string" ? rawBaseURL.trim() : "") || "http://127.0.0.1:8000";
+  typeof rawBaseURL === "string" ? rawBaseURL.trim() : "";
 
 export const apiClient = axios.create({
   baseURL,

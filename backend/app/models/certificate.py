@@ -59,6 +59,7 @@ class Certificate(AuditMixin, Base):
     __table_args__ = (UniqueConstraint("certificate_code", name="uq_certificates_code"),)
 
     certificate_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    certificate_short_name: Mapped[str | None] = mapped_column(String(64), comment="证书简称")
     certificate_code: Mapped[str] = mapped_column(String(64), nullable=False)
     certificate_category: Mapped[str | None] = mapped_column(String(50))
     work_type_id: Mapped[int] = mapped_column(ForeignKey("work_types.id"), nullable=False)

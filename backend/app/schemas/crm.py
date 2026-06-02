@@ -132,6 +132,10 @@ class CLeadBatchAssignRequest(CLeadAssignRequest):
     lead_ids: list[int] = Field(alias="leadIds", min_length=1, max_length=100)
 
 
+class CCrmAiPhoneSyncRequest(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=50)
+
+
 class CLeadReleaseRequest(BaseModel):
     reason: str = Field(min_length=1)
     pool_method: str | None = Field(default=None, alias="poolMethod", max_length=64)

@@ -400,7 +400,7 @@ def _build_instance_payload(
     if not pc_link and not mobile_link:
         raise AppError(
             "FEISHU-APPROVAL-009",
-            "缺少审批详情访问地址，请先配置 FEISHU_APPROVAL_CALLBACK_URL 或 APPROVAL_DETAIL_BASE_URL",
+            "缺少审批详情访问地址，请先配置 APPROVAL_DETAIL_BASE_URL 或 PUBLIC_FRONTEND_BASE_URL",
             400,
         )
     links = ExternalInstanceLink.builder().pc_link(pc_link or "").mobile_link(mobile_link or "").build()

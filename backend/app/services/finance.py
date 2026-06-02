@@ -439,6 +439,9 @@ def activate_service_first_order(db: Session, order: COrder, operator: UnifiedUs
     from app.services.supplier_finance import create_supplier_expense_for_order
 
     create_supplier_expense_for_order(db, order, operator)
+    from app.services.booking import trigger_auto_class_assignment_for_order
+
+    trigger_auto_class_assignment_for_order(db, order, operator, source="SERVICE_FIRST_APPROVED")
     return create_or_update_service_first_receivable(db, order, operator)
 
 
@@ -762,6 +765,9 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
             from app.services.supplier_finance import create_supplier_expense_for_order
 
             create_supplier_expense_for_order(db, order, operator)
+            from app.services.booking import trigger_auto_class_assignment_for_order
+
+            trigger_auto_class_assignment_for_order(db, order, operator, source="FUND_LEDGER_ALLOCATION")
         order.updated_by = operator.id
         db.add(order)
         sync_order_receivable_after_payment(db, order, fund_ledger=ledger)
