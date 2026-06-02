@@ -37,7 +37,7 @@ export type FinanceRebateApplicationSubmitItem = {
   rebateAmount?: number;
   amountModified?: boolean;
   amountRemark?: string;
-  invoiceFiles: FileAsset[];
+  invoiceFiles?: FileAsset[];
   transferScreenshotFiles: FileAsset[];
 };
 
@@ -104,6 +104,7 @@ export type FinanceRebateApplication = {
   financeRemark?: string;
   ownerId?: number;
   ownerName?: string;
+  invoiceFiles?: FileAsset[];
   items?: FinanceRebateApplicationItem[];
   createdAt?: string;
   updatedAt?: string;
@@ -151,6 +152,7 @@ export async function createFinanceRebateApplication(payload: {
   rebateType?: string;
   sourceNo?: string;
   rebateReason: string;
+  invoiceFiles: FileAsset[];
   remark?: string;
   items: FinanceRebateApplicationSubmitItem[];
 }) {
@@ -165,6 +167,7 @@ export async function submitFinanceRebateApplicationRequest(payload: {
   rebateType?: string;
   sourceNo?: string;
   rebateReason: string;
+  invoiceFiles: FileAsset[];
   remark?: string;
   submit?: boolean;
   items: FinanceRebateApplicationSubmitItem[];

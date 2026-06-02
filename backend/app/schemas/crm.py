@@ -432,10 +432,27 @@ class ContractProductRequest(BaseModel):
     remark: str | None = None
 
 
+class ContractEntityPayload(BaseModel):
+    entity_type: str = Field(alias="entityType", min_length=1, max_length=32)
+    entity_name: str | None = Field(default=None, alias="entityName", max_length=200)
+    person_name: str | None = Field(default=None, alias="personName", max_length=64)
+    person_phone: str | None = Field(default=None, alias="personPhone", max_length=32)
+    person_id_type: str | None = Field(default=None, alias="personIdType", max_length=32)
+    person_id_no: str | None = Field(default=None, alias="personIdNo", max_length=64)
+    organization_name: str | None = Field(default=None, alias="organizationName", max_length=200)
+    organization_credit_code: str | None = Field(default=None, alias="organizationCreditCode", max_length=64)
+    contact_name: str | None = Field(default=None, alias="contactName", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
+    remark: str | None = None
+
+
 class ContractCreateRequest(BaseModel):
     contract_no: str | None = Field(default=None, alias="contractNo", max_length=128)
     contract_name: str = Field(alias="contractName", min_length=1, max_length=200)
     contract_type: str = Field(alias="contractType", min_length=1, max_length=50)
+    subject_type: str = Field(default="ENTERPRISE", alias="subjectType", max_length=32)
+    entity_id: int | None = Field(default=None, alias="entityId")
+    entity_payload: ContractEntityPayload | None = Field(default=None, alias="entityPayload")
     enterprise_id: int | None = Field(default=None, alias="enterpriseId")
     opportunity_id: int | None = Field(default=None, alias="opportunityId")
     project_id: int | None = Field(default=None, alias="projectId")
@@ -447,6 +464,7 @@ class ContractCreateRequest(BaseModel):
     sign_date: str | None = Field(default=None, alias="signDate", max_length=32)
     start_date: str | None = Field(default=None, alias="startDate", max_length=32)
     end_date: str | None = Field(default=None, alias="endDate", max_length=32)
+    validity_years: int | None = Field(default=None, alias="validityYears", ge=1, le=99)
     auto_renew: bool = Field(default=False, alias="autoRenew")
     owner_id: int | None = Field(default=None, alias="ownerId")
     attachments: list[dict] = Field(default_factory=list)

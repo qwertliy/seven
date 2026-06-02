@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { Button, Form, Input, InputNumber, Modal, Switch, message } from "antd";
+import { Button, DatePicker, Form, Input, InputNumber, Modal, Radio, Switch, message } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
 import type {
   ContractFormPayload,
+  ContractEntityItem,
   ContractItem,
   CDealProductOption,
   EnterpriseFormPayload,
   OptionItem,
   ProjectItem,
 } from "@/api/crm";
-import { createEnterprise, fetchCDealProductOptions } from "@/api/crm";
+import { createEnterprise, fetchCDealProductOptions, fetchContractEntities } from "@/api/crm";
 import FileUploader from "@/components/FileUploader";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
@@ -42,9 +44,11 @@ function ContractFormModal({
   const [form] = Form.useForm<ContractFormPayload>();
   const [messageApi, contextHolder] = message.useMessage();
   const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
+  const [entityOptions, setEntityOptions] = useState<ContractEntityItem[]>([]);
   const [enterpriseModalOpen, setEnterpriseModalOpen] = useState(false);
   const [enterpriseSubmitting, setEnterpriseSubmitting] = useState(false);
   const watchedProducts = Form.useWatch("products", form) || [];
+  const subjectType = Form.useWatch("subjectType", form) || "ENTERPRISE";
 
   useEffect(() => {
     fetchCDealProductOptions()
@@ -61,16 +65,15 @@ function ContractFormModal({
         ? {
             contractName: initialValues.contractName || "",
             contractType: initialValues.contractType || "",
+            subjectType: initialValues.subjectType || "ENTERPRISE",
+            entityId: initialValues.entityId,
             enterpriseId: initialValues.enterpriseId,
             opportunityId: initialValues.opportunityId,
             opportunityName: initialValues.opportunityName,
             projectId: initialValues.projectId,
             amount: initialValues.amount,
-            currency: initialValues.currency || "CNY",
-            status: initialValues.status,
             signDate: initialValues.signDate,
-            startDate: initialValues.startDate,
-            endDate: initialValues.endDate,
+            validityYears: initialValues.validityYears,
             autoRenew: initialValues.autoRenew,
             ownerId: initialValues.ownerId,
             attachments: initialValues.attachments,
@@ -78,8 +81,7 @@ function ContractFormModal({
             remark: initialValues.remark,
           }
         : {
-            currency: "CNY",
-            status: "DRAFT",
+            subjectType: "ENTERPRISE",
             autoRenew: false,
             attachments: [],
             products: [],
@@ -92,6 +94,10 @@ function ContractFormModal({
     const values = await form.validateFields();
     await onSubmit({
       ...values,
+      currency: "CNY",
+      status: "DRAFT",
+      startDate: undefined,
+      endDate: undefined,
       attachments: values.attachments || [],
       products: values.products || [],
     });
@@ -113,11 +119,24 @@ function ContractFormModal({
     }
   };
 
+  const loadEntityOptions = async (type: string, keyword?: string) => {
+    if (type === "ENTERPRISE") {
+      setEntityOptions([]);
+      return;
+    }
+    try {
+      const response = await fetchContractEntities({ entityType: type, keyword, page: 1, pageSize: 20 });
+      setEntityOptions(response.items);
+    } catch {
+      setEntityOptions([]);
+    }
+  };
+
   return (
     <Modal
       destroyOnHidden
       open={open}
-      title={initialValues ? "编辑合同" : "新增合同"}
+      title={initialValues ? "编辑渠道合同" : "新增渠道合同"}
       width={820}
       confirmLoading={loading}
       onCancel={onCancel}
@@ -148,12 +167,28 @@ function ContractFormModal({
               options={[
                 { label: "培训合同", value: "培训合同" },
                 { label: "服务合同", value: "服务合同" },
-                { label: "企业合同", value: "企业合同" },
+                { label: "渠道合同", value: "渠道合同" },
                 { label: "补充协议", value: "补充协议" },
               ]}
               placeholder="请选择合同类型"
             />
           </Form.Item>
+          <Form.Item label="签约对象类型" name="subjectType" rules={[{ required: true, message: "请选择签约对象类型" }]}>
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              options={[
+                { label: "企业", value: "ENTERPRISE" },
+                { label: "社会组织", value: "SOCIAL_ORGANIZATION" },
+                { label: "个人", value: "INDIVIDUAL" },
+              ]}
+              onChange={(event) => {
+                form.setFieldsValue({ enterpriseId: undefined, entityId: undefined, entityPayload: undefined });
+                void loadEntityOptions(event.target.value);
+              }}
+            />
+          </Form.Item>
+          {subjectType === "ENTERPRISE" ? (
           <Form.Item label="关联企业" required>
             <div className="flex gap-2">
               <Form.Item
@@ -175,6 +210,36 @@ function ContractFormModal({
               </Button>
             </div>
           </Form.Item>
+          ) : (
+            <>
+              <Form.Item label={subjectType === "SOCIAL_ORGANIZATION" ? "社会组织签约实体" : "个人签约实体"} name="entityId">
+                <Select
+                  allowClear
+                  showSearch
+                  filterOption={false}
+                  onSearch={(value) => void loadEntityOptions(subjectType, value)}
+                  onFocus={() => void loadEntityOptions(subjectType)}
+                  options={entityOptions.map((item) => ({
+                    label: `${item.entityName}${item.personPhone ? `（${item.personPhone}）` : ""}`,
+                    value: item.id,
+                  }))}
+                  placeholder="搜索已有签约实体，可不选并在下方新建"
+                />
+              </Form.Item>
+              <Form.Item
+                label={subjectType === "SOCIAL_ORGANIZATION" ? "新建社会组织名称" : "新建个人姓名"}
+                name={["entityPayload", subjectType === "SOCIAL_ORGANIZATION" ? "organizationName" : "personName"]}
+              >
+                <Input placeholder={subjectType === "SOCIAL_ORGANIZATION" ? "未选择已有实体时填写社会组织名称" : "未选择已有实体时填写个人姓名"} />
+              </Form.Item>
+              <Form.Item
+                label={subjectType === "SOCIAL_ORGANIZATION" ? "联系人电话" : "手机号"}
+                name={["entityPayload", subjectType === "SOCIAL_ORGANIZATION" ? "contactPhone" : "personPhone"]}
+              >
+                <Input placeholder={subjectType === "SOCIAL_ORGANIZATION" ? "请输入联系人电话" : "请输入手机号"} />
+              </Form.Item>
+            </>
+          )}
           <Form.Item name="opportunityId" hidden>
             <Input />
           </Form.Item>
@@ -204,39 +269,37 @@ function ContractFormModal({
           <Form.Item label="合同金额" name="amount">
             <InputNumber className="w-full" min={0} />
           </Form.Item>
-          <Form.Item label="合同状态" name="status">
-            <Select
-              searchMode="off"
-              options={[
-                { label: "草稿", value: "DRAFT" },
-                { label: "生效中", value: "ACTIVE" },
-                { label: "已完成", value: "COMPLETED" },
-                { label: "已归档", value: "ARCHIVED" },
-                { label: "已终止", value: "TERMINATED" },
-                { label: "已作废", value: "VOID" },
-              ]}
+          <Form.Item
+            label="签署时间"
+            name="signDate"
+            getValueProps={(value?: string) => ({ value: value ? dayjs(value) : null })}
+            getValueFromEvent={(value: Dayjs | null) => value?.format("YYYY-MM-DD HH:mm")}
+          >
+            <DatePicker
+              showTime={{ format: "HH:mm" }}
+              className="w-full"
+              format="YYYY-MM-DD HH:mm"
+              placeholder="请选择签署时间"
             />
           </Form.Item>
-          <Form.Item label="签署时间" name="signDate">
-            <Input placeholder="例如 2026-04-21 15:00" />
+          <Form.Item
+            label="合同有效时间（年）"
+            name="validityYears"
+            rules={[{ required: true, message: "请输入合同有效时间" }]}
+          >
+            <InputNumber className="w-full" min={1} max={99} precision={0} placeholder="请输入有效年限" />
           </Form.Item>
-          <Form.Item label="生效开始" name="startDate">
-            <Input placeholder="例如 2026-04-21" />
-          </Form.Item>
-          <Form.Item label="有效截止" name="endDate">
-            <Input placeholder="例如 2027-04-20" />
-          </Form.Item>
-          <Form.Item label="币种" name="currency">
-            <Input placeholder="默认 CNY" />
+          <Form.Item label="生效规则">
+            <Input disabled value="审批通过后立即生效，并按有效年限自动计算截止日期" />
           </Form.Item>
           <Form.Item label="自动续签" name="autoRenew" valuePropName="checked">
             <Switch checkedChildren="是" unCheckedChildren="否" />
           </Form.Item>
         </div>
         <Form.Item
-          label="合同文件"
+          label="附件资料"
           name="attachments"
-          rules={[{ required: true, message: "请上传纸质合同文件" }]}
+          rules={[{ required: true, message: "请上传合同文件、渠道协议或内签协议" }]}
         >
           <FileUploader
             bizType="crm/contract"
@@ -244,6 +307,7 @@ function ContractFormModal({
             maxCount={20}
           />
         </Form.Item>
+        <div className="-mt-4 mb-4 text-xs text-slate-500">可上传合同文件、渠道协议、内签协议等附件。</div>
         <Form.Item label="签约产品" required>
           <Form.List
             name="products"

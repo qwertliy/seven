@@ -141,6 +141,7 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "start_date": "开始日期",
     "endDate": "结束日期",
     "end_date": "结束日期",
+    "validity_years": "合同有效时间（年）",
     "ownerName": "负责人",
     "owner_name": "负责人",
     "attachmentCount": "附件数量",
