@@ -32,6 +32,7 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   C_ORDER: "成交订单",
   C_ORDER_BATCH: "成交订单批量",
   CONTRACT_UNIFIED: "合同统一开票",
+  CHANNEL_UNIFIED: "渠道统一开票",
   RED_FLUSH: "红冲发票",
 };
 
@@ -507,6 +508,7 @@ function InvoiceApplicationPage() {
                 { label: "成交订单", value: "C_ORDER" },
                 { label: "成交订单批量", value: "C_ORDER_BATCH" },
                 { label: "合同统一开票", value: "CONTRACT_UNIFIED" },
+                { label: "渠道统一开票", value: "CHANNEL_UNIFIED" },
                 { label: "红冲发票", value: "RED_FLUSH" },
               ]}
               style={{ width: 150 }}

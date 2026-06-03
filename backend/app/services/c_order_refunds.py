@@ -19,6 +19,7 @@ from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
 from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
 from app.services.course_products import sync_order_fee_item_refunds
+from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
 
 REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
@@ -741,6 +742,7 @@ def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundAppli
                 student.updated_by = operator_id
                 db.add(student)
     _sync_order_refund_state(db, order, operator_id=operator_id)
+    release_order_fund_ledger_allocations_after_refund(db, order, item.refund_amount, operator_id)
     sync_order_fee_item_refunds(db, order)
 
 

@@ -15,6 +15,7 @@ from app.models.auth import UnifiedUser
 from app.schemas.crm import FinanceRefundProcessRequest
 from app.schemas.admin_manage import (
     FinanceFundLedgerAllocationRequest,
+    FinanceInvoiceChannelApprovalSubmitRequest,
     FinanceFundLedgerIncomeCreateRequest,
     FinanceInvoiceContractApprovalSubmitRequest,
     FinanceInvoiceIssueRequest,
@@ -52,6 +53,7 @@ from app.services.finance import (
     list_fund_ledger_allocations,
     list_finance_invoice_applications,
     list_baiwang_invoice_external_records,
+    list_finance_invoice_channel_ledger_candidates,
     list_finance_invoice_contract_ledger_candidates,
     list_finance_invoice_order_candidates,
     list_matchable_fund_ledgers,
@@ -71,6 +73,7 @@ from app.services.finance import (
     sync_baiwang_invoice_application_status,
     red_flush_finance_invoice_application,
     void_finance_invoice_application,
+    submit_finance_invoice_channel_approval_request,
     submit_finance_invoice_contract_approval_request,
     submit_finance_invoice_order_approval_request,
     submit_finance_supplier_expense_application_request,
@@ -260,6 +263,29 @@ def list_finance_invoice_contract_ledger_candidates_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
+@router.get("/finance/invoice/candidates/channels/{channel_id}/fund-ledgers")
+def list_finance_invoice_channel_ledger_candidates_route(
+    channel_id: int,
+    keyword: str | None = Query(default=None),
+    only_available: bool = Query(default=True, alias="onlyAvailable"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:invoice-apply")),
+):
+    """List channel ledger invoice candidates."""
+    items, total = list_finance_invoice_channel_ledger_candidates(
+        db,
+        channel_id,
+        current_user,
+        keyword=keyword,
+        only_available=only_available,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
 @router.post("/crm/c-deals/invoice-approval-requests")
 @audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:invoice-apply", default_content="提交成交订单开票审批", is_sensitive=True)
 def submit_finance_invoice_order_approval_request_route(
@@ -281,6 +307,18 @@ def submit_finance_invoice_contract_approval_request_route(
 ):
     """Submit a contract unified invoice approval request."""
     return success_response(submit_finance_invoice_contract_approval_request(db, contract_id, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/system/order-channels/{channel_id}/invoice-approval-requests")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="system:order-channel:invoice-apply", default_content="提交渠道统一开票审批", is_sensitive=True)
+def submit_finance_invoice_channel_approval_request_route(
+    channel_id: int,
+    payload: FinanceInvoiceChannelApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:invoice-apply")),
+):
+    """Submit a channel unified invoice approval request."""
+    return success_response(submit_finance_invoice_channel_approval_request(db, channel_id, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.get("/finance/invoice-applications")

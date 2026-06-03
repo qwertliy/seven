@@ -61,7 +61,7 @@ class FinanceInvoiceOrderRequestItem(BaseModel):
 
 class FinanceInvoiceContractLedgerRequestItem(BaseModel):
     fund_ledger_id: int = Field(alias="fundLedgerId")
-    allocation_id: int = Field(alias="allocationId")
+    allocation_id: int | None = Field(default=None, alias="allocationId")
     order_id: int | None = Field(default=None, alias="orderId")
     requested_amount: float = Field(alias="requestedAmount", gt=0)
 
@@ -91,6 +91,10 @@ class FinanceInvoiceOrderApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseR
 
 
 class FinanceInvoiceContractApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseRequest):
+    items: list[FinanceInvoiceContractLedgerRequestItem] = Field(min_length=1)
+
+
+class FinanceInvoiceChannelApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseRequest):
     items: list[FinanceInvoiceContractLedgerRequestItem] = Field(min_length=1)
 
 

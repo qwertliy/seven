@@ -136,6 +136,10 @@ type InvoiceSnapshotItem = {
   itemType?: string;
   orderNo?: string;
   ledgerNo?: string;
+  ledgerAmount?: number;
+  channelName?: string;
+  counterpartyName?: string;
+  occurredAt?: string;
   studentName?: string;
   phone?: string;
   productName?: string;
@@ -368,6 +372,9 @@ function ApprovalDetailDrawer({
     },
     [instance]
   );
+  const isChannelUnifiedInvoice = instance?.snapshotJson?.sourceType === "CHANNEL_UNIFIED"
+    || instance?.snapshotJson?.source_type === "CHANNEL_UNIFIED"
+    || invoiceItems.some((item) => item.itemType === "CHANNEL_LEDGER");
   const contractFiles = useMemo(
     () => {
       const value = instance?.snapshotJson?.attachments;
@@ -625,6 +632,20 @@ function ApprovalDetailDrawer({
       { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       { title: "本次开票", dataIndex: "requestedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+    ],
+    []
+  );
+  const invoiceLedgerColumns = useMemo<TableColumnsType<InvoiceSnapshotItem>>(
+    () => [
+      { title: "流水号", dataIndex: "ledgerNo", width: 180, fixed: "left", render: (value?: string) => value || "-" },
+      { title: "渠道", dataIndex: "channelName", width: 180, render: (value?: string) => value || "-" },
+      { title: "交易对方", dataIndex: "counterpartyName", width: 180, render: (value?: string) => value || "-" },
+      { title: "流水金额", dataIndex: "ledgerAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "已开票金额", dataIndex: "issuedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "本次开票", dataIndex: "requestedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "收款时间", dataIndex: "occurredAt", width: 170, render: (value?: string) => formatDateTime(value) },
     ],
     []
   );
@@ -1013,16 +1034,16 @@ function ApprovalDetailDrawer({
                   {isFinanceInvoiceApproval(instance) && invoiceItems.length > 0 ? (
                     <div className="rounded-[8px] border border-slate-100 bg-white">
                       <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-                        <span className="text-sm font-semibold text-slate-900">开票明细</span>
+                        <span className="text-sm font-semibold text-slate-900">{isChannelUnifiedInvoice ? "开票流水明细" : "开票明细"}</span>
                         <span className="text-xs text-slate-400">{invoiceItems.length} 项</span>
                       </div>
                       <DataTable<InvoiceSnapshotItem>
                         rowKey={(record, index) => `${record.orderNo || record.ledgerNo || "invoice"}-${index}`}
                         size="small"
-                        columns={invoiceItemColumns}
+                        columns={isChannelUnifiedInvoice ? invoiceLedgerColumns : invoiceItemColumns}
                         dataSource={invoiceItems}
                         pagination={false}
-                        scroll={{ x: 1280 }}
+                        scroll={{ x: isChannelUnifiedInvoice ? 1310 : 1280 }}
                       />
                     </div>
                   ) : null}

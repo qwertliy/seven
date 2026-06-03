@@ -277,10 +277,10 @@ function COrderDetailDrawer({
                   onClick={() => setApprovalHistoryOpen(true)}
                 >
                   <span className="flex items-center gap-2">
-                    <ApprovalStatusTag status={detailOrder.latestApproval.status} />
-                    <span className="text-xs text-slate-500">
-                      {detailOrder.latestApproval.bizTypeLabel || "审批"}
-                    </span>
+                    <ApprovalStatusTag
+                      status={detailOrder.latestApproval.status}
+                      labelPrefix={detailOrder.latestApproval.bizTypeLabel || "审批"}
+                    />
                   </span>
                 </Button>
               </Descriptions.Item>

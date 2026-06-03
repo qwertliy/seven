@@ -150,6 +150,9 @@ const SystemSettingsPage = lazy(
 const SystemOrderChannelPage = lazy(
   () => import("@/pages/system/SystemOrderChannelPage")
 );
+const SystemOrderChannelDetailPage = lazy(
+  () => import("@/pages/system/SystemOrderChannelDetailPage")
+);
 const SystemSupplierPage = lazy(
   () => import("@/pages/system/SystemSupplierPage")
 );
@@ -397,6 +400,10 @@ function AppRouter() {
             {
               path: "system/order-channels",
               element: renderPage(<SystemOrderChannelPage />),
+            },
+            {
+              path: "system/order-channels/:id",
+              element: renderPage(<SystemOrderChannelDetailPage />),
             },
             {
               path: "system/suppliers",
