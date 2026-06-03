@@ -42,6 +42,11 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/ai-phone/employees", permission: "ai-phone:employee:list" },
   { path: "/ai-phone/devices", permission: "ai-phone:device:list" },
   { path: "/ai-phone/customers", permission: "ai-phone:customer:menu" },
+  { path: "/ai-phone/customer-fields", permission: "ai-phone:customer-field:menu" },
+  { path: "/ai-phone/customer-lifecycle", permission: "ai-phone:customer-lifecycle:menu" },
+  { path: "/ai-phone/customer-groups", permission: "ai-phone:customer-group:menu" },
+  { path: "/ai-phone/customer-channels", permission: "ai-phone:customer-channel:menu" },
+  { path: "/ai-phone/customer-tags", permission: "ai-phone:customer-tag:menu" },
   { path: "/ai-phone/messages/calls", permission: "ai-phone:message:call:list" },
   { path: "/ai-phone/messages/sms", permission: "ai-phone:message:sms:list" },
   {

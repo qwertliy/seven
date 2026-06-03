@@ -14,6 +14,21 @@ const AiPhoneEmployeePage = lazy(
 const AiPhoneCustomerPage = lazy(
   () => import("@/pages/aiPhone/AiPhoneCustomerPage")
 );
+const AiPhoneCustomerFieldPage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerFieldPage")
+);
+const AiPhoneCustomerGroupPage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerGroupPage")
+);
+const AiPhoneCustomerChannelPage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerChannelPage")
+);
+const AiPhoneCustomerLifecyclePage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerLifecyclePage")
+);
+const AiPhoneCustomerTagPage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerTagPage")
+);
 const AiPhoneMessagePage = lazy(
   () => import("@/pages/aiPhone/AiMessageManagementPage")
 );
@@ -361,6 +376,26 @@ function AppRouter() {
             {
               path: "ai-phone/customers",
               element: renderPage(<AiPhoneCustomerPage />),
+            },
+            {
+              path: "ai-phone/customer-fields",
+              element: renderPage(<AiPhoneCustomerFieldPage />),
+            },
+            {
+              path: "ai-phone/customer-lifecycle",
+              element: renderPage(<AiPhoneCustomerLifecyclePage />),
+            },
+            {
+              path: "ai-phone/customer-groups",
+              element: renderPage(<AiPhoneCustomerGroupPage />),
+            },
+            {
+              path: "ai-phone/customer-channels",
+              element: renderPage(<AiPhoneCustomerChannelPage />),
+            },
+            {
+              path: "ai-phone/customer-tags",
+              element: renderPage(<AiPhoneCustomerTagPage />),
             },
             {
               path: "ai-phone/messages/calls",

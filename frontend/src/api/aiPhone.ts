@@ -610,6 +610,242 @@ export async function syncAiPhoneCustomersToCrm(payload?: {
   return response.data.data;
 }
 
+export type AiPhoneCustomerFieldItem = {
+  id: number;
+  externalId: string;
+  fieldName?: string | null;
+  fieldKey?: string | null;
+  fieldType?: string | null;
+  fieldCategory?: string | null;
+  isRequired: boolean;
+  enabled: boolean;
+  sort: number;
+  options?: unknown;
+  thirdUpdatedAt?: string | null;
+  lastSyncedAt?: string | null;
+  rawPayload?: Record<string, unknown> | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type AiPhoneCustomerFieldSyncResult = {
+  fetchedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  items: AiPhoneCustomerFieldItem[];
+};
+
+export type AiPhoneCustomerFieldUpdatePayload = {
+  fieldName: string;
+  inputType: number;
+  fieldType?: string;
+  itemEnums: Array<{ label: string; value?: string }>;
+  required: boolean;
+  enable: boolean;
+  remark?: string;
+};
+
+export async function fetchAiPhoneCustomerFields(params: {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerFieldItem>>
+  >("/api/admin/ai-phone/customer-fields", { params: cleanParams(params) });
+  return response.data.data;
+}
+
+export async function syncAiPhoneCustomerFields() {
+  const response = await apiClient.post<
+    ApiResponse<AiPhoneCustomerFieldSyncResult>
+  >("/api/admin/ai-phone/customer-fields/sync");
+  return response.data.data;
+}
+
+export async function fetchAiPhoneCustomerFieldDetail(fieldId: number) {
+  const response = await apiClient.get<ApiResponse<AiPhoneCustomerFieldItem>>(
+    `/api/admin/ai-phone/customer-fields/${fieldId}`,
+  );
+  return response.data.data;
+}
+
+export async function updateAiPhoneCustomerField(
+  fieldId: number,
+  payload: AiPhoneCustomerFieldUpdatePayload,
+) {
+  const response = await apiClient.put<ApiResponse<AiPhoneCustomerFieldItem>>(
+    `/api/admin/ai-phone/customer-fields/${fieldId}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteAiPhoneCustomerField(fieldId: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean; id: number }>>(
+    `/api/admin/ai-phone/customer-fields/${fieldId}`,
+  );
+  return response.data.data;
+}
+
+export type AiPhoneCustomerLifecycleStatus = {
+  id: string;
+  name: string;
+  sort: number;
+  timeFlag: boolean;
+  amountFlag: boolean;
+  isDealed: boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  rawPayload?: Record<string, unknown> | null;
+};
+
+export type AiPhoneCustomerLifecycleGroup = {
+  id: string;
+  name: string;
+  remark?: string;
+  isDefault: boolean;
+  createdBy?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  departments: Array<{ id: string; name: string }>;
+  statuses: AiPhoneCustomerLifecycleStatus[];
+  rawPayload?: Record<string, unknown> | null;
+};
+
+export type AiPhoneCustomerGroupItem = {
+  id: string;
+  name: string;
+  level: number;
+  levelText: string;
+  type: number;
+  typeText: string;
+  customerCount: number;
+  description?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  rawPayload?: Record<string, unknown> | null;
+};
+
+export type AiPhoneCustomerChannelItem = {
+  id: string;
+  name: string;
+  code?: string;
+  type: number;
+  customerCount: number;
+  canDelete: boolean;
+  status: number;
+  statusText: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  rawPayload?: Record<string, unknown> | null;
+};
+
+export type AiPhoneCustomerTagItem = {
+  id: string;
+  name: string;
+  description?: string;
+  type: number;
+  typeText: string;
+  objectType: number;
+  customerCount: number;
+  createdBy?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  departments: Array<{ id: string; name: string }>;
+  rawPayload?: Record<string, unknown> | null;
+};
+
+export async function fetchAiPhoneCustomerLifecycleGroups() {
+  const response = await apiClient.get<
+    ApiResponse<{ items: AiPhoneCustomerLifecycleGroup[]; total: number }>
+  >("/api/admin/ai-phone/customer-config/lifecycles");
+  return response.data.data;
+}
+
+export async function syncAiPhoneCustomerLifecycleGroups() {
+  const response = await apiClient.post<
+    ApiResponse<{ items: AiPhoneCustomerLifecycleGroup[]; total: number }>
+  >("/api/admin/ai-phone/customer-config/lifecycles/sync");
+  return response.data.data;
+}
+
+export async function fetchAiPhoneCustomerGroups(params: {
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerGroupItem>>
+  >("/api/admin/ai-phone/customer-config/groups", {
+    params: cleanParams(params),
+  });
+  return response.data.data;
+}
+
+export async function syncAiPhoneCustomerGroups(params: {
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.post<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerGroupItem>>
+  >("/api/admin/ai-phone/customer-config/groups/sync", undefined, {
+    params: cleanParams(params),
+  });
+  return response.data.data;
+}
+
+export async function fetchAiPhoneCustomerChannels(params: {
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerChannelItem>>
+  >("/api/admin/ai-phone/customer-config/channels", {
+    params: cleanParams(params),
+  });
+  return response.data.data;
+}
+
+export async function syncAiPhoneCustomerChannels(params: {
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.post<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerChannelItem>>
+  >("/api/admin/ai-phone/customer-config/channels/sync", undefined, {
+    params: cleanParams(params),
+  });
+  return response.data.data;
+}
+
+export async function fetchAiPhoneCustomerTags(params: {
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerTagItem> & {
+      statistics?: Record<string, number>;
+    }>
+  >("/api/admin/ai-phone/customer-config/tags", {
+    params: cleanParams(params),
+  });
+  return response.data.data;
+}
+
+export async function syncAiPhoneCustomerTags(params: {
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.post<
+    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerTagItem> & {
+      statistics?: Record<string, number>;
+    }>
+  >("/api/admin/ai-phone/customer-config/tags/sync", undefined, {
+    params: cleanParams(params),
+  });
+  return response.data.data;
+}
+
 export async function fetchAiPhoneCallRecords(params: {
   keyword?: string;
   departmentExternalId?: string;

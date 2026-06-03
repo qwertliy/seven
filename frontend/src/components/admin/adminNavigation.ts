@@ -242,6 +242,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "AI手机员工", path: "/ai-phone/employees", badge: "0" },
           { label: "手机管控", path: "/ai-phone/devices" },
           { label: "AI客户管理", path: "/ai-phone/customers" },
+          { label: "AI客户参数配置", path: "/ai-phone/customer-fields" },
         ],
       },
       {

@@ -90,6 +90,21 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/customers": {
     title: "AI客户管理",
   },
+  "/ai-phone/customer-fields": {
+    title: "AI客户参数配置",
+  },
+  "/ai-phone/customer-lifecycle": {
+    title: "客户生命周期管理",
+  },
+  "/ai-phone/customer-groups": {
+    title: "客户分组管理",
+  },
+  "/ai-phone/customer-channels": {
+    title: "渠道管理",
+  },
+  "/ai-phone/customer-tags": {
+    title: "标签管理",
+  },
   "/settings": {
     title: "系统设置",
   },

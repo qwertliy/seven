@@ -34,6 +34,13 @@ VISIT_RECORD_LIST_PATH = "/user/getVisitRecordList"
 CUSTOMER_LIST_PATH = "/enterprise/getAdminAssignedCustomerList"
 CUSTOMER_BASIC_DETAIL_PATH = "/enterprise/getAdminCallCustomerBasicInfo"
 CUSTOMER_FOLLOW_DETAIL_PATH = "/enterprise/getAdminCallCustomerFollowDetail"
+CUSTOMER_CUSTOM_FIELDS_PATH = "/enterprise/getEnterpriseCustomFields"
+CUSTOMER_CUSTOM_FIELD_UPDATE_PATH = "/enterprise/updateEnterpriseCustomField"
+CUSTOMER_CUSTOM_FIELD_DELETE_PATH = "/enterprise/deleteEnterpriseCustomField"
+CUSTOMER_FOLLOW_STATUS_PATH = "/follow/getEnterpriseAllFollowStatus"
+CUSTOMER_GROUP_LIST_PATH = "/group/getAdminCustomerGroupList"
+CUSTOMER_CHANNEL_LIST_PATH = "/channel/getChannelList"
+CUSTOMER_TAG_LIST_PATH = "/tag/getAllTags"
 DEVICE_SN_LIST_PATH = "/device/getEnterpriseBoundSnList"
 DEVICE_DETAIL_PATH = "/device/loadDeviceDetail"
 DEVICE_APP_LIST_PATH = "/device/loadDeviceAppList"
@@ -608,6 +615,103 @@ class AiPhoneClient:
         payload = _customer_detail_payload(external_id)
         payload.update({"pageNo": page, "pageSize": page_size})
         return self._post_with_auth_refresh(CUSTOMER_FOLLOW_DETAIL_PATH, payload)
+
+    def list_customer_custom_fields(self) -> list[dict[str, Any]]:
+        """Fetch AI phone customer custom field definitions."""
+        response = self._post_with_auth_refresh(CUSTOMER_CUSTOM_FIELDS_PATH, {})
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-FIELD-LIST-002", _response_error_message(response) or "AI 手机客户字段接口调用失败", 502)
+        items = _extract_list_items(response)
+        data = response.get("data")
+        if items is None and isinstance(data, dict):
+            for key in ("fields", "fieldList", "customFields", "customFieldList", "customerFields"):
+                candidate = data.get(key)
+                if isinstance(candidate, list):
+                    items = candidate
+                    break
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-FIELD-LIST-001", "AI 手机客户字段返回格式异常", 502)
+        return [item for item in items if isinstance(item, dict)]
+
+    def update_customer_custom_field(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Update one AI phone customer custom field definition."""
+        response = self._post_with_auth_refresh(CUSTOMER_CUSTOM_FIELD_UPDATE_PATH, payload)
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-FIELD-UPDATE-001", _response_error_message(response) or "AI 手机客户字段更新失败", 502)
+        return response
+
+    def delete_customer_custom_field(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Delete one AI phone customer custom field definition."""
+        response = self._post_with_auth_refresh(CUSTOMER_CUSTOM_FIELD_DELETE_PATH, payload)
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-FIELD-DELETE-001", _response_error_message(response) or "AI 手机客户字段删除失败", 502)
+        return response
+
+    def list_customer_follow_status_groups(self) -> list[dict[str, Any]]:
+        """Fetch AI phone customer lifecycle follow status groups."""
+        response = self._post_with_auth_refresh(CUSTOMER_FOLLOW_STATUS_PATH, {})
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-LIFECYCLE-002", _response_error_message(response) or "AI 手机客户生命周期接口调用失败", 502)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-LIFECYCLE-001", "AI 手机客户生命周期返回格式异常", 502)
+        return [item for item in items if isinstance(item, dict)]
+
+    def list_customer_groups(self, page: int = 1, page_size: int = 10) -> dict[str, Any]:
+        """Fetch AI phone customer intention groups."""
+        normalized_page = max(1, page)
+        normalized_page_size = min(max(1, page_size), 100)
+        response = self._post_with_auth_refresh(
+            CUSTOMER_GROUP_LIST_PATH,
+            {"pageNo": normalized_page, "pageSize": normalized_page_size},
+        )
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-GROUP-002", _response_error_message(response) or "AI 手机客户分组接口调用失败", 502)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-GROUP-001", "AI 手机客户分组返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_customer_channels(self, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+        """Fetch AI phone customer source channels."""
+        normalized_page = max(1, page)
+        normalized_page_size = min(max(1, page_size), 100)
+        response = self._post_with_auth_refresh(
+            CUSTOMER_CHANNEL_LIST_PATH,
+            {"pageNo": normalized_page, "pageSize": normalized_page_size},
+        )
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-CHANNEL-002", _response_error_message(response) or "AI 手机客户渠道接口调用失败", 502)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-CHANNEL-001", "AI 手机客户渠道返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_customer_tags(self, page: int = 1, page_size: int = 50) -> dict[str, Any]:
+        """Fetch AI phone customer tags."""
+        normalized_page = max(1, page)
+        normalized_page_size = min(max(1, page_size), 100)
+        response = self._post_with_auth_refresh(
+            CUSTOMER_TAG_LIST_PATH,
+            {"pageNo": normalized_page, "pageSize": normalized_page_size},
+        )
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-TAG-002", _response_error_message(response) or "AI 手机客户标签接口调用失败", 502)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-TAG-001", "AI 手机客户标签返回格式异常", 502)
+        data = response.get("data") if isinstance(response.get("data"), dict) else {}
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+            "statistics": data.get("tagTypeStatistics") if isinstance(data, dict) else {},
+        }
 
     def list_devices(
         self,
