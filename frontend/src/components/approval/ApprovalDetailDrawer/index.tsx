@@ -271,6 +271,12 @@ function ApprovalDetailDrawer({
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
   const [historyItems, setHistoryItems] = useState<ApprovalHistoryItem[]>([]);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
+  const [previewFiles, setPreviewFiles] = useState<FileAsset[]>([]);
+
+  const openFilePreview = (file: FileAsset, files?: FileAsset[]) => {
+    setPreviewFiles(files?.length ? files : [file]);
+    setPreviewFile(file);
+  };
 
   useEffect(() => {
     if (!open || !instanceId) {
@@ -976,7 +982,7 @@ function ApprovalDetailDrawer({
                                 type="link"
                                 icon={<EyeOutlined />}
                                 className="h-auto px-0"
-                                onClick={() => setPreviewFile(file)}
+                                onClick={() => openFilePreview(file, rebateInvoiceFiles)}
                               >
                                 {file.name || `发票${index + 1}`}
                               </Button>
@@ -1230,9 +1236,13 @@ function ApprovalDetailDrawer({
       <FilePreviewModal
         open={Boolean(previewFile)}
         file={previewFile}
+        files={previewFiles}
         bizType={instance?.bizType}
         bizId={instance?.bizId}
-        onClose={() => setPreviewFile(null)}
+        onClose={() => {
+          setPreviewFile(null);
+          setPreviewFiles([]);
+        }}
       />
     </>
   );
