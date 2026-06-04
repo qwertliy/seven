@@ -38,6 +38,11 @@ const STATUS_OPTIONS = [
   { label: "停用", value: "DISABLED" },
 ];
 
+function getDefaultExpandedSubjectIds(certificate?: CourseSystemCertificate) {
+  const firstSubjectWithChapters = certificate?.subjects.find((subject) => subject.chapters.length > 0);
+  return firstSubjectWithChapters ? [firstSubjectWithChapters.id] : [];
+}
+
 /** Render certificate-centered course system management. */
 function CourseSystemPage() {
   const [subjectForm] = Form.useForm<SubjectFormValues>();
@@ -49,11 +54,9 @@ function CourseSystemPage() {
   const [saving, setSaving] = useState(false);
   const [subjectOpen, setSubjectOpen] = useState(false);
   const [chapterOpen, setChapterOpen] = useState(false);
-  const [courseBindOpen, setCourseBindOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<CourseSystemSubject | null>(null);
   const [editingChapter, setEditingChapter] = useState<CourseSystemChapter | null>(null);
   const [chapterSubject, setChapterSubject] = useState<CourseSystemSubject | null>(null);
-  const [bindingChapter, setBindingChapter] = useState<CourseSystemChapter | null>(null);
   const [courseOptions, setCourseOptions] = useState<EducationCourseItem[]>([]);
   const [selectedCourseIds, setSelectedCourseIds] = useState<number[]>([]);
   const [courseKeyword, setCourseKeyword] = useState("");
@@ -75,7 +78,7 @@ function CourseSystemPage() {
       setActiveCertificateId(current?.id);
       setExpandedSubjectIds((old) => {
         if (old.length) return old;
-        return current?.subjects.slice(0, 2).map((subject) => subject.id) || [];
+        return getDefaultExpandedSubjectIds(current);
       });
     } catch (error) {
       message.error(error instanceof Error ? error.message : "加载课程体系失败");
@@ -111,10 +114,13 @@ function CourseSystemPage() {
     });
   }
 
-  function openChapterModal(subject: CourseSystemSubject, record?: CourseSystemChapter) {
+  async function openChapterModal(subject: CourseSystemSubject, record?: CourseSystemChapter) {
     setChapterSubject(subject);
     setEditingChapter(record || null);
     setChapterOpen(true);
+    setCourseKeyword("");
+    setSelectedCourseIds([]);
+    setCourseOptions([]);
     chapterForm.setFieldsValue({
       subjectId: record?.subjectId || subject.id,
       chapterName: record?.chapterName,
@@ -122,18 +128,14 @@ function CourseSystemPage() {
       status: record?.status || "ACTIVE",
       remark: record?.remark,
     });
-  }
-
-  async function openCourseBindModal(chapter: CourseSystemChapter) {
-    setBindingChapter(chapter);
-    setCourseBindOpen(true);
     setBindingLoading(true);
     try {
       const [bound, courses] = await Promise.all([
-        fetchCourseSystemChapterCourses(chapter.id),
-        fetchEducationCourses({ page: 1, pageSize: 50 }),
+        record ? fetchCourseSystemChapterCourses(record.id) : Promise.resolve({ courseIds: [] as number[] }),
+        fetchEducationCourses({ status: "ON_SHELF", page: 1, pageSize: 50 }),
       ]);
-      setSelectedCourseIds(bound.courseIds);
+      const availableCourseIds = new Set(courses.items.map((course) => course.id));
+      setSelectedCourseIds(bound.courseIds.filter((courseId) => availableCourseIds.has(courseId)));
       setCourseOptions(courses.items);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "加载关联课程失败");
@@ -146,30 +148,12 @@ function CourseSystemPage() {
     setCourseKeyword(keyword);
     setBindingLoading(true);
     try {
-      const data = await fetchEducationCourses({ keyword, page: 1, pageSize: 50 });
+      const data = await fetchEducationCourses({ keyword, status: "ON_SHELF", page: 1, pageSize: 50 });
       setCourseOptions(data.items);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "搜索课程失败");
     } finally {
       setBindingLoading(false);
-    }
-  }
-
-  async function submitCourseBindings() {
-    if (!bindingChapter) return;
-    setSaving(true);
-    try {
-      await saveCourseSystemChapterCourses(bindingChapter.id, selectedCourseIds);
-      message.success("关联课程已保存");
-      setCourseBindOpen(false);
-      setBindingChapter(null);
-      setSelectedCourseIds([]);
-      setCourseKeyword("");
-      void loadData(activeCertificate?.id);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "保存关联课程失败");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -208,7 +192,7 @@ function CourseSystemPage() {
     if (!bankId || !values.subjectId) return;
     setSaving(true);
     try {
-      await saveCourseSystemChapter(
+      const savedChapter = await saveCourseSystemChapter(
         bankId,
         {
           subjectId: values.subjectId,
@@ -221,9 +205,12 @@ function CourseSystemPage() {
         },
         editingChapter?.id,
       );
+      await saveCourseSystemChapterCourses(savedChapter.id, selectedCourseIds);
       message.success(editingChapter ? "章节已更新" : "章节已新增");
       setChapterOpen(false);
       setEditingChapter(null);
+      setSelectedCourseIds([]);
+      setCourseKeyword("");
       chapterForm.resetFields();
       void loadData(activeCertificate?.id);
     } catch (error) {
@@ -265,7 +252,10 @@ function CourseSystemPage() {
                 <button
                   key={item.id}
                   className={`course-system-cert-item ${activeCertificate?.id === item.id ? "active" : ""}`}
-                  onClick={() => setActiveCertificateId(item.id)}
+                  onClick={() => {
+                    setActiveCertificateId(item.id);
+                    setExpandedSubjectIds(getDefaultExpandedSubjectIds(item));
+                  }}
                 >
                   <span className="course-system-cert-name">{item.certificateName}</span>
                   <span className="course-system-cert-meta">
@@ -305,7 +295,7 @@ function CourseSystemPage() {
                       </span>
                       <div className="course-system-actions" onClick={(event) => event.stopPropagation()}>
                         <PermissionControl permission="education:course-system:chapter:create">
-                          <Button size="small" icon={<PlusOutlined />} onClick={() => openChapterModal(subject)}>
+                          <Button size="small" icon={<PlusOutlined />} onClick={() => void openChapterModal(subject)}>
                             章节
                           </Button>
                         </PermissionControl>
@@ -321,13 +311,8 @@ function CourseSystemPage() {
                             <i className="bi bi-file-text" />
                             <span className="course-system-chapter-name">{chapter.chapterName}</span>
                             <span className="course-system-chapter-meta">关联课程：{chapter.courseCount}</span>
-                            <PermissionControl permission="education:course-system:course-bind">
-                              <Button size="small" onClick={() => void openCourseBindModal(chapter)}>
-                                课程
-                              </Button>
-                            </PermissionControl>
                             <PermissionControl permission="education:course-system:chapter:update">
-                              <Button size="small" icon={<EditOutlined />} onClick={() => openChapterModal(subject, chapter)} />
+                              <Button size="small" icon={<EditOutlined />} onClick={() => void openChapterModal(subject, chapter)} />
                             </PermissionControl>
                           </div>
                         ))}
@@ -375,6 +360,7 @@ function CourseSystemPage() {
         onCancel={() => setChapterOpen(false)}
         onOk={() => void submitChapter()}
         confirmLoading={saving}
+        width={720}
         destroyOnClose
       >
         <Form form={chapterForm} layout="vertical" initialValues={{ sort: 0, status: "ACTIVE" }}>
@@ -393,52 +379,43 @@ function CourseSystemPage() {
           <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过500个字" }]}>
             <Input.TextArea rows={3} placeholder="请输入备注" />
           </Form.Item>
+          <Form.Item label="关联课程">
+            <div className="course-system-bind-toolbar">
+              <Input.Search
+                allowClear
+                value={courseKeyword}
+                placeholder="搜索课程名称、课程编码、讲师"
+                enterButton="搜索"
+                loading={bindingLoading}
+                onChange={(event) => setCourseKeyword(event.target.value)}
+                onSearch={(value) => void searchCourses(value)}
+              />
+            </div>
+            <Select
+              mode="multiple"
+              className="w-full"
+              value={selectedCourseIds}
+              loading={bindingLoading}
+              placeholder="请选择要关联到该章节的课程"
+              searchMode="local"
+              options={courseOptions.map((course) => ({
+                label: `${course.courseName}（${course.courseCode}）`,
+                value: course.id,
+              }))}
+              onChange={(value) => setSelectedCourseIds(value as number[])}
+            />
+            <div className="course-system-bind-selected">
+              {selectedCourseIds.length ? (
+                selectedCourseIds.map((courseId) => {
+                  const course = courseOptions.find((item) => item.id === courseId);
+                  return <Tag key={courseId}>{course?.courseName || `课程ID：${courseId}`}</Tag>;
+                })
+              ) : (
+                <span>暂未选择课程</span>
+              )}
+            </div>
+          </Form.Item>
         </Form>
-      </Modal>
-
-      <Modal
-        title={`关联课程${bindingChapter ? `：${bindingChapter.chapterName}` : ""}`}
-        open={courseBindOpen}
-        onCancel={() => setCourseBindOpen(false)}
-        onOk={() => void submitCourseBindings()}
-        confirmLoading={saving}
-        width={720}
-        destroyOnClose
-      >
-        <div className="course-system-bind-toolbar">
-          <Input.Search
-            allowClear
-            value={courseKeyword}
-            placeholder="搜索课程名称、课程编码、讲师"
-            enterButton="搜索"
-            loading={bindingLoading}
-            onChange={(event) => setCourseKeyword(event.target.value)}
-            onSearch={(value) => void searchCourses(value)}
-          />
-        </div>
-        <Select
-          mode="multiple"
-          className="w-full"
-          value={selectedCourseIds}
-          loading={bindingLoading}
-          placeholder="请选择要关联到该章节的课程"
-          searchMode="local"
-          options={courseOptions.map((course) => ({
-            label: `${course.courseName}（${course.courseCode}）`,
-            value: course.id,
-          }))}
-          onChange={(value) => setSelectedCourseIds(value as number[])}
-        />
-        <div className="course-system-bind-selected">
-          {selectedCourseIds.length ? (
-            selectedCourseIds.map((courseId) => {
-              const course = courseOptions.find((item) => item.id === courseId);
-              return <Tag key={courseId}>{course?.courseName || `课程ID：${courseId}`}</Tag>;
-            })
-          ) : (
-            <span>暂未选择课程</span>
-          )}
-        </div>
       </Modal>
     </div>
   );

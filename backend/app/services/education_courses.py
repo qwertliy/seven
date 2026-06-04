@@ -417,6 +417,13 @@ def replace_chapter_bound_courses(
     missing_ids = [item_id for item_id in course_ids if item_id not in found_ids]
     if missing_ids:
         raise AppError("COURSE-SYSTEM-COURSE-NOT-FOUND", f"课程不存在：{missing_ids[0]}", 404)
+    inactive_courses = [item for item in courses if item.status != "ON_SHELF"]
+    if inactive_courses:
+        raise AppError(
+            "COURSE-SYSTEM-COURSE-NOT-ON-SHELF",
+            f"只能绑定已上架课程：{inactive_courses[0].course_name}",
+            400,
+        )
 
     existing = (
         db.query(EducationCourseChapterBinding)
