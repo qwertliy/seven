@@ -75,10 +75,20 @@ const courseTypeOptions = [
   { label: "线下课", value: "OFFLINE" },
 ];
 
+const courseTypeFilterOptions = [
+  { label: "全部类型", value: "" },
+  ...courseTypeOptions,
+];
+
 const courseStatusOptions = [
   { label: "草稿", value: "DRAFT" },
   { label: "已上架", value: "ON_SHELF" },
   { label: "已下架", value: "OFF_SHELF" },
+];
+
+const courseStatusFilterOptions = [
+  { label: "全部状态", value: "" },
+  ...courseStatusOptions,
 ];
 
 const fallbackCategoryOptions = [
@@ -265,6 +275,10 @@ function EducationCourseListPage() {
   const categoryOptions = useMemo(
     () => Array.from(new Set([...fallbackCategoryOptions, ...categories])).map((item) => ({ label: item, value: item })),
     [categories],
+  );
+  const categoryFilterOptions = useMemo(
+    () => [{ label: "全部分类", value: "" }, ...categoryOptions],
+    [categoryOptions],
   );
 
   async function loadData(nextPage = page, nextPageSize = pageSize, nextFilters = filters) {
@@ -463,7 +477,12 @@ function EducationCourseListPage() {
           layout="vertical"
           onFinish={(values) => {
             setPage(1);
-            setFilters(values);
+            setFilters({
+              ...values,
+              categoryName: values.categoryName || undefined,
+              status: values.status || undefined,
+              courseType: values.courseType || undefined,
+            });
           }}
         >
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
@@ -471,13 +490,13 @@ function EducationCourseListPage() {
               <Input allowClear placeholder="课程名称" />
             </Form.Item>
             <Form.Item name="categoryName" label="课程分类">
-              <Select allowClear showSearch placeholder="全部分类" options={categoryOptions} />
+              <Select allowClear showSearch placeholder="全部分类" options={categoryFilterOptions} />
             </Form.Item>
             <Form.Item name="status" label="课程状态">
-              <Select allowClear placeholder="全部状态" options={courseStatusOptions} />
+              <Select allowClear placeholder="全部状态" options={courseStatusFilterOptions} />
             </Form.Item>
             <Form.Item name="courseType" label="课程类型">
-              <Select allowClear placeholder="全部类型" options={courseTypeOptions} />
+              <Select allowClear placeholder="全部类型" options={courseTypeFilterOptions} />
             </Form.Item>
             <div className="flex items-end gap-2">
               <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
