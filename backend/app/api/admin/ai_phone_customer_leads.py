@@ -11,8 +11,12 @@ from app.models.auth import UnifiedUser
 from app.services.ai_phone_customer_leads import (
     assign_ai_phone_customer_leads,
     claim_ai_phone_customer_leads,
+    create_ai_phone_pending_customer,
     list_ai_phone_customer_leads,
+    list_ai_phone_pending_customer_form_options,
+    list_ai_phone_pending_customer_import_histories,
     recycle_ai_phone_customer_leads,
+    import_ai_phone_pending_customers,
 )
 from app.services.ai_phone_customers import (
     get_ai_phone_customer_detail,
@@ -275,23 +279,93 @@ def list_customer_leads_route(
     return success_response(data, get_request_id())
 
 
-@router.get("/{customer_id}")
+@router.get("/form-options")
 @audit_log(
     module="crm",
     module_name="CRM管理",
     operation_type="PRIVATE_ACCESS",
-    action="crm:ai-phone-customer-lead:detail",
-    default_content="查看AI手机客户线索详情",
+    action="crm:ai-phone-customer-lead:create",
+    default_content="查看AI手机待分配客户表单选项",
     is_sensitive=True,
     record_query=True,
 )
-def get_customer_lead_detail_route(
-    customer_id: int,
+def list_pending_customer_form_options_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:detail")),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:create")),
 ):
-    """Return AI phone customer lead detail."""
-    return success_response(get_ai_phone_customer_detail(db, customer_id), get_request_id())
+    """Return create/import form options for pending AI phone customers."""
+    return success_response(list_ai_phone_pending_customer_form_options(db), get_request_id())
+
+
+@router.post("/create")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="CREATE",
+    action="crm:ai-phone-customer-lead:create",
+    default_content="单个创建AI手机待分配客户",
+    is_sensitive=True,
+)
+def create_pending_customer_route(
+    payload: dict[str, object] = Body(...),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:create")),
+):
+    """Create one pending AI phone customer."""
+    result = create_ai_phone_pending_customer(db, payload, current_user)
+    db.commit()
+    return success_response(result, get_request_id(), status_code=201)
+
+
+@router.post("/import")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="IMPORT",
+    action="crm:ai-phone-customer-lead:import",
+    default_content="批量导入AI手机待分配客户",
+    is_sensitive=True,
+)
+def import_pending_customers_route(
+    payload: dict[str, object] = Body(...),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:import")),
+):
+    """Submit one pending AI phone customer import task."""
+    result = import_ai_phone_pending_customers(db, payload, current_user)
+    db.commit()
+    return success_response(result, get_request_id())
+
+
+@router.get("/import-histories")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="PRIVATE_ACCESS",
+    action="crm:ai-phone-customer-lead:import-history",
+    default_content="查看AI手机待分配客户导入历史",
+    is_sensitive=True,
+    record_query=True,
+)
+def list_pending_customer_import_histories_route(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, alias="pageSize", ge=1, le=100),
+    detail_page: int = Query(1, alias="detailPage", ge=1),
+    detail_page_size: int = Query(10, alias="detailPageSize", ge=1, le=100),
+    import_task_id: str | None = Query(None, alias="importTaskId", max_length=128),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:import-history")),
+):
+    """List pending AI phone customer import histories."""
+    data = list_ai_phone_pending_customer_import_histories(
+        db,
+        page=page,
+        page_size=page_size,
+        detail_page=detail_page,
+        detail_page_size=detail_page_size,
+        import_task_id=import_task_id,
+    )
+    return success_response(data, get_request_id())
 
 
 @router.post("/assign")
@@ -352,3 +426,22 @@ def claim_customer_leads_route(
     result = claim_ai_phone_customer_leads(db, payload, current_user)
     db.commit()
     return success_response(result, get_request_id())
+
+
+@router.get("/{customer_id}")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="PRIVATE_ACCESS",
+    action="crm:ai-phone-customer-lead:detail",
+    default_content="查看AI手机客户线索详情",
+    is_sensitive=True,
+    record_query=True,
+)
+def get_customer_lead_detail_route(
+    customer_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:detail")),
+):
+    """Return AI phone customer lead detail."""
+    return success_response(get_ai_phone_customer_detail(db, customer_id), get_request_id())

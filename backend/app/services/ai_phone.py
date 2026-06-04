@@ -31,7 +31,7 @@ CALL_RECORD_DETAIL_PATH = "/user/getCallRecordDetailForAdmin"
 SMS_LIST_PATH = "/user/getSmsList"
 WECHAT_CALL_LIST_PATH = "/wechat/getWxCallList"
 VISIT_RECORD_LIST_PATH = "/user/getVisitRecordList"
-CUSTOMER_LIST_PATH = "/enterprise/getAdminAssignedCustomerList"
+PENDING_CUSTOMER_LIST_PATH = "/enterprise/getAdminPendingCustomerList"
 CUSTOMER_BASIC_DETAIL_PATH = "/enterprise/getAdminCallCustomerBasicInfo"
 CUSTOMER_FOLLOW_DETAIL_PATH = "/enterprise/getAdminCallCustomerFollowDetail"
 CUSTOMER_CUSTOM_FIELDS_PATH = "/enterprise/getEnterpriseCustomFields"
@@ -41,6 +41,10 @@ CUSTOMER_FOLLOW_STATUS_PATH = "/follow/getEnterpriseAllFollowStatus"
 CUSTOMER_GROUP_LIST_PATH = "/group/getAdminCustomerGroupList"
 CUSTOMER_CHANNEL_LIST_PATH = "/channel/getChannelList"
 CUSTOMER_TAG_LIST_PATH = "/tag/getAllTags"
+CUSTOMER_CREATE_PATH = "/enterprise/adminCreateCustomer"
+CUSTOMER_IMPORT_EXCEL_PATH = "/enterprise/importCustomersFromExcel"
+CUSTOMER_IMPORT_TASK_LIST_PATH = "/enterprise/getUserImportTasks"
+CUSTOMER_IMPORT_TASK_RECORD_LIST_PATH = "/enterprise/getUserImportTaskRecords"
 DEVICE_SN_LIST_PATH = "/device/getEnterpriseBoundSnList"
 DEVICE_DETAIL_PATH = "/device/loadDeviceDetail"
 DEVICE_APP_LIST_PATH = "/device/loadDeviceAppList"
@@ -594,12 +598,12 @@ class AiPhoneClient:
             "total": _extract_total(response, len(items)),
         }
 
-    def list_assigned_customers(self, page: int, page_size: int) -> dict[str, Any]:
-        """Fetch one page of assigned AI phone customers."""
-        response = self._post_with_auth_refresh(CUSTOMER_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+    def list_pending_customers(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of pending AI phone customers."""
+        response = self._post_with_auth_refresh(PENDING_CUSTOMER_LIST_PATH, {"pageNo": page, "pageSize": page_size})
         items = _extract_list_items(response)
         if not isinstance(items, list):
-            raise AppError("AI-PHONE-CUSTOMER-LIST-001", "AI 手机客户列表返回格式异常", 502)
+            raise AppError("AI-PHONE-PENDING-CUSTOMER-LIST-001", "AI 手机待分配客户列表返回格式异常", 502)
         return {
             "items": [item for item in items if isinstance(item, dict)],
             "total": _extract_total(response, len(items)),
@@ -711,6 +715,67 @@ class AiPhoneClient:
             "items": [item for item in items if isinstance(item, dict)],
             "total": _extract_total(response, len(items)),
             "statistics": data.get("tagTypeStatistics") if isinstance(data, dict) else {},
+        }
+
+    def create_customer(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Create one AI phone customer in the third-party system."""
+        response = self._post_with_auth_refresh(CUSTOMER_CREATE_PATH, payload)
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-CREATE-001", _response_error_message(response) or "AI 手机客户创建失败", 502)
+        return response
+
+    def import_customers_from_excel(self, file_url: str) -> dict[str, Any]:
+        """Submit one AI phone customer import task."""
+        response = self._post_with_auth_refresh(CUSTOMER_IMPORT_EXCEL_PATH, {"fileUrl": file_url})
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-IMPORT-001", _response_error_message(response) or "AI 手机客户导入失败", 502)
+        return response
+
+    def list_customer_import_tasks(self, page: int = 1, page_size: int = 10) -> dict[str, Any]:
+        """Fetch AI phone customer import task histories."""
+        normalized_page = max(1, page)
+        normalized_page_size = min(max(1, page_size), 100)
+        response = self._post_with_auth_refresh(
+            CUSTOMER_IMPORT_TASK_LIST_PATH,
+            {"pageNo": normalized_page, "pageSize": normalized_page_size},
+        )
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-IMPORT-HISTORY-001", _response_error_message(response) or "AI 手机导入历史获取失败", 502)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-IMPORT-HISTORY-002", "AI 手机导入历史返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_customer_import_task_records(
+        self,
+        import_task_id: str | int,
+        page: int = 1,
+        page_size: int = 10,
+        is_success: int = 0,
+    ) -> dict[str, Any]:
+        """Fetch one AI phone customer import task's row-level records."""
+        normalized_page = max(1, page)
+        normalized_page_size = min(max(1, page_size), 100)
+        response = self._post_with_auth_refresh(
+            CUSTOMER_IMPORT_TASK_RECORD_LIST_PATH,
+            {
+                "importTaskId": import_task_id,
+                "pageNo": normalized_page,
+                "pageSize": normalized_page_size,
+                "isSuccess": is_success,
+            },
+        )
+        if response.get("err"):
+            raise AppError("AI-PHONE-CUSTOMER-IMPORT-RECORD-001", _response_error_message(response) or "AI 手机导入记录获取失败", 502)
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-CUSTOMER-IMPORT-RECORD-002", "AI 手机导入记录返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
         }
 
     def list_devices(

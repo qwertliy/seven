@@ -825,8 +825,8 @@ def _fetch_customer_list_pages(*, page_size: int, max_pages: int, page_concurren
 
 
 def _fetch_customer_list_page(page_no: int, page_size: int) -> dict[str, Any]:
-    """Fetch one AI phone customer list page."""
-    return AiPhoneClient().list_assigned_customers(page_no, page_size)
+    """Fetch one AI phone pending customer list page."""
+    return AiPhoneClient().list_pending_customers(page_no, page_size)
 
 
 def _customer_total_check_message(local_total: int, third_party_total: int, page_failed_items: list[dict[str, Any]]) -> str:

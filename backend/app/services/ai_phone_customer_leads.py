@@ -8,9 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
-from app.models.ai_phone import AiPhoneCustomer, AiPhoneCustomerFollowRecord, AiPhoneCustomerLead
+from app.models.ai_phone import (
+    AiPhoneCustomer,
+    AiPhoneCustomerChannel,
+    AiPhoneCustomerField,
+    AiPhoneCustomerFollowRecord,
+    AiPhoneCustomerLead,
+    AiPhoneCustomerTag,
+)
 from app.models.auth import UnifiedUser
+from app.services.ai_phone import AiPhoneClient, _normalize_mobile
 from app.services.ai_phone_customers import _parse_datetime, _to_iso, serialize_ai_phone_customer
+from app.services.ai_phone_customers import _fill_customer_row as fill_customer_row
 
 
 VALID_VIEWS = {"pending", "assigned", "pool"}
@@ -212,6 +221,142 @@ def claim_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_
     return {"claimedCount": claimed_count, "failedCount": len(failed_items), "failedItems": failed_items}
 
 
+def create_ai_phone_pending_customer(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one pending AI phone customer remotely and sync it into local cache."""
+    request_payload = _build_remote_create_payload(db, payload)
+    response = AiPhoneClient().create_customer(request_payload)
+    sync_result = _refresh_pending_customers_by_mobile(db, [request_payload["mobile"]], operator_id=current_user.id)
+    created_customer = sync_result["items"][0] if sync_result["items"] else None
+    result = {
+        "remoteResponse": response.get("data") if isinstance(response.get("data"), dict) else response.get("data"),
+        "createdCustomer": created_customer,
+        "localSyncedCount": sync_result["syncedCount"],
+    }
+    set_audit_target("ai_phone_customer_lead", created_customer.get("id") if isinstance(created_customer, dict) else None, "AI手机待分配客户")
+    set_audit_content(f"单个创建AI手机待分配客户【{request_payload['name']} - {request_payload['mobile']}】")
+    set_audit_diff({"request": request_payload, "result": result})
+    return result
+
+
+def import_ai_phone_pending_customers(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
+    """Submit one remote import task for pending AI phone customers."""
+    file_url = str(payload.get("fileUrl") or "").strip()
+    if not file_url:
+        raise AppError("AI-PHONE-CUSTOMER-IMPORT-FILE-001", "请先上传导入文件", 400)
+    response = AiPhoneClient().import_customers_from_excel(file_url)
+    data = response.get("data") if isinstance(response.get("data"), dict) else {}
+    result = {
+        "submitted": bool(data or response.get("success")),
+        "fileUrl": file_url,
+        "importTaskId": data.get("importTaskId") if isinstance(data, dict) else None,
+        "message": "客资导入任务已提交，请查看导入历史记录",
+    }
+    set_audit_target("ai_phone_customer_import", None, "AI手机待分配客户批量导入")
+    set_audit_content("提交AI手机待分配客户批量导入任务")
+    set_audit_diff({"fileUrl": file_url, "response": data or response})
+    return result
+
+
+def list_ai_phone_pending_customer_import_histories(
+    db: Session,
+    *,
+    page: int = 1,
+    page_size: int = 10,
+    detail_page: int = 1,
+    detail_page_size: int = 10,
+    import_task_id: str | None = None,
+) -> dict[str, Any]:
+    """Return remote import histories for AI phone pending customers."""
+    del db
+    client = AiPhoneClient()
+    history_result = client.list_customer_import_tasks(page=page, page_size=page_size)
+    items = [_serialize_import_task(item) for item in history_result["items"]]
+    detail = None
+    if import_task_id:
+        detail_result = client.list_customer_import_task_records(
+            import_task_id=import_task_id,
+            page=detail_page,
+            page_size=detail_page_size,
+            is_success=0,
+        )
+        detail = {
+            "items": [_serialize_import_record(item) for item in detail_result["items"]],
+            "page": detail_page,
+            "pageSize": detail_page_size,
+            "total": detail_result["total"],
+            "importTaskId": str(import_task_id),
+        }
+    set_audit_target("ai_phone_customer_import", None, "AI手机待分配客户导入历史")
+    set_audit_content(f"查看AI手机待分配客户导入历史，共{history_result['total']}条")
+    return {
+        "items": items,
+        "page": page,
+        "pageSize": page_size,
+        "total": history_result["total"],
+        "detail": detail,
+    }
+
+
+def list_ai_phone_pending_customer_form_options(db: Session) -> dict[str, Any]:
+    """Return cached options used by pending-customer create and import forms."""
+    channels = (
+        db.query(AiPhoneCustomerChannel)
+        .filter(AiPhoneCustomerChannel.is_deleted.is_(False))
+        .order_by(AiPhoneCustomerChannel.channel_name.asc().nullslast(), AiPhoneCustomerChannel.id.asc())
+        .all()
+    )
+    tags = (
+        db.query(AiPhoneCustomerTag)
+        .filter(AiPhoneCustomerTag.is_deleted.is_(False))
+        .order_by(AiPhoneCustomerTag.tag_name.asc().nullslast(), AiPhoneCustomerTag.id.asc())
+        .limit(200)
+        .all()
+    )
+    custom_fields = (
+        db.query(AiPhoneCustomerField)
+        .filter(AiPhoneCustomerField.is_deleted.is_(False), AiPhoneCustomerField.enabled.is_(True))
+        .order_by(AiPhoneCustomerField.sort.asc(), AiPhoneCustomerField.id.asc())
+        .all()
+    )
+    interest_fields = [
+        field
+        for field in custom_fields
+        if (field.field_key or "").strip() == "interest" or "意向" in str(field.field_name or "")
+    ]
+    set_audit_target("ai_phone_customer_lead", None, "AI手机待分配客户表单选项")
+    set_audit_content("查看AI手机待分配客户表单选项")
+    return {
+        "channels": [
+            {
+                "id": row.id,
+                "externalId": row.external_id,
+                "channelName": row.channel_name,
+                "channelCode": row.channel_code,
+            }
+            for row in channels
+        ],
+        "tags": [
+            {
+                "id": row.id,
+                "externalId": row.external_id,
+                "tagName": row.tag_name,
+            }
+            for row in tags
+        ],
+        "interestFields": [
+            {
+                "id": row.id,
+                "externalId": row.external_id,
+                "fieldName": row.field_name,
+                "fieldKey": row.field_key,
+                "options": row.options if isinstance(row.options, list) else [],
+                "isRequired": row.is_required,
+            }
+            for row in interest_fields
+        ],
+    }
+
+
 def ensure_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, operator_id: int | None = None) -> AiPhoneCustomerLead:
     """Return or create the business state row for one AI phone customer."""
     lead = (
@@ -223,11 +368,11 @@ def ensure_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, operat
         return lead
     lead = AiPhoneCustomerLead(
         ai_customer_id=customer.id,
-        lead_status="PUBLIC" if not customer.local_user_id else "ASSIGNED",
+        lead_status="PENDING" if not customer.local_user_id else "ASSIGNED",
         owner_id=customer.local_user_id,
         owner_name=customer.employee_name,
         assigned_at=customer.assigned_at,
-        in_public_pool=not bool(customer.local_user_id),
+        in_public_pool=False,
         created_by=operator_id,
         updated_by=operator_id,
     )
@@ -244,7 +389,7 @@ def serialize_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, lea
     owner_name = lead.owner_name if lead and lead.owner_name else customer.employee_name
     assigned_at = lead.assigned_at if lead and lead.assigned_at else customer.assigned_at
     is_pool = not bool(owner_id)
-    lead_status = lead.lead_status if lead and lead.lead_status else ("ASSIGNED" if owner_id else "PUBLIC")
+    lead_status = lead.lead_status if lead and lead.lead_status else ("ASSIGNED" if owner_id else "PENDING")
     latest_follow = (
         db.query(AiPhoneCustomerFollowRecord)
         .filter(AiPhoneCustomerFollowRecord.customer_id == customer.id)
@@ -437,3 +582,158 @@ def _int_value(value: Any) -> int | None:
 def _now() -> datetime:
     """Return current UTC timestamp."""
     return datetime.now(UTC)
+
+
+def _build_remote_create_payload(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate local create payload and map it to the third-party request body."""
+    name = str(payload.get("customerName") or "").strip()
+    mobile = _normalize_mobile(payload.get("customerPhone"))
+    channel_id = _int_value(payload.get("channelId"))
+    interest_values = payload.get("interestValues")
+    tag_ids = payload.get("tagIds")
+    if not name:
+        raise AppError("AI-PHONE-CUSTOMER-CREATE-NAME-001", "请输入客户姓名", 400)
+    if len(name) > 50:
+        raise AppError("AI-PHONE-CUSTOMER-CREATE-NAME-002", "客户姓名不能超过50个字符", 400)
+    if len(mobile) != 11 or not mobile.startswith("1"):
+        raise AppError("AI-PHONE-CUSTOMER-CREATE-MOBILE-001", "请输入正确的11位手机号", 400)
+    if not channel_id:
+        raise AppError("AI-PHONE-CUSTOMER-CREATE-CHANNEL-001", "请选择来源渠道", 400)
+    channel = (
+        db.query(AiPhoneCustomerChannel)
+        .filter(AiPhoneCustomerChannel.id == channel_id, AiPhoneCustomerChannel.is_deleted.is_(False))
+        .first()
+    )
+    if channel is None:
+        raise AppError("AI-PHONE-CUSTOMER-CREATE-CHANNEL-404", "来源渠道不存在", 404)
+    request_payload: dict[str, Any] = {
+        "name": name,
+        "mobile": mobile,
+        "channelId": channel.external_id,
+    }
+    normalized_tag_ids = _normalize_id_list(tag_ids)
+    if normalized_tag_ids:
+        tags = (
+            db.query(AiPhoneCustomerTag)
+            .filter(AiPhoneCustomerTag.id.in_(normalized_tag_ids), AiPhoneCustomerTag.is_deleted.is_(False))
+            .all()
+        )
+        if len(tags) != len(normalized_tag_ids):
+            raise AppError("AI-PHONE-CUSTOMER-CREATE-TAG-404", "客户标签不存在", 404)
+        request_payload["tagIds"] = [tag.external_id for tag in tags if tag.external_id]
+    normalized_interest_values = _normalize_text_list(interest_values)
+    if normalized_interest_values:
+        interest_field = (
+            db.query(AiPhoneCustomerField)
+            .filter(
+                AiPhoneCustomerField.is_deleted.is_(False),
+                AiPhoneCustomerField.enabled.is_(True),
+                or_(
+                    AiPhoneCustomerField.field_key == "interest",
+                    AiPhoneCustomerField.field_name.ilike("%意向%"),
+                ),
+            )
+            .order_by(AiPhoneCustomerField.sort.asc(), AiPhoneCustomerField.id.asc())
+            .first()
+        )
+        if interest_field is None or not isinstance(interest_field.options, list):
+            raise AppError("AI-PHONE-CUSTOMER-CREATE-INTEREST-001", "意向项目配置不存在，请先同步客户字段", 400)
+        option_values = {
+            str((item or {}).get("value") or (item or {}).get("label") or "").strip()
+            for item in interest_field.options
+            if isinstance(item, dict)
+        }
+        invalid_values = [item for item in normalized_interest_values if item not in option_values]
+        if invalid_values:
+            raise AppError("AI-PHONE-CUSTOMER-CREATE-INTEREST-002", f"意向项目不存在：{','.join(invalid_values)}", 400)
+        request_payload["customFields"] = {interest_field.field_key or "interest": normalized_interest_values}
+    return request_payload
+
+
+def _refresh_pending_customers_by_mobile(db: Session, mobiles: list[str], operator_id: int | None = None) -> dict[str, Any]:
+    """Pull pending customers from the third-party list and upsert local cache rows matched by mobile."""
+    normalized_mobiles = {_normalize_mobile(item) for item in mobiles if _normalize_mobile(item)}
+    synced_at = _now()
+    synced_ids: list[int] = []
+    matched_items: list[dict[str, Any]] = []
+    found_mobiles: set[str] = set()
+    if not normalized_mobiles:
+        return {"syncedCount": 0, "items": []}
+    existing_rows = {
+        row.external_id: row
+        for row in db.query(AiPhoneCustomer)
+        .filter(AiPhoneCustomer.is_deleted.is_(False))
+        .all()
+        if row.external_id
+    }
+    client = AiPhoneClient()
+    for page_no in range(1, 11):
+        result = client.list_pending_customers(page_no, 100)
+        page_items = result["items"]
+        if not page_items:
+            break
+        for item in page_items:
+            phone = _normalize_mobile(item.get("customerPhone") or item.get("phone") or item.get("mobile"))
+            if phone not in normalized_mobiles:
+                continue
+            external_id = str(item.get("customerId") or item.get("customerAutoId") or item.get("autoId") or item.get("id") or "").strip()
+            if not external_id:
+                continue
+            row = existing_rows.get(external_id)
+            if row is None:
+                row = AiPhoneCustomer(external_id=external_id, created_by=operator_id)
+                db.add(row)
+                existing_rows[external_id] = row
+            fill_customer_row(row, item, synced_at)
+            row.created_by = row.created_by or operator_id
+            row.updated_by = operator_id
+            row.is_deleted = False
+            db.flush()
+            found_mobiles.add(phone)
+            synced_ids.append(row.id)
+            matched_items.append(serialize_ai_phone_customer_lead(db, row, ensure_ai_phone_customer_lead(db, row, operator_id)))
+        if normalized_mobiles.issubset(found_mobiles):
+            break
+        if len(page_items) < 100:
+            break
+    return {"syncedCount": len(synced_ids), "items": matched_items}
+
+
+def _serialize_import_task(item: dict[str, Any]) -> dict[str, Any]:
+    """Serialize one remote import task item for frontend usage."""
+    return {
+        "importTaskId": item.get("importTaskId") or item.get("taskId") or item.get("autoId"),
+        "startAt": item.get("startAt") or item.get("createdAt"),
+        "typeText": item.get("typeText"),
+        "status": item.get("status"),
+        "statusText": item.get("statusText"),
+        "successNum": _int_value(item.get("successNum")) or 0,
+        "failNum": _int_value(item.get("failNum")) or 0,
+        "fileUrl": item.get("fileUrl"),
+        "remark": item.get("remark"),
+    }
+
+
+def _serialize_import_record(item: dict[str, Any]) -> dict[str, Any]:
+    """Serialize one remote failed import record."""
+    return {
+        "autoId": item.get("autoId") or item.get("id"),
+        "rowNum": item.get("rowNum"),
+        "failReason": item.get("failReason"),
+        "createdAt": item.get("createdAt"),
+        "importData": item.get("importData") if isinstance(item.get("importData"), dict) else {},
+    }
+
+
+def _normalize_id_list(value: Any) -> list[int]:
+    """Normalize a list of integer ids from a payload."""
+    if not isinstance(value, list):
+        return []
+    return sorted({int(item) for item in value if str(item).strip()})
+
+
+def _normalize_text_list(value: Any) -> list[str]:
+    """Normalize a list of non-empty strings from a payload."""
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]

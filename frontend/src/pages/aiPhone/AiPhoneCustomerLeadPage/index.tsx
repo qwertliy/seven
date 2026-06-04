@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import type { Dayjs } from "dayjs";
 import {
   Button,
   DatePicker,
   Drawer,
+  Form,
   Input,
   Modal,
   Select,
@@ -18,6 +20,7 @@ import {
   History,
   Inbox,
   ListChecks,
+  Plus,
   RefreshCcw,
   RotateCcw,
   Search,
@@ -30,22 +33,29 @@ import { fetchUsers, type UserListItem } from "@/api/auth";
 import {
   assignAiPhoneCustomerLeads,
   claimAiPhoneCustomerLeads,
-  fetchAiPhoneAllCustomersForLeads,
+  createAiPhonePendingCustomer,
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomerLeadDepartments,
-  fetchAiPhoneCustomerSyncLogs,
   fetchAiPhoneCustomerLeads,
+  fetchAiPhoneCustomerSyncLogs,
+  fetchAiPhonePendingCustomerFormOptions,
+  fetchAiPhonePendingCustomerImportHistories,
+  importAiPhonePendingCustomers,
   recycleAiPhoneCustomerLeads,
   syncAiPhoneAllCustomersForLeads,
   syncAiPhoneAllCustomersFullRepair,
   syncAiPhoneCustomerDetailsForLeads,
   type AiPhoneCustomerDetail,
-  type AiPhoneCustomerItem,
   type AiPhoneCustomerLeadItem,
   type AiPhoneCustomerSyncLogItem,
   type AiPhoneDepartmentItem,
+  type AiPhonePendingCustomerFormOptions,
+  type AiPhonePendingCustomerImportHistoryItem,
+  type AiPhonePendingCustomerImportRecordItem,
 } from "@/api/aiPhone";
+import type { FileAsset } from "@/api/storage";
 import DataTable from "@/components/DataTable";
+import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import UserProfilePopover from "@/components/UserProfilePopover";
@@ -56,6 +66,7 @@ import "@/styles/common.css";
 const { RangePicker } = DatePicker;
 
 type LeadView = "pending" | "assigned" | "pool";
+type PendingActionTab = "sync" | "local";
 type ActionMode = "assign" | "recycle";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -127,13 +138,89 @@ function compactTags(values?: string[] | null, color?: string) {
   );
 }
 
+function pendingStatsCards(stats: Record<string, number>, total: number) {
+  return [
+    ["客户总数", stats.total || total || 0, "border-slate-200 bg-slate-50"],
+    ["待分配客户", stats.pending || 0, "border-amber-100 bg-amber-50"],
+    ["已分配客户", stats.assigned || 0, "border-blue-100 bg-blue-50"],
+    ["公海池", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
+  ] as const;
+}
+
+function PendingImportHistoryTable({
+  loading,
+  items,
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  onViewDetail,
+}: {
+  loading: boolean;
+  items: AiPhonePendingCustomerImportHistoryItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (nextPage: number, nextPageSize: number) => void;
+  onViewDetail: (task: AiPhonePendingCustomerImportHistoryItem) => void;
+}) {
+  const columns: TableColumnsType<AiPhonePendingCustomerImportHistoryItem> = [
+    { title: "导入时间", dataIndex: "startAt", width: 170, render: formatDateTime },
+    { title: "导入类型", dataIndex: "typeText", width: 120, render: displayText },
+    {
+      title: "导入状态",
+      dataIndex: "statusText",
+      width: 120,
+      render: (value, record) => {
+        const statusText = String(value || record.status || "-");
+        const isFailed = (record.failNum || 0) > 0;
+        return <Tag color={isFailed ? "orange" : "blue"}>{statusText}</Tag>;
+      },
+    },
+    { title: "成功数", dataIndex: "successNum", width: 90, render: displayText },
+    { title: "失败数", dataIndex: "failNum", width: 90, render: displayText },
+    { title: "备注", dataIndex: "remark", width: 220, render: displayText },
+    {
+      title: "操作",
+      key: "actions",
+      width: 120,
+      render: (_value, record) =>
+        (record.failNum || 0) > 0 ? (
+          <Button size="small" color="default" variant="filled" onClick={() => onViewDetail(record)}>
+            失败详情
+          </Button>
+        ) : (
+          "-"
+        ),
+    },
+  ];
+
+  return (
+    <DataTable<AiPhonePendingCustomerImportHistoryItem>
+      rowKey={(record) => String(record.importTaskId || record.startAt || Math.random())}
+      columns={columns}
+      dataSource={items}
+      loading={loading}
+      pagination={{
+        current: page,
+        pageSize,
+        total,
+        showSizeChanger: true,
+        onChange: onPageChange,
+      }}
+    />
+  );
+}
+
 export default function AiPhoneCustomerLeadPage({
   defaultView = "pending",
 }: {
   defaultView?: LeadView;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
+  const [createForm] = Form.useForm();
   const [view, setView] = useState<LeadView>(defaultView);
+  const [pendingActionTab, setPendingActionTab] = useState<PendingActionTab>("sync");
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
@@ -167,6 +254,29 @@ export default function AiPhoneCustomerLeadPage({
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<Record<string, number>>({});
+  const [formOptions, setFormOptions] = useState<AiPhonePendingCustomerFormOptions>({
+    channels: [],
+    tags: [],
+    interestFields: [],
+  });
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importTab, setImportTab] = useState<"upload" | "history">("upload");
+  const [importFile, setImportFile] = useState<FileAsset[] | undefined>([]);
+  const [importSubmitting, setImportSubmitting] = useState(false);
+  const [importHistoryLoading, setImportHistoryLoading] = useState(false);
+  const [importHistories, setImportHistories] = useState<AiPhonePendingCustomerImportHistoryItem[]>([]);
+  const [importHistoryPage, setImportHistoryPage] = useState(1);
+  const [importHistoryPageSize, setImportHistoryPageSize] = useState(10);
+  const [importHistoryTotal, setImportHistoryTotal] = useState(0);
+  const [importDetailOpen, setImportDetailOpen] = useState(false);
+  const [importDetailLoading, setImportDetailLoading] = useState(false);
+  const [importDetailItems, setImportDetailItems] = useState<AiPhonePendingCustomerImportRecordItem[]>([]);
+  const [importDetailPage, setImportDetailPage] = useState(1);
+  const [importDetailPageSize, setImportDetailPageSize] = useState(10);
+  const [importDetailTotal, setImportDetailTotal] = useState(0);
+  const [importDetailTaskId, setImportDetailTaskId] = useState<string>();
 
   const departmentOptions = useMemo(
     () =>
@@ -188,6 +298,34 @@ export default function AiPhoneCustomerLeadPage({
           label: item.realName || item.username,
         })),
     [users],
+  );
+
+  const channelOptions = useMemo(
+    () =>
+      formOptions.channels.map((item) => ({
+        value: item.id,
+        label: item.channelName || item.channelCode || item.externalId || String(item.id),
+      })),
+    [formOptions.channels],
+  );
+
+  const tagOptions = useMemo(
+    () =>
+      formOptions.tags.map((item) => ({
+        value: item.id,
+        label: item.tagName || item.externalId || String(item.id),
+      })),
+    [formOptions.tags],
+  );
+
+  const interestField = formOptions.interestFields[0];
+  const interestOptions = useMemo(
+    () =>
+      (interestField?.options || []).map((item) => ({
+        value: item.value || item.label || "",
+        label: item.label || item.value || "",
+      })),
+    [interestField],
   );
 
   async function loadData(nextPage = page, nextPageSize = pageSize) {
@@ -216,6 +354,15 @@ export default function AiPhoneCustomerLeadPage({
       messageApi.error(error instanceof Error ? error.message : "加载AI手机客户列表失败");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadPendingFormOptions() {
+    try {
+      const response = await fetchAiPhonePendingCustomerFormOptions();
+      setFormOptions(response);
+    } catch {
+      setFormOptions({ channels: [], tags: [], interestFields: [] });
     }
   }
 
@@ -262,8 +409,8 @@ export default function AiPhoneCustomerLeadPage({
         messageApi.success(`回收成功 ${result.recycledCount || 0} 条`);
       }
       setActionMode(null);
-      void loadData(1, pageSize);
       setPage(1);
+      void loadData(1, pageSize);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "操作失败");
     } finally {
@@ -282,8 +429,8 @@ export default function AiPhoneCustomerLeadPage({
       const result = await claimAiPhoneCustomerLeads({ customerIds });
       const failedText = result.failedCount ? `，失败 ${result.failedCount} 条` : "";
       messageApi.success(`领取成功 ${result.claimedCount || 0} 条${failedText}`);
-      void loadData(1, pageSize);
       setPage(1);
+      void loadData(1, pageSize);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "领取失败");
     } finally {
@@ -307,7 +454,7 @@ export default function AiPhoneCustomerLeadPage({
       setPage(1);
       void loadData(1, pageSize);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "同步AI手机客户失败");
+      messageApi.error(error instanceof Error ? error.message : "同步待分配客户失败");
     } finally {
       setSyncing(false);
     }
@@ -315,8 +462,8 @@ export default function AiPhoneCustomerLeadPage({
 
   async function repairAllCustomers() {
     Modal.confirm({
-      title: "历史全量补齐",
-      content: "将从三方重新分页拉取全部AI手机客户并更新本地缓存，只同步客户列表和总数校验，不拉取客户详情。",
+      title: "历史补齐",
+      content: "将从三方重新分页拉取全部待分配客户并更新本地缓存。",
       okText: "开始补齐",
       cancelText: "取消",
       onOk: async () => {
@@ -338,7 +485,7 @@ export default function AiPhoneCustomerLeadPage({
             void loadSyncLogs(1, syncLogPageSize);
           }
         } catch (error) {
-          messageApi.error(error instanceof Error ? error.message : "历史补齐AI手机客户失败");
+          messageApi.error(error instanceof Error ? error.message : "历史补齐失败");
         } finally {
           setRepairSyncing(false);
         }
@@ -348,8 +495,8 @@ export default function AiPhoneCustomerLeadPage({
 
   async function repairCustomerDetails() {
     Modal.confirm({
-      title: "详情补齐同步",
-      content: "将分批补齐未同步或已过期的AI手机客户基础详情和跟进记录。本次默认处理50个客户，可重复点击继续补齐。",
+      title: "详情补齐",
+      content: "将分批补齐待分配客户的基础详情和跟进详情，本次默认处理50个客户。",
       okText: "开始补齐",
       cancelText: "取消",
       onOk: async () => {
@@ -364,11 +511,8 @@ export default function AiPhoneCustomerLeadPage({
             `详情补齐完成：基础详情成功${result.basicDetailSyncedCount || 0}条，跟进详情成功${result.followDetailSyncedCount || 0}条，失败${result.failedCount || 0}条`,
           );
           void loadData(page, pageSize);
-          if (syncLogOpen) {
-            void loadSyncLogs(1, syncLogPageSize);
-          }
         } catch (error) {
-          messageApi.error(error instanceof Error ? error.message : "详情补齐AI手机客户失败");
+          messageApi.error(error instanceof Error ? error.message : "详情补齐失败");
         } finally {
           setDetailRepairSyncing(false);
         }
@@ -398,6 +542,47 @@ export default function AiPhoneCustomerLeadPage({
     void loadSyncLogs(1, syncLogPageSize);
   }
 
+  async function loadImportHistories(nextPage = importHistoryPage, nextPageSize = importHistoryPageSize) {
+    setImportHistoryLoading(true);
+    try {
+      const response = await fetchAiPhonePendingCustomerImportHistories({
+        page: nextPage,
+        pageSize: nextPageSize,
+      });
+      setImportHistories(response.items || []);
+      setImportHistoryTotal(response.total || 0);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载导入历史失败");
+    } finally {
+      setImportHistoryLoading(false);
+    }
+  }
+
+  async function openImportDetail(record: AiPhonePendingCustomerImportHistoryItem, nextPage = 1, nextPageSize = importDetailPageSize) {
+    const taskId = String(record.importTaskId || "");
+    if (!taskId) return;
+    setImportDetailTaskId(taskId);
+    setImportDetailOpen(true);
+    setImportDetailLoading(true);
+    try {
+      const response = await fetchAiPhonePendingCustomerImportHistories({
+        page: importHistoryPage,
+        pageSize: importHistoryPageSize,
+        detailPage: nextPage,
+        detailPageSize: nextPageSize,
+        importTaskId: taskId,
+      });
+      setImportDetailItems(response.detail?.items || []);
+      setImportDetailTotal(response.detail?.total || 0);
+      setImportDetailPage(nextPage);
+      setImportDetailPageSize(nextPageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载失败详情失败");
+    } finally {
+      setImportDetailLoading(false);
+    }
+  }
+
   function resetFilters() {
     setKeyword("");
     setDepartmentExternalId(undefined);
@@ -411,6 +596,56 @@ export default function AiPhoneCustomerLeadPage({
     setTimeout(() => void loadData(1, pageSize), 0);
   }
 
+  async function submitCreateCustomer() {
+    try {
+      const values = await createForm.validateFields();
+      setCreateSubmitting(true);
+      const result = await createAiPhonePendingCustomer({
+        customerName: values.customerName,
+        customerPhone: values.customerPhone,
+        channelId: values.channelId,
+        tagIds: values.tagIds || [],
+        interestValues: values.interestValues || [],
+      });
+      messageApi.success(
+        result.createdCustomer?.customerName
+          ? `创建成功：${result.createdCustomer.customerName}`
+          : "创建成功",
+      );
+      setCreateOpen(false);
+      createForm.resetFields();
+      setPage(1);
+      void loadData(1, pageSize);
+    } catch (error) {
+      if ((error as { errorFields?: unknown[] })?.errorFields) {
+        return;
+      }
+      messageApi.error(error instanceof Error ? error.message : "创建客户失败");
+    } finally {
+      setCreateSubmitting(false);
+    }
+  }
+
+  async function submitImportCustomers() {
+    const fileUrl = importFile?.[0]?.url;
+    if (!fileUrl) {
+      messageApi.warning("请先上传导入文件");
+      return;
+    }
+    setImportSubmitting(true);
+    try {
+      const result = await importAiPhonePendingCustomers({ fileUrl });
+      messageApi.success(result.message || "导入任务已提交");
+      setImportFile([]);
+      setImportTab("history");
+      void loadImportHistories(1, importHistoryPageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "批量导入失败");
+    } finally {
+      setImportSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     void loadData();
   }, [view, page, pageSize]);
@@ -418,14 +653,21 @@ export default function AiPhoneCustomerLeadPage({
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
+    void loadPendingFormOptions();
   }, []);
+
+  useEffect(() => {
+    if (importOpen && importTab === "history") {
+      void loadImportHistories(1, importHistoryPageSize);
+    }
+  }, [importOpen, importTab]);
 
   const columns: TableColumnsType<AiPhoneCustomerLeadItem> = [
     {
       title: "客户姓名",
       dataIndex: "customerName",
       width: 180,
-      render: (_: unknown, record) => (
+      render: (_value, record) => (
         <div className="flex min-w-[150px] items-center gap-2">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
             <UserRound size={16} />
@@ -438,7 +680,18 @@ export default function AiPhoneCustomerLeadPage({
       ),
     },
     { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
-    { title: "负责人", dataIndex: "ownerName", width: 140, render: (_: unknown, record) => <UserProfilePopover userId={record.ownerId || undefined} name={record.ownerName || record.employeeName || undefined} compact /> },
+    {
+      title: "负责人",
+      dataIndex: "ownerName",
+      width: 140,
+      render: (_value, record) => (
+        <UserProfilePopover
+          userId={record.ownerId || undefined}
+          name={record.ownerName || record.employeeName || undefined}
+          compact
+        />
+      ),
+    },
     { title: "渠道来源", dataIndex: "source", width: 120, render: (value) => sourceLabel(value) },
     { title: "所属部门", dataIndex: "departmentName", width: 180, render: displayText },
     { title: "跟进状态", dataIndex: "customerStatus", width: 110, render: (value) => <Tag color="blue">{statusLabel(value)}</Tag> },
@@ -453,26 +706,51 @@ export default function AiPhoneCustomerLeadPage({
       title: "操作",
       key: "actions",
       width: 230,
-      render: (_: unknown, record) => (
+      render: (_value, record) => (
         <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" icon={<Eye size={14} />} onClick={() => void openDetail(record)}>
+          <Button
+            size="small"
+            color="default"
+            variant="filled"
+            icon={<Eye size={14} />}
+            onClick={() => void openDetail(record)}
+          >
             详情
           </Button>
           {view === "pool" ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-              <Button size="small" color="default" variant="filled" icon={<Inbox size={14} />} loading={actionLoading} onClick={() => void claimSelected(record)}>
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                icon={<Inbox size={14} />}
+                loading={actionLoading}
+                onClick={() => void claimSelected(record)}
+              >
                 领取
               </Button>
             </PermissionControl>
           ) : (
             <>
               <PermissionControl permission="crm:ai-phone-customer-lead:assign">
-                <Button size="small" color="default" variant="filled" icon={<Send size={14} />} onClick={() => openAction("assign", record)}>
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  icon={<Send size={14} />}
+                  onClick={() => openAction("assign", record)}
+                >
                   分配
                 </Button>
               </PermissionControl>
               <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
-                <Button size="small" color="danger" variant="filled" icon={<RotateCcw size={14} />} onClick={() => openAction("recycle", record)}>
+                <Button
+                  size="small"
+                  color="danger"
+                  variant="filled"
+                  icon={<RotateCcw size={14} />}
+                  onClick={() => openAction("recycle", record)}
+                >
                   回收
                 </Button>
               </PermissionControl>
@@ -484,12 +762,7 @@ export default function AiPhoneCustomerLeadPage({
   ];
 
   const syncLogColumns: TableColumnsType<AiPhoneCustomerSyncLogItem> = [
-    {
-      title: "同步类型",
-      dataIndex: "syncType",
-      width: 120,
-      render: (value) => SYNC_TYPE_LABELS[value] || displayText(value),
-    },
+    { title: "同步类型", dataIndex: "syncType", width: 120, render: (value) => SYNC_TYPE_LABELS[value] || displayText(value) },
     {
       title: "状态",
       dataIndex: "status",
@@ -508,23 +781,97 @@ export default function AiPhoneCustomerLeadPage({
     { title: "新增", dataIndex: "createdCount", width: 80, render: displayText },
     { title: "更新", dataIndex: "updatedCount", width: 80, render: displayText },
     { title: "失败", dataIndex: "failedCount", width: 80, render: displayText },
-    { title: "分页", key: "pages", width: 130, render: (_: unknown, record) => `${record.pageFetchSuccessCount}/${record.pageFetchRequestedCount} 成功` },
+    { title: "分页", key: "pages", width: 130, render: (_value, record) => `${record.pageFetchSuccessCount}/${record.pageFetchRequestedCount} 成功` },
     { title: "窗口开始", dataIndex: "windowStart", width: 170, render: formatDateTime },
     { title: "窗口结束", dataIndex: "windowEnd", width: 170, render: formatDateTime },
     { title: "校验说明", dataIndex: "totalCheckMessage", width: 360, render: displayText },
   ];
 
+  const importDetailColumns: TableColumnsType<AiPhonePendingCustomerImportRecordItem> = [
+    { title: "Excel行号", dataIndex: "rowNum", width: 100, render: (value) => `第${value}行` },
+    { title: "姓名", key: "name", width: 120, render: (_value, record) => displayText(record.importData?.name as string | undefined) },
+    { title: "手机号", key: "mobile", width: 140, render: (_value, record) => displayText(record.importData?.mobile as string | undefined) },
+    { title: "失败原因", dataIndex: "failReason", width: 220, render: displayText },
+    { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
+  ];
+
+  function renderPendingActionArea(): ReactNode {
+    return (
+      <div className="rounded-md border border-slate-200 bg-slate-50">
+        <div className="border-b border-slate-200 px-4 pt-3">
+          <Tabs
+            activeKey={pendingActionTab}
+            onChange={(key) => setPendingActionTab(key as PendingActionTab)}
+            items={[
+              { key: "sync", label: "同步操作" },
+              { key: "local", label: "本地操作" },
+            ]}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          {pendingActionTab === "sync" ? (
+            <>
+              <PermissionControl permission="crm:ai-phone-customer-lead:sync">
+                <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+                  同步AI手机客户
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+                <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
+                  历史补齐
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+                <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
+                  详情补齐
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+                <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
+                  同步日志
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:create">
+                <Button icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
+                  单个创建
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:import">
+                <Button icon={<UploadCloud size={16} />} onClick={() => setImportOpen(true)}>
+                  批量导入
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:import-history">
+                <Button icon={<History size={16} />} onClick={() => { setImportOpen(true); setImportTab("history"); }}>
+                  导入历史
+                </Button>
+              </PermissionControl>
+            </>
+          ) : (
+            <>
+              <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
+                  批量分配
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
+                  回收至公海
+                </Button>
+              </PermissionControl>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {contextHolder}
       <PageHeader title="AI客户线索" />
-      <div className="grid gap-3 md:grid-cols-3">
-        {[
-          ["客户总数", stats.total || total || 0, "border-slate-200 bg-slate-50"],
-          ["待分配客户", stats.pending || 0, "border-amber-100 bg-amber-50"],
-          ["已分配客户", stats.assigned || 0, "border-blue-100 bg-blue-50"],
-          ["公海池", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
-        ].map(([label, value, className]) => (
+      <div className="grid gap-3 md:grid-cols-4">
+        {pendingStatsCards(stats, total).map(([label, value, className]) => (
           <div key={label} className={`rounded-md border px-4 py-3 ${className}`}>
             <div className="text-xs text-slate-500">{label}</div>
             <div className="mt-1 text-xl font-semibold text-slate-900">{value}</div>
@@ -547,16 +894,80 @@ export default function AiPhoneCustomerLeadPage({
           />
         </div>
         <div className="space-y-3 p-4">
+          {view === "pending" ? renderPendingActionArea() : null}
           <div className="flex flex-wrap items-center gap-2">
-            <Input allowClear className="w-[220px]" prefix={<Search size={15} />} placeholder="搜索姓名/手机号" value={keyword} onChange={(event) => setKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-            <Select allowClear showSearch className="w-[220px]" placeholder="所属部门" value={departmentExternalId} optionFilterProp="label" onChange={setDepartmentExternalId} options={departmentOptions} />
-            <Select allowClear className="w-[140px]" placeholder="跟进状态" value={customerStatus} onChange={setCustomerStatus} options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
-            <Input allowClear className="w-[180px]" placeholder="标签/意向项目" value={tagKeyword} onChange={(event) => setTagKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-            <Select className="w-[110px]" value={tagMatchMode} onChange={setTagMatchMode} options={[{ value: "ANY", label: "任一匹配" }, { value: "ALL", label: "全部匹配" }]} />
-            <Input allowClear className="w-[160px]" placeholder="负责人" value={ownerKeyword} onChange={(event) => setOwnerKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-            <RangePicker value={dateRange} onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)} placeholder={["创建开始", "创建结束"]} />
-            {view === "pool" ? <RangePicker value={recycledRange} onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)} placeholder={["回收开始", "回收结束"]} /> : null}
-            <Button type="primary" icon={<Search size={16} />} onClick={() => { setPage(1); void loadData(1, pageSize); }}>
+            <Input
+              allowClear
+              className="w-[220px]"
+              prefix={<Search size={15} />}
+              placeholder="搜索姓名/手机号"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              onPressEnter={() => void loadData(1, pageSize)}
+            />
+            <Select
+              allowClear
+              showSearch
+              className="w-[220px]"
+              placeholder="所属部门"
+              value={departmentExternalId}
+              optionFilterProp="label"
+              onChange={setDepartmentExternalId}
+              options={departmentOptions}
+            />
+            <Select
+              allowClear
+              className="w-[140px]"
+              placeholder="跟进状态"
+              value={customerStatus}
+              onChange={setCustomerStatus}
+              options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+            />
+            <Input
+              allowClear
+              className="w-[180px]"
+              placeholder="标签/意向项目"
+              value={tagKeyword}
+              onChange={(event) => setTagKeyword(event.target.value)}
+              onPressEnter={() => void loadData(1, pageSize)}
+            />
+            <Select
+              className="w-[110px]"
+              value={tagMatchMode}
+              onChange={setTagMatchMode}
+              options={[
+                { value: "ANY", label: "任一匹配" },
+                { value: "ALL", label: "全部匹配" },
+              ]}
+            />
+            <Input
+              allowClear
+              className="w-[160px]"
+              placeholder="负责人"
+              value={ownerKeyword}
+              onChange={(event) => setOwnerKeyword(event.target.value)}
+              onPressEnter={() => void loadData(1, pageSize)}
+            />
+            <RangePicker
+              value={dateRange}
+              onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)}
+              placeholder={["创建开始", "创建结束"]}
+            />
+            {view === "pool" ? (
+              <RangePicker
+                value={recycledRange}
+                onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)}
+                placeholder={["回收开始", "回收结束"]}
+              />
+            ) : null}
+            <Button
+              type="primary"
+              icon={<Search size={16} />}
+              onClick={() => {
+                setPage(1);
+                void loadData(1, pageSize);
+              }}
+            >
               查询
             </Button>
             <Button icon={<RefreshCcw size={16} />} onClick={resetFilters}>
@@ -565,40 +976,7 @@ export default function AiPhoneCustomerLeadPage({
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Space wrap>
-              {view === "pending" ? (
-                <>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-                    <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
-                      同步AI手机客户
-                    </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
-                    <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
-                      历史补齐
-                    </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
-                    <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
-                      详情补齐
-                    </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
-                    <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
-                      同步日志
-                    </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:assign">
-                    <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
-                      批量分配
-                    </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
-                    <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
-                      回收至公海
-                    </Button>
-                  </PermissionControl>
-                </>
-              ) : view === "assigned" ? (
+              {view === "assigned" ? (
                 <>
                   <PermissionControl permission="crm:ai-phone-customer-lead:assign">
                     <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
@@ -611,19 +989,20 @@ export default function AiPhoneCustomerLeadPage({
                     </Button>
                   </PermissionControl>
                 </>
-              ) : (
+              ) : null}
+              {view === "pool" ? (
                 <PermissionControl permission="crm:ai-phone-customer-lead:claim">
                   <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
                     批量领取
                   </Button>
                 </PermissionControl>
-              )}
+              ) : null}
             </Space>
             <div className="text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>
           </div>
-          <DataTable<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>
+          <DataTable<AiPhoneCustomerLeadItem>
             rowKey={(record) => String(record.id)}
-            columns={columns as TableColumnsType<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>}
+            columns={columns}
             dataSource={items}
             loading={loading}
             rowSelection={{
@@ -643,6 +1022,7 @@ export default function AiPhoneCustomerLeadPage({
           />
         </div>
       </div>
+
       <Modal
         open={Boolean(actionMode)}
         title={actionMode === "assign" ? "分配AI手机客户" : "回收至公海池"}
@@ -654,11 +1034,184 @@ export default function AiPhoneCustomerLeadPage({
       >
         <div className="space-y-3 pt-2">
           {actionMode === "assign" ? (
-            <Select showSearch className="w-full" placeholder="请选择负责人" value={ownerId} optionFilterProp="label" onChange={setOwnerId} options={userOptions} />
+            <Select
+              showSearch
+              className="w-full"
+              placeholder="请选择负责人"
+              value={ownerId}
+              optionFilterProp="label"
+              onChange={setOwnerId}
+              options={userOptions}
+            />
           ) : null}
-          <Input.TextArea rows={4} value={reason} maxLength={200} showCount placeholder={actionMode === "assign" ? "请输入分配原因" : "请输入回收原因"} onChange={(event) => setReason(event.target.value)} />
+          <Input.TextArea
+            rows={4}
+            value={reason}
+            maxLength={200}
+            showCount
+            placeholder={actionMode === "assign" ? "请输入分配原因" : "请输入回收原因"}
+            onChange={(event) => setReason(event.target.value)}
+          />
         </div>
       </Modal>
+
+      <Modal
+        open={createOpen}
+        title="单个创建客户"
+        confirmLoading={createSubmitting}
+        onCancel={() => setCreateOpen(false)}
+        onOk={() => void submitCreateCustomer()}
+        okText="创建"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Form form={createForm} layout="vertical" preserve={false} className="pt-3">
+          <Form.Item
+            label="客户姓名"
+            name="customerName"
+            rules={[
+              { required: true, message: "请输入客户姓名" },
+              { max: 50, message: "客户姓名不能超过50个字符" },
+            ]}
+          >
+            <Input maxLength={50} placeholder="请输入客户姓名" />
+          </Form.Item>
+          <Form.Item
+            label="手机号"
+            name="customerPhone"
+            rules={[
+              { required: true, message: "请输入手机号" },
+              { pattern: /^1\d{10}$/, message: "请输入正确的11位手机号" },
+            ]}
+          >
+            <Input maxLength={11} placeholder="请输入手机号" />
+          </Form.Item>
+          <Form.Item label="来源渠道" name="channelId" rules={[{ required: true, message: "请选择来源渠道" }]}>
+            <Select showSearch optionFilterProp="label" options={channelOptions} placeholder="请选择来源渠道" />
+          </Form.Item>
+          <Form.Item
+            label={interestField?.fieldName || "意向项目"}
+            name="interestValues"
+            rules={interestField?.isRequired ? [{ required: true, message: "请选择意向项目" }] : undefined}
+          >
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              options={interestOptions}
+              placeholder="请选择意向项目"
+            />
+          </Form.Item>
+          <Form.Item label="客户标签" name="tagIds">
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              options={tagOptions}
+              placeholder="请选择客户标签"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={importOpen}
+        width="92vw"
+        title="批量导入客户"
+        footer={null}
+        onCancel={() => setImportOpen(false)}
+        destroyOnClose
+      >
+        <Tabs
+          activeKey={importTab}
+          onChange={(key) => setImportTab(key as "upload" | "history")}
+          items={[
+            {
+              key: "upload",
+              label: "文件上传",
+              children: (
+                <div className="space-y-4 pt-3">
+                  <div className="flex justify-end">
+                    <Button
+                      icon={<UploadCloud size={16} />}
+                      onClick={() =>
+                        window.open("https://img.qiaoxuesi.com/files/20260110142744116_导入客资模版.xls", "_blank")
+                      }
+                    >
+                      下载导入模板
+                    </Button>
+                  </div>
+                  <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-4">
+                    <FileUploader
+                      bizType="crm/ai-phone-customer-import"
+                      buttonText="上传Excel文件"
+                      maxCount={1}
+                      accept=".xls,.xlsx"
+                      visibility="PUBLIC"
+                      value={importFile}
+                      onChange={setImportFile}
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <Button type="primary" loading={importSubmitting} onClick={() => void submitImportCustomers()}>
+                      开始导入
+                    </Button>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: "history",
+              label: "导入历史",
+              children: (
+                <div className="pt-3">
+                  <PendingImportHistoryTable
+                    loading={importHistoryLoading}
+                    items={importHistories}
+                    page={importHistoryPage}
+                    pageSize={importHistoryPageSize}
+                    total={importHistoryTotal}
+                    onPageChange={(nextPage, nextPageSize) => {
+                      setImportHistoryPage(nextPage);
+                      setImportHistoryPageSize(nextPageSize);
+                      void loadImportHistories(nextPage, nextPageSize);
+                    }}
+                    onViewDetail={(task) => void openImportDetail(task)}
+                  />
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Modal>
+
+      <Modal
+        open={importDetailOpen}
+        width="88vw"
+        title="导入失败详情"
+        footer={null}
+        onCancel={() => setImportDetailOpen(false)}
+      >
+        <DataTable<AiPhonePendingCustomerImportRecordItem>
+          rowKey={(record) => String(record.autoId || record.rowNum || Math.random())}
+          columns={importDetailColumns}
+          dataSource={importDetailItems}
+          loading={importDetailLoading}
+          pagination={{
+            current: importDetailPage,
+            pageSize: importDetailPageSize,
+            total: importDetailTotal,
+            showSizeChanger: true,
+            onChange: (nextPage, nextPageSize) => {
+              if (!importDetailTaskId) return;
+              setImportDetailPage(nextPage);
+              setImportDetailPageSize(nextPageSize);
+              void openImportDetail({ importTaskId: importDetailTaskId }, nextPage, nextPageSize);
+            },
+          }}
+        />
+      </Modal>
+
       <Drawer
         open={Boolean(detail)}
         width="94vw"
@@ -669,6 +1222,7 @@ export default function AiPhoneCustomerLeadPage({
       >
         {detail ? <AiCustomerDetailView detail={detail} /> : null}
       </Drawer>
+
       <Modal
         open={syncLogOpen}
         width="92vw"
