@@ -405,6 +405,13 @@ def _audit_job(job: ScheduledJob, content: str, diff_data: dict[str, Any] | None
         set_audit_diff(diff_data)
 
 
+def _normalized_max_concurrency(handler_key: str, value: Any) -> int:
+    """Return the max concurrency for one scheduled job handler."""
+    if handler_key == "fire_operator_station_sync":
+        return 5
+    return max(1, int(value or 1))
+
+
 def create_scheduled_job(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
     """Create one global scheduled job."""
     settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else {}
@@ -415,11 +422,12 @@ def create_scheduled_job(db: Session, payload: dict[str, Any], current_user: Uni
         next_run_at = _daily_next_run_at(settings)
     if next_run_at is None:
         next_run_at = _parse_datetime(payload.get("nextRunAt")) or _default_next_run_at(interval_minutes)
+    handler_key = _normalize_handler_key(payload.get("handlerKey"))
     job = ScheduledJob(
         job_code=_normalize_job_code(payload.get("jobCode")),
         job_name=str(payload.get("jobName") or "").strip(),
         category=_normalize_category(payload.get("category")),
-        handler_key=_normalize_handler_key(payload.get("handlerKey")),
+        handler_key=handler_key,
         schedule_type=schedule_type,
         interval_minutes=interval_minutes,
         lookback_minutes=int(payload.get("lookbackMinutes") or 35),
@@ -431,7 +439,7 @@ def create_scheduled_job(db: Session, payload: dict[str, Any], current_user: Uni
         last_error=None,
         last_run_status=None,
         last_run_summary={},
-        max_concurrency=max(1, int(payload.get("maxConcurrency") or 1)),
+        max_concurrency=_normalized_max_concurrency(handler_key, payload.get("maxConcurrency")),
         batch_size=max(1, int(payload.get("batchSize") or 20)),
         retry_count=max(0, int(payload.get("retryCount") or 3)),
         timeout_seconds=max(1, int(payload.get("timeoutSeconds") or 120)),
@@ -472,7 +480,7 @@ def update_scheduled_job(db: Session, job_id: int, payload: dict[str, Any], curr
     if payload.get("nextRunAt") is not None:
         job.next_run_at = _parse_datetime(payload.get("nextRunAt"))
     if payload.get("maxConcurrency") is not None:
-        job.max_concurrency = max(1, int(payload.get("maxConcurrency") or 1))
+        job.max_concurrency = _normalized_max_concurrency(job.handler_key, payload.get("maxConcurrency"))
     if payload.get("batchSize") is not None:
         job.batch_size = max(1, int(payload.get("batchSize") or 1))
     if payload.get("retryCount") is not None:
@@ -487,6 +495,8 @@ def update_scheduled_job(db: Session, job_id: int, payload: dict[str, Any], curr
         job.last_run_snapshot = payload.get("lastRunSnapshot")
     if payload.get("remark") is not None:
         job.remark = str(payload.get("remark") or "").strip() or None
+    if job.handler_key == "fire_operator_station_sync":
+        job.max_concurrency = 5
     job.updated_by = current_user.id
     db.add(job)
     db.commit()

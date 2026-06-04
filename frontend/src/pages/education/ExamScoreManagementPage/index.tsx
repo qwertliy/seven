@@ -179,7 +179,7 @@ function ExamScoreManagementPage() {
             {record.summary.subjects.length ? (
               record.summary.subjects.map((subject) => (
                 <Tag key={subject.subjectType} color={subject.passStatus === "PASSED" ? "green" : subject.passStatus === "FAILED" ? "red" : "default"}>
-                  {subject.subjectName}: {subject.score ?? "待考"}
+                  {subject.subjectName}: {subject.passStatus === "ABSENT" ? "缺考" : subject.score ?? "待考"}
                 </Tag>
               ))
             ) : (

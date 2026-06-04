@@ -375,6 +375,7 @@ export type LifecycleStudent = {
   ownerId?: number;
   ownerName?: string;
   lastSyncedAt?: string;
+  latestSyncMessage?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -547,6 +548,8 @@ export async function fetchFireOperatorLifecycles(params: {
   materialStatus?: string;
   teacherId?: number;
   workTypeId?: number;
+  sortField?: "stayDays" | "lastSyncedAt";
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 }) {

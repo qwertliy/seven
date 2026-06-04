@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime
 
 from app.services.station_sync.service import StationSyncService, StationSyncTraceCollector
@@ -15,6 +16,7 @@ from app.models.education_lifecycle import EducationExamArrangement, EducationEx
 from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, list_sync_tasks, save_exam_scores
 from app.schemas.education_lifecycle import ExamScoreSaveRequest
 from app.core.config import get_settings
+from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines, stop_station_sync_async_runner
 
 
 class _FakeRequest:
@@ -48,6 +50,32 @@ class _FakePage:
 
     async def title(self):
         return "鉴定站登录"
+
+
+class _FakeLocator:
+    """Provide a minimal fake Playwright locator."""
+
+    def last(self):
+        return self
+
+    def locator(self, *_args, **_kwargs):
+        return self
+
+    async def click(self):
+        return None
+
+
+class _FakeStandardFlowPage:
+    """Provide fake page operations for the standard station flow."""
+
+    async def fill(self, *_args, **_kwargs):
+        return None
+
+    async def wait_for_selector(self, *_args, **_kwargs):
+        return None
+
+    def locator(self, *_args, **_kwargs):
+        return _FakeLocator()
 
 
 def test_response_object_normalizes_nested_data() -> None:
@@ -134,6 +162,33 @@ def test_trace_collector_records_request_response_and_checkpoint() -> None:
     assert snapshot["events"][3]["kind"] == "body"
 
 
+def test_station_sync_runner_reuses_one_event_loop() -> None:
+    """Verify station sync coroutines run on one long-lived event loop."""
+    async def current_loop_id() -> int:
+        return id(asyncio.get_running_loop())
+
+    first_loop_id = run_station_sync_coroutine(current_loop_id())
+    second_loop_id = run_station_sync_coroutine(current_loop_id())
+    stop_station_sync_async_runner()
+
+    assert first_loop_id == second_loop_id
+
+
+def test_station_sync_runner_runs_many_with_limited_concurrency() -> None:
+    """Verify station sync runner executes multiple station coroutines concurrently."""
+    async def slow_value(value: int) -> int:
+        await asyncio.sleep(0.1)
+        return value
+
+    started_at = time.monotonic()
+    results = run_station_sync_coroutines([slow_value(index) for index in range(5)], concurrency=5)
+    elapsed = time.monotonic() - started_at
+    stop_station_sync_async_runner()
+
+    assert results == [0, 1, 2, 3, 4]
+    assert elapsed < 0.35
+
+
 def test_build_audit_rejection_payload_returns_structured_result() -> None:
     """Verify rejected audit records are returned as a payload instead of an exception."""
     service = StationSyncService()
@@ -146,6 +201,102 @@ def test_build_audit_rejection_payload_returns_structured_result() -> None:
     assert "未通过" in payload["message"]
 
 
+def test_build_pre_registration_payload_keeps_status_10_as_success() -> None:
+    """Verify status 10 with a returned pre-registration number is accepted."""
+    service = StationSyncService()
+
+    payload = service._build_pre_registration_payload({"lczt": "10", "ybmlczt": "10", "examUserIndex": "339"})
+
+    assert payload["success"] is True
+    assert payload["examUserIndex"] == "339"
+    assert payload["stationSignupStatus"] == "10"
+    assert payload["stationAuditStatus"] == "10"
+    assert "预报名编号: 339" in payload["message"]
+    assert "registrationStatus" not in payload
+
+
+def test_standard_flow_fetches_index_when_audit_status_is_empty(monkeypatch) -> None:
+    """Verify status 10 with yspzt=2 fetches the pre-registration number."""
+    service = StationSyncService()
+    page = _FakeStandardFlowPage()
+
+    async def fake_login(_page, *, trace=None):
+        return {"success": True, "data": {"prepareSignUpInfo": {"hasPrepareSignUp": "1", "lczt": "10", "ybmlczt": None, "yspzt": "2"}}}
+
+    async def fake_try_request(_page, keyword: str, *, trace_label=None, trace=None):
+        if keyword == "queryCurrPrepareSignUpInfo":
+            return {
+                "success": True,
+                "data": {
+                    "showList": [
+                        {
+                            "lczt": "10",
+                            "ybmlczt": None,
+                            "shbz": None,
+                            "yspzt": "2",
+                            "ybmzj": 9273499,
+                        }
+                    ]
+                },
+            }
+        if keyword == "queryCurrPrepareSignUpIndexInfo":
+            return {"success": True, "data": {"examUserIndex": "9273499"}}
+        return None
+
+    monkeypatch.setattr(service, "_login_with_captcha_retry", fake_login)
+    monkeypatch.setattr(service, "_try_request_with_response", fake_try_request)
+
+    payload = asyncio.run(service._run_standard_flow(page, id_card="513433199612254515", password="pass"))
+
+    assert payload["success"] is True
+    assert payload["examUserIndex"] == "9273499"
+    assert payload["stationSignupStatus"] == "10"
+    assert payload["stationAuditStatus"] == ""
+    assert "预报名编号: 9273499" in payload["message"]
+    assert "registrationStatus" not in payload
+
+
+def test_standard_flow_prefers_pre_registration_index_over_stale_reject_remark(monkeypatch) -> None:
+    """Verify a returned pre-registration number wins over a stale reject remark."""
+    service = StationSyncService()
+    page = _FakeStandardFlowPage()
+
+    async def fake_login(_page, *, trace=None):
+        return {"success": True, "data": {"prepareSignUpInfo": {"hasPrepareSignUp": "1", "lczt": "10", "ybmlczt": "10", "shbz": "请重新上传清晰的承诺书原件照片。", "yspzt": "2"}}}
+
+    async def fake_try_request(_page, keyword: str, *, trace_label=None, trace=None):
+        if keyword == "queryCurrPrepareSignUpInfo":
+            return {
+                "success": True,
+                "data": {
+                    "showList": [
+                        {
+                            "lczt": "10",
+                            "ybmlczt": "10",
+                            "shbz": "请重新上传清晰的承诺书原件照片。",
+                            "yspzt": "2",
+                            "ybmzj": 9269482,
+                        }
+                    ]
+                },
+            }
+        if keyword == "queryCurrPrepareSignUpIndexInfo":
+            return {"success": True, "data": {"examUserIndex": "5836"}}
+        return None
+
+    monkeypatch.setattr(service, "_login_with_captcha_retry", fake_login)
+    monkeypatch.setattr(service, "_try_request_with_response", fake_try_request)
+
+    payload = asyncio.run(service._run_standard_flow(page, id_card="511011199910113209", password="pass"))
+
+    assert payload["success"] is True
+    assert payload["examUserIndex"] == "5836"
+    assert payload["stationSignupStatus"] == "10"
+    assert payload["stationAuditStatus"] == "10"
+    assert "预报名编号: 5836" in payload["message"]
+    assert "registrationStatus" not in payload
+
+
 def test_response_list_accepts_prepare_signup_info_object() -> None:
     """Verify prepareSignUpInfo objects can be normalized into a one-row list."""
     service = StationSyncService()
@@ -153,6 +304,20 @@ def test_response_list_accepts_prepare_signup_info_object() -> None:
     rows = service._response_list({"data": {"prepareSignUpInfo": {"lczt": "10", "shbz": "资料不符合要求"}}}, "prepareSignUpInfo")
 
     assert rows == [{"lczt": "10", "shbz": "资料不符合要求"}]
+
+
+def test_usable_signup_records_ignores_empty_no_signup_placeholder() -> None:
+    """Verify empty hasPrepareSignUp=2 login payloads do not become status rows."""
+    service = StationSyncService()
+
+    rows = service._usable_signup_records(
+        [
+            {"hasPrepareSignUp": "2", "lczt": None, "ybmlczt": None, "shbz": None},
+            {"hasPrepareSignUp": "1", "lczt": "10", "ybmlczt": "10"},
+        ]
+    )
+
+    assert rows == [{"hasPrepareSignUp": "1", "lczt": "10", "ybmlczt": "10"}]
 
 
 def test_parse_admission_ticket_payload_extracts_subject_times() -> None:
@@ -311,6 +476,155 @@ def test_audit_sync_with_admission_fact_promotes_to_exam_time(monkeypatch) -> No
     assert set(scores) == {"THEORY", "LEARN"}
     assert scores["THEORY"].pass_status == "UNKNOWN"
     assert scores["LEARN"].exam_time == datetime(2026, 5, 29, 14, 0)
+
+
+def test_audit_sync_with_only_pre_registration_stays_not_shortlisted(monkeypatch) -> None:
+    """Verify pre-registration number alone does not enter exam-time confirmation."""
+    db = _make_db()
+    user = _seed_operator(db)
+    _seed_order(db)
+
+    class _FakeService:
+        async def get_exam_time(self, *, id_card: str, password: str, is_single_pass: bool = False, trace=None):
+            return {
+                "success": True,
+                "message": "报名成功, 预报名编号: 339",
+                "stationSignupStatus": "60",
+                "stationAuditStatus": "60",
+                "examUserIndex": "339",
+            }
+
+    monkeypatch.setattr("app.services.education_lifecycle.get_station_sync_service", lambda: _FakeService())
+    monkeypatch.setattr("app.services.education_lifecycle._station_password_for_student", lambda: "pass")
+
+    result = create_sync_task(db, user, 1, "AUDIT_STATUS_SYNC")
+
+    arrangement = db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == 1).first()
+    assert result["taskStatus"] == "SUCCESS"
+    assert arrangement.registration_status == "APPROVED"
+    assert arrangement.pre_registration_no == "339"
+    assert arrangement.is_shortlisted is False
+    assert arrangement.shortlisted_at is None
+
+
+def test_score_sync_updates_legacy_subject_row_and_keeps_pending_practice(monkeypatch) -> None:
+    """Verify station score sync updates existing legacy rows instead of creating duplicates."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    practice = EducationExamRuleSubject(rule_id=rule.id, subject_code="PRACTICE", subject_name="实操", pass_score=60, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, practice])
+    db.flush()
+    arrangement = db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == order.id).first()
+    arrangement.preselected_exam_time = datetime(2026, 2, 5, 0, 0)
+    arrangement.admission_exam_time = datetime(2026, 2, 5, 0, 0)
+    db.add_all(
+        [
+            EducationExamScore(order_id=order.id, student_id=student.id, arrangement_id=arrangement.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=practice.id, subject_type="PRACTICE", subject_name="实操", score=None, pass_status="UNKNOWN", exam_time=datetime(2026, 2, 5, 0, 0), legacy_exam_id=22915, created_by=user.id, updated_by=user.id),
+            EducationExamScore(order_id=order.id, student_id=student.id, arrangement_id=arrangement.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=theory.id, subject_type="THEORY", subject_name="理论", score=None, pass_status="UNKNOWN", exam_time=datetime(2026, 2, 5, 0, 0), legacy_exam_id=22915, created_by=user.id, updated_by=user.id),
+        ]
+    )
+    db.commit()
+
+    class _FakeService:
+        async def get_exam_score(self, *, id_card: str, password: str, trace=None):
+            return {
+                "success": True,
+                "message": "成绩查询成功",
+                "theoryGrade": 81,
+                "theoryPass": 1,
+                "theoryTime": {"time": "2026-02-05", "timeQuan": "下午"},
+                "learnGrade": None,
+                "learnPass": None,
+                "learnTime": {"time": "2026-02-05", "timeQuan": "上午"},
+            }
+
+    monkeypatch.setattr("app.services.education_lifecycle.get_station_sync_service", lambda: _FakeService())
+    monkeypatch.setattr("app.services.education_lifecycle._station_password_for_student", lambda: "pass")
+
+    result = create_sync_task(db, user, order.id, "SCORE_SYNC")
+
+    rows = db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).order_by(EducationExamScore.subject_type.asc()).all()
+    scores = {item.subject_type: item for item in rows}
+    assert result["taskStatus"] == "SUCCESS"
+    assert len(rows) == 2
+    assert scores["THEORY"].score == 81
+    assert scores["THEORY"].pass_status == "PASSED"
+    assert scores["THEORY"].legacy_exam_id == 22915
+    assert scores["PRACTICE"].score is None
+    assert scores["PRACTICE"].pass_status == "UNKNOWN"
+
+
+def test_score_sync_marks_station_exam_lack_two_as_absent(monkeypatch) -> None:
+    """Verify station examLack=2 means absent while examLack=1 is a normal score."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    practice = EducationExamRuleSubject(rule_id=rule.id, subject_code="PRACTICE", subject_name="实操", pass_score=60, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, practice])
+    db.flush()
+    arrangement = db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == order.id).first()
+    db.add_all(
+        [
+            EducationExamScore(order_id=order.id, student_id=student.id, arrangement_id=arrangement.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=practice.id, subject_type="PRACTICE", subject_name="实操", score=None, pass_status="UNKNOWN", legacy_exam_id=22915, created_by=user.id, updated_by=user.id),
+            EducationExamScore(order_id=order.id, student_id=student.id, arrangement_id=arrangement.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=theory.id, subject_type="THEORY", subject_name="理论", score=None, pass_status="UNKNOWN", legacy_exam_id=22915, created_by=user.id, updated_by=user.id),
+        ]
+    )
+    db.commit()
+
+    class _FakeService:
+        async def get_exam_score(self, *, id_card: str, password: str, trace=None):
+            return {
+                "success": True,
+                "message": "成绩查询成功",
+                "theoryGrade": "81.0",
+                "theoryPass": 1,
+                "theoryAbsent": "1",
+                "theoryTime": {"time": "2026-02-05", "timeQuan": "下午"},
+                "learnGrade": None,
+                "learnPass": None,
+                "learnAbsent": "2",
+                "learnTime": None,
+            }
+
+    monkeypatch.setattr("app.services.education_lifecycle.get_station_sync_service", lambda: _FakeService())
+    monkeypatch.setattr("app.services.education_lifecycle._station_password_for_student", lambda: "pass")
+
+    create_sync_task(db, user, order.id, "SCORE_SYNC")
+
+    scores = {item.subject_type: item for item in db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).all()}
+    assert scores["THEORY"].score == 81
+    assert scores["THEORY"].pass_status == "PASSED"
+    assert scores["PRACTICE"].score is None
+    assert scores["PRACTICE"].pass_status == "ABSENT"
 
 
 def test_exam_detail_normalizes_first_attempt_makeup_type() -> None:

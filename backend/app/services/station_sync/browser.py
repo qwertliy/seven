@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from contextlib import suppress
 from dataclasses import dataclass
@@ -19,7 +20,10 @@ class StationBrowserSession:
 
     async def close(self) -> None:
         """Close the browser context."""
-        await self.context.close()
+        with suppress(Exception):
+            await asyncio.wait_for(self.page.close(), timeout=5)
+        with suppress(Exception):
+            await asyncio.wait_for(self.context.close(), timeout=5)
 
 
 class StationBrowserManager:
@@ -28,14 +32,23 @@ class StationBrowserManager:
     def __init__(self) -> None:
         """Initialize the browser manager state."""
         self._playwright = None
+        self._browser: Browser | None = None
+        self._launch_lock = asyncio.Lock()
 
     async def start(self) -> None:
-        """Keep the public API stable; browser lifecycle is session-scoped now."""
-        if self._playwright is None:
-            self._playwright = await async_playwright().start()
+        """Start the shared browser driver."""
+        await self._ensure_browser()
 
     async def stop(self) -> None:
-        """Stop the shared Playwright driver."""
+        """Stop the shared browser and Playwright driver."""
+        await self._reset_driver()
+
+    async def _reset_driver(self) -> None:
+        """Reset browser and Playwright driver after launch failures."""
+        with suppress(Exception):
+            if self._browser is not None:
+                await asyncio.wait_for(self._browser.close(), timeout=5)
+        self._browser = None
         with suppress(Exception):
             if self._playwright is not None:
                 await self._playwright.stop()
@@ -47,22 +60,41 @@ class StationBrowserManager:
             self._playwright = await async_playwright().start()
         return self._playwright
 
+    async def _ensure_browser(self) -> Browser:
+        """Return a live shared browser, launching it when needed."""
+        async with self._launch_lock:
+            if self._browser is not None and self._browser.is_connected():
+                return self._browser
+            settings = get_settings()
+            playwright = await self._ensure_playwright()
+            launch_args = [
+                "--disable-blink-features=AutomationControlled",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+                "--no-sandbox",
+            ]
+            try:
+                self._browser = await playwright.chromium.launch(
+                    headless=settings.station_sync_headless,
+                    args=launch_args,
+                )
+            except Exception:
+                await self._reset_driver()
+                playwright = await self._ensure_playwright()
+                self._browser = await playwright.chromium.launch(
+                    headless=settings.station_sync_headless,
+                    args=launch_args,
+                )
+            return self._browser
+
     @asynccontextmanager
     async def session(self) -> StationBrowserSession:
-        """Open one isolated browser instance, context and page."""
+        """Open one isolated context and page in the shared browser."""
         settings = get_settings()
-        playwright = await self._ensure_playwright()
-        browser: Browser | None = None
+        browser = await self._ensure_browser()
         context: BrowserContext | None = None
         page: Page | None = None
         try:
-            browser = await playwright.chromium.launch(
-                headless=settings.station_sync_headless,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--disable-dev-shm-usage",
-                ],
-            )
             context = await browser.new_context(
                 viewport={"width": 1366, "height": 768},
                 user_agent=(
@@ -78,11 +110,11 @@ class StationBrowserManager:
             yield StationBrowserSession(browser=browser, context=context, page=page)
         finally:
             with suppress(Exception):
-                if context is not None:
-                    await context.close()
+                if page is not None:
+                    await asyncio.wait_for(page.close(), timeout=5)
             with suppress(Exception):
-                if browser is not None:
-                    await browser.close()
+                if context is not None:
+                    await asyncio.wait_for(context.close(), timeout=5)
 
 
 _BROWSER_MANAGER: StationBrowserManager | None = None

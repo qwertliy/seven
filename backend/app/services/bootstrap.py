@@ -1415,6 +1415,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["SUBMITTED_ONLY"],
@@ -1431,6 +1432,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["EXAM_TIME_SELECTED"],
@@ -1447,6 +1449,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["ADMISSION_TICKET"],
@@ -1463,6 +1466,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["SCORE_DUE"],
@@ -1506,7 +1510,7 @@ def seed_initial_data(db: Session) -> None:
                 next_run_at=None,
                 last_run_summary={},
                 last_run_snapshot={},
-                max_concurrency=1,
+                max_concurrency=payload.get("max_concurrency", 1),
                 batch_size=20,
                 retry_count=3,
                 timeout_seconds=120,

@@ -10,6 +10,7 @@ from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection
 
 from app.config import get_settings
+from app.reconciliation.progress import ProgressReporter, sync_stage
 from app.reconciliation.student_migrator import _student_source_url
 
 
@@ -277,28 +278,39 @@ def get_legacy_exam_source_counts() -> ExamSyncSummary:
         return ExamSyncSummary(source_total=_scalar(source, "SELECT COUNT(*) FROM exams WHERE deleted_at IS NULL"))
 
 
-def sync_legacy_exams() -> ExamSyncSummary:
+def sync_legacy_exams(min_legacy_exam_id: int | None = None) -> ExamSyncSummary:
     """Sync jh-oa.exams rows into education exam arrangements and scores."""
     settings = get_settings()
     source_engine = create_engine(_student_source_url(settings.source_mysql_url), future=True)
     target_engine = create_engine(settings.target_postgres_url, future=True)
     summary = ExamSyncSummary()
     with source_engine.connect() as source, target_engine.begin() as target:
-        _ensure_exam_sync_columns(target)
-        rows = _fetchall(source, "SELECT * FROM exams WHERE deleted_at IS NULL ORDER BY id")
-        apply_code_map = _legacy_apply_code_map(source)
+        with sync_stage("legacy exam schema check"):
+            _ensure_exam_sync_columns(target)
+        exam_filter = "WHERE deleted_at IS NULL AND id >= :min_id" if min_legacy_exam_id is not None else "WHERE deleted_at IS NULL"
+        params = {"min_id": min_legacy_exam_id} if min_legacy_exam_id is not None else None
+        with sync_stage("legacy exam source fetch"):
+            rows = _fetchall(source, f"SELECT * FROM exams {exam_filter} ORDER BY id", params)
+            apply_code_map = _legacy_apply_code_map(source)
         summary.source_total = len(rows)
+        legacy_student_ids = {_safe_int(row.get("student_id")) for row in rows if _safe_int(row.get("student_id")) > 0}
+        with sync_stage("legacy exam mapping preload"):
+            order_map = _exam_order_map(target, legacy_student_ids)
+            subject_maps = _subject_maps_for_orders(target, order_map.values())
+        progress = ProgressReporter("legacy exams", len(rows))
         for row in rows:
             row["apply_code"] = apply_code_map.get(_safe_int(row.get("student_id")))
-            order = _find_exam_order(target, _safe_int(row.get("student_id")))
+            order = order_map.get(_safe_int(row.get("student_id")))
             if order is None:
                 summary.unmatched_legacy_students += 1
+                progress.advance()
                 continue
             if not _is_fire_operator(order):
                 summary.skipped_non_fire += 1
+                progress.advance()
                 continue
             summary.matched_orders += 1
-            subject_map = _subject_map(target, order["work_type_id"])
+            subject_map = subject_maps.get(_safe_int(order.get("work_type_id")), {})
             assigned_scores = _assigned_exam_payloads(target, order, row, subject_map)
             _delete_legacy_scores(target, order["order_id"], row["id"])
             _dedupe_unreferenced_order_arrangements(target, order["order_id"])
@@ -308,6 +320,8 @@ def sync_legacy_exams() -> ExamSyncSummary:
             assigned_scores = _sync_exam_scores(target, order, row, assigned_scores)
             summary.score_rows_upserted += len(assigned_scores)
             _refresh_order_after_scores(target, order["order_id"], row, assigned_scores)
+            progress.advance()
+        progress.finish()
     return summary
 
 
@@ -371,6 +385,32 @@ def _find_exam_order(connection: Connection, legacy_student_id: int) -> dict[str
     ).mappings().first()
 
 
+def _exam_order_map(connection: Connection, legacy_student_ids: set[int]) -> dict[int, dict[str, Any]]:
+    """Return target orders keyed by legacy student id for one exam sync batch."""
+    if not legacy_student_ids:
+        return {}
+    rows = _fetchall(
+        connection,
+        """
+        SELECT DISTINCT ON (co.legacy_student_id)
+            co.legacy_student_id,
+            co.id AS order_id,
+            co.student_id,
+            c.work_type_id AS work_type_id,
+            wt.name AS work_type_name
+        FROM c_orders co
+        JOIN students s ON s.id = co.student_id AND s.is_deleted = FALSE
+        LEFT JOIN certificates c ON c.id = co.certificate_id AND c.is_deleted = FALSE
+        LEFT JOIN work_types wt ON wt.id = c.work_type_id AND wt.is_deleted = FALSE
+        WHERE co.is_deleted = FALSE
+          AND co.legacy_student_id IN :ids
+        ORDER BY co.legacy_student_id, co.created_at DESC, co.id DESC
+        """,
+        {"ids": sorted(legacy_student_ids)},
+    )
+    return {_safe_int(row.get("legacy_student_id")): row for row in rows}
+
+
 def _legacy_apply_code_map(connection: Connection) -> dict[int, str]:
     """Return legacy pre-registration numbers keyed by old student id."""
     rows = _fetchall(
@@ -418,6 +458,36 @@ def _subject_map(connection: Connection, work_type_id: int | None) -> dict[str, 
             result["THEORY"] = row
         if code in {"PRACTICE", "LEARN", "SKILL", "SHICAO"} or "实操" in name or "技能" in name:
             result["PRACTICE"] = row
+    return result
+
+
+def _subject_maps_for_orders(connection: Connection, orders: Any) -> dict[int, dict[str, dict[str, Any]]]:
+    """Return fire operator subject maps keyed by work type id."""
+    work_type_ids = sorted({_safe_int(order.get("work_type_id")) for order in orders if _safe_int(order.get("work_type_id")) > 0})
+    if not work_type_ids:
+        return {}
+    rows = _fetchall(
+        connection,
+        """
+        SELECT r.work_type_id, s.id, s.subject_code, s.subject_name
+        FROM education_exam_rules r
+        JOIN education_exam_rule_subjects s ON s.rule_id = r.id
+        WHERE r.work_type_id IN :ids
+          AND r.status = 'ACTIVE'
+          AND r.is_deleted = FALSE
+        """,
+        {"ids": work_type_ids},
+    )
+    result: dict[int, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        work_type_id = _safe_int(row.get("work_type_id"))
+        code = str(row["subject_code"]).upper()
+        name = str(row["subject_name"])
+        subject_map = result.setdefault(work_type_id, {})
+        if code in {"THEORY", "LILUN"} or "理论" in name:
+            subject_map["THEORY"] = row
+        if code in {"PRACTICE", "LEARN", "SKILL", "SHICAO"} or "实操" in name or "技能" in name:
+            subject_map["PRACTICE"] = row
     return result
 
 
