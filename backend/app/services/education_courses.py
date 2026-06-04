@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate
-from app.models.product import EducationCourse, EducationCourseCategory
+from app.models.product import EducationCourse, EducationCourseCategory, EducationCourseChapterBinding
 from app.models.question_bank import QuestionBank, QuestionBankChapter, QuestionBankSubject
 from app.schemas.education_course import (
+    CourseChapterBindingSaveRequest,
     EducationCourseCategoryCreateRequest,
     EducationCourseCategoryUpdateRequest,
     EducationCourseCreateRequest,
@@ -206,6 +207,23 @@ def _course_system_course_count_map(db: Session, names: set[str]) -> dict[str, i
     return {str(name): int(count or 0) for name, count in rows if name}
 
 
+def _course_chapter_binding_count_map(db: Session, chapter_ids: list[int]) -> dict[int, int]:
+    """Return active binding counts keyed by chapter id."""
+    if not chapter_ids:
+        return {}
+    rows = (
+        db.query(EducationCourseChapterBinding.chapter_id, func.count(EducationCourseChapterBinding.id))
+        .filter(
+            EducationCourseChapterBinding.chapter_id.in_(chapter_ids),
+            EducationCourseChapterBinding.is_deleted.is_(False),
+            EducationCourseChapterBinding.status == "ACTIVE",
+        )
+        .group_by(EducationCourseChapterBinding.chapter_id)
+        .all()
+    )
+    return {int(chapter_id): int(count or 0) for chapter_id, count in rows}
+
+
 def ensure_course_system_bank(
     db: Session,
     certificate_id: int,
@@ -299,12 +317,11 @@ def list_course_system_tree(db: Session) -> dict:
         else []
     )
 
-    names = {item.subject_name for item in subjects} | {item.chapter_name for item in chapters}
-    course_counts = _course_system_course_count_map(db, names)
+    binding_counts = _course_chapter_binding_count_map(db, [item.id for item in chapters])
     chapters_by_subject: dict[int, list[dict]] = {}
     for chapter in chapters:
         chapters_by_subject.setdefault(chapter.subject_id, []).append(
-            {**_chapter_snapshot(chapter), "courseCount": course_counts.get(chapter.chapter_name, 0)}
+            {**_chapter_snapshot(chapter), "courseCount": binding_counts.get(chapter.id, 0)}
         )
 
     subjects_by_bank: dict[int, list[dict]] = {}
@@ -313,7 +330,7 @@ def list_course_system_tree(db: Session) -> dict:
         subjects_by_bank.setdefault(subject.bank_id, []).append(
             {
                 **_subject_snapshot(subject),
-                "courseCount": course_counts.get(subject.subject_name, 0),
+                "courseCount": sum(chapter["courseCount"] for chapter in chapter_items),
                 "chapterCount": len(chapter_items),
                 "chapters": chapter_items,
             }
@@ -330,11 +347,6 @@ def list_course_system_tree(db: Session) -> dict:
         subject_items = subjects_by_bank.get(bank.id, []) if bank else []
         chapter_count = sum(len(subject["chapters"]) for subject in subject_items)
         course_count = sum(subject["courseCount"] for subject in subject_items)
-        course_count += sum(
-            chapter["courseCount"]
-            for subject in subject_items
-            for chapter in subject["chapters"]
-        )
         items.append(
             {
                 "id": certificate.id,
@@ -349,6 +361,102 @@ def list_course_system_tree(db: Session) -> dict:
             }
         )
     return {"items": items}
+
+
+def list_chapter_bound_courses(db: Session, chapter_id: int) -> dict:
+    """Return courses bound to one course-system chapter."""
+    chapter = (
+        db.query(QuestionBankChapter)
+        .filter(QuestionBankChapter.id == chapter_id, QuestionBankChapter.is_deleted.is_(False))
+        .first()
+    )
+    if chapter is None:
+        raise AppError("COURSE-SYSTEM-CHAPTER-NOT-FOUND", "章节不存在", 404)
+    rows = (
+        db.query(EducationCourse, EducationCourseChapterBinding)
+        .join(EducationCourseChapterBinding, EducationCourseChapterBinding.course_id == EducationCourse.id)
+        .filter(
+            EducationCourseChapterBinding.chapter_id == chapter_id,
+            EducationCourseChapterBinding.is_deleted.is_(False),
+            EducationCourse.is_deleted.is_(False),
+        )
+        .order_by(EducationCourseChapterBinding.sort.asc(), EducationCourse.created_at.desc(), EducationCourse.id.desc())
+        .all()
+    )
+    return {
+        "chapterId": chapter_id,
+        "courseIds": [course.id for course, _binding in rows],
+        "items": [serialize_course(course) for course, _binding in rows],
+    }
+
+
+def replace_chapter_bound_courses(
+    db: Session,
+    chapter_id: int,
+    payload: CourseChapterBindingSaveRequest,
+    operator_id: int | None = None,
+) -> dict:
+    """Replace active course bindings for one course-system chapter."""
+    chapter = (
+        db.query(QuestionBankChapter)
+        .filter(QuestionBankChapter.id == chapter_id, QuestionBankChapter.is_deleted.is_(False))
+        .first()
+    )
+    if chapter is None:
+        raise AppError("COURSE-SYSTEM-CHAPTER-NOT-FOUND", "章节不存在", 404)
+
+    course_ids = list(dict.fromkeys(payload.course_ids))
+    courses = (
+        db.query(EducationCourse)
+        .filter(EducationCourse.id.in_(course_ids), EducationCourse.is_deleted.is_(False))
+        .all()
+        if course_ids
+        else []
+    )
+    found_ids = {item.id for item in courses}
+    missing_ids = [item_id for item_id in course_ids if item_id not in found_ids]
+    if missing_ids:
+        raise AppError("COURSE-SYSTEM-COURSE-NOT-FOUND", f"课程不存在：{missing_ids[0]}", 404)
+
+    existing = (
+        db.query(EducationCourseChapterBinding)
+        .filter(EducationCourseChapterBinding.chapter_id == chapter_id, EducationCourseChapterBinding.is_deleted.is_(False))
+        .all()
+    )
+    existing_by_course_id = {item.course_id: item for item in existing}
+    before_ids = [item.course_id for item in existing if item.status == "ACTIVE"]
+
+    for binding in existing:
+        if binding.course_id not in found_ids:
+            binding.is_deleted = True
+            binding.status = "DISABLED"
+            binding.updated_by = operator_id
+
+    for index, course_id in enumerate(course_ids):
+        binding = existing_by_course_id.get(course_id)
+        if binding is None:
+            binding = EducationCourseChapterBinding(
+                course_id=course_id,
+                subject_id=chapter.subject_id,
+                chapter_id=chapter.id,
+                sort=index,
+                status="ACTIVE",
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+            db.add(binding)
+        else:
+            binding.subject_id = chapter.subject_id
+            binding.sort = index
+            binding.status = "ACTIVE"
+            binding.is_deleted = False
+            binding.updated_by = operator_id
+
+    set_audit_target("education_course_chapter_binding", chapter.id, chapter.chapter_name)
+    set_audit_content(f"维护章节【{chapter.chapter_name}】关联课程，共{len(course_ids)}门")
+    set_audit_diff({"beforeCourseIds": before_ids, "afterCourseIds": course_ids})
+    db.commit()
+    return list_chapter_bound_courses(db, chapter_id)
 
 
 def serialize_course(item: EducationCourse) -> dict:
@@ -370,6 +478,90 @@ def serialize_course(item: EducationCourse) -> dict:
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
+
+
+def get_course_detail(db: Session, course_id: int) -> dict:
+    """Return one course detail with bound course-system chapters."""
+    course = get_course_or_404(db, course_id)
+    rows = (
+        db.query(
+            EducationCourseChapterBinding,
+            QuestionBankChapter,
+            QuestionBankSubject,
+            QuestionBank,
+            Certificate,
+        )
+        .join(QuestionBankChapter, QuestionBankChapter.id == EducationCourseChapterBinding.chapter_id)
+        .join(QuestionBankSubject, QuestionBankSubject.id == EducationCourseChapterBinding.subject_id)
+        .join(QuestionBank, QuestionBank.id == QuestionBankChapter.bank_id)
+        .outerjoin(Certificate, Certificate.id == QuestionBank.certificate_id)
+        .filter(
+            EducationCourseChapterBinding.course_id == course_id,
+            EducationCourseChapterBinding.is_deleted.is_(False),
+            EducationCourseChapterBinding.status == "ACTIVE",
+            QuestionBankChapter.is_deleted.is_(False),
+            QuestionBankSubject.is_deleted.is_(False),
+            QuestionBank.is_deleted.is_(False),
+        )
+        .order_by(
+            QuestionBankSubject.sort.asc(),
+            QuestionBankSubject.id.asc(),
+            EducationCourseChapterBinding.sort.asc(),
+            QuestionBankChapter.sort.asc(),
+            QuestionBankChapter.id.asc(),
+        )
+        .all()
+    )
+
+    subjects: dict[int, dict] = {}
+    certificates: dict[int, dict] = {}
+    for binding, chapter, subject, bank, certificate in rows:
+        subject_item = subjects.setdefault(
+            subject.id,
+            {
+                "id": subject.id,
+                "subjectName": subject.subject_name,
+                "bankId": bank.id,
+                "bankName": bank.bank_name,
+                "certificateId": certificate.id if certificate else None,
+                "certificateName": certificate.certificate_name if certificate else None,
+                "sort": subject.sort,
+                "chapters": [],
+            },
+        )
+        subject_item["chapters"].append(
+            {
+                "id": chapter.id,
+                "chapterName": chapter.chapter_name,
+                "sort": binding.sort,
+                "status": chapter.status,
+                "isTry": chapter.is_try,
+                "isSprint": chapter.is_sprint,
+                "remark": chapter.remark,
+            }
+        )
+        if certificate and certificate.id not in certificates:
+            certificates[certificate.id] = {
+                "id": certificate.id,
+                "certificateName": certificate.certificate_name,
+                "certificateCode": certificate.certificate_code,
+                "certificateShortName": certificate.certificate_short_name,
+            }
+
+    detail = serialize_course(course)
+    detail.update(
+        {
+            "subjects": list(subjects.values()),
+            "certificates": list(certificates.values()),
+            "stats": {
+                "studentCount": course.student_count,
+                "lessonCount": course.lesson_count,
+                "completionRate": None,
+                "rating": None,
+            },
+        }
+    )
+    return detail
 
 
 def serialize_category(item: EducationCourseCategory, course_count: int = 0, children: list[dict] | None = None) -> dict:

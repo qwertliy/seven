@@ -23,6 +23,7 @@ PERMISSIONS = [
     ("education:course-system:subject:update", "编辑科目", "BUTTON", None, None, "education:course-system:menu", 2),
     ("education:course-system:chapter:create", "新增章节", "BUTTON", None, None, "education:course-system:menu", 3),
     ("education:course-system:chapter:update", "编辑章节", "BUTTON", None, None, "education:course-system:menu", 4),
+    ("education:course-system:course-bind", "关联课程", "BUTTON", None, None, "education:course-system:menu", 5),
 ]
 
 
@@ -72,8 +73,37 @@ def _seed_permissions(connection) -> None:
 
 
 def upgrade() -> None:
-    """Apply course system permission seed."""
+    """Apply course system course binding table and permission seed."""
     connection = op.get_bind()
+    inspector = sa.inspect(connection)
+    if not inspector.has_table("education_course_chapter_bindings", schema="public"):
+        op.create_table(
+            "education_course_chapter_bindings",
+            sa.Column("course_id", sa.Integer(), sa.ForeignKey("education_courses.id"), nullable=False, comment="课程ID"),
+            sa.Column("subject_id", sa.Integer(), sa.ForeignKey("question_bank_subjects.id"), nullable=False, comment="科目ID"),
+            sa.Column("chapter_id", sa.Integer(), sa.ForeignKey("question_bank_chapters.id"), nullable=False, comment="章节ID"),
+            sa.Column("sort", sa.Integer(), nullable=False, server_default="0", comment="排序"),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="ACTIVE", comment="状态"),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false(), comment="是否删除"),
+            sa.Column("created_by", sa.Integer(), nullable=True, comment="创建人ID"),
+            sa.Column("updated_by", sa.Integer(), nullable=True, comment="更新人ID"),
+            sa.Column("remark", sa.Text(), nullable=True, comment="备注"),
+            sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主键ID"),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False, comment="创建时间"),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False, comment="更新时间"),
+            sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("course_id", "chapter_id", name="uq_education_course_chapter_bindings_course_chapter"),
+            comment="课程章节绑定表",
+        )
+    existing_indexes = {index["name"] for index in inspector.get_indexes("education_course_chapter_bindings", schema="public")} if inspector.has_table("education_course_chapter_bindings", schema="public") else set()
+    for index_name, columns in [
+        ("ix_education_course_chapter_bindings_course_id", ["course_id"]),
+        ("ix_education_course_chapter_bindings_subject_id", ["subject_id"]),
+        ("ix_education_course_chapter_bindings_chapter_id", ["chapter_id"]),
+        ("ix_education_course_chapter_bindings_status", ["status"]),
+    ]:
+        if index_name not in existing_indexes:
+            op.create_index(index_name, "education_course_chapter_bindings", columns)
     _seed_permissions(connection)
 
 

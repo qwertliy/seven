@@ -10,6 +10,7 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.education_course import (
+    CourseChapterBindingSaveRequest,
     EducationCourseCategoryCreateRequest,
     EducationCourseCategoryUpdateRequest,
     EducationCourseCreateRequest,
@@ -23,7 +24,9 @@ from app.services.education_courses import (
     create_course,
     delete_category,
     ensure_course_system_bank,
+    get_course_detail,
     get_course_stats,
+    list_chapter_bound_courses,
     list_course_system_tree,
     list_category_tree,
     list_course_categories,
@@ -33,6 +36,7 @@ from app.services.education_courses import (
     update_category,
     update_course,
     update_course_status,
+    replace_chapter_bound_courses,
 )
 from app.services.question_banks import (
     create_question_bank_chapter,
@@ -150,6 +154,34 @@ def update_course_system_chapter_route(
 ):
     """Update one course-system chapter."""
     return success_response(update_question_bank_chapter(db, chapter_id, payload, current_user.id), get_request_id())
+
+
+@router.get("/education/course-system/chapters/{chapter_id}/courses")
+def list_course_system_chapter_courses_route(
+    chapter_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:menu")),
+):
+    """Return courses bound to one course-system chapter."""
+    return success_response(list_chapter_bound_courses(db, chapter_id), get_request_id())
+
+
+@router.put("/education/course-system/chapters/{chapter_id}/courses")
+@audit_log(
+    module="education",
+    module_name="课程体系管理",
+    operation_type="UPDATE",
+    action="education:course-system:course-bind",
+    default_content="维护章节关联课程",
+)
+def replace_course_system_chapter_courses_route(
+    chapter_id: int,
+    payload: CourseChapterBindingSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:course-bind")),
+):
+    """Replace course bindings for one course-system chapter."""
+    return success_response(replace_chapter_bound_courses(db, chapter_id, payload, current_user.id), get_request_id())
 
 
 @router.get("/education/courses")
@@ -316,6 +348,16 @@ def export_courses_route(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )
+
+
+@router.get("/education/courses/{course_id}")
+def get_course_detail_route(
+    course_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+):
+    """Return one course detail."""
+    return success_response(get_course_detail(db, course_id), get_request_id())
 
 
 @router.post("/education/courses")

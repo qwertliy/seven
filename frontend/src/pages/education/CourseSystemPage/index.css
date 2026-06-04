@@ -144,8 +144,24 @@
 }
 
 .course-system-chapter-row .ant-btn {
-  margin-left: auto;
   flex-shrink: 0;
+}
+
+.course-system-chapter-meta {
+  margin-left: auto;
+}
+
+.course-system-bind-toolbar {
+  margin-bottom: 12px;
+}
+
+.course-system-bind-selected {
+  min-height: 40px;
+  margin-top: 12px;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 10px;
+  color: #64748b;
 }
 
 .course-system-empty-line {

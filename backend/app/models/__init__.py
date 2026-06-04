@@ -130,6 +130,7 @@ from app.models.product import (
     CourseSkuCertificate,
     EducationCourse,
     EducationCourseCategory,
+    EducationCourseChapterBinding,
 )
 from app.models.question_bank import (
     ExamPaper,
@@ -195,6 +196,7 @@ __all__ = [
     "FinanceSupplierExpense",
     "EducationCourse",
     "EducationCourseCategory",
+    "EducationCourseChapterBinding",
     "CourseProductFeeComponent",
     "ExamPaper",
     "ExamPaperQuestion",

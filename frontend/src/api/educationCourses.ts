@@ -29,6 +29,45 @@ export type EducationCourseItem = {
   updatedAt?: string;
 };
 
+export type EducationCourseChapterItem = {
+  id: number;
+  chapterName: string;
+  sort: number;
+  status: string;
+  isTry: boolean;
+  isSprint: boolean;
+  remark?: string;
+};
+
+export type EducationCourseSubjectItem = {
+  id: number;
+  subjectName: string;
+  bankId: number;
+  bankName: string;
+  certificateId?: number;
+  certificateName?: string;
+  sort: number;
+  chapters: EducationCourseChapterItem[];
+};
+
+export type EducationCourseCertificateItem = {
+  id: number;
+  certificateName: string;
+  certificateCode: string;
+  certificateShortName?: string;
+};
+
+export type EducationCourseDetail = EducationCourseItem & {
+  subjects: EducationCourseSubjectItem[];
+  certificates: EducationCourseCertificateItem[];
+  stats: {
+    studentCount: number;
+    lessonCount: number;
+    completionRate?: number | null;
+    rating?: number | null;
+  };
+};
+
 export type EducationCourseStats = {
   total: number;
   onShelf: number;
@@ -78,6 +117,13 @@ export async function fetchEducationCourseStats() {
 export async function fetchEducationCourseCategories() {
   const response = await apiClient.get<ApiResponse<string[]>>(
     "/api/admin/education/courses/categories",
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationCourseDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<EducationCourseDetail>>(
+    `/api/admin/education/courses/${id}`,
   );
   return response.data.data;
 }

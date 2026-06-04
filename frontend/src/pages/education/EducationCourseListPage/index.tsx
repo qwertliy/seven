@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import {
   Button,
@@ -27,6 +28,7 @@ import {
   type EducationCourseType,
   exportEducationCourses,
   fetchEducationCourseCategories,
+  fetchEducationCourseDetail,
   fetchEducationCourseStats,
   fetchEducationCourses,
   offShelfEducationCourse,
@@ -247,6 +249,8 @@ function CourseEditDrawer({
 }
 
 function EducationCourseListPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filterForm] = Form.useForm<FilterValues>();
   const [filters, setFilters] = useState<FilterValues>({});
   const [records, setRecords] = useState<EducationCourseItem[]>([]);
@@ -303,6 +307,26 @@ function EducationCourseListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
 
+  useEffect(() => {
+    const editId = Number(searchParams.get("editId"));
+    if (!editId || editingCourse !== undefined) return;
+    const target = records.find((item) => item.id === editId);
+    if (target) {
+      setEditingCourse(target);
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    fetchEducationCourseDetail(editId)
+      .then((item) => {
+        setEditingCourse(item);
+        setSearchParams({}, { replace: true });
+      })
+      .catch((error) => {
+        message.error(error instanceof Error ? error.message : "加载课程详情失败");
+        setSearchParams({}, { replace: true });
+      });
+  }, [editingCourse, records, searchParams, setSearchParams]);
+
   async function handleExport() {
     try {
       const blob = await exportEducationCourses(filters as EducationCourseQuery);
@@ -341,7 +365,7 @@ function EducationCourseListPage() {
       width: 260,
       fixed: "left",
       render: (_, record) => (
-        <button className="education-course-name" onClick={() => setEditingCourse(record)}>
+        <button className="education-course-name" onClick={() => navigate(`/education/courses/${record.id}`)}>
           <span className="truncate">{record.courseName}</span>
           {record.isTrial ? <Tag color="gold">引流课</Tag> : null}
         </button>

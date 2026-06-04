@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { type EducationCourseItem } from "./educationCourses";
 import {
   type QuestionBankChapterPayload,
   type QuestionBankSubjectPayload,
@@ -105,5 +106,25 @@ export async function saveCourseSystemChapter(
     `/api/admin/education/course-system/banks/${bankId}/chapters`,
     payload,
   );
+  return response.data.data;
+}
+
+export async function fetchCourseSystemChapterCourses(chapterId: number) {
+  const response = await apiClient.get<ApiResponse<{
+    chapterId: number;
+    courseIds: number[];
+    items: EducationCourseItem[];
+  }>>(`/api/admin/education/course-system/chapters/${chapterId}/courses`);
+  return response.data.data;
+}
+
+export async function saveCourseSystemChapterCourses(chapterId: number, courseIds: number[]) {
+  const response = await apiClient.put<ApiResponse<{
+    chapterId: number;
+    courseIds: number[];
+    items: EducationCourseItem[];
+  }>>(`/api/admin/education/course-system/chapters/${chapterId}/courses`, {
+    courseIds,
+  });
   return response.data.data;
 }

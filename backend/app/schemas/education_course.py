@@ -38,3 +38,9 @@ class EducationCourseCategoryCreateRequest(EducationCourseCategoryBaseRequest):
 
 class EducationCourseCategoryUpdateRequest(EducationCourseCategoryBaseRequest):
     pass
+
+
+class CourseChapterBindingSaveRequest(BaseModel):
+    """Replace course bindings for one course-system chapter."""
+
+    course_ids: list[int] = Field(default_factory=list, alias="courseIds", max_length=200)

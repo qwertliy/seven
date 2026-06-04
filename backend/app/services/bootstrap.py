@@ -622,6 +622,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:course-system:subject:update", "编辑科目", "BUTTON", None, None, "education:course-system:menu", 2),
         ("education:course-system:chapter:create", "新增章节", "BUTTON", None, None, "education:course-system:menu", 3),
         ("education:course-system:chapter:update", "编辑章节", "BUTTON", None, None, "education:course-system:menu", 4),
+        ("education:course-system:course-bind", "关联课程", "BUTTON", None, None, "education:course-system:menu", 5),
         (
             "education:course:menu",
             "课程列表",
