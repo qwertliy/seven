@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Button, Drawer, Input, Modal, message, type TableColumnsType } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
@@ -189,6 +190,10 @@ function isFinanceAppraisalFeeApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "finance_appraisal_fee";
 }
 
+function isProductChangeApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "crm_c_order_product_change";
+}
+
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
   return Array.isArray(value) && value.some((item) => item && typeof item === "object" && ("orderNo" in item || "order_no" in item));
 }
@@ -253,6 +258,85 @@ function diffTextClass(value?: number) {
   if (value > 0) return "text-emerald-600";
   if (value < 0) return "text-rose-600";
   return "text-slate-700";
+}
+
+function snapshotValue(snapshot: Record<string, unknown> | undefined, key: string, fallbackKey?: string) {
+  if (!snapshot) return undefined;
+  return snapshot[key] ?? (fallbackKey ? snapshot[fallbackKey] : undefined);
+}
+
+function snapshotNumber(snapshot: Record<string, unknown> | undefined, key: string, fallbackKey?: string) {
+  const value = snapshotValue(snapshot, key, fallbackKey);
+  const numberValue = Number(value ?? 0);
+  return Number.isFinite(numberValue) ? numberValue : 0;
+}
+
+function snapshotText(snapshot: Record<string, unknown> | undefined, key: string, fallbackKey?: string) {
+  const value = snapshotValue(snapshot, key, fallbackKey);
+  if (value === null || value === undefined || value === "") return "-";
+  return String(value);
+}
+
+function ApprovalInfoLine({
+  label,
+  value,
+  strong = false,
+  tone,
+  className = "",
+}: {
+  label: string;
+  value: ReactNode;
+  strong?: boolean;
+  tone?: "payment" | "refund";
+  className?: string;
+}) {
+  const toneClass = tone === "payment" ? "text-emerald-600" : tone === "refund" ? "text-rose-600" : "text-slate-900";
+  return (
+    <div className={`flex min-h-[24px] items-center justify-between gap-3 text-sm ${className}`}>
+      <span className="shrink-0 text-slate-500">{label}</span>
+      <span className={`min-w-0 text-right ${strong ? "font-semibold" : ""} ${toneClass}`}>{value}</span>
+    </div>
+  );
+}
+
+function ProductChangeResultSummary({ label, amount, tone }: { label: string; amount: number; tone: "payment" | "refund" | "flat" }) {
+  const toneClass = tone === "payment" ? "text-emerald-600" : tone === "refund" ? "text-rose-600" : "text-slate-900";
+  return (
+    <div className="flex shrink-0 items-baseline gap-3">
+      <span className="text-xs font-semibold text-slate-500">{label}</span>
+      <span className={`text-xl font-semibold ${toneClass}`}>{formatCurrency(amount)}</span>
+    </div>
+  );
+}
+
+function ProductChangeCompareRow({
+  label,
+  source,
+  target,
+  targetTone,
+  strong = false,
+}: {
+  label: string;
+  source: ReactNode;
+  target: ReactNode;
+  targetTone?: "payment" | "refund" | "target";
+  strong?: boolean;
+}) {
+  const toneClass =
+    targetTone === "payment"
+      ? "text-emerald-600"
+      : targetTone === "refund"
+        ? "text-rose-600"
+        : targetTone === "target"
+          ? "text-blue-700"
+          : "text-slate-900";
+  return (
+    <div className="grid grid-cols-1 gap-2 border-b border-slate-100 py-3 text-sm md:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)] md:gap-6">
+      <div className="text-slate-400">{label}</div>
+      <div className={`${strong ? "font-semibold" : ""} min-w-0 break-words text-slate-900`}>{source}</div>
+      <div className={`${strong ? "font-semibold" : ""} min-w-0 break-words ${toneClass}`}>{target}</div>
+    </div>
+  );
 }
 
 /**
@@ -343,6 +427,98 @@ function ApprovalDetailDrawer({
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance]
   );
+  const hiddenSnapshotKeys = useMemo(
+    () =>
+      new Set([
+        "productPrices",
+        "rebateItems",
+        "rebate_items",
+        "supplierExpenseItems",
+        "supplier_expense_items",
+        "supplierGroups",
+        "supplier_groups",
+        "appraisalFeeItems",
+        "appraisal_fee_items",
+        "feeDiffItems",
+        "fee_diff_items",
+        "invoiceItems",
+        "invoice_items",
+        ...(isCrmContractApproval(instance) ? ["attachments", "products"] : []),
+        "changeSummary",
+        "diffItems",
+        "diff_items",
+        "beforeSnapshot",
+        "before_snapshot",
+        "afterSnapshot",
+        "after_snapshot",
+        ...(isProductChangeApproval(instance)
+          ? [
+              "applicationNo",
+              "application_no",
+              "orderNo",
+              "order_no",
+              "sourceProductName",
+              "source_product_name",
+              "targetProductName",
+              "target_product_name",
+              "sourceTotalAmount",
+              "source_total_amount",
+              "targetTotalAmount",
+              "target_total_amount",
+              "dealPrice",
+              "deal_price",
+              "totalDiffAmount",
+              "total_diff_amount",
+              "extraPaymentBeforeDiscount",
+              "extra_payment_before_discount",
+              "discountAmount",
+              "discount_amount",
+              "discountReason",
+              "discount_reason",
+              "extraPaymentAmount",
+              "extra_payment_amount",
+              "refundAmount",
+              "refund_amount",
+              "actualRefundableAmount",
+              "actual_refundable_amount",
+              "blockedRefundAmount",
+              "blocked_refund_amount",
+              "revenueDiffAmount",
+              "revenue_diff_amount",
+              "commissionDiffAmount",
+              "commission_diff_amount",
+              "performanceBaseAmount",
+              "performance_base_amount",
+              "internalReferrerName",
+              "internal_referrer_name",
+              "changeReason",
+              "change_reason",
+              "applicantName",
+              "applicant_name",
+              "feeDiffItems",
+              "fee_diff_items",
+            ]
+          : []),
+      ]),
+    [instance],
+  );
+  const visibleSnapshotItems = useMemo(
+    () => snapshotItems.filter((item) => !hiddenSnapshotKeys.has(item.key)),
+    [hiddenSnapshotKeys, snapshotItems],
+  );
+  const productChangeSnapshot = isProductChangeApproval(instance) ? instance?.snapshotJson : undefined;
+  const productChangeSourceAmount = snapshotNumber(productChangeSnapshot, "sourceTotalAmount", "source_total_amount");
+  const productChangeTargetAmount = snapshotNumber(productChangeSnapshot, "targetTotalAmount", "target_total_amount");
+  const productChangeDealPrice = snapshotNumber(productChangeSnapshot, "dealPrice", "deal_price") || productChangeTargetAmount;
+  const productChangeDiffAmount = snapshotNumber(productChangeSnapshot, "totalDiffAmount", "total_diff_amount");
+  const productChangeExtraPaymentBeforeDiscount = snapshotNumber(productChangeSnapshot, "extraPaymentBeforeDiscount", "extra_payment_before_discount");
+  const productChangeDiscountAmount = snapshotNumber(productChangeSnapshot, "discountAmount", "discount_amount");
+  const productChangeExtraPaymentAmount = snapshotNumber(productChangeSnapshot, "extraPaymentAmount", "extra_payment_amount");
+  const productChangeRefundAmount = snapshotNumber(productChangeSnapshot, "refundAmount", "refund_amount");
+  const productChangePerformanceBaseAmount = snapshotNumber(productChangeSnapshot, "performanceBaseAmount", "performance_base_amount");
+  const productChangeSettlementTone = productChangeRefundAmount > 0 ? "refund" : productChangeExtraPaymentAmount > 0 ? "payment" : "flat";
+  const productChangeSettlementLabel = productChangeRefundAmount > 0 ? "需退款" : productChangeExtraPaymentAmount > 0 ? "需补款" : "无需补退";
+  const productChangeSettlementAmount = productChangeRefundAmount > 0 ? productChangeRefundAmount : productChangeExtraPaymentAmount;
   const rebateOrderItems = useMemo(
     () => {
       const value = instance?.snapshotJson?.rebateItems;
@@ -879,48 +1055,89 @@ function ApprovalDetailDrawer({
               </div>
             </section>
 
+            {isProductChangeApproval(instance) ? (
+              <section className="rounded-[8px] border border-slate-200 bg-white px-4 py-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">产品变更</div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      {snapshotText(productChangeSnapshot, "applicationNo", "application_no")}
+                    </div>
+                  </div>
+                  <ProductChangeResultSummary
+                    label={productChangeSettlementLabel}
+                    amount={productChangeSettlementAmount}
+                    tone={productChangeSettlementTone}
+                  />
+                </div>
+                <div className="mt-4 border-t border-slate-100">
+                  <div className="hidden grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)] gap-6 border-b border-slate-100 py-2 text-xs font-semibold text-slate-400 md:grid">
+                    <span>对比项</span>
+                    <span>原订单</span>
+                    <span>目标产品</span>
+                  </div>
+                  <ProductChangeCompareRow
+                    label="产品"
+                    source={snapshotText(productChangeSnapshot, "sourceProductName", "source_product_name")}
+                    target={snapshotText(productChangeSnapshot, "targetProductName", "target_product_name")}
+                    strong
+                  />
+                  <ProductChangeCompareRow
+                    label="标价"
+                    source={formatCurrency(productChangeSourceAmount)}
+                    target={formatCurrency(productChangeTargetAmount)}
+                    targetTone="target"
+                    strong
+                  />
+                  <ProductChangeCompareRow
+                    label="成交价"
+                    source="-"
+                    target={formatCurrency(productChangeDealPrice)}
+                    strong
+                  />
+                  <ProductChangeCompareRow
+                    label="差额"
+                    source="-"
+                    target={formatCurrency(productChangeDiffAmount)}
+                    targetTone={productChangeDiffAmount > 0 ? "payment" : productChangeDiffAmount < 0 ? "refund" : undefined}
+                    strong
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-x-8 gap-y-3 pt-4 md:grid-cols-2 lg:grid-cols-4">
+                  {productChangeExtraPaymentBeforeDiscount > 0 ? (
+                    <ApprovalInfoLine label="优惠前补款" value={formatCurrency(productChangeExtraPaymentBeforeDiscount)} tone="payment" />
+                  ) : null}
+                  {productChangeDiscountAmount > 0 ? (
+                    <ApprovalInfoLine label="优惠抵扣金额" value={formatCurrency(productChangeDiscountAmount)} tone="payment" />
+                  ) : null}
+                  {productChangeExtraPaymentAmount > 0 ? (
+                    <ApprovalInfoLine label="需补款金额" value={formatCurrency(productChangeExtraPaymentAmount)} tone="payment" strong />
+                  ) : null}
+                  {productChangeRefundAmount > 0 ? (
+                    <ApprovalInfoLine label="需退款金额" value={formatCurrency(productChangeRefundAmount)} tone="refund" strong />
+                  ) : null}
+                  <ApprovalInfoLine label="业绩基数" value={formatCurrency(productChangePerformanceBaseAmount)} />
+                  <ApprovalInfoLine label="内部推荐员工" value={snapshotText(productChangeSnapshot, "internalReferrerName", "internal_referrer_name")} />
+                  <ApprovalInfoLine label="变更原因" value={snapshotText(productChangeSnapshot, "changeReason", "change_reason")} className="md:col-span-2" />
+                </div>
+              </section>
+            ) : null}
+
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-semibold text-slate-900">
                   审批数据
                 </div>
                 <div className="text-xs text-slate-400">
-                  {snapshotItems.length > 0
-                    ? `共 ${snapshotItems.length} 项`
+                  {visibleSnapshotItems.length > 0
+                    ? `共 ${visibleSnapshotItems.length} 项`
                     : "暂无数据"}
                 </div>
               </div>
-              {snapshotItems.length > 0 ? (
+              {visibleSnapshotItems.length > 0 ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
-                    {snapshotItems
-                      .filter(
-                        (item) =>
-                          ![
-                            "productPrices",
-                            "rebateItems",
-                            "rebate_items",
-                            "supplierExpenseItems",
-                            "supplier_expense_items",
-                            "supplierGroups",
-                            "supplier_groups",
-                            "appraisalFeeItems",
-                            "appraisal_fee_items",
-                            "feeDiffItems",
-                            "fee_diff_items",
-                            "invoiceItems",
-                            "invoice_items",
-                            ...(isCrmContractApproval(instance) ? ["attachments", "products"] : []),
-                            "changeSummary",
-                            "diffItems",
-                            "diff_items",
-                            "beforeSnapshot",
-                            "before_snapshot",
-                            "afterSnapshot",
-                            "after_snapshot",
-                          ].includes(item.key)
-                      )
-                      .map((item) => (
+                    {visibleSnapshotItems.map((item) => (
                         <div
                           key={item.key}
                           className="flex items-start gap-3 border-b border-slate-100 py-2 text-sm"
@@ -1021,7 +1238,7 @@ function ApprovalDetailDrawer({
                       />
                     </div>
                   ) : null}
-                  {productChangeFeeDiffItems.length > 0 ? (
+                  {!isProductChangeApproval(instance) && productChangeFeeDiffItems.length > 0 ? (
                     <div className="rounded-[8px] border border-slate-100 bg-white">
                       <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
                         <span className="text-sm font-semibold text-slate-900">费用差额明细</span>

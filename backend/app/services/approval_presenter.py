@@ -169,6 +169,7 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "targetProductName": "目标产品",
     "sourceTotalAmount": "原费用合计",
     "targetTotalAmount": "目标费用合计",
+    "dealPrice": "成交价格",
     "totalDiffAmount": "总差价",
     "extraPaymentBeforeDiscount": "优惠前需补款金额",
     "discountAmount": "优惠抵扣金额",

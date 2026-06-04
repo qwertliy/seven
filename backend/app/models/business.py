@@ -1391,6 +1391,7 @@ class COrderProductChangeApplication(AuditMixin, Base):
     fee_diff_items: Mapped[list[dict] | None] = mapped_column(JSON)
     source_total_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     target_total_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    deal_price: Mapped[float | None] = mapped_column(Numeric(18, 2))
     total_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     revenue_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     commission_diff_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False)

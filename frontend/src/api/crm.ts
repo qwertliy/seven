@@ -882,6 +882,7 @@ export type COrderProductChangePreview = {
   feeDiffItems: COrderProductChangeFeeItem[];
   sourceTotalAmount: number;
   targetTotalAmount: number;
+  dealPrice?: number;
   totalDiffAmount: number;
   extraPaymentBeforeDiscount: number;
   discountAmount?: number;
@@ -2593,6 +2594,7 @@ export async function createCOrderProductChangeApplication(
   payload: {
     targetProductId: number;
     internalReferrerId?: number;
+    dealPrice?: number;
     discountAmount?: number;
     discountReason?: string;
     changeReason: string;

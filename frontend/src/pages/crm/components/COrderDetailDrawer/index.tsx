@@ -396,6 +396,8 @@ function COrderDetailDrawer({
                       <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-2">
                         <div>原产品：{textOrDash(item.sourceProductName)}</div>
                         <div>新产品：{textOrDash(item.targetProductName)}</div>
+                        <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
+                        <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                         <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
                         <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
                         <div>需退款：{formatCurrency(item.refundAmount)}</div>
@@ -610,6 +612,8 @@ function COrderDetailDrawer({
                   <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-2">
                     <div>原产品：{textOrDash(item.sourceProductName)}</div>
                     <div>新产品：{textOrDash(item.targetProductName)}</div>
+                    <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
+                    <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                     <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
                     <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
                     <div>需退款：{formatCurrency(item.refundAmount)}</div>

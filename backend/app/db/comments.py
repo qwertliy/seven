@@ -350,6 +350,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "target_certificate_id": "目标证书ID",
     "target_certificate_name": "目标证书名称",
     "target_total_amount": "目标费用合计",
+    "deal_price": "产品变更成交价格",
     "total_diff_amount": "总差价",
     "revenue_diff_amount": "计收入差额",
     "commission_diff_amount": "计业绩差额",
