@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import String, exists, func, or_
+from sqlalchemy import String, bindparam, exists, func, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -16,6 +16,7 @@ from app.models.ai_phone import (
     AiPhoneCustomer,
     AiPhoneCustomerBasicDetail,
     AiPhoneCustomerFollowRecord,
+    AiPhoneCustomerSyncLog,
     AiPhoneDepartment,
     AiPhoneEmployee,
 )
@@ -51,9 +52,12 @@ def list_ai_phone_customers(
     creator_keyword: str | None = None,
     customer_status: str | None = None,
     tag: str | None = None,
+    interest_item: str | None = None,
     source: str | None = None,
     start_time: str | None = None,
     end_time: str | None = None,
+    assigned_start_time: str | None = None,
+    assigned_end_time: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> dict[str, Any]:
@@ -86,19 +90,25 @@ def list_ai_phone_customers(
     if customer_status:
         query = query.filter(AiPhoneCustomer.customer_status == customer_status)
     if tag:
-        tag_pattern = f"%{tag.strip()}%"
+        query = query.filter(_json_array_text_ilike("tags", tag, "tag_keyword"))
+    if interest_item:
+        query = query.filter(_json_array_text_ilike("interest_items", interest_item, "interest_keyword"))
+    if source:
+        source_pattern = f"%{source.strip()}%"
         query = query.filter(
             or_(
-                AiPhoneCustomer.tags.cast(String).ilike(tag_pattern),
-                AiPhoneCustomer.interest_items.cast(String).ilike(tag_pattern),
+                AiPhoneCustomer.source == source.strip(),
+                AiPhoneCustomer.source.ilike(source_pattern),
             )
         )
-    if source:
-        query = query.filter(AiPhoneCustomer.source == source)
     if start_time:
         query = query.filter(AiPhoneCustomer.third_created_at >= _parse_datetime(start_time))
     if end_time:
         query = query.filter(AiPhoneCustomer.third_created_at <= _parse_datetime(end_time))
+    if assigned_start_time:
+        query = query.filter(AiPhoneCustomer.assigned_at >= _parse_datetime(assigned_start_time))
+    if assigned_end_time:
+        query = query.filter(AiPhoneCustomer.assigned_at <= _parse_datetime(assigned_end_time))
     total = query.count()
     rows = (
         query.order_by(AiPhoneCustomer.third_created_at.desc().nullslast(), AiPhoneCustomer.id.desc())
@@ -115,11 +125,18 @@ def list_ai_phone_customers(
     }
 
 
-def get_ai_phone_customer_detail(db: Session, customer_id: int) -> dict[str, Any]:
+def get_ai_phone_customer_detail(db: Session, customer_id: int, *, lazy_sync: bool = True) -> dict[str, Any]:
     """Return one AI phone customer detail from local tables."""
     customer = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.id == customer_id, AiPhoneCustomer.is_deleted.is_(False)).first()
     if customer is None:
         raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
+    lazy_sync_result: dict[str, Any] | None = None
+    if lazy_sync and (customer.basic_detail_synced_at is None or customer.follow_detail_synced_at is None):
+        lazy_sync_result = sync_one_ai_phone_customer_detail(customer_id)
+        db.expire_all()
+        customer = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.id == customer_id, AiPhoneCustomer.is_deleted.is_(False)).first()
+        if customer is None:
+            raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
     basic = db.query(AiPhoneCustomerBasicDetail).filter(AiPhoneCustomerBasicDetail.customer_id == customer.id).first()
     follows = (
         db.query(AiPhoneCustomerFollowRecord)
@@ -150,6 +167,7 @@ def get_ai_phone_customer_detail(db: Session, customer_id: int) -> dict[str, Any
         "profile": serialize_customer_basic_info(customer, basic),
         "followRecords": [serialize_follow_record(row) for row in follows],
         "interaction": serialize_customer_interaction(basic, fallback_interaction),
+        "lazySync": lazy_sync_result,
     }
 
 
@@ -162,6 +180,21 @@ def _local_user_name_matches(user_id_column: Any, pattern: str) -> Any:
     )
 
 
+def _json_array_text_ilike(column_name: str, keyword: str, param_name: str) -> Any:
+    """Build a JSON array text fuzzy match condition for local customer fields."""
+    normalized = f"%{keyword.strip()}%"
+    return text(
+        f"""
+        EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(COALESCE(ai_phone_customers.{column_name}::jsonb, '[]'::jsonb)) AS item(value)
+            WHERE item.value #>> '{{}}' ILIKE :{param_name}
+               OR item.value::text ILIKE :{param_name}
+        )
+        """
+    ).bindparams(bindparam(param_name, normalized))
+
+
 def sync_ai_phone_customers(
     db: Session,
     *,
@@ -169,6 +202,7 @@ def sync_ai_phone_customers(
     lookback_minutes: int = 35,
     page_size: int = 100,
     max_pages: int = 200,
+    page_concurrency: int = 5,
     detail_concurrency: int = 5,
     basic_detail_limit: int = 500,
     follow_concurrency: int | None = None,
@@ -186,19 +220,15 @@ def sync_ai_phone_customers(
     window_end = window_end or _now()
     window_start = window_start or (window_end - timedelta(minutes=max(1, lookback_minutes)))
     consistency_mode = normalized_mode in {"CONSISTENCY", "FULL", "FULL_SYNC"}
-    client = AiPhoneClient()
-    fetched_items: list[dict[str, Any]] = []
-    total = 0
-    has_more = False
-    for page_no in range(1, normalized_max_pages + 1):
-        result = client.list_assigned_customers(page_no, normalized_page_size)
-        page_items = result["items"]
-        fetched_items.extend(page_items)
-        total = max(total, int(result.get("total") or 0))
-        if len(fetched_items) >= total or len(page_items) < normalized_page_size:
-            break
-    if total and len(fetched_items) < total and len(fetched_items) >= normalized_max_pages * normalized_page_size:
-        has_more = True
+    page_result = _fetch_customer_list_pages(
+        page_size=normalized_page_size,
+        max_pages=normalized_max_pages,
+        page_concurrency=page_concurrency,
+    )
+    fetched_items = page_result["items"]
+    total = int(page_result["total"] or 0)
+    has_more = bool(page_result["hasMore"])
+    page_fetch_failed_items = page_result["failedItems"]
 
     local_total_before = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
     now = _now()
@@ -277,14 +307,19 @@ def sync_ai_phone_customers(
         "scannedCount": len(fetched_items),
         "queuedCount": len(queued_items),
         "successCount": len(queued_items) - len(failed_items),
-        "failedCount": len(failed_items) + basic_result["failedCount"] + follow_result["failedCount"] + crm_delivery_result["customerFailedCount"] + crm_delivery_result["followFailedCount"],
+        "failedCount": len(failed_items) + len(page_fetch_failed_items) + basic_result["failedCount"] + follow_result["failedCount"] + crm_delivery_result["customerFailedCount"] + crm_delivery_result["followFailedCount"],
         "fetchedCount": len(fetched_items),
+        "pageFetchSuccessCount": page_result["successPageCount"],
+        "pageFetchFailedCount": len(page_fetch_failed_items),
+        "pageFetchRequestedCount": page_result["requestedPageCount"],
         "createdCount": created_count,
         "updatedCount": updated_count,
         "thirdPartyTotal": total,
         "localTotalBefore": local_total_before,
         "localTotalAfter": local_total_after,
         "remainingDiffCount": max(0, total - local_total_after) if total else 0,
+        "totalCheckPassed": bool(total and local_total_after >= total),
+        "totalCheckMessage": _customer_total_check_message(local_total_after, total, page_fetch_failed_items),
         "hasMore": has_more,
         "basicDetailTargetCount": len(basic_targets),
         "basicDetailSyncedCount": basic_result["successCount"],
@@ -304,11 +339,505 @@ def sync_ai_phone_customers(
         "windowEnd": _to_iso(window_end),
         "snapshot": {
             "failedItems": failed_items[:20],
+            "pageFetchFailedItems": page_fetch_failed_items[:20],
             "basicDetail": basic_result,
             "followDetail": follow_result,
             "crmDelivery": crm_delivery_result,
         },
     }
+
+
+def sync_ai_phone_customers_by_latest_created_time(
+    db: Session,
+    *,
+    page_size: int = 100,
+    max_pages: int = 200,
+    page_concurrency: int = 5,
+    detail_concurrency: int = 5,
+    basic_detail_limit: int = 500,
+    follow_concurrency: int | None = None,
+    follow_detail_limit: int = 500,
+    detail_ttl_hours: int = 24,
+    deliver_to_crm: bool = False,
+    operator_id: int | None = None,
+) -> dict[str, Any]:
+    """Synchronize customers created after the latest local third-party created time."""
+    normalized_created_time_count = _normalize_local_customer_created_times(db)
+    latest_created_at = (
+        db.query(func.max(AiPhoneCustomer.third_created_at))
+        .filter(AiPhoneCustomer.is_deleted.is_(False))
+        .scalar()
+    )
+    window_end = _now()
+    if latest_created_at is None:
+        result = sync_ai_phone_customers(
+            db,
+            mode="CONSISTENCY",
+            page_size=page_size,
+            max_pages=max_pages,
+            page_concurrency=page_concurrency,
+            detail_concurrency=detail_concurrency,
+            basic_detail_limit=basic_detail_limit,
+            follow_concurrency=follow_concurrency,
+            follow_detail_limit=follow_detail_limit,
+            detail_ttl_hours=detail_ttl_hours,
+            deliver_to_crm=deliver_to_crm,
+            operator_id=operator_id,
+        )
+        result["latestLocalCreatedAt"] = None
+        result["manualWindowMode"] = "INITIAL_CONSISTENCY"
+        result["normalizedCreatedTimeCount"] = normalized_created_time_count
+        return result
+
+    window_start = latest_created_at.astimezone(UTC) if latest_created_at.tzinfo else latest_created_at.replace(tzinfo=UTC)
+    result = sync_ai_phone_customers(
+        db,
+        mode="INCREMENTAL",
+        page_size=page_size,
+        max_pages=max_pages,
+        page_concurrency=page_concurrency,
+        detail_concurrency=detail_concurrency,
+        basic_detail_limit=basic_detail_limit,
+        follow_concurrency=follow_concurrency,
+        follow_detail_limit=follow_detail_limit,
+        detail_ttl_hours=detail_ttl_hours,
+        window_start=window_start,
+        window_end=window_end,
+        deliver_to_crm=deliver_to_crm,
+        operator_id=operator_id,
+    )
+    result["latestLocalCreatedAt"] = _to_iso(window_start)
+    result["manualWindowMode"] = "LATEST_CREATED_AT"
+    result["normalizedCreatedTimeCount"] = normalized_created_time_count
+    return result
+
+
+def run_ai_phone_customer_sync_with_log(
+    db: Session,
+    *,
+    sync_type: str,
+    payload: dict[str, Any],
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Run one manual AI phone customer sync and persist a detailed sync log."""
+    started_at = _now()
+    normalized_sync_type = str(sync_type or "INCREMENTAL").upper()
+    request_payload = dict(payload)
+    page_size = int(request_payload.get("pageSize") or 100)
+    max_pages = int(request_payload.get("maxPages") or 200)
+    page_concurrency = int(request_payload.get("pageConcurrency") or 5)
+    detail_concurrency = int(request_payload.get("detailConcurrency") or 3)
+    basic_detail_limit = int(request_payload.get("basicDetailLimit") or 0)
+    follow_detail_limit = int(request_payload.get("followDetailLimit") or 0)
+    try:
+        if normalized_sync_type == "HISTORY_REPAIR":
+            result = sync_ai_phone_customers(
+                db,
+                mode="CONSISTENCY",
+                page_size=page_size,
+                max_pages=max_pages,
+                page_concurrency=page_concurrency,
+                detail_concurrency=detail_concurrency,
+                basic_detail_limit=basic_detail_limit,
+                follow_detail_limit=follow_detail_limit,
+                deliver_to_crm=False,
+                operator_id=operator.id,
+            )
+            result["manualWindowMode"] = "HISTORY_REPAIR"
+            result["latestLocalCreatedAt"] = None
+        else:
+            result = sync_ai_phone_customers_by_latest_created_time(
+                db,
+                page_size=page_size,
+                max_pages=max_pages,
+                page_concurrency=page_concurrency,
+                detail_concurrency=detail_concurrency,
+                basic_detail_limit=basic_detail_limit,
+                follow_detail_limit=follow_detail_limit,
+                deliver_to_crm=False,
+                operator_id=operator.id,
+            )
+        _create_customer_sync_log(
+            db,
+            sync_type=normalized_sync_type,
+            status="PARTIAL" if int(result.get("failedCount") or 0) else "SUCCESS",
+            started_at=started_at,
+            operator=operator,
+            request_payload=request_payload,
+            result=result,
+            error_message=None,
+        )
+        return result
+    except Exception as exc:
+        _create_customer_sync_log(
+            db,
+            sync_type=normalized_sync_type,
+            status="FAILED",
+            started_at=started_at,
+            operator=operator,
+            request_payload=request_payload,
+            result={},
+            error_message=str(exc),
+        )
+        raise
+
+
+def sync_one_ai_phone_customer_detail(customer_id: int) -> dict[str, Any]:
+    """Synchronize basic and follow details for one AI phone customer."""
+    basic_result = sync_customer_basic_detail_by_id(customer_id)
+    follow_result = sync_customer_follow_detail_by_id(customer_id)
+    return {
+        "customerId": customer_id,
+        "basicSynced": bool(basic_result.get("synced")),
+        "basicFailed": bool(basic_result.get("failed")),
+        "basicMessage": _text(basic_result.get("message")),
+        "followSynced": bool(follow_result.get("synced")),
+        "followFailed": bool(follow_result.get("failed")),
+        "followMessage": _text(follow_result.get("message")),
+        "followCreatedCount": int(follow_result.get("createdCount") or 0),
+        "followUpdatedCount": int(follow_result.get("updatedCount") or 0),
+    }
+
+
+def run_ai_phone_customer_detail_repair_with_log(
+    db: Session,
+    *,
+    payload: dict[str, Any],
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Batch repair missing AI phone customer details and persist a sync log."""
+    started_at = _now()
+    request_payload = dict(payload)
+    limit = min(max(1, int(request_payload.get("limit") or 50)), 200)
+    detail_concurrency = min(max(1, int(request_payload.get("detailConcurrency") or 3)), 10)
+    detail_ttl_hours = max(1, int(request_payload.get("detailTtlHours") or 24))
+    try:
+        result = sync_ai_phone_customer_missing_details(
+            db,
+            limit=limit,
+            detail_concurrency=detail_concurrency,
+            detail_ttl_hours=detail_ttl_hours,
+        )
+        _create_customer_sync_log(
+            db,
+            sync_type="DETAIL_REPAIR",
+            status="PARTIAL" if int(result.get("failedCount") or 0) else "SUCCESS",
+            started_at=started_at,
+            operator=operator,
+            request_payload=request_payload,
+            result=result,
+            error_message=None,
+        )
+        return result
+    except Exception as exc:
+        _create_customer_sync_log(
+            db,
+            sync_type="DETAIL_REPAIR",
+            status="FAILED",
+            started_at=started_at,
+            operator=operator,
+            request_payload=request_payload,
+            result={},
+            error_message=str(exc),
+        )
+        raise
+
+
+def sync_ai_phone_customer_missing_details(
+    db: Session,
+    *,
+    limit: int = 50,
+    detail_concurrency: int = 3,
+    detail_ttl_hours: int = 24,
+) -> dict[str, Any]:
+    """Synchronize one batch of customers whose local details are missing or expired."""
+    normalized_limit = min(max(1, limit), 200)
+    basic_limit = max(1, normalized_limit // 2)
+    follow_limit = max(1, normalized_limit - basic_limit)
+    basic_targets = _detail_target_ids(
+        db,
+        AiPhoneCustomer.basic_detail_synced_at,
+        AiPhoneCustomerBasicDetail.customer_id,
+        [],
+        basic_limit,
+        detail_ttl_hours,
+    )
+    follow_targets = _detail_target_ids(
+        db,
+        AiPhoneCustomer.follow_detail_synced_at,
+        AiPhoneCustomerFollowRecord.customer_id,
+        [],
+        follow_limit,
+        detail_ttl_hours,
+    )
+    target_ids = list(dict.fromkeys(basic_targets + follow_targets))
+    basic_result = sync_customer_basic_details(basic_targets, detail_concurrency)
+    follow_result = sync_customer_follow_details(follow_targets, detail_concurrency)
+    total_count = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
+    missing_counts = _customer_stats(db)
+    failed_count = int(basic_result["failedCount"]) + int(follow_result["failedCount"])
+    success_count = int(basic_result["successCount"]) + int(follow_result["successCount"])
+    return {
+        "mode": "DETAIL_REPAIR",
+        "manualWindowMode": "DETAIL_REPAIR",
+        "scannedCount": len(target_ids),
+        "queuedCount": len(target_ids),
+        "successCount": success_count,
+        "failedCount": failed_count,
+        "fetchedCount": len(target_ids),
+        "createdCount": 0,
+        "updatedCount": 0,
+        "thirdPartyTotal": total_count,
+        "localTotalBefore": total_count,
+        "localTotalAfter": total_count,
+        "remainingDiffCount": int(missing_counts["missingBasicDetailCount"]) + int(missing_counts["missingFollowDetailCount"]),
+        "totalCheckPassed": failed_count == 0,
+        "totalCheckMessage": (
+            f"详情补齐完成，基础详情成功{basic_result['successCount']}条，跟进详情成功{follow_result['successCount']}条，"
+            f"失败{failed_count}条，剩余缺失基础{missing_counts['missingBasicDetailCount']}条、跟进{missing_counts['missingFollowDetailCount']}条"
+        ),
+        "basicDetailTargetCount": len(basic_targets),
+        "basicDetailSyncedCount": basic_result["successCount"],
+        "basicDetailFailedCount": basic_result["failedCount"],
+        "followDetailTargetCount": len(follow_targets),
+        "followDetailSyncedCount": follow_result["successCount"],
+        "followDetailFailedCount": follow_result["failedCount"],
+        "hasMore": bool(missing_counts["missingBasicDetailCount"] or missing_counts["missingFollowDetailCount"]),
+        "snapshot": {
+            "basicDetail": basic_result,
+            "followDetail": follow_result,
+            "missingCounts": missing_counts,
+        },
+    }
+
+
+def list_ai_phone_customer_sync_logs(
+    db: Session,
+    *,
+    page: int = 1,
+    page_size: int = 10,
+    sync_type: str | None = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    """List AI phone customer sync logs with pagination."""
+    normalized_page = max(1, page)
+    normalized_page_size = min(max(1, page_size), 100)
+    query = db.query(AiPhoneCustomerSyncLog).filter(AiPhoneCustomerSyncLog.is_deleted.is_(False))
+    if sync_type:
+        query = query.filter(AiPhoneCustomerSyncLog.sync_type == sync_type)
+    if status:
+        query = query.filter(AiPhoneCustomerSyncLog.status == status)
+    total = query.count()
+    rows = (
+        query.order_by(AiPhoneCustomerSyncLog.started_at.desc(), AiPhoneCustomerSyncLog.id.desc())
+        .offset((normalized_page - 1) * normalized_page_size)
+        .limit(normalized_page_size)
+        .all()
+    )
+    return {
+        "items": [_serialize_customer_sync_log(row) for row in rows],
+        "page": normalized_page,
+        "pageSize": normalized_page_size,
+        "total": total,
+    }
+
+
+def _create_customer_sync_log(
+    db: Session,
+    *,
+    sync_type: str,
+    status: str,
+    started_at: datetime,
+    operator: UnifiedUser,
+    request_payload: dict[str, Any],
+    result: dict[str, Any],
+    error_message: str | None,
+) -> AiPhoneCustomerSyncLog:
+    """Create one AI phone customer sync log row."""
+    finished_at = _now()
+    summary_keys = (
+        "mode",
+        "manualWindowMode",
+        "scannedCount",
+        "queuedCount",
+        "successCount",
+        "failedCount",
+        "fetchedCount",
+        "createdCount",
+        "updatedCount",
+        "thirdPartyTotal",
+        "localTotalBefore",
+        "localTotalAfter",
+        "remainingDiffCount",
+        "totalCheckPassed",
+        "totalCheckMessage",
+        "pageFetchRequestedCount",
+        "pageFetchSuccessCount",
+        "pageFetchFailedCount",
+        "hasMore",
+    )
+    row = AiPhoneCustomerSyncLog(
+        sync_type=sync_type,
+        trigger_type="MANUAL",
+        status=status,
+        operator_id=operator.id,
+        operator_name=operator.real_name or operator.username,
+        started_at=started_at,
+        finished_at=finished_at,
+        duration_ms=int((finished_at - started_at).total_seconds() * 1000),
+        window_start=_to_datetime(result.get("windowStart")),
+        window_end=_to_datetime(result.get("windowEnd")),
+        latest_local_created_at=_to_datetime(result.get("latestLocalCreatedAt")),
+        scanned_count=int(result.get("scannedCount") or 0),
+        queued_count=int(result.get("queuedCount") or 0),
+        success_count=int(result.get("successCount") or 0),
+        failed_count=int(result.get("failedCount") or 0),
+        fetched_count=int(result.get("fetchedCount") or 0),
+        created_count=int(result.get("createdCount") or 0),
+        updated_count=int(result.get("updatedCount") or 0),
+        third_party_total=int(result.get("thirdPartyTotal") or 0),
+        local_total_before=int(result.get("localTotalBefore") or 0),
+        local_total_after=int(result.get("localTotalAfter") or 0),
+        remaining_diff_count=int(result.get("remainingDiffCount") or 0),
+        total_check_passed=bool(result.get("totalCheckPassed")),
+        total_check_message=_text(result.get("totalCheckMessage")),
+        page_fetch_requested_count=int(result.get("pageFetchRequestedCount") or 0),
+        page_fetch_success_count=int(result.get("pageFetchSuccessCount") or 0),
+        page_fetch_failed_count=int(result.get("pageFetchFailedCount") or 0),
+        basic_detail_target_count=int(result.get("basicDetailTargetCount") or 0),
+        basic_detail_synced_count=int(result.get("basicDetailSyncedCount") or 0),
+        basic_detail_failed_count=int(result.get("basicDetailFailedCount") or 0),
+        follow_detail_target_count=int(result.get("followDetailTargetCount") or 0),
+        follow_detail_synced_count=int(result.get("followDetailSyncedCount") or 0),
+        follow_detail_failed_count=int(result.get("followDetailFailedCount") or 0),
+        has_more=bool(result.get("hasMore")),
+        request_payload=request_payload,
+        response_summary={key: result.get(key) for key in summary_keys if key in result},
+        response_snapshot=result.get("snapshot") if isinstance(result.get("snapshot"), dict) else result,
+        error_message=error_message,
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _serialize_customer_sync_log(row: AiPhoneCustomerSyncLog) -> dict[str, Any]:
+    """Serialize one AI phone customer sync log row."""
+    return {
+        "id": row.id,
+        "syncType": row.sync_type,
+        "triggerType": row.trigger_type,
+        "status": row.status,
+        "operatorId": row.operator_id,
+        "operatorName": row.operator_name,
+        "startedAt": _to_iso(row.started_at),
+        "finishedAt": _to_iso(row.finished_at),
+        "durationMs": row.duration_ms,
+        "windowStart": _to_iso(row.window_start),
+        "windowEnd": _to_iso(row.window_end),
+        "latestLocalCreatedAt": _to_iso(row.latest_local_created_at),
+        "scannedCount": row.scanned_count,
+        "queuedCount": row.queued_count,
+        "successCount": row.success_count,
+        "failedCount": row.failed_count,
+        "fetchedCount": row.fetched_count,
+        "createdCount": row.created_count,
+        "updatedCount": row.updated_count,
+        "thirdPartyTotal": row.third_party_total,
+        "localTotalBefore": row.local_total_before,
+        "localTotalAfter": row.local_total_after,
+        "remainingDiffCount": row.remaining_diff_count,
+        "totalCheckPassed": row.total_check_passed,
+        "totalCheckMessage": row.total_check_message,
+        "pageFetchRequestedCount": row.page_fetch_requested_count,
+        "pageFetchSuccessCount": row.page_fetch_success_count,
+        "pageFetchFailedCount": row.page_fetch_failed_count,
+        "basicDetailTargetCount": row.basic_detail_target_count,
+        "basicDetailSyncedCount": row.basic_detail_synced_count,
+        "basicDetailFailedCount": row.basic_detail_failed_count,
+        "followDetailTargetCount": row.follow_detail_target_count,
+        "followDetailSyncedCount": row.follow_detail_synced_count,
+        "followDetailFailedCount": row.follow_detail_failed_count,
+        "hasMore": row.has_more,
+        "requestPayload": row.request_payload,
+        "responseSummary": row.response_summary,
+        "responseSnapshot": row.response_snapshot,
+        "errorMessage": row.error_message,
+        "createdAt": _to_iso(row.created_at),
+    }
+
+
+def _fetch_customer_list_pages(*, page_size: int, max_pages: int, page_concurrency: int) -> dict[str, Any]:
+    """Fetch AI phone customer list pages concurrently with per-page failure capture."""
+    first_page = _fetch_customer_list_page(1, page_size)
+    first_items = first_page["items"]
+    total = int(first_page.get("total") or 0)
+    if max_pages <= 1:
+        return {
+            "items": first_items,
+            "total": total,
+            "requestedPageCount": 1,
+            "successPageCount": 1,
+            "failedItems": [],
+            "hasMore": bool(total and len(first_items) < total),
+        }
+
+    if total > 0:
+        total_pages = max(1, (total + page_size - 1) // page_size)
+    else:
+        total_pages = max_pages if len(first_items) >= page_size else 1
+    last_page = min(max_pages, total_pages)
+    page_numbers = list(range(2, last_page + 1))
+    max_workers = min(max(1, int(page_concurrency)), 10, max(1, len(page_numbers)))
+    page_results: dict[int, list[dict[str, Any]]] = {1: first_items}
+    failed_items: list[dict[str, Any]] = []
+
+    if page_numbers:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {executor.submit(_fetch_customer_list_page, page_no, page_size): page_no for page_no in page_numbers}
+            for future in as_completed(futures):
+                page_no = futures[future]
+                try:
+                    result = future.result()
+                    page_results[page_no] = result["items"]
+                    total = max(total, int(result.get("total") or 0))
+                except Exception as exc:
+                    failed_items.append({"pageNo": page_no, "message": str(exc)})
+
+    items: list[dict[str, Any]] = []
+    for page_no in sorted(page_results):
+        items.extend(page_results[page_no])
+    has_more = bool(failed_items)
+    if total and len(items) < total and last_page >= max_pages:
+        has_more = True
+    if total and last_page < ((total + page_size - 1) // page_size):
+        has_more = True
+    return {
+        "items": items,
+        "total": total,
+        "requestedPageCount": 1 + len(page_numbers),
+        "successPageCount": len(page_results),
+        "failedItems": failed_items,
+        "hasMore": has_more,
+    }
+
+
+def _fetch_customer_list_page(page_no: int, page_size: int) -> dict[str, Any]:
+    """Fetch one AI phone customer list page."""
+    return AiPhoneClient().list_assigned_customers(page_no, page_size)
+
+
+def _customer_total_check_message(local_total: int, third_party_total: int, page_failed_items: list[dict[str, Any]]) -> str:
+    """Return a human-readable customer total check result."""
+    if page_failed_items:
+        return f"同步分页存在失败，本地客户{local_total}条，三方客户{third_party_total}条，请重试同步"
+    if not third_party_total:
+        return f"未获取到三方总数，本地客户{local_total}条"
+    if local_total >= third_party_total:
+        return f"校验通过，本地客户{local_total}条，三方客户{third_party_total}条"
+    return f"校验未完全通过，本地客户{local_total}条，三方客户{third_party_total}条，差异{third_party_total - local_total}条"
 
 
 def sync_customer_basic_details(customer_ids: list[int], concurrency: int) -> dict[str, Any]:
@@ -482,6 +1011,7 @@ def serialize_customer_basic_info(row: AiPhoneCustomer, basic: AiPhoneCustomerBa
     """Serialize customer basic fields for the detail layout."""
     profile = basic.profile_payload if basic else {}
     basic_info = profile.get("basicInfo") if isinstance(profile, dict) else {}
+    basic_info = basic_info if isinstance(basic_info, dict) else {}
     channel = basic_info.get("channel") if isinstance(basic_info, dict) and isinstance(basic_info.get("channel"), dict) else {}
     groups = basic_info.get("groups") if isinstance(basic_info, dict) and isinstance(basic_info.get("groups"), list) else []
     tags = basic_info.get("tags") if isinstance(basic_info, dict) and isinstance(basic_info.get("tags"), list) else row.tags or []
@@ -507,6 +1037,7 @@ def serialize_customer_interaction(basic: AiPhoneCustomerBasicDetail | None, fal
     """Serialize third-party customer interaction statistics."""
     profile = basic.profile_payload if basic else {}
     stats = profile.get("salesInteractionStats") if isinstance(profile, dict) else []
+    stats = stats if isinstance(stats, list) else []
     primary = next((item for item in stats if isinstance(item, dict) and item.get("employeeType") == 1), None)
     if primary is None:
         primary = next((item for item in stats if isinstance(item, dict)), None)
@@ -712,7 +1243,31 @@ def _follow_external_id(item: dict[str, Any]) -> str:
 
 def _customer_business_time(item: dict[str, Any]) -> datetime | None:
     """Return customer business timestamp for local window filtering."""
-    return _to_datetime(_first_value(item, "updateTime", "updatedAt", "assignTime", "assignedAt", "createTime", "createdAt"))
+    return _customer_created_time(item)
+
+
+def _customer_created_time(item: dict[str, Any]) -> datetime | None:
+    """Return the third-party customer created timestamp."""
+    return _to_datetime(_first_value(item, "createTime", "createdAt", "createdTime", "createDate", "createdDate"))
+
+
+def _normalize_local_customer_created_times(db: Session) -> int:
+    """Backfill local customer created timestamps from cached third-party payloads."""
+    rows = (
+        db.query(AiPhoneCustomer)
+        .filter(AiPhoneCustomer.is_deleted.is_(False), AiPhoneCustomer.raw_payload.is_not(None))
+        .all()
+    )
+    changed = 0
+    for row in rows:
+        payload = row.raw_payload if isinstance(row.raw_payload, dict) else {}
+        created_at = _customer_created_time(payload)
+        if created_at is not None and row.third_created_at != created_at:
+            row.third_created_at = created_at
+            changed += 1
+    if changed:
+        db.flush()
+    return changed
 
 
 def _extract_detail_payload(response: dict[str, Any]) -> Any:

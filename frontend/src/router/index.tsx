@@ -14,6 +14,9 @@ const AiPhoneEmployeePage = lazy(
 const AiPhoneCustomerPage = lazy(
   () => import("@/pages/aiPhone/AiPhoneCustomerPage")
 );
+const AiPhoneCustomerLeadPage = lazy(
+  () => import("@/pages/aiPhone/AiPhoneCustomerLeadPage")
+);
 const AiPhoneCustomerFieldPage = lazy(
   () => import("@/pages/aiPhone/AiPhoneCustomerFieldPage")
 );
@@ -376,6 +379,14 @@ function AppRouter() {
             {
               path: "ai-phone/customers",
               element: renderPage(<AiPhoneCustomerPage />),
+            },
+            {
+              path: "crm/ai-phone/customer-leads",
+              element: renderPage(<AiPhoneCustomerLeadPage />),
+            },
+            {
+              path: "crm/ai-phone/customer-lead-pool",
+              element: renderPage(<AiPhoneCustomerLeadPage defaultView="pool" />),
             },
             {
               path: "ai-phone/customer-fields",

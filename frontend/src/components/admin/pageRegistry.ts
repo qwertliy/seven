@@ -18,6 +18,12 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/lead-assignments": {
     title: "分配管理",
   },
+  "/crm/ai-phone/customer-leads": {
+    title: "AI手机客户线索",
+  },
+  "/crm/ai-phone/customer-lead-pool": {
+    title: "AI手机客户公海池",
+  },
   "/crm/customers": {
     title: "客户列表",
   },

@@ -209,6 +209,77 @@ class AiPhoneCustomer(AuditMixin, Base):
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False, index=True)
 
 
+class AiPhoneCustomerLead(AuditMixin, Base):
+    __tablename__ = "ai_phone_customer_leads"
+    __table_args__ = (UniqueConstraint("ai_customer_id", name="uq_ai_phone_customer_leads_ai_customer_id"),)
+
+    ai_customer_id: Mapped[int] = mapped_column(ForeignKey("ai_phone_customers.id"), index=True, nullable=False, comment="AI客户ID")
+    lead_no: Mapped[str | None] = mapped_column(String(32), index=True, comment="AI手机客户线索编号")
+    lead_status: Mapped[str] = mapped_column(String(32), default="UNASSIGNED", nullable=False, index=True, comment="线索状态")
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="负责人ID")
+    owner_name: Mapped[str | None] = mapped_column(String(128), comment="负责人姓名快照")
+    assigned_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="分配时间")
+    assigned_by: Mapped[int | None] = mapped_column(Integer, index=True, comment="分配人ID")
+    in_public_pool: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False, index=True, comment="是否在公海池")
+    recycled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="回收时间")
+    recycled_by: Mapped[int | None] = mapped_column(Integer, index=True, comment="回收人ID")
+    recycle_reason: Mapped[str | None] = mapped_column(String(500), comment="回收原因")
+    claimed_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="领取时间")
+    claimed_by: Mapped[int | None] = mapped_column(Integer, index=True, comment="领取人ID")
+    claim_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="领取次数")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False, index=True, comment="是否删除")
+
+
+class AiPhoneCustomerSyncLog(AuditMixin, Base):
+    __tablename__ = "ai_phone_customer_sync_logs"
+
+    sync_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True, comment="同步类型")
+    trigger_type: Mapped[str] = mapped_column(String(32), default="MANUAL", nullable=False, index=True, comment="触发类型")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True, comment="同步状态")
+    operator_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="操作人ID")
+    operator_name: Mapped[str | None] = mapped_column(String(128), comment="操作人姓名")
+    started_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True, comment="开始时间")
+    finished_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="结束时间")
+    duration_ms: Mapped[int | None] = mapped_column(Integer, comment="耗时毫秒")
+    window_start: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="同步窗口开始")
+    window_end: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="同步窗口结束")
+    latest_local_created_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="同步前本地最新三方创建时间")
+    scanned_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="扫描数量")
+    queued_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="入队数量")
+    success_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="成功数量")
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="失败数量")
+    fetched_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="拉取数量")
+    created_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="新增数量")
+    updated_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="更新数量")
+    third_party_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="三方总数")
+    local_total_before: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="同步前本地总数")
+    local_total_after: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="同步后本地总数")
+    remaining_diff_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="剩余差异数量")
+    total_check_passed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True, comment="总数校验是否通过")
+    total_check_message: Mapped[str | None] = mapped_column(String(500), comment="总数校验说明")
+    page_fetch_requested_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="请求分页数")
+    page_fetch_success_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="成功分页数")
+    page_fetch_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="失败分页数")
+    basic_detail_target_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="基础详情目标数")
+    basic_detail_synced_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="基础详情成功数")
+    basic_detail_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="基础详情失败数")
+    follow_detail_target_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="跟进详情目标数")
+    follow_detail_synced_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="跟进详情成功数")
+    follow_detail_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="跟进详情失败数")
+    has_more: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True, comment="是否仍有更多")
+    request_payload: Mapped[dict | None] = mapped_column(JSON, comment="请求参数")
+    response_summary: Mapped[dict | None] = mapped_column(JSON, comment="响应摘要")
+    response_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="响应快照")
+    error_message: Mapped[str | None] = mapped_column(Text, comment="错误信息")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False, index=True, comment="是否删除")
+
+
 class AiPhoneCustomerBasicDetail(AuditMixin, Base):
     __tablename__ = "ai_phone_customer_basic_details"
     __table_args__ = (UniqueConstraint("customer_id", name="uq_ai_phone_customer_basic_details_customer_id"),)

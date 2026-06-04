@@ -1,0 +1,803 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Dayjs } from "dayjs";
+import {
+  Button,
+  DatePicker,
+  Drawer,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Tabs,
+  Tag,
+  message,
+} from "antd";
+import type { TableColumnsType } from "antd";
+import {
+  Eye,
+  History,
+  Inbox,
+  ListChecks,
+  RefreshCcw,
+  RotateCcw,
+  Search,
+  Send,
+  UploadCloud,
+  UserCheck,
+  UserRound,
+} from "lucide-react";
+import { fetchUsers, type UserListItem } from "@/api/auth";
+import {
+  assignAiPhoneCustomerLeads,
+  claimAiPhoneCustomerLeads,
+  fetchAiPhoneAllCustomersForLeads,
+  fetchAiPhoneCustomerDetail,
+  fetchAiPhoneCustomerLeadDepartments,
+  fetchAiPhoneCustomerSyncLogs,
+  fetchAiPhoneCustomerLeads,
+  recycleAiPhoneCustomerLeads,
+  syncAiPhoneAllCustomersForLeads,
+  syncAiPhoneAllCustomersFullRepair,
+  syncAiPhoneCustomerDetailsForLeads,
+  type AiPhoneCustomerDetail,
+  type AiPhoneCustomerItem,
+  type AiPhoneCustomerLeadItem,
+  type AiPhoneCustomerSyncLogItem,
+  type AiPhoneDepartmentItem,
+} from "@/api/aiPhone";
+import DataTable from "@/components/DataTable";
+import PageHeader from "@/components/PageHeader";
+import PermissionControl from "@/components/auth/PermissionControl";
+import UserProfilePopover from "@/components/UserProfilePopover";
+import { formatDateTime } from "@/utils/date";
+import { AiCustomerDetailView } from "../AiPhoneCustomerPage";
+import "@/styles/common.css";
+
+const { RangePicker } = DatePicker;
+
+type LeadView = "all" | "assigned" | "pool";
+type ActionMode = "assign" | "recycle";
+
+const STATUS_LABELS: Record<string, string> = {
+  NEW: "新客户",
+  FOLLOWING: "跟进中",
+  DEAL: "已成交",
+  INVALID: "无效",
+  LOST: "流失",
+  PUBLIC: "公海",
+  ASSIGNED: "已分配",
+  UNASSIGNED: "公海",
+  "0": "公海",
+  "1": "已分配",
+  "2": "跟进中",
+  "3": "已成交",
+  未跟进: "未跟进",
+  已跟进: "已跟进",
+  已加微信: "已加微信",
+  已成交: "已成交",
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  PHONE: "电话",
+  MANUAL: "手动录入",
+  IMPORT: "导入",
+  AI_PHONE: "AI手机",
+  WECHAT: "微信",
+};
+
+const SYNC_TYPE_LABELS: Record<string, string> = {
+  INCREMENTAL: "增量同步",
+  HISTORY_REPAIR: "历史补齐",
+  DETAIL_REPAIR: "详情补齐",
+};
+
+const SYNC_STATUS_LABELS: Record<string, { text: string; color: string }> = {
+  SUCCESS: { text: "成功", color: "green" },
+  PARTIAL: { text: "部分成功", color: "orange" },
+  FAILED: { text: "失败", color: "red" },
+};
+
+function displayText(value?: string | number | null) {
+  return value === undefined || value === null || value === "" ? "-" : String(value);
+}
+
+function statusLabel(value?: string | null) {
+  if (!value) return "未跟进";
+  return STATUS_LABELS[value] || value;
+}
+
+function sourceLabel(value?: string | null) {
+  if (!value) return "-";
+  return SOURCE_LABELS[value] || value;
+}
+
+function compactTags(values?: string[] | null, color?: string) {
+  if (!values?.length) {
+    return <span className="text-slate-400">-</span>;
+  }
+  return (
+    <Space size={4} wrap>
+      {values.slice(0, 2).map((value) => (
+        <Tag key={value} color={color}>
+          {value}
+        </Tag>
+      ))}
+      {values.length > 2 ? <Tag>+{values.length - 2}</Tag> : null}
+    </Space>
+  );
+}
+
+export default function AiPhoneCustomerLeadPage({
+  defaultView = "all",
+}: {
+  defaultView?: LeadView;
+}) {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [view, setView] = useState<LeadView>(defaultView);
+  const [allCustomerItems, setAllCustomerItems] = useState<AiPhoneCustomerItem[]>([]);
+  const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
+  const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
+  const [users, setUsers] = useState<UserListItem[]>([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [repairSyncing, setRepairSyncing] = useState(false);
+  const [detailRepairSyncing, setDetailRepairSyncing] = useState(false);
+  const [syncLogOpen, setSyncLogOpen] = useState(false);
+  const [syncLogLoading, setSyncLogLoading] = useState(false);
+  const [syncLogItems, setSyncLogItems] = useState<AiPhoneCustomerSyncLogItem[]>([]);
+  const [syncLogPage, setSyncLogPage] = useState(1);
+  const [syncLogPageSize, setSyncLogPageSize] = useState(10);
+  const [syncLogTotal, setSyncLogTotal] = useState(0);
+  const [actionMode, setActionMode] = useState<ActionMode | null>(null);
+  const [actionRecord, setActionRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const [ownerId, setOwnerId] = useState<number>();
+  const [reason, setReason] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [departmentExternalId, setDepartmentExternalId] = useState<string>();
+  const [customerStatus, setCustomerStatus] = useState<string>();
+  const [tagKeyword, setTagKeyword] = useState("");
+  const [tagMatchMode, setTagMatchMode] = useState<"ANY" | "ALL">("ANY");
+  const [allSourceKeyword, setAllSourceKeyword] = useState("");
+  const [allEmployeeKeyword, setAllEmployeeKeyword] = useState("");
+  const [allTagKeyword, setAllTagKeyword] = useState("");
+  const [allInterestKeyword, setAllInterestKeyword] = useState("");
+  const [allAssignedRange, setAllAssignedRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [ownerKeyword, setOwnerKeyword] = useState("");
+  const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [recycledRange, setRecycledRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState<Record<string, number>>({});
+
+  const departmentOptions = useMemo(
+    () =>
+      departments
+        .filter((item) => item.externalId)
+        .map((item) => ({
+          value: item.externalId!,
+          label: item.departmentPath || item.departmentName || item.externalId!,
+        })),
+    [departments],
+  );
+
+  const userOptions = useMemo(
+    () =>
+      users
+        .filter((item) => item.status !== "DISABLED")
+        .map((item) => ({
+          value: item.id,
+          label: item.realName || item.username,
+        })),
+    [users],
+  );
+
+  async function loadData(nextPage = page, nextPageSize = pageSize) {
+    setLoading(true);
+    try {
+      if (view === "all") {
+        const response = await fetchAiPhoneAllCustomersForLeads({
+          keyword,
+          departmentExternalId,
+          employeeName: allEmployeeKeyword,
+          tag: allTagKeyword,
+          interestItem: allInterestKeyword,
+          source: allSourceKeyword,
+          assignedStartTime: allAssignedRange?.[0]?.startOf("day").toISOString(),
+          assignedEndTime: allAssignedRange?.[1]?.endOf("day").toISOString(),
+          page: nextPage,
+          pageSize: nextPageSize,
+        });
+        setAllCustomerItems(response.items || []);
+        setItems([]);
+        setTotal(response.total || 0);
+        setStats(response.stats || {});
+        setSelectedRowKeys([]);
+        return;
+      }
+      const response = await fetchAiPhoneCustomerLeads({
+        view,
+        keyword,
+        departmentExternalId,
+        customerStatus,
+        tag: tagKeyword,
+        tagMatchMode,
+        ownerKeyword,
+        startTime: dateRange?.[0]?.startOf("day").toISOString(),
+        endTime: dateRange?.[1]?.endOf("day").toISOString(),
+        recycledStartTime: recycledRange?.[0]?.startOf("day").toISOString(),
+        recycledEndTime: recycledRange?.[1]?.endOf("day").toISOString(),
+        page: nextPage,
+        pageSize: nextPageSize,
+      });
+      setItems(response.items || []);
+      setAllCustomerItems([]);
+      setTotal(response.total || 0);
+      setStats(response.stats || {});
+      setSelectedRowKeys([]);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载AI手机客户线索失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openDetail(record: AiPhoneCustomerLeadItem) {
+    setDetailLoading(true);
+    try {
+      setDetail(await fetchAiPhoneCustomerDetail(record.id));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载客户线索详情失败");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  async function openCustomerDetail(record: AiPhoneCustomerItem) {
+    setDetailLoading(true);
+    try {
+      setDetail(await fetchAiPhoneCustomerDetail(record.id));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载AI手机客户详情失败");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  function selectedCustomerIds() {
+    return selectedRowKeys.map((key) => Number(key)).filter(Boolean);
+  }
+
+  function openAction(mode: ActionMode, record?: AiPhoneCustomerLeadItem) {
+    setActionMode(mode);
+    setActionRecord(record || null);
+    setOwnerId(undefined);
+    setReason("");
+  }
+
+  async function submitAction() {
+    if (!actionMode) return;
+    const customerIds = actionRecord ? [actionRecord.id] : selectedCustomerIds();
+    if (!customerIds.length) {
+      messageApi.warning("请先选择客户线索");
+      return;
+    }
+    setActionLoading(true);
+    try {
+      if (actionMode === "assign") {
+        if (!ownerId) {
+          messageApi.warning("请选择负责人");
+          return;
+        }
+        const result = await assignAiPhoneCustomerLeads({ customerIds, ownerId, reason });
+        messageApi.success(`分配成功 ${result.assignedCount || 0} 条`);
+      } else {
+        const result = await recycleAiPhoneCustomerLeads({ customerIds, reason });
+        messageApi.success(`回收成功 ${result.recycledCount || 0} 条`);
+      }
+      setActionMode(null);
+      void loadData(1, pageSize);
+      setPage(1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "操作失败");
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function claimSelected(record?: AiPhoneCustomerLeadItem) {
+    const customerIds = record ? [record.id] : selectedCustomerIds();
+    if (!customerIds.length) {
+      messageApi.warning("请先选择客户线索");
+      return;
+    }
+    setActionLoading(true);
+    try {
+      const result = await claimAiPhoneCustomerLeads({ customerIds });
+      const failedText = result.failedCount ? `，失败 ${result.failedCount} 条` : "";
+      messageApi.success(`领取成功 ${result.claimedCount || 0} 条${failedText}`);
+      void loadData(1, pageSize);
+      setPage(1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "领取失败");
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function syncAllCustomers() {
+    setSyncing(true);
+    try {
+      const result = await syncAiPhoneAllCustomersForLeads({
+        pageSize: 100,
+        maxPages: 200,
+        pageConcurrency: 5,
+        basicDetailLimit: 0,
+        followDetailLimit: 0,
+      });
+      messageApi.success(
+        `同步完成：三方${result.thirdPartyTotal || 0}条，本地${result.localTotalAfter || 0}条，新增${result.createdCount || 0}条，更新${result.updatedCount || 0}条`,
+      );
+      setPage(1);
+      void loadData(1, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "同步AI手机客户失败");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function repairAllCustomers() {
+    Modal.confirm({
+      title: "历史全量补齐",
+      content: "将从三方重新分页拉取全部AI手机客户并更新本地缓存，只同步客户列表和总数校验，不拉取客户详情。",
+      okText: "开始补齐",
+      cancelText: "取消",
+      onOk: async () => {
+        setRepairSyncing(true);
+        try {
+          const result = await syncAiPhoneAllCustomersFullRepair({
+            pageSize: 100,
+            maxPages: 200,
+            pageConcurrency: 5,
+            basicDetailLimit: 0,
+            followDetailLimit: 0,
+          });
+          messageApi.success(
+            `历史补齐完成：三方${result.thirdPartyTotal || 0}条，本地${result.localTotalAfter || 0}条，新增${result.createdCount || 0}条，更新${result.updatedCount || 0}条`,
+          );
+          setPage(1);
+          void loadData(1, pageSize);
+          if (syncLogOpen) {
+            void loadSyncLogs(1, syncLogPageSize);
+          }
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "历史补齐AI手机客户失败");
+        } finally {
+          setRepairSyncing(false);
+        }
+      },
+    });
+  }
+
+  async function repairCustomerDetails() {
+    Modal.confirm({
+      title: "详情补齐同步",
+      content: "将分批补齐未同步或已过期的AI手机客户基础详情和跟进记录。本次默认处理50个客户，可重复点击继续补齐。",
+      okText: "开始补齐",
+      cancelText: "取消",
+      onOk: async () => {
+        setDetailRepairSyncing(true);
+        try {
+          const result = await syncAiPhoneCustomerDetailsForLeads({
+            limit: 50,
+            detailConcurrency: 3,
+            detailTtlHours: 24,
+          });
+          messageApi.success(
+            `详情补齐完成：基础详情成功${result.basicDetailSyncedCount || 0}条，跟进详情成功${result.followDetailSyncedCount || 0}条，失败${result.failedCount || 0}条`,
+          );
+          void loadData(page, pageSize);
+          if (syncLogOpen) {
+            void loadSyncLogs(1, syncLogPageSize);
+          }
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "详情补齐AI手机客户失败");
+        } finally {
+          setDetailRepairSyncing(false);
+        }
+      },
+    });
+  }
+
+  async function loadSyncLogs(nextPage = syncLogPage, nextPageSize = syncLogPageSize) {
+    setSyncLogLoading(true);
+    try {
+      const response = await fetchAiPhoneCustomerSyncLogs({
+        page: nextPage,
+        pageSize: nextPageSize,
+      });
+      setSyncLogItems(response.items || []);
+      setSyncLogTotal(response.total || 0);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载同步日志失败");
+    } finally {
+      setSyncLogLoading(false);
+    }
+  }
+
+  function openSyncLogs() {
+    setSyncLogOpen(true);
+    setSyncLogPage(1);
+    void loadSyncLogs(1, syncLogPageSize);
+  }
+
+  function resetFilters() {
+    setKeyword("");
+    setDepartmentExternalId(undefined);
+    setCustomerStatus(undefined);
+    setTagKeyword("");
+    setTagMatchMode("ANY");
+    setAllSourceKeyword("");
+    setAllEmployeeKeyword("");
+    setAllTagKeyword("");
+    setAllInterestKeyword("");
+    setAllAssignedRange(null);
+    setOwnerKeyword("");
+    setDateRange(null);
+    setRecycledRange(null);
+    setPage(1);
+    setTimeout(() => void loadData(1, pageSize), 0);
+  }
+
+  useEffect(() => {
+    void loadData();
+  }, [view, page, pageSize]);
+
+  useEffect(() => {
+    fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
+    fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
+  }, []);
+
+  const columns: TableColumnsType<AiPhoneCustomerLeadItem> = [
+    {
+      title: "客户姓名",
+      dataIndex: "customerName",
+      width: 180,
+      render: (_: unknown, record) => (
+        <div className="flex min-w-[150px] items-center gap-2">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+            <UserRound size={16} />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate font-medium text-slate-900">{displayText(record.customerName)}</div>
+            <div className="truncate text-xs text-slate-500">{displayText(record.leadNo)}</div>
+          </div>
+        </div>
+      ),
+    },
+    { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
+    { title: "负责人", dataIndex: "ownerName", width: 140, render: (_: unknown, record) => <UserProfilePopover userId={record.ownerId || undefined} name={record.ownerName || record.employeeName || undefined} compact /> },
+    { title: "渠道来源", dataIndex: "source", width: 120, render: (value) => sourceLabel(value) },
+    { title: "所属部门", dataIndex: "departmentName", width: 180, render: displayText },
+    { title: "跟进状态", dataIndex: "customerStatus", width: 110, render: (value) => <Tag color="blue">{statusLabel(value)}</Tag> },
+    { title: "客户标签", dataIndex: "tags", width: 200, render: (values) => compactTags(values) },
+    { title: "意向项目", dataIndex: "interestItems", width: 220, render: (values) => compactTags(values, "green") },
+    { title: "最后跟进人", dataIndex: "lastFollowUserName", width: 140, render: displayText },
+    { title: "创建时间", dataIndex: "thirdCreatedAt", width: 170, render: formatDateTime },
+    ...(view === "pool"
+      ? [{ title: "回收时间", dataIndex: "recycledAt", width: 170, render: formatDateTime }]
+      : [{ title: "分配时间", dataIndex: "businessAssignedAt", width: 170, render: formatDateTime }]),
+    {
+      title: "操作",
+      key: "actions",
+      width: 230,
+      render: (_: unknown, record) => (
+        <div className="prototype-table-actions">
+          <Button size="small" color="default" variant="filled" icon={<Eye size={14} />} onClick={() => void openDetail(record)}>
+            详情
+          </Button>
+          {view === "pool" ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+              <Button size="small" color="default" variant="filled" icon={<Inbox size={14} />} loading={actionLoading} onClick={() => void claimSelected(record)}>
+                领取
+              </Button>
+            </PermissionControl>
+          ) : (
+            <>
+              <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <Button size="small" color="default" variant="filled" icon={<Send size={14} />} onClick={() => openAction("assign", record)}>
+                  分配
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                <Button size="small" color="danger" variant="filled" icon={<RotateCcw size={14} />} onClick={() => openAction("recycle", record)}>
+                  回收
+                </Button>
+              </PermissionControl>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const allCustomerColumns: TableColumnsType<AiPhoneCustomerItem> = [
+    {
+      title: "客户姓名",
+      dataIndex: "customerName",
+      width: 180,
+      render: (_: unknown, record) => (
+        <div className="flex min-w-[150px] items-center gap-2">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+            <UserRound size={16} />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate font-medium text-slate-900">{displayText(record.customerName)}</div>
+            <div className="truncate text-xs text-slate-500">{displayText(record.externalId)}</div>
+          </div>
+        </div>
+      ),
+    },
+    { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
+    { title: "渠道来源", dataIndex: "source", width: 140, render: (value) => sourceLabel(value) },
+    { title: "所属员工", dataIndex: "employeeName", width: 140, render: (_: unknown, record) => <UserProfilePopover userId={record.localUserId || undefined} name={record.employeeName || undefined} compact /> },
+    { title: "所属部门", dataIndex: "departmentName", width: 180, render: displayText },
+    { title: "跟进状态", dataIndex: "customerStatus", width: 110, render: (value) => <Tag color="blue">{statusLabel(value)}</Tag> },
+    { title: "客户标签", dataIndex: "tags", width: 200, render: (values) => compactTags(values) },
+    { title: "意向项目", dataIndex: "interestItems", width: 220, render: (values) => compactTags(values, "green") },
+    { title: "创建时间", dataIndex: "thirdCreatedAt", width: 170, render: formatDateTime },
+    { title: "分配时间", dataIndex: "assignedAt", width: 170, render: formatDateTime },
+    {
+      title: "操作",
+      key: "actions",
+      width: 100,
+      render: (_: unknown, record) => (
+        <div className="prototype-table-actions">
+          <Button size="small" color="default" variant="filled" icon={<Eye size={14} />} onClick={() => void openCustomerDetail(record)}>
+            详情
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const syncLogColumns: TableColumnsType<AiPhoneCustomerSyncLogItem> = [
+    {
+      title: "同步类型",
+      dataIndex: "syncType",
+      width: 120,
+      render: (value) => SYNC_TYPE_LABELS[value] || displayText(value),
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (value) => {
+        const option = SYNC_STATUS_LABELS[value] || { text: displayText(value), color: "default" };
+        return <Tag color={option.color}>{option.text}</Tag>;
+      },
+    },
+    { title: "操作人", dataIndex: "operatorName", width: 120, render: displayText },
+    { title: "开始时间", dataIndex: "startedAt", width: 170, render: formatDateTime },
+    { title: "耗时", dataIndex: "durationMs", width: 100, render: (value) => (value ? `${Math.round(Number(value) / 1000)}秒` : "-") },
+    { title: "三方总数", dataIndex: "thirdPartyTotal", width: 100, render: displayText },
+    { title: "本地总数", dataIndex: "localTotalAfter", width: 100, render: displayText },
+    { title: "差异", dataIndex: "remainingDiffCount", width: 90, render: displayText },
+    { title: "新增", dataIndex: "createdCount", width: 80, render: displayText },
+    { title: "更新", dataIndex: "updatedCount", width: 80, render: displayText },
+    { title: "失败", dataIndex: "failedCount", width: 80, render: displayText },
+    { title: "分页", key: "pages", width: 130, render: (_: unknown, record) => `${record.pageFetchSuccessCount}/${record.pageFetchRequestedCount} 成功` },
+    { title: "窗口开始", dataIndex: "windowStart", width: 170, render: formatDateTime },
+    { title: "窗口结束", dataIndex: "windowEnd", width: 170, render: formatDateTime },
+    { title: "校验说明", dataIndex: "totalCheckMessage", width: 360, render: displayText },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {contextHolder}
+      <PageHeader title="AI手机客户线索" />
+      <div className="grid gap-3 md:grid-cols-3">
+        {[
+          ["AI手机全部客户", stats.totalCount || stats.total || total || 0, "border-slate-200 bg-slate-50"],
+          ["已分配客户", stats.assigned || 0, "border-blue-100 bg-blue-50"],
+          ["公海客户", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
+        ].map(([label, value, className]) => (
+          <div key={label} className={`rounded-md border px-4 py-3 ${className}`}>
+            <div className="text-xs text-slate-500">{label}</div>
+            <div className="mt-1 text-xl font-semibold text-slate-900">{value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-md border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 px-4 pt-3">
+          <Tabs
+            activeKey={view}
+            onChange={(key) => {
+              setView(key as LeadView);
+              setPage(1);
+            }}
+            items={[
+              { key: "all", label: `AI手机全部客户 ${stats.totalCount || stats.total || total || 0}` },
+              { key: "assigned", label: `已分配客户 ${stats.assigned || 0}` },
+              { key: "pool", label: `公海 ${stats.pool || 0}` },
+            ]}
+          />
+        </div>
+        <div className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input allowClear className="w-[220px]" prefix={<Search size={15} />} placeholder="搜索姓名/手机号" value={keyword} onChange={(event) => setKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+            {view === "all" ? (
+              <>
+                <Input allowClear className="w-[160px]" placeholder="渠道来源" value={allSourceKeyword} onChange={(event) => setAllSourceKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+                <Input allowClear className="w-[160px]" placeholder="所属员工" value={allEmployeeKeyword} onChange={(event) => setAllEmployeeKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+                <Select allowClear showSearch className="w-[220px]" placeholder="所属部门" value={departmentExternalId} optionFilterProp="label" onChange={setDepartmentExternalId} options={departmentOptions} />
+                <Input allowClear className="w-[160px]" placeholder="客户标签" value={allTagKeyword} onChange={(event) => setAllTagKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+                <Input allowClear className="w-[160px]" placeholder="意向项目" value={allInterestKeyword} onChange={(event) => setAllInterestKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+                <RangePicker value={allAssignedRange} onChange={(value) => setAllAssignedRange(value as [Dayjs, Dayjs] | null)} placeholder={["分配开始", "分配结束"]} />
+              </>
+            ) : (
+              <>
+                <Select allowClear showSearch className="w-[220px]" placeholder="所属部门" value={departmentExternalId} optionFilterProp="label" onChange={setDepartmentExternalId} options={departmentOptions} />
+                <Select allowClear className="w-[140px]" placeholder="跟进状态" value={customerStatus} onChange={setCustomerStatus} options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
+                <Input allowClear className="w-[180px]" placeholder="标签/意向项目" value={tagKeyword} onChange={(event) => setTagKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+                <Select className="w-[110px]" value={tagMatchMode} onChange={setTagMatchMode} options={[{ value: "ANY", label: "任一匹配" }, { value: "ALL", label: "全部匹配" }]} />
+                <Input allowClear className="w-[160px]" placeholder="负责人" value={ownerKeyword} onChange={(event) => setOwnerKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+                <RangePicker value={dateRange} onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)} placeholder={["创建开始", "创建结束"]} />
+                {view === "pool" ? <RangePicker value={recycledRange} onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)} placeholder={["回收开始", "回收结束"]} /> : null}
+              </>
+            )}
+            <Button type="primary" icon={<Search size={16} />} onClick={() => { setPage(1); void loadData(1, pageSize); }}>
+              查询
+            </Button>
+            <Button icon={<RefreshCcw size={16} />} onClick={resetFilters}>
+              重置
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Space wrap>
+              {view === "all" ? (
+                <>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:sync">
+                    <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+                      同步AI手机客户
+                    </Button>
+                  </PermissionControl>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+                    <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
+                      历史补齐
+                    </Button>
+                  </PermissionControl>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+                    <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
+                      详情补齐
+                    </Button>
+                  </PermissionControl>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+                    <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
+                      同步日志
+                    </Button>
+                  </PermissionControl>
+                </>
+              ) : view === "pool" ? (
+                <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+                  <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
+                    批量领取
+                  </Button>
+                </PermissionControl>
+              ) : (
+                <>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                    <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
+                      批量分配
+                    </Button>
+                  </PermissionControl>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                    <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
+                      回收至公海
+                    </Button>
+                  </PermissionControl>
+                </>
+              )}
+            </Space>
+            <div className="text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>
+          </div>
+          <DataTable<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>
+            rowKey={(record) => String(record.id)}
+            columns={(view === "all" ? allCustomerColumns : columns) as TableColumnsType<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>}
+            dataSource={view === "all" ? allCustomerItems : items}
+            loading={loading}
+            rowSelection={{
+              selectedRowKeys,
+              onChange: setSelectedRowKeys,
+            }}
+            pagination={{
+              current: page,
+              pageSize,
+              total,
+              showSizeChanger: true,
+              onChange: (nextPage, nextPageSize) => {
+                setPage(nextPage);
+                setPageSize(nextPageSize);
+              },
+            }}
+          />
+        </div>
+      </div>
+      <Modal
+        open={Boolean(actionMode)}
+        title={actionMode === "assign" ? "分配AI手机客户线索" : "回收至公海池"}
+        confirmLoading={actionLoading}
+        onCancel={() => setActionMode(null)}
+        onOk={() => void submitAction()}
+        okText="确定"
+        cancelText="取消"
+      >
+        <div className="space-y-3 pt-2">
+          {actionMode === "assign" ? (
+            <Select showSearch className="w-full" placeholder="请选择负责人" value={ownerId} optionFilterProp="label" onChange={setOwnerId} options={userOptions} />
+          ) : null}
+          <Input.TextArea rows={4} value={reason} maxLength={200} showCount placeholder={actionMode === "assign" ? "请输入分配原因" : "请输入回收原因"} onChange={(event) => setReason(event.target.value)} />
+        </div>
+      </Modal>
+      <Drawer
+        open={Boolean(detail)}
+        width="94vw"
+        title={null}
+        loading={detailLoading}
+        styles={{ body: { padding: 0 }, header: { display: "none" } }}
+        onClose={() => setDetail(null)}
+      >
+        {detail ? <AiCustomerDetailView detail={detail} /> : null}
+      </Drawer>
+      <Modal
+        open={syncLogOpen}
+        width="92vw"
+        title="AI手机客户同步日志"
+        footer={null}
+        onCancel={() => setSyncLogOpen(false)}
+      >
+        <DataTable<AiPhoneCustomerSyncLogItem>
+          rowKey={(record) => String(record.id)}
+          columns={syncLogColumns}
+          dataSource={syncLogItems}
+          loading={syncLogLoading}
+          expandable={{
+            expandedRowRender: (record) => (
+              <div className="space-y-2 text-sm">
+                <div className="text-slate-600">{record.totalCheckMessage || "-"}</div>
+                {record.errorMessage ? <div className="text-red-600">{record.errorMessage}</div> : null}
+                <pre className="max-h-72 overflow-auto rounded bg-slate-50 p-3 text-xs text-slate-700">
+                  {JSON.stringify(
+                    {
+                      requestPayload: record.requestPayload,
+                      responseSummary: record.responseSummary,
+                      responseSnapshot: record.responseSnapshot,
+                    },
+                    null,
+                    2,
+                  )}
+                </pre>
+              </div>
+            ),
+          }}
+          pagination={{
+            current: syncLogPage,
+            pageSize: syncLogPageSize,
+            total: syncLogTotal,
+            showSizeChanger: true,
+            onChange: (nextPage, nextPageSize) => {
+              setSyncLogPage(nextPage);
+              setSyncLogPageSize(nextPageSize);
+              void loadSyncLogs(nextPage, nextPageSize);
+            },
+          }}
+        />
+      </Modal>
+    </div>
+  );
+}

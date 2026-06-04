@@ -418,7 +418,7 @@ function FollowRecordTimeline({
   );
 }
 
-function AiCustomerDetailView({ detail }: { detail: AiPhoneCustomerDetail }) {
+export function AiCustomerDetailView({ detail }: { detail: AiPhoneCustomerDetail }) {
   const [activeTab, setActiveTab] = useState<"profile" | "follows">("profile");
   const profile = detail.profile || {};
   const customer = detail.customer;

@@ -42,6 +42,14 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "客户线索",
+        icon: "bi-person-vcard",
+        children: [
+          { label: "客户列表", path: "/crm/ai-phone/customer-leads" },
+          { label: "公海池", path: "/crm/ai-phone/customer-lead-pool" },
+        ],
+      },
+      {
         label: "客户跟进",
         icon: "bi-people",
         children: [
@@ -241,7 +249,6 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "AI手机员工", path: "/ai-phone/employees", badge: "0" },
           { label: "手机管控", path: "/ai-phone/devices" },
-          { label: "AI客户管理", path: "/ai-phone/customers" },
           { label: "AI客户参数配置", path: "/ai-phone/customer-fields" },
         ],
       },
