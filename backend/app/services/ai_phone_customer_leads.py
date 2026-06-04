@@ -13,13 +13,13 @@ from app.models.auth import UnifiedUser
 from app.services.ai_phone_customers import _parse_datetime, _to_iso, serialize_ai_phone_customer
 
 
-VALID_VIEWS = {"assigned", "pool"}
+VALID_VIEWS = {"pending", "assigned", "pool"}
 
 
 def list_ai_phone_customer_leads(
     db: Session,
     *,
-    view: str = "pool",
+    view: str = "pending",
     keyword: str | None = None,
     department_external_id: str | None = None,
     customer_status: str | None = None,
@@ -35,7 +35,7 @@ def list_ai_phone_customer_leads(
     page_size: int = 10,
 ) -> dict[str, Any]:
     """List AI phone customer leads from local cache and business state table."""
-    normalized_view = view if view in VALID_VIEWS else "pool"
+    normalized_view = view if view in VALID_VIEWS else "pending"
     normalized_page = max(1, page)
     normalized_page_size = min(max(1, page_size), 100)
     query = db.query(AiPhoneCustomer, AiPhoneCustomerLead).outerjoin(
@@ -280,10 +280,25 @@ def _apply_view_filter(query: Any, view: str) -> Any:
                 AiPhoneCustomer.local_user_id.is_not(None),
             )
         )
+    if view == "pool":
+        return query.filter(
+            and_(
+                AiPhoneCustomerLead.owner_id.is_(None),
+                AiPhoneCustomer.local_user_id.is_(None),
+                AiPhoneCustomerLead.recycled_at.is_not(None),
+            )
+        )
     return query.filter(
-        and_(
-            AiPhoneCustomerLead.owner_id.is_(None),
-            AiPhoneCustomer.local_user_id.is_(None),
+        or_(
+            and_(
+                AiPhoneCustomerLead.id.is_(None),
+                AiPhoneCustomer.local_user_id.is_(None),
+            ),
+            and_(
+                AiPhoneCustomerLead.owner_id.is_(None),
+                AiPhoneCustomer.local_user_id.is_(None),
+                AiPhoneCustomerLead.recycled_at.is_(None),
+            ),
         )
     )
 
@@ -354,7 +369,20 @@ def _lead_stats(db: Session) -> dict[str, int]:
             AiPhoneCustomer.local_user_id.is_not(None),
         )
     ).count()
-    return {"total": int(total), "assigned": int(assigned), "pool": max(0, int(total) - int(assigned))}
+    pool = base_query.filter(
+        and_(
+            AiPhoneCustomerLead.owner_id.is_(None),
+            AiPhoneCustomer.local_user_id.is_(None),
+            AiPhoneCustomerLead.recycled_at.is_not(None),
+        )
+    ).count()
+    pending = max(0, int(total) - int(assigned) - int(pool))
+    return {
+        "total": int(total),
+        "assigned": int(assigned),
+        "pending": int(pending),
+        "pool": int(pool),
+    }
 
 
 def _payload_customer_ids(payload: dict[str, Any]) -> list[int]:

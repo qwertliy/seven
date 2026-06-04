@@ -42,10 +42,10 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "客户线索",
+        label: "AI客户线索",
         icon: "bi-person-vcard",
         children: [
-          { label: "已分配客户", path: "/crm/ai-phone/customer-leads" },
+          { label: "AI客户线索", path: "/crm/ai-phone/customer-leads" },
         ],
       },
       {

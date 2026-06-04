@@ -55,7 +55,7 @@ import "@/styles/common.css";
 
 const { RangePicker } = DatePicker;
 
-type LeadView = "all" | "pool";
+type LeadView = "pending" | "assigned" | "pool";
 type ActionMode = "assign" | "recycle";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -66,8 +66,8 @@ const STATUS_LABELS: Record<string, string> = {
   LOST: "流失",
   PUBLIC: "公海",
   ASSIGNED: "已分配",
-  UNASSIGNED: "公海",
-  "0": "公海",
+  UNASSIGNED: "待分配",
+  "0": "待分配",
   "1": "已分配",
   "2": "跟进中",
   "3": "已成交",
@@ -128,13 +128,12 @@ function compactTags(values?: string[] | null, color?: string) {
 }
 
 export default function AiPhoneCustomerLeadPage({
-  defaultView = "all",
+  defaultView = "pending",
 }: {
   defaultView?: LeadView;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [view, setView] = useState<LeadView>(defaultView);
-  const [allCustomerItems, setAllCustomerItems] = useState<AiPhoneCustomerItem[]>([]);
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
@@ -161,11 +160,6 @@ export default function AiPhoneCustomerLeadPage({
   const [customerStatus, setCustomerStatus] = useState<string>();
   const [tagKeyword, setTagKeyword] = useState("");
   const [tagMatchMode, setTagMatchMode] = useState<"ANY" | "ALL">("ANY");
-  const [allSourceKeyword, setAllSourceKeyword] = useState("");
-  const [allEmployeeKeyword, setAllEmployeeKeyword] = useState("");
-  const [allTagKeyword, setAllTagKeyword] = useState("");
-  const [allInterestKeyword, setAllInterestKeyword] = useState("");
-  const [allAssignedRange, setAllAssignedRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [ownerKeyword, setOwnerKeyword] = useState("");
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [recycledRange, setRecycledRange] = useState<[Dayjs, Dayjs] | null>(null);
@@ -199,26 +193,6 @@ export default function AiPhoneCustomerLeadPage({
   async function loadData(nextPage = page, nextPageSize = pageSize) {
     setLoading(true);
     try {
-      if (view === "all") {
-        const response = await fetchAiPhoneAllCustomersForLeads({
-          keyword,
-          departmentExternalId,
-          employeeName: allEmployeeKeyword,
-          tag: allTagKeyword,
-          interestItem: allInterestKeyword,
-          source: allSourceKeyword,
-          assignedStartTime: allAssignedRange?.[0]?.startOf("day").toISOString(),
-          assignedEndTime: allAssignedRange?.[1]?.endOf("day").toISOString(),
-          page: nextPage,
-          pageSize: nextPageSize,
-        });
-        setAllCustomerItems(response.items || []);
-        setItems([]);
-        setTotal(response.total || 0);
-        setStats(response.stats || {});
-        setSelectedRowKeys([]);
-        return;
-      }
       const response = await fetchAiPhoneCustomerLeads({
         view,
         keyword,
@@ -235,7 +209,6 @@ export default function AiPhoneCustomerLeadPage({
         pageSize: nextPageSize,
       });
       setItems(response.items || []);
-      setAllCustomerItems([]);
       setTotal(response.total || 0);
       setStats(response.stats || {});
       setSelectedRowKeys([]);
@@ -252,17 +225,6 @@ export default function AiPhoneCustomerLeadPage({
       setDetail(await fetchAiPhoneCustomerDetail(record.id));
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载客户详情失败");
-    } finally {
-      setDetailLoading(false);
-    }
-  }
-
-  async function openCustomerDetail(record: AiPhoneCustomerItem) {
-    setDetailLoading(true);
-    try {
-      setDetail(await fetchAiPhoneCustomerDetail(record.id));
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载AI手机客户详情失败");
     } finally {
       setDetailLoading(false);
     }
@@ -442,11 +404,6 @@ export default function AiPhoneCustomerLeadPage({
     setCustomerStatus(undefined);
     setTagKeyword("");
     setTagMatchMode("ANY");
-    setAllSourceKeyword("");
-    setAllEmployeeKeyword("");
-    setAllTagKeyword("");
-    setAllInterestKeyword("");
-    setAllAssignedRange(null);
     setOwnerKeyword("");
     setDateRange(null);
     setRecycledRange(null);
@@ -526,58 +483,6 @@ export default function AiPhoneCustomerLeadPage({
     },
   ];
 
-  const allCustomerColumns: TableColumnsType<AiPhoneCustomerItem> = [
-    {
-      title: "客户姓名",
-      dataIndex: "customerName",
-      width: 180,
-      render: (_: unknown, record) => (
-        <div className="flex min-w-[150px] items-center gap-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
-            <UserRound size={16} />
-          </div>
-          <div className="min-w-0">
-            <div className="truncate font-medium text-slate-900">{displayText(record.customerName)}</div>
-            <div className="truncate text-xs text-slate-500">{displayText(record.externalId)}</div>
-          </div>
-        </div>
-      ),
-    },
-    { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
-    { title: "渠道来源", dataIndex: "source", width: 140, render: (value) => sourceLabel(value) },
-    { title: "所属员工", dataIndex: "employeeName", width: 140, render: (_: unknown, record) => <UserProfilePopover userId={record.localUserId || undefined} name={record.employeeName || undefined} compact /> },
-    { title: "所属部门", dataIndex: "departmentName", width: 180, render: displayText },
-    { title: "跟进状态", dataIndex: "customerStatus", width: 110, render: (value) => <Tag color="blue">{statusLabel(value)}</Tag> },
-    { title: "客户标签", dataIndex: "tags", width: 200, render: (values) => compactTags(values) },
-    { title: "意向项目", dataIndex: "interestItems", width: 220, render: (values) => compactTags(values, "green") },
-    { title: "创建时间", dataIndex: "thirdCreatedAt", width: 170, render: formatDateTime },
-    { title: "分配时间", dataIndex: "assignedAt", width: 170, render: formatDateTime },
-    {
-      title: "操作",
-      key: "actions",
-      width: 230,
-      render: (_: unknown, record) => (
-        <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" icon={<Eye size={14} />} onClick={() => void openCustomerDetail(record)}>
-            详情
-          </Button>
-          <PermissionControl permission="crm:ai-phone-customer-lead:assign">
-            <Button size="small" color="default" variant="filled" icon={<Send size={14} />} onClick={() => openAction("assign", record as AiPhoneCustomerLeadItem)}>
-              分配
-            </Button>
-          </PermissionControl>
-          {(record.localUserId || record.employeeName) ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
-              <Button size="small" color="danger" variant="filled" icon={<RotateCcw size={14} />} onClick={() => openAction("recycle", record as AiPhoneCustomerLeadItem)}>
-                回收
-              </Button>
-            </PermissionControl>
-          ) : null}
-        </div>
-      ),
-    },
-  ];
-
   const syncLogColumns: TableColumnsType<AiPhoneCustomerSyncLogItem> = [
     {
       title: "同步类型",
@@ -612,12 +517,13 @@ export default function AiPhoneCustomerLeadPage({
   return (
     <div className="space-y-4">
       {contextHolder}
-      <PageHeader title="已分配客户" />
+      <PageHeader title="AI客户线索" />
       <div className="grid gap-3 md:grid-cols-3">
         {[
-          ["客户总数", stats.totalCount || stats.total || total || 0, "border-slate-200 bg-slate-50"],
+          ["客户总数", stats.total || total || 0, "border-slate-200 bg-slate-50"],
+          ["待分配客户", stats.pending || 0, "border-amber-100 bg-amber-50"],
           ["已分配客户", stats.assigned || 0, "border-blue-100 bg-blue-50"],
-          ["待分配客户", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
+          ["公海池", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
         ].map(([label, value, className]) => (
           <div key={label} className={`rounded-md border px-4 py-3 ${className}`}>
             <div className="text-xs text-slate-500">{label}</div>
@@ -634,34 +540,22 @@ export default function AiPhoneCustomerLeadPage({
               setPage(1);
             }}
             items={[
-              { key: "all", label: `已分配客户 ${stats.totalCount || stats.total || total || 0}` },
-              { key: "pool", label: `待分配客户 ${stats.pool || 0}` },
+              { key: "pending", label: `待分配客户 ${stats.pending || 0}` },
+              { key: "assigned", label: `已分配客户 ${stats.assigned || 0}` },
+              { key: "pool", label: `公海池 ${stats.pool || 0}` },
             ]}
           />
         </div>
         <div className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Input allowClear className="w-[220px]" prefix={<Search size={15} />} placeholder="搜索姓名/手机号" value={keyword} onChange={(event) => setKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-            {view === "all" ? (
-              <>
-                <Input allowClear className="w-[160px]" placeholder="渠道来源" value={allSourceKeyword} onChange={(event) => setAllSourceKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-                <Input allowClear className="w-[160px]" placeholder="所属员工" value={allEmployeeKeyword} onChange={(event) => setAllEmployeeKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-                <Select allowClear showSearch className="w-[220px]" placeholder="所属部门" value={departmentExternalId} optionFilterProp="label" onChange={setDepartmentExternalId} options={departmentOptions} />
-                <Input allowClear className="w-[160px]" placeholder="客户标签" value={allTagKeyword} onChange={(event) => setAllTagKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-                <Input allowClear className="w-[160px]" placeholder="意向项目" value={allInterestKeyword} onChange={(event) => setAllInterestKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-                <RangePicker value={allAssignedRange} onChange={(value) => setAllAssignedRange(value as [Dayjs, Dayjs] | null)} placeholder={["分配开始", "分配结束"]} />
-              </>
-            ) : (
-              <>
-                <Select allowClear showSearch className="w-[220px]" placeholder="所属部门" value={departmentExternalId} optionFilterProp="label" onChange={setDepartmentExternalId} options={departmentOptions} />
-                <Select allowClear className="w-[140px]" placeholder="跟进状态" value={customerStatus} onChange={setCustomerStatus} options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
-                <Input allowClear className="w-[180px]" placeholder="标签/意向项目" value={tagKeyword} onChange={(event) => setTagKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-                <Select className="w-[110px]" value={tagMatchMode} onChange={setTagMatchMode} options={[{ value: "ANY", label: "任一匹配" }, { value: "ALL", label: "全部匹配" }]} />
-                <Input allowClear className="w-[160px]" placeholder="负责人" value={ownerKeyword} onChange={(event) => setOwnerKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
-                <RangePicker value={dateRange} onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)} placeholder={["创建开始", "创建结束"]} />
-                {view === "pool" ? <RangePicker value={recycledRange} onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)} placeholder={["回收开始", "回收结束"]} /> : null}
-              </>
-            )}
+            <Select allowClear showSearch className="w-[220px]" placeholder="所属部门" value={departmentExternalId} optionFilterProp="label" onChange={setDepartmentExternalId} options={departmentOptions} />
+            <Select allowClear className="w-[140px]" placeholder="跟进状态" value={customerStatus} onChange={setCustomerStatus} options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
+            <Input allowClear className="w-[180px]" placeholder="标签/意向项目" value={tagKeyword} onChange={(event) => setTagKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+            <Select className="w-[110px]" value={tagMatchMode} onChange={setTagMatchMode} options={[{ value: "ANY", label: "任一匹配" }, { value: "ALL", label: "全部匹配" }]} />
+            <Input allowClear className="w-[160px]" placeholder="负责人" value={ownerKeyword} onChange={(event) => setOwnerKeyword(event.target.value)} onPressEnter={() => void loadData(1, pageSize)} />
+            <RangePicker value={dateRange} onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)} placeholder={["创建开始", "创建结束"]} />
+            {view === "pool" ? <RangePicker value={recycledRange} onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)} placeholder={["回收开始", "回收结束"]} /> : null}
             <Button type="primary" icon={<Search size={16} />} onClick={() => { setPage(1); void loadData(1, pageSize); }}>
               查询
             </Button>
@@ -671,7 +565,7 @@ export default function AiPhoneCustomerLeadPage({
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Space wrap>
-              {view === "all" ? (
+              {view === "pending" ? (
                 <>
                   <PermissionControl permission="crm:ai-phone-customer-lead:sync">
                     <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
@@ -704,6 +598,19 @@ export default function AiPhoneCustomerLeadPage({
                     </Button>
                   </PermissionControl>
                 </>
+              ) : view === "assigned" ? (
+                <>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                    <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
+                      批量分配
+                    </Button>
+                  </PermissionControl>
+                  <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                    <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
+                      回收至公海
+                    </Button>
+                  </PermissionControl>
+                </>
               ) : (
                 <PermissionControl permission="crm:ai-phone-customer-lead:claim">
                   <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
@@ -716,8 +623,8 @@ export default function AiPhoneCustomerLeadPage({
           </div>
           <DataTable<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>
             rowKey={(record) => String(record.id)}
-            columns={(view === "all" ? allCustomerColumns : columns) as TableColumnsType<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>}
-            dataSource={view === "all" ? allCustomerItems : items}
+            columns={columns as TableColumnsType<AiPhoneCustomerItem | AiPhoneCustomerLeadItem>}
+            dataSource={items}
             loading={loading}
             rowSelection={{
               selectedRowKeys,

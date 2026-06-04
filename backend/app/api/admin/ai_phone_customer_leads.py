@@ -237,7 +237,7 @@ def list_ai_phone_customer_sync_logs_route(
     record_query=True,
 )
 def list_customer_leads_route(
-    view: str = Query("pool", max_length=32),
+    view: str = Query("pending", max_length=32),
     keyword: str | None = Query(None, max_length=80),
     department_external_id: str | None = Query(None, alias="departmentExternalId", max_length=128),
     customer_status: str | None = Query(None, alias="customerStatus", max_length=64),

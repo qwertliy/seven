@@ -359,6 +359,7 @@ export type AiPhoneCustomerLeadListResponse =
   AiPhonePagedListResponse<AiPhoneCustomerLeadItem> & {
     stats?: {
       total?: number;
+      pending?: number;
       assigned?: number;
       pool?: number;
     };
@@ -600,7 +601,7 @@ export async function fetchAiPhoneCustomerLeadDepartments() {
 }
 
 export async function fetchAiPhoneCustomerLeads(params: {
-  view?: "assigned" | "pool";
+  view?: "pending" | "assigned" | "pool";
   keyword?: string;
   departmentExternalId?: string;
   customerStatus?: string;

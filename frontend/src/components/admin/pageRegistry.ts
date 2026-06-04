@@ -19,7 +19,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "分配管理",
   },
   "/crm/ai-phone/customer-leads": {
-    title: "已分配客户",
+    title: "AI客户线索",
   },
   "/crm/customers": {
     title: "客户列表",
