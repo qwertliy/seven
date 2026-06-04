@@ -9,15 +9,25 @@ from app.core.operation_audit import audit_log, set_audit_content, set_audit_tar
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.schemas.education_course import EducationCourseCreateRequest, EducationCourseUpdateRequest
+from app.schemas.education_course import (
+    EducationCourseCategoryCreateRequest,
+    EducationCourseCategoryUpdateRequest,
+    EducationCourseCreateRequest,
+    EducationCourseUpdateRequest,
+)
 from app.services.education_courses import (
     COURSE_STATUS_LABELS,
     COURSE_TYPE_LABELS,
+    create_category,
     create_course,
+    delete_category,
     get_course_stats,
+    list_category_tree,
     list_course_categories,
     list_courses as list_courses_service,
+    serialize_category,
     serialize_course,
+    update_category,
     update_course,
     update_course_status,
 )
@@ -73,6 +83,70 @@ def list_course_categories_route(
 ):
     """Return available course category options."""
     return success_response(list_course_categories(db), get_request_id())
+
+
+@router.get("/education/course-categories/tree")
+def list_course_category_tree_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-category:menu")),
+):
+    """Return course category tree."""
+    return success_response(list_category_tree(db), get_request_id())
+
+
+@router.post("/education/course-categories")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="CREATE",
+    action="education:course-category:create",
+    default_content="新增课程分类",
+)
+def create_course_category_route(
+    payload: EducationCourseCategoryCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-category:create")),
+):
+    """Create one course category."""
+    item = create_category(db, payload, current_user.id)
+    return success_response(serialize_category(item), get_request_id(), status_code=201)
+
+
+@router.put("/education/course-categories/{category_id}")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="UPDATE",
+    action="education:course-category:update",
+    default_content="编辑课程分类",
+)
+def update_course_category_route(
+    category_id: int,
+    payload: EducationCourseCategoryUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-category:update")),
+):
+    """Update one course category."""
+    item = update_category(db, category_id, payload, current_user.id)
+    return success_response(serialize_category(item), get_request_id())
+
+
+@router.delete("/education/course-categories/{category_id}")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="DELETE",
+    action="education:course-category:delete",
+    default_content="删除课程分类",
+)
+def delete_course_category_route(
+    category_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-category:delete")),
+):
+    """Delete one course category."""
+    item = delete_category(db, category_id, current_user.id)
+    return success_response(serialize_category(item), get_request_id())
 
 
 @router.get("/education/courses/export")

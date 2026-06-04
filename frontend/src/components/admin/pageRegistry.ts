@@ -162,6 +162,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/courses": {
     title: "课程列表",
   },
+  "/education/course-categories": {
+    title: "课程分类",
+  },
   "/education/certificates": {
     title: "证书管理",
   },

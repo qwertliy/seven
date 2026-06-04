@@ -58,6 +58,22 @@ class EducationCourse(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text, comment="备注")
 
 
+class EducationCourseCategory(AuditMixin, Base):
+    __tablename__ = "education_course_categories"
+    __table_args__ = (UniqueConstraint("category_code", name="uq_education_course_categories_code"),)
+
+    category_code: Mapped[str] = mapped_column(String(64), nullable=False, comment="分类编码")
+    category_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="分类名称")
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("education_course_categories.id"), comment="上级分类ID")
+    icon_key: Mapped[str] = mapped_column(String(32), default="fire", nullable=False, comment="分类图标")
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="排序值")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, comment="状态")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class CourseProduct(AuditMixin, Base):
     __tablename__ = "course_products"
     __table_args__ = (UniqueConstraint("product_code", name="uq_course_products_code"),)

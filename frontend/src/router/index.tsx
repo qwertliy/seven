@@ -82,6 +82,9 @@ const CourseProductPage = lazy(
 const EducationCourseListPage = lazy(
   () => import("@/pages/education/EducationCourseListPage")
 );
+const EducationCourseCategoryPage = lazy(
+  () => import("@/pages/education/EducationCourseCategoryPage")
+);
 const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
 const QuestionBankSubjectPage = lazy(
   () => import("@/pages/education/QuestionBankSubjectPage")
@@ -456,6 +459,10 @@ function AppRouter() {
             {
               path: "education/courses",
               element: renderPage(<EducationCourseListPage />),
+            },
+            {
+              path: "education/course-categories",
+              element: renderPage(<EducationCourseCategoryPage />),
             },
             {
               path: "education/course-products",

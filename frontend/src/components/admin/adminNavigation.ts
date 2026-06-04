@@ -128,7 +128,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "课程体系", disabled: true },
           { label: "课程列表", path: "/education/courses" },
-          { label: "课程分类", disabled: true },
+          { label: "课程分类", path: "/education/course-categories" },
         ],
       },
       {

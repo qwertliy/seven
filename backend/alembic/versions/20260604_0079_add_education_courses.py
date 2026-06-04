@@ -24,6 +24,10 @@ PERMISSIONS = [
     ("education:course:on-shelf", "上架课程", "BUTTON", None, None, "education:course:menu", 3),
     ("education:course:off-shelf", "下架课程", "BUTTON", None, None, "education:course:menu", 4),
     ("education:course:export", "导出课程", "BUTTON", None, None, "education:course:menu", 5),
+    ("education:course-category:menu", "课程分类", "MENU", "/education/course-categories", "EducationCourseCategory", "product:menu", 41),
+    ("education:course-category:create", "新增分类", "BUTTON", None, None, "education:course-category:menu", 1),
+    ("education:course-category:update", "编辑分类", "BUTTON", None, None, "education:course-category:menu", 2),
+    ("education:course-category:delete", "删除分类", "BUTTON", None, None, "education:course-category:menu", 3),
 ]
 
 
@@ -131,9 +135,81 @@ def _seed_sample_courses(connection) -> None:
         )
 
 
+def _seed_sample_categories(connection) -> None:
+    """Seed prototype course categories when the table is empty."""
+    existing = connection.execute(sa.text("SELECT COUNT(1) FROM education_course_categories")).scalar_one()
+    if existing:
+        return
+    rows = [
+        ("FL000001", "消防类", None, "fire", 1, "ACTIVE"),
+        ("FL000002", "消防设施操作员", "消防类", "fire", 1, "ACTIVE"),
+        ("FL000003", "一级注册消防工程师", "消防类", "fire", 2, "ACTIVE"),
+        ("FL000004", "应急救援员", "消防类", "fire", 3, "ACTIVE"),
+        ("FL000005", "安全类", None, "shield", 2, "ACTIVE"),
+        ("FL000006", "注册安全工程师", "安全类", "shield", 1, "ACTIVE"),
+        ("FL000007", "安全管理人员", "安全类", "shield", 2, "ACTIVE"),
+        ("FL000008", "特种作业安全", "安全类", "shield", 3, "ACTIVE"),
+        ("FL000009", "建筑类", None, "building", 3, "ACTIVE"),
+        ("FL000010", "职业技能类", None, "badge", 4, "ACTIVE"),
+    ]
+    name_to_id: dict[str, int] = {}
+    for code, name, parent_name, icon_key, sort, status in rows:
+        parent_id = name_to_id.get(parent_name) if parent_name else None
+        category_id = connection.execute(
+            sa.text(
+                """
+                INSERT INTO education_course_categories (
+                    category_code, category_name, parent_id, icon_key, sort, status, created_by, updated_by
+                )
+                VALUES (:category_code, :category_name, :parent_id, :icon_key, :sort, :status, 1, 1)
+                RETURNING id
+                """
+            ),
+            {
+                "category_code": code,
+                "category_name": name,
+                "parent_id": parent_id,
+                "icon_key": icon_key,
+                "sort": sort,
+                "status": status,
+            },
+        ).scalar_one()
+        name_to_id[name] = category_id
+
+
 def upgrade() -> None:
     """Create education course table and permissions."""
     connection = op.get_bind()
+    if not _table_exists(connection, "education_course_categories"):
+        op.create_table(
+            "education_course_categories",
+            sa.Column("category_code", sa.String(length=64), nullable=False, comment="分类编码"),
+            sa.Column("category_name", sa.String(length=100), nullable=False, comment="分类名称"),
+            sa.Column("parent_id", sa.Integer(), nullable=True, comment="上级分类ID"),
+            sa.Column("icon_key", sa.String(length=32), nullable=False, server_default="fire", comment="分类图标"),
+            sa.Column("sort", sa.Integer(), nullable=False, server_default="0", comment="排序值"),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="ACTIVE", comment="状态"),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false(), comment="是否删除"),
+            sa.Column("created_by", sa.Integer(), nullable=True, comment="创建人ID"),
+            sa.Column("updated_by", sa.Integer(), nullable=True, comment="更新人ID"),
+            sa.Column("remark", sa.Text(), nullable=True, comment="备注"),
+            sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主键ID"),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False, comment="创建时间"),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False, comment="更新时间"),
+            sa.ForeignKeyConstraint(["parent_id"], ["education_course_categories.id"]),
+            sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("category_code", name="uq_education_course_categories_code"),
+            comment="课程中心分类表",
+        )
+    for index_name, columns in [
+        ("ix_education_course_categories_parent_id", ["parent_id"]),
+        ("ix_education_course_categories_category_name", ["category_name"]),
+        ("ix_education_course_categories_status", ["status"]),
+        ("ix_education_course_categories_sort", ["sort"]),
+    ]:
+        if not _index_exists(connection, "education_course_categories", index_name):
+            op.create_index(index_name, "education_course_categories", columns)
+
     if not _table_exists(connection, "education_courses"):
         op.create_table(
             "education_courses",
@@ -168,6 +244,7 @@ def upgrade() -> None:
     ]:
         if not _index_exists(connection, "education_courses", index_name):
             op.create_index(index_name, "education_courses", columns)
+    _seed_sample_categories(connection)
     _seed_sample_courses(connection)
     _seed_permissions(connection)
 
@@ -179,3 +256,5 @@ def downgrade() -> None:
     connection.execute(sa.text("UPDATE unified_permissions SET is_deleted = true WHERE code = ANY(:codes)"), {"codes": codes})
     if _table_exists(connection, "education_courses"):
         op.drop_table("education_courses")
+    if _table_exists(connection, "education_course_categories"):
+        op.drop_table("education_course_categories")

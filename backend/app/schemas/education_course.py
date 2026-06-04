@@ -21,3 +21,20 @@ class EducationCourseCreateRequest(EducationCourseBaseRequest):
 
 class EducationCourseUpdateRequest(EducationCourseBaseRequest):
     pass
+
+
+class EducationCourseCategoryBaseRequest(BaseModel):
+    category_name: str = Field(alias="categoryName", min_length=1, max_length=100)
+    parent_id: int | None = Field(default=None, alias="parentId")
+    icon_key: str = Field(default="fire", alias="iconKey", min_length=1, max_length=32)
+    sort: int = Field(default=0, ge=0)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class EducationCourseCategoryCreateRequest(EducationCourseCategoryBaseRequest):
+    pass
+
+
+class EducationCourseCategoryUpdateRequest(EducationCourseCategoryBaseRequest):
+    pass

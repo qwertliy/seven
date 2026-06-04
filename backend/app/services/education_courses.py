@@ -5,9 +5,19 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
-from app.models.product import EducationCourse
-from app.schemas.education_course import EducationCourseCreateRequest, EducationCourseUpdateRequest
-from app.services.code_generation import education_course_code, ensure_unique_code, pending_code
+from app.models.product import EducationCourse, EducationCourseCategory
+from app.schemas.education_course import (
+    EducationCourseCategoryCreateRequest,
+    EducationCourseCategoryUpdateRequest,
+    EducationCourseCreateRequest,
+    EducationCourseUpdateRequest,
+)
+from app.services.code_generation import (
+    education_course_category_code,
+    education_course_code,
+    ensure_unique_code,
+    pending_code,
+)
 from app.services.product_skus import money_to_str, normalize_text
 
 
@@ -15,6 +25,9 @@ COURSE_TYPES = {"RECORDED", "LIVE", "OFFLINE"}
 COURSE_STATUSES = {"DRAFT", "ON_SHELF", "OFF_SHELF"}
 COURSE_TYPE_LABELS = {"RECORDED": "录播", "LIVE": "直播", "OFFLINE": "线下"}
 COURSE_STATUS_LABELS = {"DRAFT": "草稿", "ON_SHELF": "已上架", "OFF_SHELF": "已下架"}
+CATEGORY_STATUSES = {"ACTIVE", "DISABLED"}
+CATEGORY_STATUS_LABELS = {"ACTIVE": "启用", "DISABLED": "禁用"}
+CATEGORY_ICONS = {"fire", "shield", "building", "badge"}
 
 
 def validate_course_payload(payload: EducationCourseCreateRequest | EducationCourseUpdateRequest) -> None:
@@ -25,6 +38,25 @@ def validate_course_payload(payload: EducationCourseCreateRequest | EducationCou
         raise AppError("EDUCATION-COURSE-STATUS-001", "课程状态不正确", 400)
     if payload.price is not None and Decimal(str(payload.price)) < 0:
         raise AppError("EDUCATION-COURSE-PRICE-001", "课程价格不能小于0", 400)
+
+
+def validate_category_payload(
+    db: Session,
+    payload: EducationCourseCategoryCreateRequest | EducationCourseCategoryUpdateRequest,
+    category_id: int | None = None,
+) -> None:
+    """Validate course category payload and parent relation."""
+    if payload.status not in CATEGORY_STATUSES:
+        raise AppError("EDUCATION-COURSE-CATEGORY-STATUS-001", "分类状态不正确", 400)
+    if payload.icon_key not in CATEGORY_ICONS:
+        raise AppError("EDUCATION-COURSE-CATEGORY-ICON-001", "分类图标不正确", 400)
+    if payload.parent_id is None:
+        return
+    if category_id is not None and payload.parent_id == category_id:
+        raise AppError("EDUCATION-COURSE-CATEGORY-PARENT-SELF", "上级分类不能选择自身", 400)
+    parent = get_category_or_404(db, payload.parent_id)
+    if parent.parent_id is not None:
+        raise AppError("EDUCATION-COURSE-CATEGORY-LEVEL", "课程分类最多支持两级", 400)
 
 
 def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
@@ -51,6 +83,19 @@ def _course_snapshot(item: EducationCourse) -> dict[str, object | None]:
         "teacher_name": item.teacher_name,
         "status": item.status,
         "is_trial": item.is_trial,
+        "remark": item.remark,
+    }
+
+
+def _category_snapshot(item: EducationCourseCategory) -> dict[str, object | None]:
+    """Return auditable course category fields."""
+    return {
+        "category_code": item.category_code,
+        "category_name": item.category_name,
+        "parent_id": item.parent_id,
+        "icon_key": item.icon_key,
+        "sort": item.sort,
+        "status": item.status,
         "remark": item.remark,
     }
 
@@ -85,6 +130,32 @@ def _course_change_diff(before: dict[str, object | None], after: dict[str, objec
     return changes
 
 
+def _category_change_diff(before: dict[str, object | None], after: dict[str, object | None]) -> list[dict[str, str]]:
+    """Build changed category fields for operation audit."""
+    field_labels: list[tuple[str, str, dict[str, str] | None]] = [
+        ("category_name", "分类名称", None),
+        ("parent_id", "上级分类", None),
+        ("icon_key", "分类图标", None),
+        ("sort", "排序", None),
+        ("status", "状态", CATEGORY_STATUS_LABELS),
+        ("remark", "备注", None),
+    ]
+    changes: list[dict[str, str]] = []
+    for field_name, label, labels in field_labels:
+        old_value = before.get(field_name)
+        new_value = after.get(field_name)
+        if old_value != new_value:
+            changes.append(
+                {
+                    "field": field_name,
+                    "fieldName": label,
+                    "oldValue": _display_value(old_value, labels),
+                    "newValue": _display_value(new_value, labels),
+                }
+            )
+    return changes
+
+
 def _audit_course(item: EducationCourse, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
     """Set operation audit metadata for one course."""
     set_audit_target("education_course", item.id, item.course_name)
@@ -93,9 +164,22 @@ def _audit_course(item: EducationCourse, content: str, diff_data: list[dict[str,
         set_audit_diff(diff_data)
 
 
+def _audit_category(item: EducationCourseCategory, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
+    """Set operation audit metadata for one course category."""
+    set_audit_target("education_course_category", item.id, item.category_name)
+    set_audit_content(content)
+    if diff_data is not None:
+        set_audit_diff(diff_data)
+
+
 def _set_course_code(db: Session, item: EducationCourse) -> None:
     """Assign a readable system-generated course code."""
     item.course_code = ensure_unique_code(db, EducationCourse, "course_code", education_course_code(item.id), item.id)
+
+
+def _set_category_code(db: Session, item: EducationCourseCategory) -> None:
+    """Assign a readable system-generated category code."""
+    item.category_code = ensure_unique_code(db, EducationCourseCategory, "category_code", education_course_category_code(item.id), item.id)
 
 
 def serialize_course(item: EducationCourse) -> dict:
@@ -116,6 +200,24 @@ def serialize_course(item: EducationCourse) -> dict:
         "remark": item.remark,
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def serialize_category(item: EducationCourseCategory, course_count: int = 0, children: list[dict] | None = None) -> dict:
+    """Serialize one course category tree node."""
+    return {
+        "id": item.id,
+        "categoryCode": item.category_code,
+        "categoryName": item.category_name,
+        "parentId": item.parent_id,
+        "iconKey": item.icon_key,
+        "sort": item.sort,
+        "status": item.status,
+        "courseCount": course_count,
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+        "children": children or [],
     }
 
 
@@ -157,14 +259,171 @@ def list_courses(
 
 def list_course_categories(db: Session) -> list[str]:
     """Return distinct course category names for filters."""
-    rows = (
+    category_rows = (
+        db.query(EducationCourseCategory.category_name)
+        .filter(EducationCourseCategory.is_deleted.is_(False), EducationCourseCategory.status == "ACTIVE")
+        .order_by(EducationCourseCategory.sort.asc(), EducationCourseCategory.id.asc())
+        .all()
+    )
+    names = [row[0] for row in category_rows if row[0]]
+    course_rows = (
         db.query(EducationCourse.category_name)
         .filter(EducationCourse.is_deleted.is_(False))
         .group_by(EducationCourse.category_name)
         .order_by(EducationCourse.category_name.asc())
         .all()
     )
-    return [row[0] for row in rows if row[0]]
+    for row in course_rows:
+        if row[0] and row[0] not in names:
+            names.append(row[0])
+    return names
+
+
+def category_course_count_map(db: Session, categories: list[EducationCourseCategory]) -> dict[int, int]:
+    """Return course counts keyed by category id with parent totals included."""
+    name_to_category = {item.category_name: item for item in categories}
+    counts = {item.id: 0 for item in categories}
+    rows = (
+        db.query(EducationCourse.category_name, func.count(EducationCourse.id))
+        .filter(EducationCourse.is_deleted.is_(False))
+        .group_by(EducationCourse.category_name)
+        .all()
+    )
+    for category_name, count in rows:
+        category = name_to_category.get(category_name)
+        if category is None:
+            continue
+        counts[category.id] = counts.get(category.id, 0) + int(count)
+        if category.parent_id is not None:
+            counts[category.parent_id] = counts.get(category.parent_id, 0) + int(count)
+    return counts
+
+
+def list_category_tree(db: Session) -> list[dict]:
+    """Return course categories as a two-level tree."""
+    rows = (
+        db.query(EducationCourseCategory)
+        .filter(EducationCourseCategory.is_deleted.is_(False))
+        .order_by(EducationCourseCategory.sort.asc(), EducationCourseCategory.id.asc())
+        .all()
+    )
+    counts = category_course_count_map(db, rows)
+    children_by_parent: dict[int, list[EducationCourseCategory]] = {}
+    roots: list[EducationCourseCategory] = []
+    for item in rows:
+        if item.parent_id is None:
+            roots.append(item)
+        else:
+            children_by_parent.setdefault(item.parent_id, []).append(item)
+    return [
+        serialize_category(
+            root,
+            counts.get(root.id, 0),
+            [serialize_category(child, counts.get(child.id, 0)) for child in children_by_parent.get(root.id, [])],
+        )
+        for root in roots
+    ]
+
+
+def get_category_or_404(db: Session, category_id: int) -> EducationCourseCategory:
+    """Fetch one non-deleted course category or raise a 404 error."""
+    item = (
+        db.query(EducationCourseCategory)
+        .filter(EducationCourseCategory.id == category_id, EducationCourseCategory.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("EDUCATION-COURSE-CATEGORY-NOT-FOUND", "课程分类不存在", 404)
+    return item
+
+
+def create_category(
+    db: Session,
+    payload: EducationCourseCategoryCreateRequest,
+    operator_id: int | None = None,
+) -> EducationCourseCategory:
+    """Create one course category."""
+    validate_category_payload(db, payload)
+    item = EducationCourseCategory(
+        category_code=pending_code("FL"),
+        category_name=payload.category_name.strip(),
+        parent_id=payload.parent_id,
+        icon_key=payload.icon_key,
+        sort=payload.sort,
+        status=payload.status,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    _set_category_code(db, item)
+    _audit_category(item, f"新增课程分类【{item.category_name}】", _category_change_diff({}, _category_snapshot(item)))
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_category(
+    db: Session,
+    category_id: int,
+    payload: EducationCourseCategoryUpdateRequest,
+    operator_id: int | None = None,
+) -> EducationCourseCategory:
+    """Update one course category."""
+    validate_category_payload(db, payload, category_id)
+    item = get_category_or_404(db, category_id)
+    if item.parent_id is None and payload.parent_id is not None:
+        child_count = (
+            db.query(EducationCourseCategory.id)
+            .filter(EducationCourseCategory.parent_id == item.id, EducationCourseCategory.is_deleted.is_(False))
+            .count()
+        )
+        if child_count:
+            raise AppError("EDUCATION-COURSE-CATEGORY-HAS-CHILDREN", "存在子分类时不能改为子分类", 400)
+    before = _category_snapshot(item)
+    item.category_name = payload.category_name.strip()
+    item.parent_id = payload.parent_id
+    item.icon_key = payload.icon_key
+    item.sort = payload.sort
+    item.status = payload.status
+    item.updated_by = operator_id
+    item.remark = normalize_text(payload.remark)
+    changes = _category_change_diff(before, _category_snapshot(item))
+    _audit_category(
+        item,
+        f"修改课程分类【{item.category_name}】"
+        + ("；".join([f"{change['fieldName']}由【{change['oldValue']}】改为【{change['newValue']}】" for change in changes]) if changes else "，未变更字段"),
+        changes,
+    )
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_category(db: Session, category_id: int, operator_id: int | None = None) -> EducationCourseCategory:
+    """Soft delete one course category after dependency validation."""
+    item = get_category_or_404(db, category_id)
+    child_count = (
+        db.query(EducationCourseCategory.id)
+        .filter(EducationCourseCategory.parent_id == category_id, EducationCourseCategory.is_deleted.is_(False))
+        .count()
+    )
+    if child_count:
+        raise AppError("EDUCATION-COURSE-CATEGORY-HAS-CHILDREN", "存在子分类，不能删除", 400)
+    course_count = (
+        db.query(EducationCourse.id)
+        .filter(EducationCourse.category_name == item.category_name, EducationCourse.is_deleted.is_(False))
+        .count()
+    )
+    if course_count:
+        raise AppError("EDUCATION-COURSE-CATEGORY-HAS-COURSES", "分类下存在课程，不能删除", 400)
+    item.is_deleted = True
+    item.updated_by = operator_id
+    _audit_category(item, f"删除课程分类【{item.category_name}】", _category_change_diff(_category_snapshot(item), {"is_deleted": True}))
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 def get_course_stats(db: Session) -> dict:
