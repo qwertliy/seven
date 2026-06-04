@@ -15,6 +15,7 @@ export type EducationCourseItem = {
   id: number;
   courseCode: string;
   courseName: string;
+  categoryId?: number;
   categoryName: string;
   courseType: EducationCourseType;
   price?: string;
@@ -75,9 +76,14 @@ export type EducationCourseStats = {
   studentCount: number;
 };
 
+export type EducationCourseCategoryOption = {
+  id: number;
+  categoryName: string;
+};
+
 export type EducationCourseQuery = {
   keyword?: string;
-  categoryName?: string;
+  categoryId?: number;
   courseType?: EducationCourseType;
   status?: EducationCourseStatus;
   page?: number;
@@ -86,7 +92,7 @@ export type EducationCourseQuery = {
 
 export type EducationCoursePayload = {
   courseName: string;
-  categoryName: string;
+  categoryId: number;
   courseType: EducationCourseType;
   price?: number;
   lessonCount: number;
@@ -115,7 +121,7 @@ export async function fetchEducationCourseStats() {
 }
 
 export async function fetchEducationCourseCategories() {
-  const response = await apiClient.get<ApiResponse<string[]>>(
+  const response = await apiClient.get<ApiResponse<EducationCourseCategoryOption[]>>(
     "/api/admin/education/courses/categories",
   );
   return response.data.data;

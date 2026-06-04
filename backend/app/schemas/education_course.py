@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field
 
 class EducationCourseBaseRequest(BaseModel):
     course_name: str = Field(alias="courseName", min_length=1, max_length=200)
-    category_name: str = Field(alias="categoryName", min_length=1, max_length=100)
+    category_id: int = Field(alias="categoryId", ge=1)
+    category_name: str | None = Field(default=None, alias="categoryName", max_length=100)
     course_type: str = Field(alias="courseType", min_length=1, max_length=32)
     price: float | None = Field(default=None, ge=0)
     lesson_count: int = Field(default=0, alias="lessonCount", ge=0)

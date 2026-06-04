@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
@@ -42,6 +42,14 @@ def validate_course_payload(payload: EducationCourseCreateRequest | EducationCou
         raise AppError("EDUCATION-COURSE-STATUS-001", "课程状态不正确", 400)
     if payload.price is not None and Decimal(str(payload.price)) < 0:
         raise AppError("EDUCATION-COURSE-PRICE-001", "课程价格不能小于0", 400)
+
+
+def get_active_category_or_404(db: Session, category_id: int) -> EducationCourseCategory:
+    """Fetch one active non-deleted course category or raise a 404 error."""
+    item = get_category_or_404(db, category_id)
+    if item.status != "ACTIVE":
+        raise AppError("EDUCATION-COURSE-CATEGORY-DISABLED", "课程分类已停用，不能绑定课程", 400)
+    return item
 
 
 def validate_category_payload(
@@ -466,13 +474,22 @@ def replace_chapter_bound_courses(
     return list_chapter_bound_courses(db, chapter_id)
 
 
+def _course_category_name(item: EducationCourse) -> str:
+    """Return the current category name for one course."""
+    category = getattr(item, "category", None)
+    if category is not None and not category.is_deleted:
+        return category.category_name
+    return item.category_name
+
+
 def serialize_course(item: EducationCourse) -> dict:
     """Serialize one course list item."""
     return {
         "id": item.id,
         "courseCode": item.course_code,
         "courseName": item.course_name,
-        "categoryName": item.category_name,
+        "categoryId": item.category_id,
+        "categoryName": _course_category_name(item),
         "courseType": item.course_type,
         "price": money_to_str(item.price),
         "lessonCount": item.lesson_count,
@@ -592,6 +609,7 @@ def serialize_category(item: EducationCourseCategory, course_count: int = 0, chi
 def list_courses(
     db: Session,
     keyword: str | None = None,
+    category_id: int | None = None,
     category_name: str | None = None,
     course_type: str | None = None,
     status: str | None = None,
@@ -599,7 +617,7 @@ def list_courses(
     page_size: int = 10,
 ) -> tuple[list[EducationCourse], int]:
     """List courses with backend filters and pagination."""
-    query = db.query(EducationCourse).filter(EducationCourse.is_deleted.is_(False))
+    query = db.query(EducationCourse).options(joinedload(EducationCourse.category)).filter(EducationCourse.is_deleted.is_(False))
     if keyword:
         normalized = keyword.strip()
         query = query.filter(
@@ -609,7 +627,9 @@ def list_courses(
                 EducationCourse.teacher_name.ilike(f"%{normalized}%"),
             )
         )
-    if category_name:
+    if category_id:
+        query = query.filter(EducationCourse.category_id == category_id)
+    elif category_name:
         query = query.filter(EducationCourse.category_name == category_name)
     if course_type:
         query = query.filter(EducationCourse.course_type == course_type)
@@ -625,40 +645,30 @@ def list_courses(
     return rows, total
 
 
-def list_course_categories(db: Session) -> list[str]:
-    """Return distinct course category names for filters."""
+def list_course_categories(db: Session) -> list[dict]:
+    """Return active course category options for filters."""
     category_rows = (
-        db.query(EducationCourseCategory.category_name)
+        db.query(EducationCourseCategory)
         .filter(EducationCourseCategory.is_deleted.is_(False), EducationCourseCategory.status == "ACTIVE")
         .order_by(EducationCourseCategory.sort.asc(), EducationCourseCategory.id.asc())
         .all()
     )
-    names = [row[0] for row in category_rows if row[0]]
-    course_rows = (
-        db.query(EducationCourse.category_name)
-        .filter(EducationCourse.is_deleted.is_(False))
-        .group_by(EducationCourse.category_name)
-        .order_by(EducationCourse.category_name.asc())
-        .all()
-    )
-    for row in course_rows:
-        if row[0] and row[0] not in names:
-            names.append(row[0])
-    return names
+    return [{"id": item.id, "categoryName": item.category_name} for item in category_rows]
 
 
 def category_course_count_map(db: Session, categories: list[EducationCourseCategory]) -> dict[int, int]:
     """Return course counts keyed by category id with parent totals included."""
+    category_by_id = {item.id: item for item in categories}
     name_to_category = {item.category_name: item for item in categories}
     counts = {item.id: 0 for item in categories}
     rows = (
-        db.query(EducationCourse.category_name, func.count(EducationCourse.id))
+        db.query(EducationCourse.category_id, EducationCourse.category_name, func.count(EducationCourse.id))
         .filter(EducationCourse.is_deleted.is_(False))
-        .group_by(EducationCourse.category_name)
+        .group_by(EducationCourse.category_id, EducationCourse.category_name)
         .all()
     )
-    for category_name, count in rows:
-        category = name_to_category.get(category_name)
+    for category_id, category_name, count in rows:
+        category = category_by_id.get(category_id) if category_id else name_to_category.get(category_name)
         if category is None:
             continue
         counts[category.id] = counts.get(category.id, 0) + int(count)
@@ -757,6 +767,12 @@ def update_category(
     item.status = payload.status
     item.updated_by = operator_id
     item.remark = normalize_text(payload.remark)
+    if before.get("category_name") != item.category_name:
+        (
+            db.query(EducationCourse)
+            .filter(EducationCourse.category_id == item.id, EducationCourse.is_deleted.is_(False))
+            .update({EducationCourse.category_name: item.category_name, EducationCourse.updated_by: operator_id})
+        )
     changes = _category_change_diff(before, _category_snapshot(item))
     _audit_category(
         item,
@@ -781,7 +797,7 @@ def delete_category(db: Session, category_id: int, operator_id: int | None = Non
         raise AppError("EDUCATION-COURSE-CATEGORY-HAS-CHILDREN", "存在子分类，不能删除", 400)
     course_count = (
         db.query(EducationCourse.id)
-        .filter(EducationCourse.category_name == item.category_name, EducationCourse.is_deleted.is_(False))
+        .filter(EducationCourse.category_id == item.id, EducationCourse.is_deleted.is_(False))
         .count()
     )
     if course_count:
@@ -807,7 +823,12 @@ def get_course_stats(db: Session) -> dict:
 
 def get_course_or_404(db: Session, course_id: int) -> EducationCourse:
     """Fetch one non-deleted course or raise a 404 error."""
-    item = db.query(EducationCourse).filter(EducationCourse.id == course_id, EducationCourse.is_deleted.is_(False)).first()
+    item = (
+        db.query(EducationCourse)
+        .options(joinedload(EducationCourse.category))
+        .filter(EducationCourse.id == course_id, EducationCourse.is_deleted.is_(False))
+        .first()
+    )
     if item is None:
         raise AppError("EDUCATION-COURSE-NOT-FOUND", "课程不存在", 404)
     return item
@@ -816,10 +837,12 @@ def get_course_or_404(db: Session, course_id: int) -> EducationCourse:
 def create_course(db: Session, payload: EducationCourseCreateRequest, operator_id: int | None = None) -> EducationCourse:
     """Create a course list item."""
     validate_course_payload(payload)
+    category = get_active_category_or_404(db, payload.category_id)
     item = EducationCourse(
         course_code=pending_code("KC"),
         course_name=payload.course_name.strip(),
-        category_name=payload.category_name.strip(),
+        category_id=category.id,
+        category_name=category.category_name,
         course_type=payload.course_type,
         price=payload.price,
         lesson_count=payload.lesson_count,
@@ -849,10 +872,12 @@ def update_course(
 ) -> EducationCourse:
     """Update one course list item."""
     validate_course_payload(payload)
+    category = get_active_category_or_404(db, payload.category_id)
     item = get_course_or_404(db, course_id)
     before = _course_snapshot(item)
     item.course_name = payload.course_name.strip()
-    item.category_name = payload.category_name.strip()
+    item.category_id = category.id
+    item.category_name = category.category_name
     item.course_type = payload.course_type
     item.price = payload.price
     item.lesson_count = payload.lesson_count

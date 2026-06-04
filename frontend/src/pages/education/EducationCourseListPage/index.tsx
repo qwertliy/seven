@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import {
@@ -20,6 +20,7 @@ import {
 } from "@ant-design/icons";
 import {
   createEducationCourse,
+  type EducationCourseCategoryOption,
   type EducationCourseItem,
   type EducationCoursePayload,
   type EducationCourseQuery,
@@ -44,14 +45,14 @@ import "./index.css";
 
 type FilterValues = {
   keyword?: string;
-  categoryName?: string;
+  categoryId?: number;
   courseType?: EducationCourseType;
   status?: EducationCourseStatus;
 };
 
 type CourseFormValues = {
   courseName: string;
-  categoryName: string;
+  categoryId: number;
   courseType: EducationCourseType;
   price?: number;
   lessonCount: number;
@@ -114,7 +115,7 @@ function statusTag(value: EducationCourseStatus) {
 function toPayload(values: CourseFormValues): EducationCoursePayload {
   return {
     courseName: values.courseName.trim(),
-    categoryName: values.categoryName.trim(),
+    categoryId: values.categoryId,
     courseType: values.courseType,
     price: values.price,
     lessonCount: values.lessonCount,
@@ -132,21 +133,21 @@ function CourseEditDrawer({
   onClose,
   onSaved,
 }: {
-  categories: string[];
+  categories: EducationCourseCategoryOption[];
   course?: EducationCourseItem | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [form] = Form.useForm<CourseFormValues>();
   const [saving, setSaving] = useState(false);
-  const categoryOptions = categories.map((item) => ({ label: item, value: item }));
+  const categoryOptions = categories.map((item) => ({ label: item.categoryName, value: item.id }));
 
   useEffect(() => {
     form.setFieldsValue(
       course
         ? {
             courseName: course.courseName,
-            categoryName: course.categoryName,
+            categoryId: course.categoryId,
             courseType: course.courseType,
             price: course.price === undefined ? undefined : Number(course.price),
             lessonCount: course.lessonCount,
@@ -213,11 +214,10 @@ function CourseEditDrawer({
           <Input placeholder="消防设施操作员（初级）VIP班" />
         </Form.Item>
         <Form.Item
-          name="categoryName"
+          name="categoryId"
           label="课程分类"
           rules={[
-            { required: true, message: "请选择或输入课程分类" },
-            { max: 100, message: "课程分类不能超过100个字" },
+            { required: true, message: "请选择课程分类" },
           ]}
         >
           <Select
@@ -265,7 +265,7 @@ function EducationCourseListPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [records, setRecords] = useState<EducationCourseItem[]>([]);
   const [stats, setStats] = useState(defaultStats);
-  const [categories, setCategories] = useState<string[]>(fallbackCategoryOptions);
+  const [categories, setCategories] = useState<EducationCourseCategoryOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -273,7 +273,7 @@ function EducationCourseListPage() {
   const [editingCourse, setEditingCourse] = useState<EducationCourseItem | null | undefined>(undefined);
 
   const categoryOptions = useMemo(
-    () => Array.from(new Set([...fallbackCategoryOptions, ...categories])).map((item) => ({ label: item, value: item })),
+    () => categories.map((item) => ({ label: item.categoryName, value: item.id })),
     [categories],
   );
   const categoryFilterOptions = useMemo(
@@ -307,8 +307,9 @@ function EducationCourseListPage() {
   async function refreshCategories() {
     try {
       setCategories(await fetchEducationCourseCategories());
-    } catch {
-      setCategories(fallbackCategoryOptions);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载课程分类失败");
+      setCategories([]);
     }
   }
 
@@ -479,7 +480,7 @@ function EducationCourseListPage() {
             setPage(1);
             setFilters({
               ...values,
-              categoryName: values.categoryName || undefined,
+              categoryId: values.categoryId || undefined,
               status: values.status || undefined,
               courseType: values.courseType || undefined,
             });
@@ -489,7 +490,7 @@ function EducationCourseListPage() {
             <Form.Item name="keyword" label="关键词">
               <Input allowClear placeholder="课程名称" />
             </Form.Item>
-            <Form.Item name="categoryName" label="课程分类">
+            <Form.Item name="categoryId" label="课程分类">
               <Select allowClear showSearch placeholder="全部分类" options={categoryFilterOptions} />
             </Form.Item>
             <Form.Item name="status" label="课程状态">
@@ -536,7 +537,7 @@ function EducationCourseListPage() {
 
       {editingCourse !== undefined ? (
         <CourseEditDrawer
-          categories={categoryOptions.map((item) => item.value)}
+          categories={categories}
           course={editingCourse}
           onClose={() => setEditingCourse(undefined)}
           onSaved={() => {
@@ -551,3 +552,4 @@ function EducationCourseListPage() {
 }
 
 export default EducationCourseListPage;
+

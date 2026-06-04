@@ -1,5 +1,5 @@
-from sqlalchemy import Boolean, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+﻿from sqlalchemy import Boolean, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import AuditMixin, Base
 
@@ -44,6 +44,7 @@ class EducationCourse(AuditMixin, Base):
     course_code: Mapped[str] = mapped_column(String(64), nullable=False, comment="课程编码")
     course_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="课程名称")
     category_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="课程分类")
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("education_course_categories.id"), comment="课程分类ID")
     course_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="课程类型")
     price: Mapped[float | None] = mapped_column(Numeric(12, 2), comment="价格")
     lesson_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="课时数")
@@ -56,6 +57,7 @@ class EducationCourse(AuditMixin, Base):
     created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
     updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
     remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+    category: Mapped["EducationCourseCategory | None"] = relationship("EducationCourseCategory")
 
 
 class EducationCourseCategory(AuditMixin, Base):

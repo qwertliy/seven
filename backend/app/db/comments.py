@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from collections.abc import Mapping
 
@@ -258,6 +258,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "cancel_reason": "取消原因",
     "canceled_at": "取消时间",
     "category": "分类",
+    "category_id": "课程分类ID",
     "capacity": "容量",
     "certificate_category": "证书类别",
     "certificate_code": "证书编码",

@@ -187,6 +187,7 @@ def replace_course_system_chapter_courses_route(
 @router.get("/education/courses")
 def list_courses(
     keyword: str | None = Query(default=None),
+    category_id: int | None = Query(default=None, alias="categoryId"),
     category_name: str | None = Query(default=None, alias="categoryName"),
     course_type: str | None = Query(default=None, alias="courseType"),
     status: str | None = Query(default=None),
@@ -199,6 +200,7 @@ def list_courses(
     rows, total = list_courses_service(
         db,
         keyword=keyword,
+        category_id=category_id,
         category_name=category_name,
         course_type=course_type,
         status=status,
@@ -309,6 +311,7 @@ def delete_course_category_route(
 )
 def export_courses_route(
     keyword: str | None = Query(default=None),
+    category_id: int | None = Query(default=None, alias="categoryId"),
     category_name: str | None = Query(default=None, alias="categoryName"),
     course_type: str | None = Query(default=None, alias="courseType"),
     status: str | None = Query(default=None),
@@ -319,6 +322,7 @@ def export_courses_route(
     rows, total = list_courses_service(
         db,
         keyword=keyword,
+        category_id=category_id,
         category_name=category_name,
         course_type=course_type,
         status=status,
@@ -330,9 +334,10 @@ def export_courses_route(
     header = ["课程名称", "课程分类", "课程类型", "价格", "课时数", "学员数", "讲师", "状态", "创建时间"]
     lines = [",".join(header)]
     for item in rows:
+        course_data = serialize_course(item)
         values = [
             item.course_name,
-            item.category_name,
+            course_data["categoryName"],
             COURSE_TYPE_LABELS.get(item.course_type, item.course_type),
             str(item.price or 0),
             str(item.lesson_count),
