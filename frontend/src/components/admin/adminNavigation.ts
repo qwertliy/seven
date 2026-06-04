@@ -47,6 +47,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "客户列表", path: "/crm/ai-phone/customer-leads" },
           { label: "公海池", path: "/crm/ai-phone/customer-lead-pool" },
+          { label: "AI手机客户", path: "/ai-phone/customers" },
         ],
       },
       {

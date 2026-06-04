@@ -94,7 +94,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "手机管控",
   },
   "/ai-phone/customers": {
-    title: "AI客户管理",
+    title: "AI手机客户",
   },
   "/ai-phone/customer-fields": {
     title: "AI客户参数配置",

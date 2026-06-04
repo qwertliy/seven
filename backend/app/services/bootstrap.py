@@ -515,11 +515,11 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "ai-phone:customer:menu",
-            "AI客户管理",
+            "AI手机客户",
             "MENU",
             "/ai-phone/customers",
             "AiPhoneCustomers",
-            "ai-phone:menu",
+            "crm:ai-phone-customer-lead:menu",
             3,
         ),
         (
