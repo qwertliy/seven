@@ -55,7 +55,7 @@ import "@/styles/common.css";
 
 const { RangePicker } = DatePicker;
 
-type LeadView = "all" | "assigned" | "pool";
+type LeadView = "all" | "pool";
 type ActionMode = "assign" | "recycle";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -129,8 +129,10 @@ function compactTags(values?: string[] | null, color?: string) {
 
 export default function AiPhoneCustomerLeadPage({
   defaultView = "all",
+  showPoolClaimActions = false,
 }: {
   defaultView?: LeadView;
+  showPoolClaimActions?: boolean;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [view, setView] = useState<LeadView>(defaultView);
@@ -240,7 +242,7 @@ export default function AiPhoneCustomerLeadPage({
       setStats(response.stats || {});
       setSelectedRowKeys([]);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载AI手机客户线索失败");
+      messageApi.error(error instanceof Error ? error.message : "加载AI手机客户列表失败");
     } finally {
       setLoading(false);
     }
@@ -251,7 +253,7 @@ export default function AiPhoneCustomerLeadPage({
     try {
       setDetail(await fetchAiPhoneCustomerDetail(record.id));
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载客户线索详情失败");
+      messageApi.error(error instanceof Error ? error.message : "加载客户详情失败");
     } finally {
       setDetailLoading(false);
     }
@@ -283,7 +285,7 @@ export default function AiPhoneCustomerLeadPage({
     if (!actionMode) return;
     const customerIds = actionRecord ? [actionRecord.id] : selectedCustomerIds();
     if (!customerIds.length) {
-      messageApi.warning("请先选择客户线索");
+      messageApi.warning("请先选择客户");
       return;
     }
     setActionLoading(true);
@@ -312,7 +314,7 @@ export default function AiPhoneCustomerLeadPage({
   async function claimSelected(record?: AiPhoneCustomerLeadItem) {
     const customerIds = record ? [record.id] : selectedCustomerIds();
     if (!customerIds.length) {
-      messageApi.warning("请先选择客户线索");
+      messageApi.warning("请先选择客户");
       return;
     }
     setActionLoading(true);
@@ -502,11 +504,13 @@ export default function AiPhoneCustomerLeadPage({
             详情
           </Button>
           {view === "pool" ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-              <Button size="small" color="default" variant="filled" icon={<Inbox size={14} />} loading={actionLoading} onClick={() => void claimSelected(record)}>
-                领取
-              </Button>
-            </PermissionControl>
+            showPoolClaimActions ? (
+              <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+                <Button size="small" color="default" variant="filled" icon={<Inbox size={14} />} loading={actionLoading} onClick={() => void claimSelected(record)}>
+                  领取
+                </Button>
+              </PermissionControl>
+            ) : null
           ) : (
             <>
               <PermissionControl permission="crm:ai-phone-customer-lead:assign">
@@ -555,12 +559,24 @@ export default function AiPhoneCustomerLeadPage({
     {
       title: "操作",
       key: "actions",
-      width: 100,
+      width: 230,
       render: (_: unknown, record) => (
         <div className="prototype-table-actions">
           <Button size="small" color="default" variant="filled" icon={<Eye size={14} />} onClick={() => void openCustomerDetail(record)}>
             详情
           </Button>
+          <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+            <Button size="small" color="default" variant="filled" icon={<Send size={14} />} onClick={() => openAction("assign", record as AiPhoneCustomerLeadItem)}>
+              分配
+            </Button>
+          </PermissionControl>
+          {(record.localUserId || record.employeeName) ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+              <Button size="small" color="danger" variant="filled" icon={<RotateCcw size={14} />} onClick={() => openAction("recycle", record as AiPhoneCustomerLeadItem)}>
+                回收
+              </Button>
+            </PermissionControl>
+          ) : null}
         </div>
       ),
     },
@@ -600,12 +616,12 @@ export default function AiPhoneCustomerLeadPage({
   return (
     <div className="space-y-4">
       {contextHolder}
-      <PageHeader title="AI手机客户线索" />
+      <PageHeader title={showPoolClaimActions ? "AI手机客户公海池" : "AI手机客户列表"} />
       <div className="grid gap-3 md:grid-cols-3">
         {[
-          ["AI手机全部客户", stats.totalCount || stats.total || total || 0, "border-slate-200 bg-slate-50"],
+          ["客户总数", stats.totalCount || stats.total || total || 0, "border-slate-200 bg-slate-50"],
           ["已分配客户", stats.assigned || 0, "border-blue-100 bg-blue-50"],
-          ["公海客户", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
+          ["待分配客户", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
         ].map(([label, value, className]) => (
           <div key={label} className={`rounded-md border px-4 py-3 ${className}`}>
             <div className="text-xs text-slate-500">{label}</div>
@@ -622,9 +638,8 @@ export default function AiPhoneCustomerLeadPage({
               setPage(1);
             }}
             items={[
-              { key: "all", label: `AI手机全部客户 ${stats.totalCount || stats.total || total || 0}` },
-              { key: "assigned", label: `已分配客户 ${stats.assigned || 0}` },
-              { key: "pool", label: `公海 ${stats.pool || 0}` },
+              { key: "all", label: `已分配客户 ${stats.totalCount || stats.total || total || 0}` },
+              { key: "pool", label: `待分配客户 ${stats.pool || 0}` },
             ]}
           />
         </div>
@@ -682,15 +697,6 @@ export default function AiPhoneCustomerLeadPage({
                       同步日志
                     </Button>
                   </PermissionControl>
-                </>
-              ) : view === "pool" ? (
-                <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-                  <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
-                    批量领取
-                  </Button>
-                </PermissionControl>
-              ) : (
-                <>
                   <PermissionControl permission="crm:ai-phone-customer-lead:assign">
                     <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
                       批量分配
@@ -702,6 +708,14 @@ export default function AiPhoneCustomerLeadPage({
                     </Button>
                   </PermissionControl>
                 </>
+              ) : (
+                showPoolClaimActions ? (
+                  <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+                    <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
+                      批量领取
+                    </Button>
+                  </PermissionControl>
+                ) : null
               )}
             </Space>
             <div className="text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>
@@ -730,7 +744,7 @@ export default function AiPhoneCustomerLeadPage({
       </div>
       <Modal
         open={Boolean(actionMode)}
-        title={actionMode === "assign" ? "分配AI手机客户线索" : "回收至公海池"}
+        title={actionMode === "assign" ? "分配AI手机客户" : "回收至公海池"}
         confirmLoading={actionLoading}
         onCancel={() => setActionMode(null)}
         onOk={() => void submitAction()}

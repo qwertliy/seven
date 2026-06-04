@@ -930,7 +930,7 @@ export default function AiPhoneCustomerPage() {
     <div className="space-y-4">
       {contextHolder}
       <PageHeader
-        title="AI手机客户"
+        title="待分配客户"
         actions={
           <PermissionControl permission="ai-phone:customer:sync-crm">
             <Button

@@ -386,7 +386,7 @@ function AppRouter() {
             },
             {
               path: "crm/ai-phone/customer-lead-pool",
-              element: renderPage(<AiPhoneCustomerLeadPage defaultView="pool" />),
+              element: renderPage(<AiPhoneCustomerLeadPage defaultView="pool" showPoolClaimActions />),
             },
             {
               path: "ai-phone/customer-fields",

@@ -19,7 +19,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "分配管理",
   },
   "/crm/ai-phone/customer-leads": {
-    title: "AI手机客户线索",
+    title: "已分配客户",
   },
   "/crm/ai-phone/customer-lead-pool": {
     title: "AI手机客户公海池",
@@ -94,7 +94,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "手机管控",
   },
   "/ai-phone/customers": {
-    title: "AI手机客户",
+    title: "待分配客户",
   },
   "/ai-phone/customer-fields": {
     title: "AI客户参数配置",
