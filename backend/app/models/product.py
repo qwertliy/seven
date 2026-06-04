@@ -37,6 +37,27 @@ class CourseSkuCertificate(AuditMixin, Base):
     updated_by: Mapped[int | None] = mapped_column(Integer)
 
 
+class EducationCourse(AuditMixin, Base):
+    __tablename__ = "education_courses"
+    __table_args__ = (UniqueConstraint("course_code", name="uq_education_courses_code"),)
+
+    course_code: Mapped[str] = mapped_column(String(64), nullable=False, comment="课程编码")
+    course_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="课程名称")
+    category_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="课程分类")
+    course_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="课程类型")
+    price: Mapped[float | None] = mapped_column(Numeric(12, 2), comment="价格")
+    lesson_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="课时数")
+    student_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="学员数")
+    teacher_id: Mapped[int | None] = mapped_column(Integer, comment="讲师ID")
+    teacher_name: Mapped[str | None] = mapped_column(String(64), comment="讲师姓名")
+    status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False, comment="状态")
+    is_trial: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否引流课")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class CourseProduct(AuditMixin, Base):
     __tablename__ = "course_products"
     __table_args__ = (UniqueConstraint("product_code", name="uq_course_products_code"),)

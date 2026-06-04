@@ -1,0 +1,200 @@
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency, require_permission
+from app.core.operation_audit import audit_log, set_audit_content, set_audit_target
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.auth import UnifiedUser
+from app.schemas.education_course import EducationCourseCreateRequest, EducationCourseUpdateRequest
+from app.services.education_courses import (
+    COURSE_STATUS_LABELS,
+    COURSE_TYPE_LABELS,
+    create_course,
+    get_course_stats,
+    list_course_categories,
+    list_courses as list_courses_service,
+    serialize_course,
+    update_course,
+    update_course_status,
+)
+
+router = APIRouter()
+
+
+@router.get("/education/courses")
+def list_courses(
+    keyword: str | None = Query(default=None),
+    category_name: str | None = Query(default=None, alias="categoryName"),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+):
+    """List courses with backend pagination."""
+    rows, total = list_courses_service(
+        db,
+        keyword=keyword,
+        category_name=category_name,
+        course_type=course_type,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response(
+        {
+            "items": [serialize_course(item) for item in rows],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
+
+
+@router.get("/education/courses/stats")
+def get_course_stats_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+):
+    """Return course list summary statistics."""
+    return success_response(get_course_stats(db), get_request_id())
+
+
+@router.get("/education/courses/categories")
+def list_course_categories_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+):
+    """Return available course category options."""
+    return success_response(list_course_categories(db), get_request_id())
+
+
+@router.get("/education/courses/export")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="EXPORT",
+    action="education:course:export",
+    default_content="导出课程列表",
+    record_query=True,
+)
+def export_courses_route(
+    keyword: str | None = Query(default=None),
+    category_name: str | None = Query(default=None, alias="categoryName"),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    status: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:export")),
+):
+    """Export current course query result as CSV."""
+    rows, total = list_courses_service(
+        db,
+        keyword=keyword,
+        category_name=category_name,
+        course_type=course_type,
+        status=status,
+        page=1,
+        page_size=10000,
+    )
+    set_audit_target("education_course", "export", "课程列表导出")
+    set_audit_content(f"导出课程列表，共{total}条")
+    header = ["课程名称", "课程分类", "课程类型", "价格", "课时数", "学员数", "讲师", "状态", "创建时间"]
+    lines = [",".join(header)]
+    for item in rows:
+        values = [
+            item.course_name,
+            item.category_name,
+            COURSE_TYPE_LABELS.get(item.course_type, item.course_type),
+            str(item.price or 0),
+            str(item.lesson_count),
+            str(item.student_count),
+            item.teacher_name or "",
+            COURSE_STATUS_LABELS.get(item.status, item.status),
+            item.created_at.strftime("%Y-%m-%d %H:%M") if item.created_at else "",
+        ]
+        lines.append(",".join(f'"{str(value).replace(chr(34), chr(34) + chr(34))}"' for value in values))
+    filename = quote("课程列表.csv")
+    return Response(
+        "\ufeff" + "\n".join(lines),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
+
+
+@router.post("/education/courses")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="CREATE",
+    action="education:course:create",
+    default_content="新增课程",
+)
+def create_course_route(
+    payload: EducationCourseCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:create")),
+):
+    """Create one course."""
+    item = create_course(db, payload, current_user.id)
+    return success_response(serialize_course(item), get_request_id(), status_code=201)
+
+
+@router.put("/education/courses/{course_id}")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="UPDATE",
+    action="education:course:update",
+    default_content="编辑课程",
+)
+def update_course_route(
+    course_id: int,
+    payload: EducationCourseUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:update")),
+):
+    """Update one course."""
+    item = update_course(db, course_id, payload, current_user.id)
+    return success_response(serialize_course(item), get_request_id())
+
+
+@router.put("/education/courses/{course_id}/on-shelf")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="UPDATE",
+    action="education:course:on-shelf",
+    default_content="上架课程",
+)
+def on_shelf_course_route(
+    course_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:on-shelf")),
+):
+    """Put one course on shelf."""
+    item = update_course_status(db, course_id, "ON_SHELF", current_user.id)
+    return success_response(serialize_course(item), get_request_id())
+
+
+@router.put("/education/courses/{course_id}/off-shelf")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="UPDATE",
+    action="education:course:off-shelf",
+    default_content="下架课程",
+)
+def off_shelf_course_route(
+    course_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:off-shelf")),
+):
+    """Take one course off shelf."""
+    item = update_course_status(db, course_id, "OFF_SHELF", current_user.id)
+    return success_response(serialize_course(item), get_request_id())

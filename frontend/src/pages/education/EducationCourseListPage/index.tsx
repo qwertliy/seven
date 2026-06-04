@@ -1,0 +1,510 @@
+import { useEffect, useMemo, useState } from "react";
+import DataTable from "@/components/DataTable";
+import {
+  Button,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Space,
+  Switch,
+  Tag,
+  message,
+  type TableColumnsType,
+} from "antd";
+import {
+  DownloadOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from "@ant-design/icons";
+import {
+  createEducationCourse,
+  type EducationCourseItem,
+  type EducationCoursePayload,
+  type EducationCourseQuery,
+  type EducationCourseStats,
+  type EducationCourseStatus,
+  type EducationCourseType,
+  exportEducationCourses,
+  fetchEducationCourseCategories,
+  fetchEducationCourseStats,
+  fetchEducationCourses,
+  offShelfEducationCourse,
+  onShelfEducationCourse,
+  updateEducationCourse,
+} from "@/api/educationCourses";
+import PermissionControl from "@/components/auth/PermissionControl";
+import Select from "@/components/Select";
+import StatusTag from "@/components/StatusTag";
+import { formatDateTime } from "@/utils/date";
+import "@/styles/common.css";
+import "./index.css";
+
+type FilterValues = {
+  keyword?: string;
+  categoryName?: string;
+  courseType?: EducationCourseType;
+  status?: EducationCourseStatus;
+};
+
+type CourseFormValues = {
+  courseName: string;
+  categoryName: string;
+  courseType: EducationCourseType;
+  price?: number;
+  lessonCount: number;
+  studentCount: number;
+  teacherName?: string;
+  status: EducationCourseStatus;
+  isTrial: boolean;
+  remark?: string;
+};
+
+const defaultStats: EducationCourseStats = {
+  total: 0,
+  onShelf: 0,
+  offShelf: 0,
+  studentCount: 0,
+};
+
+const courseTypeOptions = [
+  { label: "录播课", value: "RECORDED" },
+  { label: "直播课", value: "LIVE" },
+  { label: "线下课", value: "OFFLINE" },
+];
+
+const courseStatusOptions = [
+  { label: "草稿", value: "DRAFT" },
+  { label: "已上架", value: "ON_SHELF" },
+  { label: "已下架", value: "OFF_SHELF" },
+];
+
+const fallbackCategoryOptions = [
+  "消防设施操作员",
+  "注册安全工程师",
+  "一级消防工程师",
+  "应急救援员",
+];
+
+function courseTypeTag(value: EducationCourseType) {
+  const label = courseTypeOptions.find((item) => item.value === value)?.label.replace("课", "") ?? value;
+  if (value === "LIVE") return <Tag color="gold">{label}</Tag>;
+  if (value === "OFFLINE") return <Tag>{label}</Tag>;
+  return <Tag color="blue">{label}</Tag>;
+}
+
+function statusTag(value: EducationCourseStatus) {
+  if (value === "ON_SHELF") return <StatusTag variant="success" label="已上架" />;
+  if (value === "OFF_SHELF") return <StatusTag variant="info" label="已下架" />;
+  return <StatusTag variant="warning" label="草稿" />;
+}
+
+function toPayload(values: CourseFormValues): EducationCoursePayload {
+  return {
+    courseName: values.courseName.trim(),
+    categoryName: values.categoryName.trim(),
+    courseType: values.courseType,
+    price: values.price,
+    lessonCount: values.lessonCount,
+    studentCount: values.studentCount,
+    teacherName: values.teacherName?.trim(),
+    status: values.status,
+    isTrial: values.isTrial,
+    remark: values.remark?.trim(),
+  };
+}
+
+function CourseEditDrawer({
+  categories,
+  course,
+  onClose,
+  onSaved,
+}: {
+  categories: string[];
+  course?: EducationCourseItem | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [form] = Form.useForm<CourseFormValues>();
+  const [saving, setSaving] = useState(false);
+  const categoryOptions = categories.map((item) => ({ label: item, value: item }));
+
+  useEffect(() => {
+    form.setFieldsValue(
+      course
+        ? {
+            courseName: course.courseName,
+            categoryName: course.categoryName,
+            courseType: course.courseType,
+            price: course.price === undefined ? undefined : Number(course.price),
+            lessonCount: course.lessonCount,
+            studentCount: course.studentCount,
+            teacherName: course.teacherName,
+            status: course.status,
+            isTrial: course.isTrial,
+            remark: course.remark,
+          }
+        : {
+            courseType: "RECORDED",
+            status: "DRAFT",
+            lessonCount: 0,
+            studentCount: 0,
+            isTrial: false,
+          },
+    );
+  }, [course, form]);
+
+  async function handleSubmit() {
+    const values = await form.validateFields();
+    setSaving(true);
+    try {
+      if (course) {
+        await updateEducationCourse(course.id, toPayload(values));
+        message.success("课程已更新");
+      } else {
+        await createEducationCourse(toPayload(values));
+        message.success("课程已新增");
+      }
+      onSaved();
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(error instanceof Error ? error.message : "保存课程失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Drawer
+      open
+      width={520}
+      title={course ? "编辑课程" : "新增课程"}
+      onClose={onClose}
+      extra={
+        <Space>
+          <Button onClick={onClose}>取消</Button>
+          <Button type="primary" loading={saving} onClick={handleSubmit}>
+            保存
+          </Button>
+        </Space>
+      }
+    >
+      <Form form={form} layout="vertical">
+        <Form.Item
+          name="courseName"
+          label="课程名称"
+          rules={[
+            { required: true, message: "请输入课程名称" },
+            { max: 200, message: "课程名称不能超过200个字" },
+          ]}
+        >
+          <Input placeholder="消防设施操作员（初级）VIP班" />
+        </Form.Item>
+        <Form.Item
+          name="categoryName"
+          label="课程分类"
+          rules={[
+            { required: true, message: "请选择或输入课程分类" },
+            { max: 100, message: "课程分类不能超过100个字" },
+          ]}
+        >
+          <Select
+            showSearch
+            allowClear
+            options={categoryOptions}
+            placeholder="消防设施操作员"
+          />
+        </Form.Item>
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+          <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
+            <Select options={courseTypeOptions} />
+          </Form.Item>
+          <Form.Item name="status" label="课程状态" rules={[{ required: true, message: "请选择课程状态" }]}>
+            <Select options={courseStatusOptions} />
+          </Form.Item>
+          <Form.Item name="price" label="价格" rules={[{ type: "number", min: 0, message: "价格不能小于0" }]}>
+            <InputNumber className="w-full" min={0} precision={2} addonBefore="¥" placeholder="2800" />
+          </Form.Item>
+          <Form.Item name="lessonCount" label="课时数" rules={[{ required: true, message: "请输入课时数" }]}>
+            <InputNumber className="w-full" min={0} precision={0} addonAfter="课时" />
+          </Form.Item>
+          <Form.Item name="studentCount" label="学员数" rules={[{ required: true, message: "请输入学员数" }]}>
+            <InputNumber className="w-full" min={0} precision={0} />
+          </Form.Item>
+          <Form.Item name="teacherName" label="讲师" rules={[{ max: 64, message: "讲师姓名不能超过64个字" }]}>
+            <Input placeholder="张老师" />
+          </Form.Item>
+        </div>
+        <Form.Item name="isTrial" label="引流课" valuePropName="checked">
+          <Switch checkedChildren="是" unCheckedChildren="否" />
+        </Form.Item>
+        <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过500个字" }]}>
+          <Input.TextArea rows={3} placeholder="课程补充说明" />
+        </Form.Item>
+      </Form>
+    </Drawer>
+  );
+}
+
+function EducationCourseListPage() {
+  const [filterForm] = Form.useForm<FilterValues>();
+  const [filters, setFilters] = useState<FilterValues>({});
+  const [records, setRecords] = useState<EducationCourseItem[]>([]);
+  const [stats, setStats] = useState(defaultStats);
+  const [categories, setCategories] = useState<string[]>(fallbackCategoryOptions);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [editingCourse, setEditingCourse] = useState<EducationCourseItem | null | undefined>(undefined);
+
+  const categoryOptions = useMemo(
+    () => Array.from(new Set([...fallbackCategoryOptions, ...categories])).map((item) => ({ label: item, value: item })),
+    [categories],
+  );
+
+  async function loadData(nextPage = page, nextPageSize = pageSize, nextFilters = filters) {
+    setLoading(true);
+    try {
+      const [list, stat] = await Promise.all([
+        fetchEducationCourses({
+          ...nextFilters,
+          page: nextPage,
+          pageSize: nextPageSize,
+        }),
+        fetchEducationCourseStats(),
+      ]);
+      setRecords(list.items);
+      setTotal(list.total);
+      setStats(stat);
+      setPage(list.page);
+      setPageSize(list.pageSize);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载课程列表失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function refreshCategories() {
+    try {
+      setCategories(await fetchEducationCourseCategories());
+    } catch {
+      setCategories(fallbackCategoryOptions);
+    }
+  }
+
+  useEffect(() => {
+    refreshCategories();
+  }, []);
+
+  useEffect(() => {
+    loadData(1, pageSize, filters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters]);
+
+  async function handleExport() {
+    try {
+      const blob = await exportEducationCourses(filters as EducationCourseQuery);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `课程列表-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "导出课程列表失败");
+    }
+  }
+
+  async function handleStatusChange(record: EducationCourseItem) {
+    try {
+      if (record.status === "ON_SHELF") {
+        await offShelfEducationCourse(record.id);
+        message.success("课程已下架");
+      } else {
+        await onShelfEducationCourse(record.id);
+        message.success("课程已上架");
+      }
+      loadData();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "课程状态更新失败");
+    }
+  }
+
+  const columns: TableColumnsType<EducationCourseItem> = [
+    {
+      title: "课程名称",
+      dataIndex: "courseName",
+      width: 260,
+      fixed: "left",
+      render: (_, record) => (
+        <button className="education-course-name" onClick={() => setEditingCourse(record)}>
+          <span className="truncate">{record.courseName}</span>
+          {record.isTrial ? <Tag color="gold">引流课</Tag> : null}
+        </button>
+      ),
+    },
+    { title: "课程分类", dataIndex: "categoryName", width: 150, fixed: "left" },
+    { title: "课程类型", dataIndex: "courseType", width: 110, render: courseTypeTag },
+    {
+      title: "价格",
+      dataIndex: "price",
+      width: 110,
+      render: (value?: string, record?: EducationCourseItem) => (
+        <span className={`font-semibold ${record?.isTrial ? "text-amber-500" : "text-green-600"}`}>
+          ¥{Number(value ?? 0).toLocaleString()}
+        </span>
+      ),
+    },
+    { title: "课时数", dataIndex: "lessonCount", width: 100, render: (value: number) => `${value}课时` },
+    { title: "学员数", dataIndex: "studentCount", width: 100, render: (value: number) => value.toLocaleString() },
+    { title: "讲师", dataIndex: "teacherName", width: 100, render: (value?: string) => value || "-" },
+    { title: "状态", dataIndex: "status", width: 110, render: statusTag },
+    { title: "创建时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
+    {
+      title: "操作",
+      width: 180,
+      fixed: "right",
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="education:course:update">
+            <Button size="small" color="default" variant="filled" onClick={() => setEditingCourse(record)}>
+              编辑
+            </Button>
+          </PermissionControl>
+          <Button
+            size="small"
+            color="default"
+            variant="filled"
+            onClick={() => message.info("章节管理将在课程详情模块中开放")}
+          >
+            章节
+          </Button>
+          {record.status === "ON_SHELF" ? (
+            <PermissionControl permission="education:course:off-shelf">
+              <Button size="small" color="default" variant="filled" onClick={() => handleStatusChange(record)}>
+                下架
+              </Button>
+            </PermissionControl>
+          ) : (
+            <PermissionControl permission="education:course:on-shelf">
+              <Button size="small" color="default" variant="filled" onClick={() => handleStatusChange(record)}>
+                上架
+              </Button>
+            </PermissionControl>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <h1 className="m-0 text-xl font-semibold text-slate-900">课程列表</h1>
+        <div className="flex flex-wrap gap-2">
+          <PermissionControl permission="education:course:export">
+            <Button icon={<DownloadOutlined />} onClick={handleExport}>
+              导出
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="education:course:create">
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditingCourse(null)}>
+              新增课程
+            </Button>
+          </PermissionControl>
+        </div>
+      </div>
+
+      <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          ["课程总数", stats.total.toLocaleString()],
+          ["已上架", stats.onShelf.toLocaleString()],
+          ["已下架", stats.offShelf.toLocaleString()],
+          ["在学学员", stats.studentCount.toLocaleString()],
+        ].map(([label, value]) => (
+          <div key={label} className="education-course-stat-card">
+            <div className="education-course-stat-value">{value}</div>
+            <div className="education-course-stat-label">{label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="education-course-filter-card">
+        <Form
+          form={filterForm}
+          layout="vertical"
+          onFinish={(values) => {
+            setPage(1);
+            setFilters(values);
+          }}
+        >
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <Form.Item name="keyword" label="关键词">
+              <Input allowClear placeholder="课程名称" />
+            </Form.Item>
+            <Form.Item name="categoryName" label="课程分类">
+              <Select allowClear showSearch placeholder="全部分类" options={categoryOptions} />
+            </Form.Item>
+            <Form.Item name="status" label="课程状态">
+              <Select allowClear placeholder="全部状态" options={courseStatusOptions} />
+            </Form.Item>
+            <Form.Item name="courseType" label="课程类型">
+              <Select allowClear placeholder="全部类型" options={courseTypeOptions} />
+            </Form.Item>
+            <div className="flex items-end gap-2">
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
+                查询
+              </Button>
+              <Button
+                onClick={() => {
+                  filterForm.resetFields();
+                  setFilters({});
+                }}
+              >
+                重置
+              </Button>
+            </div>
+          </div>
+        </Form>
+      </div>
+
+      <div className="prototype-table-card min-w-0">
+        <DataTable
+          rowKey="id"
+          loading={loading}
+          rowSelection={{}}
+          rowClassName={(record) => (record.isTrial ? "education-course-trial-row" : "")}
+          columns={columns}
+          dataSource={records}
+          scroll={{ x: 1280 }}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (nextPage, nextPageSize) => loadData(nextPage, nextPageSize, filters),
+          }}
+        />
+      </div>
+
+      {editingCourse !== undefined ? (
+        <CourseEditDrawer
+          categories={categoryOptions.map((item) => item.value)}
+          course={editingCourse}
+          onClose={() => setEditingCourse(undefined)}
+          onSaved={() => {
+            setEditingCourse(undefined);
+            refreshCategories();
+            loadData(1, pageSize, filters);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export default EducationCourseListPage;

@@ -1,0 +1,68 @@
+.education-course-stat-card {
+  border-radius: 8px;
+  border: 1px solid #f0f2f5;
+  background: #fff;
+  padding: 24px;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+}
+
+.education-course-stat-value {
+  color: #111827;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.education-course-stat-label {
+  margin-top: 12px;
+  color: #555;
+  font-size: 14px;
+}
+
+.education-course-name {
+  display: inline-flex;
+  max-width: 260px;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #4a90e2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.education-course-name:hover {
+  text-decoration: underline;
+}
+
+.education-course-trial-row > td {
+  background: #fffbeb !important;
+}
+
+.education-course-filter-card {
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background: #fff;
+  padding: 16px 18px;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+}
+
+.education-course-filter-card .ant-form-item {
+  margin-bottom: 0;
+}
+
+.education-course-filter-card .ant-select,
+.education-course-filter-card .ant-input-number {
+  width: 100%;
+}
+
+@media (max-width: 768px) {
+  .education-course-stat-card {
+    padding: 18px;
+  }
+
+  .education-course-filter-card .ant-form-item {
+    margin-bottom: 12px;
+  }
+}

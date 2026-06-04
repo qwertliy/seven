@@ -86,6 +86,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/approval/todo", permission: "approval:todo" },
   { path: "/approval/done", permission: "approval:done" },
   { path: "/approval/cc", permission: "approval:cc" },
+  { path: "/education/courses", permission: "education:course:menu" },
   { path: "/education/certificates", permission: "certificate:menu" },
   {
     path: "/education/certificate-basic-config",
