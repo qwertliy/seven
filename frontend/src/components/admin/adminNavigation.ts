@@ -46,8 +46,6 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-person-vcard",
         children: [
           { label: "已分配客户", path: "/crm/ai-phone/customer-leads" },
-          { label: "公海池", path: "/crm/ai-phone/customer-lead-pool" },
-          { label: "待分配客户", path: "/ai-phone/customers" },
         ],
       },
       {

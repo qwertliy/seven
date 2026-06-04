@@ -50,7 +50,7 @@ import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
-import { AiCustomerDetailView } from "../AiPhoneCustomerPage";
+import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
 const { RangePicker } = DatePicker;
@@ -129,10 +129,8 @@ function compactTags(values?: string[] | null, color?: string) {
 
 export default function AiPhoneCustomerLeadPage({
   defaultView = "all",
-  showPoolClaimActions = false,
 }: {
   defaultView?: LeadView;
-  showPoolClaimActions?: boolean;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [view, setView] = useState<LeadView>(defaultView);
@@ -504,13 +502,11 @@ export default function AiPhoneCustomerLeadPage({
             详情
           </Button>
           {view === "pool" ? (
-            showPoolClaimActions ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-                <Button size="small" color="default" variant="filled" icon={<Inbox size={14} />} loading={actionLoading} onClick={() => void claimSelected(record)}>
-                  领取
-                </Button>
-              </PermissionControl>
-            ) : null
+            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+              <Button size="small" color="default" variant="filled" icon={<Inbox size={14} />} loading={actionLoading} onClick={() => void claimSelected(record)}>
+                领取
+              </Button>
+            </PermissionControl>
           ) : (
             <>
               <PermissionControl permission="crm:ai-phone-customer-lead:assign">
@@ -616,7 +612,7 @@ export default function AiPhoneCustomerLeadPage({
   return (
     <div className="space-y-4">
       {contextHolder}
-      <PageHeader title={showPoolClaimActions ? "AI手机客户公海池" : "AI手机客户列表"} />
+      <PageHeader title="已分配客户" />
       <div className="grid gap-3 md:grid-cols-3">
         {[
           ["客户总数", stats.totalCount || stats.total || total || 0, "border-slate-200 bg-slate-50"],
@@ -709,13 +705,11 @@ export default function AiPhoneCustomerLeadPage({
                   </PermissionControl>
                 </>
               ) : (
-                showPoolClaimActions ? (
-                  <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-                    <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
-                      批量领取
-                    </Button>
-                  </PermissionControl>
-                ) : null
+                <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+                  <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
+                    批量领取
+                  </Button>
+                </PermissionControl>
               )}
             </Space>
             <div className="text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>

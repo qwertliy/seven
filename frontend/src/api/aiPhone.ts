@@ -592,33 +592,6 @@ export async function fetchAiPhoneMessageDepartments() {
   return response.data.data.items;
 }
 
-export async function fetchAiPhoneCustomerDepartments() {
-  const response = await apiClient.get<
-    ApiResponse<{ items: AiPhoneDepartmentItem[] }>
-  >("/api/admin/ai-phone/customers/departments");
-  return response.data.data.items;
-}
-
-export async function fetchAiPhoneCustomers(params: {
-  keyword?: string;
-  departmentExternalId?: string;
-  employeeName?: string;
-  ownerKeyword?: string;
-  creatorKeyword?: string;
-  customerStatus?: string;
-  tag?: string;
-  source?: string;
-  startTime?: string;
-  endTime?: string;
-  page?: number;
-  pageSize?: number;
-}) {
-  const response = await apiClient.get<
-    ApiResponse<AiPhonePagedListResponse<AiPhoneCustomerItem>>
-  >("/api/admin/ai-phone/customers", { params: cleanParams(params) });
-  return response.data.data;
-}
-
 export async function fetchAiPhoneCustomerLeadDepartments() {
   const response = await apiClient.get<
     ApiResponse<{ items: AiPhoneDepartmentItem[] }>
@@ -853,17 +826,8 @@ export async function claimAiPhoneCustomerLeads(payload: {
 
 export async function fetchAiPhoneCustomerDetail(customerId: number) {
   const response = await apiClient.get<ApiResponse<AiPhoneCustomerDetail>>(
-    `/api/admin/ai-phone/customers/${customerId}`,
+    `/api/admin/ai-phone/customer-leads/${customerId}`,
   );
-  return response.data.data;
-}
-
-export async function syncAiPhoneCustomersToCrm(payload?: {
-  customerIds?: number[];
-}) {
-  const response = await apiClient.post<
-    ApiResponse<AiPhoneCustomerCrmSyncResult>
-  >("/api/admin/ai-phone/customers/sync-crm", payload || {});
   return response.data.data;
 }
 
