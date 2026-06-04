@@ -15,13 +15,16 @@ from app.schemas.education_course import (
     EducationCourseCreateRequest,
     EducationCourseUpdateRequest,
 )
+from app.schemas.question_banks import QuestionBankChapterSaveRequest, QuestionBankSubjectSaveRequest
 from app.services.education_courses import (
     COURSE_STATUS_LABELS,
     COURSE_TYPE_LABELS,
     create_category,
     create_course,
     delete_category,
+    ensure_course_system_bank,
     get_course_stats,
+    list_course_system_tree,
     list_category_tree,
     list_course_categories,
     list_courses as list_courses_service,
@@ -31,8 +34,122 @@ from app.services.education_courses import (
     update_course,
     update_course_status,
 )
+from app.services.question_banks import (
+    create_question_bank_chapter,
+    create_question_bank_subject,
+    update_question_bank_chapter,
+    update_question_bank_subject,
+)
 
 router = APIRouter()
+
+
+@router.get("/education/course-system/tree")
+def list_course_system_tree_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:menu")),
+):
+    """Return certificate-centered course system tree."""
+    return success_response(list_course_system_tree(db), get_request_id())
+
+
+@router.post("/education/course-system/certificates/{certificate_id}/ensure-bank")
+@audit_log(
+    module="education",
+    module_name="课程体系管理",
+    operation_type="CREATE",
+    action="education:course-system:subject:create",
+    default_content="初始化课程体系题库",
+)
+def ensure_course_system_bank_route(
+    certificate_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:subject:create")),
+):
+    """Ensure one course-system question bank exists for a certificate."""
+    item = ensure_course_system_bank(db, certificate_id, current_user.id)
+    return success_response(
+        {
+            "bankId": item.id,
+            "bankCode": item.bank_code,
+            "bankName": item.bank_name,
+            "certificateId": item.certificate_id,
+        },
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.post("/education/course-system/banks/{bank_id}/subjects")
+@audit_log(
+    module="education",
+    module_name="课程体系管理",
+    operation_type="CREATE",
+    action="education:course-system:subject:create",
+    default_content="新增课程体系科目",
+)
+def create_course_system_subject_route(
+    bank_id: int,
+    payload: QuestionBankSubjectSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:subject:create")),
+):
+    """Create one course-system subject."""
+    return success_response(create_question_bank_subject(db, bank_id, payload, current_user.id), get_request_id(), status_code=201)
+
+
+@router.put("/education/course-system/subjects/{subject_id}")
+@audit_log(
+    module="education",
+    module_name="课程体系管理",
+    operation_type="UPDATE",
+    action="education:course-system:subject:update",
+    default_content="编辑课程体系科目",
+)
+def update_course_system_subject_route(
+    subject_id: int,
+    payload: QuestionBankSubjectSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:subject:update")),
+):
+    """Update one course-system subject."""
+    return success_response(update_question_bank_subject(db, subject_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/course-system/banks/{bank_id}/chapters")
+@audit_log(
+    module="education",
+    module_name="课程体系管理",
+    operation_type="CREATE",
+    action="education:course-system:chapter:create",
+    default_content="新增课程体系章节",
+)
+def create_course_system_chapter_route(
+    bank_id: int,
+    payload: QuestionBankChapterSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:chapter:create")),
+):
+    """Create one course-system chapter."""
+    return success_response(create_question_bank_chapter(db, bank_id, payload, current_user.id), get_request_id(), status_code=201)
+
+
+@router.put("/education/course-system/chapters/{chapter_id}")
+@audit_log(
+    module="education",
+    module_name="课程体系管理",
+    operation_type="UPDATE",
+    action="education:course-system:chapter:update",
+    default_content="编辑课程体系章节",
+)
+def update_course_system_chapter_route(
+    chapter_id: int,
+    payload: QuestionBankChapterSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:chapter:update")),
+):
+    """Update one course-system chapter."""
+    return success_response(update_question_bank_chapter(db, chapter_id, payload, current_user.id), get_request_id())
 
 
 @router.get("/education/courses")

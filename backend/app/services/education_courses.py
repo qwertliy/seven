@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.certificate import Certificate
 from app.models.product import EducationCourse, EducationCourseCategory
+from app.models.question_bank import QuestionBank, QuestionBankChapter, QuestionBankSubject
 from app.schemas.education_course import (
     EducationCourseCategoryCreateRequest,
     EducationCourseCategoryUpdateRequest,
@@ -18,6 +20,7 @@ from app.services.code_generation import (
     ensure_unique_code,
     pending_code,
 )
+from app.services.question_banks import _chapter_snapshot, _subject_snapshot
 from app.services.product_skus import money_to_str, normalize_text
 
 
@@ -180,6 +183,172 @@ def _set_course_code(db: Session, item: EducationCourse) -> None:
 def _set_category_code(db: Session, item: EducationCourseCategory) -> None:
     """Assign a readable system-generated category code."""
     item.category_code = ensure_unique_code(db, EducationCourseCategory, "category_code", education_course_category_code(item.id), item.id)
+
+
+def _course_system_bank_code(certificate_id: int) -> str:
+    """Build a stable system-generated question bank code for one certificate."""
+    return f"KCTX{certificate_id:06d}"
+
+
+def _course_system_course_count_map(db: Session, names: set[str]) -> dict[str, int]:
+    """Count courses by category name for subject and chapter display."""
+    if not names:
+        return {}
+    rows = (
+        db.query(EducationCourse.category_name, func.count(EducationCourse.id))
+        .filter(
+            EducationCourse.is_deleted.is_(False),
+            EducationCourse.category_name.in_(names),
+        )
+        .group_by(EducationCourse.category_name)
+        .all()
+    )
+    return {str(name): int(count or 0) for name, count in rows if name}
+
+
+def ensure_course_system_bank(
+    db: Session,
+    certificate_id: int,
+    operator_id: int | None = None,
+) -> QuestionBank:
+    """Ensure one system question bank exists for course-system subjects."""
+    certificate = (
+        db.query(Certificate)
+        .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+        .first()
+    )
+    if certificate is None:
+        raise AppError("COURSE-SYSTEM-CERTIFICATE-NOT-FOUND", "证书不存在", 404)
+
+    bank = (
+        db.query(QuestionBank)
+        .filter(
+            QuestionBank.certificate_id == certificate_id,
+            QuestionBank.bank_code == _course_system_bank_code(certificate_id),
+            QuestionBank.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if bank is not None:
+        return bank
+
+    bank = QuestionBank(
+        bank_code=_course_system_bank_code(certificate_id),
+        bank_name=f"{certificate.certificate_name}课程体系",
+        bank_type="BASIC",
+        certificate_id=certificate.id,
+        work_type_id=certificate.work_type_id,
+        work_level_id=certificate.work_level_id,
+        work_direction_id=certificate.work_direction_id,
+        status="ACTIVE",
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark="课程体系管理自动创建",
+    )
+    db.add(bank)
+    db.commit()
+    db.refresh(bank)
+    set_audit_target("education_course_system", bank.id, bank.bank_name)
+    set_audit_content(f"初始化课程体系题库【{bank.bank_name}】")
+    set_audit_diff({"certificateId": certificate_id, "bankCode": bank.bank_code})
+    return bank
+
+
+def list_course_system_tree(db: Session) -> dict:
+    """Return certificate-centered subject and chapter tree data."""
+    certificates = (
+        db.query(Certificate)
+        .filter(Certificate.is_deleted.is_(False))
+        .order_by(Certificate.created_at.desc(), Certificate.id.desc())
+        .all()
+    )
+    certificate_ids = [item.id for item in certificates]
+    banks = (
+        db.query(QuestionBank)
+        .filter(
+            QuestionBank.certificate_id.in_(certificate_ids),
+            QuestionBank.is_deleted.is_(False),
+        )
+        .order_by(QuestionBank.created_at.desc(), QuestionBank.id.desc())
+        .all()
+        if certificate_ids
+        else []
+    )
+    bank_ids = [item.id for item in banks]
+    subjects = (
+        db.query(QuestionBankSubject)
+        .filter(
+            QuestionBankSubject.bank_id.in_(bank_ids),
+            QuestionBankSubject.is_deleted.is_(False),
+        )
+        .order_by(QuestionBankSubject.sort.asc(), QuestionBankSubject.id.asc())
+        .all()
+        if bank_ids
+        else []
+    )
+    subject_ids = [item.id for item in subjects]
+    chapters = (
+        db.query(QuestionBankChapter)
+        .filter(
+            QuestionBankChapter.subject_id.in_(subject_ids),
+            QuestionBankChapter.is_deleted.is_(False),
+        )
+        .order_by(QuestionBankChapter.sort.asc(), QuestionBankChapter.id.asc())
+        .all()
+        if subject_ids
+        else []
+    )
+
+    names = {item.subject_name for item in subjects} | {item.chapter_name for item in chapters}
+    course_counts = _course_system_course_count_map(db, names)
+    chapters_by_subject: dict[int, list[dict]] = {}
+    for chapter in chapters:
+        chapters_by_subject.setdefault(chapter.subject_id, []).append(
+            {**_chapter_snapshot(chapter), "courseCount": course_counts.get(chapter.chapter_name, 0)}
+        )
+
+    subjects_by_bank: dict[int, list[dict]] = {}
+    for subject in subjects:
+        chapter_items = chapters_by_subject.get(subject.id, [])
+        subjects_by_bank.setdefault(subject.bank_id, []).append(
+            {
+                **_subject_snapshot(subject),
+                "courseCount": course_counts.get(subject.subject_name, 0),
+                "chapterCount": len(chapter_items),
+                "chapters": chapter_items,
+            }
+        )
+
+    banks_by_certificate: dict[int, QuestionBank] = {}
+    for bank in banks:
+        if bank.certificate_id is not None and bank.certificate_id not in banks_by_certificate:
+            banks_by_certificate[bank.certificate_id] = bank
+
+    items: list[dict] = []
+    for certificate in certificates:
+        bank = banks_by_certificate.get(certificate.id)
+        subject_items = subjects_by_bank.get(bank.id, []) if bank else []
+        chapter_count = sum(len(subject["chapters"]) for subject in subject_items)
+        course_count = sum(subject["courseCount"] for subject in subject_items)
+        course_count += sum(
+            chapter["courseCount"]
+            for subject in subject_items
+            for chapter in subject["chapters"]
+        )
+        items.append(
+            {
+                "id": certificate.id,
+                "certificateName": certificate.certificate_name,
+                "certificateCode": certificate.certificate_code,
+                "certificateShortName": certificate.certificate_short_name,
+                "bankId": bank.id if bank else None,
+                "subjectCount": len(subject_items),
+                "chapterCount": chapter_count,
+                "courseCount": course_count,
+                "subjects": subject_items,
+            }
+        )
+    return {"items": items}
 
 
 def serialize_course(item: EducationCourse) -> dict:
