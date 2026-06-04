@@ -427,11 +427,11 @@ def replace_chapter_bound_courses(
 
     existing = (
         db.query(EducationCourseChapterBinding)
-        .filter(EducationCourseChapterBinding.chapter_id == chapter_id, EducationCourseChapterBinding.is_deleted.is_(False))
+        .filter(EducationCourseChapterBinding.chapter_id == chapter_id)
         .all()
     )
     existing_by_course_id = {item.course_id: item for item in existing}
-    before_ids = [item.course_id for item in existing if item.status == "ACTIVE"]
+    before_ids = [item.course_id for item in existing if item.status == "ACTIVE" and not item.is_deleted]
 
     for binding in existing:
         if binding.course_id not in found_ids:
