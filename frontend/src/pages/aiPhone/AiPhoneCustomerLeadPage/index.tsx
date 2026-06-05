@@ -4,12 +4,12 @@ import type { Dayjs } from "dayjs";
 import {
   Button,
   DatePicker,
-  Drawer,
   Form,
   Input,
   Modal,
   Select,
   Space,
+  Spin,
   Tabs,
   Tag,
   message,
@@ -383,6 +383,7 @@ export default function AiPhoneCustomerLeadPage({
   }
 
   async function openDetail(record: AiPhoneCustomerLeadItem) {
+    if (detailLoading) return;
     setDetailLoading(true);
     try {
       setDetail(await fetchAiPhoneCustomerDetail(record.id));
@@ -774,17 +775,26 @@ export default function AiPhoneCustomerLeadPage({
       title: "客户姓名",
       dataIndex: "customerName",
       width: 180,
-      render: (_value, record) => (
-        <div className="flex min-w-[150px] items-center gap-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
-            <UserRound size={16} />
+      render: (_value, record) => {
+        return (
+          <div className="flex min-w-[150px] items-center gap-2">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+              <UserRound size={16} />
+            </div>
+            <div className="min-w-0">
+              <button
+                type="button"
+                className="max-w-full truncate font-medium text-blue-600 hover:text-blue-700 hover:underline disabled:cursor-wait disabled:text-blue-400"
+                disabled={detailLoading}
+                onClick={() => void openDetail(record)}
+              >
+                <span className="truncate">{displayText(record.customerName)}</span>
+              </button>
+              <div className="truncate text-xs text-slate-500">{displayText(record.leadNo)}</div>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="truncate font-medium text-slate-900">{displayText(record.customerName)}</div>
-            <div className="truncate text-xs text-slate-500">{displayText(record.leadNo)}</div>
-          </div>
-        </div>
-      ),
+        );
+      },
     },
     { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
     {
@@ -1019,6 +1029,14 @@ export default function AiPhoneCustomerLeadPage({
   return (
     <div className="space-y-4">
       {contextHolder}
+      {detailLoading ? (
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px]">
+          <div className="rounded-md bg-white px-6 py-5 text-center shadow-lg">
+            <Spin size="large" />
+            <div className="mt-3 text-sm font-medium text-slate-700">正在加载客户详情</div>
+          </div>
+        </div>
+      ) : null}
       <PageHeader title="AI客户线索" />
       <div className="grid gap-3 md:grid-cols-4">
         {pendingStatsCards(stats, total).map(([label, value, className]) => (
@@ -1393,16 +1411,18 @@ export default function AiPhoneCustomerLeadPage({
         />
       </Modal>
 
-      <Drawer
+      <Modal
         open={Boolean(detail)}
         width="94vw"
         title={null}
-        loading={detailLoading}
-        styles={{ body: { padding: 0 }, header: { display: "none" } }}
-        onClose={() => setDetail(null)}
+        footer={null}
+        centered
+        destroyOnClose
+        styles={{ body: { padding: 0, maxHeight: "86vh", overflow: "auto" }, header: { display: "none" } }}
+        onCancel={() => setDetail(null)}
       >
         {detail ? <AiCustomerDetailView detail={detail} /> : null}
-      </Drawer>
+      </Modal>
 
       <Modal
         open={syncLogOpen}
