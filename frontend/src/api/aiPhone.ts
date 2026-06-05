@@ -673,9 +673,9 @@ export async function fetchAiPhoneCustomerLeads(params: {
   departmentExternalId?: string;
   customerStatus?: string;
   tag?: string;
-  tagMatchMode?: "ANY" | "ALL";
+  interestItem?: string;
   source?: string;
-  ownerKeyword?: string;
+  ownerEmployeeId?: string;
   startTime?: string;
   endTime?: string;
   recycledStartTime?: string;

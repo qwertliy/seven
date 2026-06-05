@@ -35,9 +35,9 @@ def list_ai_phone_customer_leads(
     department_external_id: str | None = None,
     customer_status: str | None = None,
     tag: str | None = None,
-    tag_match_mode: str = "ANY",
+    interest_item: str | None = None,
     source: str | None = None,
-    owner_keyword: str | None = None,
+    owner_employee_id: str | None = None,
     start_time: str | None = None,
     end_time: str | None = None,
     recycled_start_time: str | None = None,
@@ -67,9 +67,9 @@ def list_ai_phone_customer_leads(
         department_external_id=department_external_id,
         customer_status=customer_status,
         tag=tag,
-        tag_match_mode=tag_match_mode,
+        interest_item=interest_item,
         source=source,
-        owner_keyword=owner_keyword,
+        owner_employee_id=owner_employee_id,
         start_time=start_time,
         end_time=end_time,
         recycled_start_time=recycled_start_time,
@@ -568,19 +568,15 @@ def _apply_common_filters(query: Any, **filters: Any) -> Any:
         query = query.filter(AiPhoneCustomer.customer_status == filters["customer_status"])
     tag = (filters.get("tag") or "").strip()
     if tag:
-        terms = [item.strip() for item in tag.replace("，", ",").split(",") if item.strip()]
-        conditions = []
-        for term in terms:
-            pattern = f"%{term}%"
-            conditions.append(or_(AiPhoneCustomer.tags.cast(String).ilike(pattern), AiPhoneCustomer.interest_items.cast(String).ilike(pattern)))
-        if conditions:
-            query = query.filter(and_(*conditions) if str(filters.get("tag_match_mode") or "").upper() == "ALL" else or_(*conditions))
+        query = query.filter(AiPhoneCustomer.tags.cast(String).ilike(f"%{tag}%"))
+    interest_item = (filters.get("interest_item") or "").strip()
+    if interest_item:
+        query = query.filter(AiPhoneCustomer.interest_items.cast(String).ilike(f"%{interest_item}%"))
     if filters.get("source"):
         query = query.filter(AiPhoneCustomer.source == filters["source"])
-    owner_keyword = (filters.get("owner_keyword") or "").strip()
-    if owner_keyword:
-        pattern = f"%{owner_keyword}%"
-        query = query.filter(or_(AiPhoneCustomerLead.owner_name.ilike(pattern), AiPhoneCustomer.employee_name.ilike(pattern)))
+    owner_employee_id = (filters.get("owner_employee_id") or "").strip()
+    if owner_employee_id:
+        query = query.filter(AiPhoneCustomer.employee_external_id == owner_employee_id)
     if filters.get("start_time"):
         query = query.filter(AiPhoneCustomer.third_created_at >= _parse_datetime(filters["start_time"]))
     if filters.get("end_time"):

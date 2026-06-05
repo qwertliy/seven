@@ -4,6 +4,7 @@ import type { Dayjs } from "dayjs";
 import {
   Button,
   DatePicker,
+  Dropdown,
   Form,
   Input,
   Modal,
@@ -13,13 +14,14 @@ import {
   Tag,
   message,
 } from "antd";
-import type { TableColumnsType } from "antd";
+import type { MenuProps, TableColumnsType } from "antd";
 import {
   Edit,
   Eye,
   History,
   Inbox,
   ListChecks,
+  MoreHorizontal,
   Plus,
   RefreshCcw,
   RotateCcw,
@@ -42,6 +44,7 @@ import {
   claimAiPhoneCustomerLeads,
   createAiPhonePendingCustomer,
   deleteAiPhoneCustomerLeads,
+  fetchAiPhoneEmployees,
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomerLeadDepartments,
   fetchAiPhoneCustomerLeads,
@@ -55,6 +58,7 @@ import {
   syncAiPhoneCustomerDetailsForLeads,
   updateAiPhoneCustomerLead,
   type AiPhoneCustomerDetail,
+  type AiPhoneEmployeeItem,
   type AiPhoneCustomerLeadItem,
   type AiPhoneCustomerSyncLogItem,
   type AiPhoneDepartmentItem,
@@ -68,6 +72,8 @@ import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
@@ -229,6 +235,7 @@ export default function AiPhoneCustomerLeadPage({
   defaultView?: LeadView;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
+  const { user } = useAuth();
   const [createForm] = Form.useForm();
   const [editForm] = Form.useForm();
   const [view, setView] = useState<LeadView>(defaultView);
@@ -255,9 +262,9 @@ export default function AiPhoneCustomerLeadPage({
   const [keyword, setKeyword] = useState("");
   const [departmentExternalId, setDepartmentExternalId] = useState<string>();
   const [customerStatus, setCustomerStatus] = useState<string>();
-  const [tagKeyword, setTagKeyword] = useState("");
-  const [tagMatchMode, setTagMatchMode] = useState<"ANY" | "ALL">("ANY");
-  const [ownerKeyword, setOwnerKeyword] = useState("");
+  const [selectedTag, setSelectedTag] = useState<string>();
+  const [selectedInterest, setSelectedInterest] = useState<string>();
+  const [ownerEmployeeId, setOwnerEmployeeId] = useState<string>();
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [recycledRange, setRecycledRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [page, setPage] = useState(1);
@@ -292,10 +299,12 @@ export default function AiPhoneCustomerLeadPage({
   const [editRecord, setEditRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [aiPhoneEmployees, setAiPhoneEmployees] = useState<AiPhoneEmployeeItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
+  const can = (permission: string) => hasPermission(user, permission);
 
   const departmentOptions = useMemo(
     () =>
@@ -337,6 +346,15 @@ export default function AiPhoneCustomerLeadPage({
     [formOptions.tags],
   );
 
+  const tagFilterOptions = useMemo(
+    () =>
+      formOptions.tags
+        .map((item) => item.tagName || item.externalId || "")
+        .filter(Boolean)
+        .map((value) => ({ value, label: value })),
+    [formOptions.tags],
+  );
+
   const followStatusOptions = useMemo(
     () =>
       formOptions.followStatuses.map((item) => ({
@@ -356,6 +374,41 @@ export default function AiPhoneCustomerLeadPage({
     [interestField],
   );
 
+  const ownerEmployeeOptions = useMemo(
+    () => {
+      const seen = new Set<string>();
+      return aiPhoneEmployees
+        .filter((item) => item.employeeId !== undefined && item.employeeId !== null)
+        .map((item) => {
+          const value = String(item.employeeId);
+          const name = item.employeeName || item.appNickName || item.appAccount || value;
+          const mobile = item.mobile ? ` / ${item.mobile}` : "";
+          const department = item.department ? ` / ${item.department}` : "";
+          return { value, label: `${name}${mobile}${department}` };
+        })
+        .filter((item) => {
+          if (seen.has(item.value)) {
+            return false;
+          }
+          seen.add(item.value);
+          return true;
+        });
+    },
+    [aiPhoneEmployees],
+  );
+
+  async function loadAiPhoneEmployeeOptions() {
+    const pageSizeForOptions = 100;
+    const firstPage = await fetchAiPhoneEmployees({ page: 1, pageSize: pageSizeForOptions });
+    const mergedItems = [...(firstPage.items || [])];
+    const totalPages = Math.ceil((firstPage.total || mergedItems.length) / pageSizeForOptions);
+    for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
+      const response = await fetchAiPhoneEmployees({ page: nextPage, pageSize: pageSizeForOptions });
+      mergedItems.push(...(response.items || []));
+    }
+    setAiPhoneEmployees(mergedItems);
+  }
+
   async function loadData(nextPage = page, nextPageSize = pageSize) {
     setLoading(true);
     try {
@@ -364,9 +417,9 @@ export default function AiPhoneCustomerLeadPage({
         keyword,
         departmentExternalId,
         customerStatus,
-        tag: tagKeyword,
-        tagMatchMode,
-        ownerKeyword,
+        tag: selectedTag,
+        interestItem: selectedInterest,
+        ownerEmployeeId,
         startTime: dateRange?.[0]?.startOf("day").toISOString(),
         endTime: dateRange?.[1]?.endOf("day").toISOString(),
         recycledStartTime: recycledRange?.[0]?.startOf("day").toISOString(),
@@ -698,9 +751,9 @@ export default function AiPhoneCustomerLeadPage({
     setKeyword("");
     setDepartmentExternalId(undefined);
     setCustomerStatus(undefined);
-    setTagKeyword("");
-    setTagMatchMode("ANY");
-    setOwnerKeyword("");
+    setSelectedTag(undefined);
+    setSelectedInterest(undefined);
+    setOwnerEmployeeId(undefined);
     setDateRange(null);
     setRecycledRange(null);
     setPage(1);
@@ -766,7 +819,7 @@ export default function AiPhoneCustomerLeadPage({
       setDealRecord(null);
       void loadData(page, pageSize);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "添加成交失败");
+      messageApi.error(error instanceof Error ? error.message : "发起成交失败");
     } finally {
       setDealSubmitting(false);
     }
@@ -778,6 +831,7 @@ export default function AiPhoneCustomerLeadPage({
 
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
+    loadAiPhoneEmployeeOptions().catch(() => setAiPhoneEmployees([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
     fetchCFieldOptions().then(setDealFieldOptions).catch(() => setDealFieldOptions({}));
     void loadPendingFormOptions();
@@ -855,97 +909,132 @@ export default function AiPhoneCustomerLeadPage({
     {
       title: "操作",
       key: "actions",
-      width: 230,
-      render: (_value, record) => (
-        <div className="prototype-table-actions">
-          <Button
-            size="small"
-            color="default"
-            variant="filled"
-            icon={<Eye size={14} />}
-            onClick={() => void openDetail(record)}
-          >
-            详情
-          </Button>
-          <PermissionControl permission="crm:ai-phone-customer-lead:update">
+      width: view === "assigned" ? 180 : 230,
+      render: (_value, record) => {
+        const assignedMoreItems: MenuProps["items"] = [];
+        if (view === "assigned" && can("crm:ai-phone-customer-lead:update")) {
+          assignedMoreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
+        }
+        if (view === "assigned" && can("crm:ai-phone-customer-lead:assign")) {
+          assignedMoreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
+        }
+        if (view === "assigned" && can("crm:ai-phone-customer-lead:recycle")) {
+          assignedMoreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
+        }
+        const onAssignedMoreClick: MenuProps["onClick"] = ({ key }) => {
+          if (key === "edit") openEdit(record);
+          if (key === "assign") openAction("assign", record);
+          if (key === "recycle") openAction("recycle", record);
+        };
+
+        return (
+          <div className="prototype-table-actions">
             <Button
               size="small"
               color="default"
               variant="filled"
-              icon={<Edit size={14} />}
-              onClick={() => openEdit(record)}
+              icon={<Eye size={14} />}
+              onClick={() => void openDetail(record)}
             >
-              编辑
+              详情
             </Button>
-          </PermissionControl>
-          {view === "pool" ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                icon={<Inbox size={14} />}
-                loading={actionLoading}
-                onClick={() => void claimSelected(record)}
-              >
-                领取
-              </Button>
-            </PermissionControl>
-          ) : (
-            <>
-              {view === "assigned" ? (
-                <PermissionControl permission="crm:c-deal:create">
-                  <Button
-                    size="small"
-                    color="default"
-                    variant="filled"
-                    icon={<Plus size={14} />}
-                    onClick={() => openDeal(record)}
-                  >
-                    添加成交
-                  </Button>
-                </PermissionControl>
-              ) : null}
-              <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+            {view !== "assigned" ? (
+              <PermissionControl permission="crm:ai-phone-customer-lead:update">
                 <Button
                   size="small"
                   color="default"
                   variant="filled"
-                  icon={<Send size={14} />}
-                  onClick={() => openAction("assign", record)}
+                  icon={<Edit size={14} />}
+                  onClick={() => openEdit(record)}
                 >
-                  分配
+                  编辑
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+            ) : null}
+            {view === "pool" ? (
+              <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  icon={<Inbox size={14} />}
+                  loading={actionLoading}
+                  onClick={() => void claimSelected(record)}
+                >
+                  领取
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {view === "pending" ? (
+              <>
+                <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                  <Button
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    icon={<Send size={14} />}
+                    onClick={() => openAction("assign", record)}
+                  >
+                    分配
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                  <Button
+                    size="small"
+                    color="danger"
+                    variant="filled"
+                    icon={<RotateCcw size={14} />}
+                    onClick={() => openAction("recycle", record)}
+                  >
+                    回收
+                  </Button>
+                </PermissionControl>
+              </>
+            ) : null}
+            {view === "assigned" ? (
+              <PermissionControl permission="crm:c-deal:create">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  icon={<Plus size={14} />}
+                  onClick={() => openDeal(record)}
+                >
+                  发起成交
+                </Button>
+              </PermissionControl>
+            ) : null}
+            {view === "assigned" && assignedMoreItems.length ? (
+              <Dropdown menu={{ items: assignedMoreItems, onClick: onAssignedMoreClick }} trigger={["hover"]}>
+                <Button
+                  aria-label="更多操作"
+                  title="更多操作"
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  icon={<MoreHorizontal size={14} />}
+                >
+                  <span className="sr-only">更多操作</span>
+                </Button>
+              </Dropdown>
+            ) : null}
+            {view !== "assigned" ? (
+              <PermissionControl permission="crm:ai-phone-customer-lead:delete">
                 <Button
                   size="small"
                   color="danger"
                   variant="filled"
-                  icon={<RotateCcw size={14} />}
-                  onClick={() => openAction("recycle", record)}
+                  icon={<Trash2 size={14} />}
+                  loading={deleteLoading}
+                  onClick={() => deleteCustomers(record)}
                 >
-                  回收
+                  删除
                 </Button>
               </PermissionControl>
-            </>
-          )}
-          {view !== "assigned" ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:delete">
-              <Button
-                size="small"
-                color="danger"
-                variant="filled"
-                icon={<Trash2 size={14} />}
-                loading={deleteLoading}
-                onClick={() => deleteCustomers(record)}
-              >
-                删除
-              </Button>
-            </PermissionControl>
-          ) : null}
-        </div>
-      ),
+            ) : null}
+          </div>
+        );
+      },
     },
   ];
 
@@ -1105,77 +1194,85 @@ export default function AiPhoneCustomerLeadPage({
           void loadData(1, pageSize);
         }
       }}>
-        <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-6">
-          <div>
-            <label className="prototype-filter-label">关键词</label>
-            <Input
-              allowClear
-              prefix={<Search size={15} />}
-              placeholder="姓名 / 手机号"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-            />
-          </div>
-          <div>
-            <label className="prototype-filter-label">所属部门</label>
-            <Select
-              allowClear
-              showSearch
-              placeholder="全部部门"
-              value={departmentExternalId}
-              optionFilterProp="label"
-              onChange={setDepartmentExternalId}
-              options={departmentOptions}
-            />
-          </div>
-          <div>
-            <label className="prototype-filter-label">跟进状态</label>
-            <Select
-              allowClear
-              placeholder="全部状态"
-              value={customerStatus}
-              onChange={setCustomerStatus}
-              options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
-            />
-          </div>
-          <div>
-            <label className="prototype-filter-label">标签/意向项目</label>
-            <Input
-              allowClear
-              placeholder="全部标签/项目"
-              value={tagKeyword}
-              onChange={(event) => setTagKeyword(event.target.value)}
-            />
-          </div>
-          <div>
-            <label className="prototype-filter-label">匹配方式</label>
-            <Select
-              value={tagMatchMode}
-              onChange={setTagMatchMode}
-              options={[
-                { value: "ANY", label: "任一匹配" },
-                { value: "ALL", label: "全部匹配" },
-              ]}
-            />
-          </div>
-          <div>
-            <label className="prototype-filter-label">负责人</label>
-            <Input
-              allowClear
-              placeholder="全部负责人"
-              value={ownerKeyword}
-              onChange={(event) => setOwnerKeyword(event.target.value)}
-            />
-          </div>
-          <div className="xl:col-span-2">
-            <label className="prototype-filter-label">创建时间</label>
-            <RangePicker
-              value={dateRange}
-              onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)}
-              placeholder={["创建开始", "创建结束"]}
-            />
-          </div>
-          {view === "pool" ? (
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-end">
+          <div className="grid flex-1 grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-6">
+            <div>
+              <label className="prototype-filter-label">关键词</label>
+              <Input
+                allowClear
+                prefix={<Search size={15} />}
+                placeholder="姓名 / 手机号"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+              />
+            </div>
+            <div>
+              <label className="prototype-filter-label">所属部门</label>
+              <Select
+                allowClear
+                showSearch
+                placeholder="全部部门"
+                value={departmentExternalId}
+                optionFilterProp="label"
+                onChange={setDepartmentExternalId}
+                options={departmentOptions}
+              />
+            </div>
+            <div>
+              <label className="prototype-filter-label">跟进状态</label>
+              <Select
+                allowClear
+                placeholder="全部状态"
+                value={customerStatus}
+                onChange={setCustomerStatus}
+                options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+              />
+            </div>
+            <div>
+              <label className="prototype-filter-label">客户标签</label>
+              <Select
+                allowClear
+                showSearch
+                placeholder="全部标签"
+                value={selectedTag}
+                optionFilterProp="label"
+                onChange={setSelectedTag}
+                options={tagFilterOptions}
+              />
+            </div>
+            <div>
+              <label className="prototype-filter-label">意向项目</label>
+              <Select
+                allowClear
+                showSearch
+                placeholder="全部意向项目"
+                value={selectedInterest}
+                optionFilterProp="label"
+                onChange={setSelectedInterest}
+                options={interestOptions}
+              />
+            </div>
+            <div>
+              <label className="prototype-filter-label">负责人</label>
+              <Select
+                allowClear
+                showSearch
+                placeholder="全部负责人"
+                value={ownerEmployeeId}
+                optionFilterProp="label"
+                onChange={setOwnerEmployeeId}
+                options={ownerEmployeeOptions}
+              />
+            </div>
+            <div className="xl:col-span-2">
+              <label className="prototype-filter-label">创建时间</label>
+              <RangePicker
+                value={dateRange}
+                onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)}
+                placeholder={["创建开始", "创建结束"]}
+              />
+            </div>
+            {view === "pool" ? (
             <div className="xl:col-span-2">
               <label className="prototype-filter-label">回收时间</label>
               <RangePicker
@@ -1184,8 +1281,9 @@ export default function AiPhoneCustomerLeadPage({
                 placeholder={["回收开始", "回收结束"]}
               />
             </div>
-          ) : null}
-          <div className="flex gap-2">
+            ) : null}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button
               type="primary"
               icon={<Search size={16} />}
@@ -1527,7 +1625,7 @@ export default function AiPhoneCustomerLeadPage({
         <ConfirmDealModal
           open={dealOpen}
           loading={dealSubmitting}
-          title="添加成交"
+          title="发起成交"
           sourceType="manual"
           fieldOptions={dealFieldOptions}
           initialValues={{
