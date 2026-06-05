@@ -349,6 +349,7 @@ def seed_initial_data(db: Session) -> None:
         ("system:order-channel:price-approval", "提交底价审核", "BUTTON", None, None, "system:order-channel:menu", 6),
         ("system:order-channel:request-history", "查看渠道审核记录", "BUTTON", None, None, "system:order-channel:menu", 7),
         ("system:order-channel:orders", "查看渠道订单", "BUTTON", None, None, "system:order-channel:menu", 8),
+        ("system:order-channel:invoice-apply", "渠道统一开票", "BUTTON", None, None, "system:order-channel:menu", 9),
         ("system:supplier:menu", "供应商管理", "MENU", "/system/suppliers", "SystemSuppliers", None, 92),
         ("system:supplier:detail", "查看供应商详情", "BUTTON", None, None, "system:supplier:menu", 1),
         ("system:supplier:create", "新增供应商", "BUTTON", None, None, "system:supplier:menu", 2),

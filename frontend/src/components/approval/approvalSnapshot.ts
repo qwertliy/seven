@@ -825,11 +825,13 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     C_ORDER: "成交订单",
     C_ORDER_BATCH: "成交订单批量",
     CONTRACT_UNIFIED: "合同统一开票",
+    CHANNEL_UNIFIED: "渠道统一开票",
   },
   source_type: {
     C_ORDER: "成交订单",
     C_ORDER_BATCH: "成交订单批量",
     CONTRACT_UNIFIED: "合同统一开票",
+    CHANNEL_UNIFIED: "渠道统一开票",
   },
   titleType: {
     PERSONAL: "个人",
@@ -957,8 +959,12 @@ function formatSupplierAccountGroup(value: Record<string, unknown>, index: numbe
 }
 
 function formatInvoiceItem(value: Record<string, unknown>, index: number) {
+  const itemType = value.itemType || value.item_type;
   const orderNo = value.orderNo || value.order_no || "-";
   const ledgerNo = value.ledgerNo || value.ledger_no || "-";
+  const channelName = value.channelName || value.channel_name || "-";
+  const counterpartyName = value.counterpartyName || value.counterparty_name || "-";
+  const ledgerAmount = typeof value.ledgerAmount === "number" ? formatCurrency(value.ledgerAmount) : value.ledgerAmount || "-";
   const studentName = value.studentName || value.student_name || value.customerName || value.customer_name || "-";
   const phone = value.phone || "-";
   const productName = value.productName || value.product_name || "-";
@@ -966,6 +972,9 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
   const issuedAmount = typeof value.issuedAmount === "number" ? formatCurrency(value.issuedAmount) : value.issuedAmount || "-";
   const approvingAmount = typeof value.approvingAmount === "number" ? formatCurrency(value.approvingAmount) : value.approvingAmount || "-";
   const requestedAmount = typeof value.requestedAmount === "number" ? formatCurrency(value.requestedAmount) : value.requestedAmount || "-";
+  if (itemType === "CHANNEL_LEDGER" || orderNo === "-") {
+    return `${index + 1}. 流水：${ledgerNo}，渠道：${channelName}，交易对方：${counterpartyName}，流水金额：${ledgerAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
+  }
   return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
 }
 

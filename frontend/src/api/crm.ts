@@ -192,6 +192,7 @@ export type COrderItem = {
   ownerId?: number;
   ownerName?: string;
   customerName: string;
+  studentName?: string;
   phone?: string;
   productId?: number;
   productName: string;
@@ -230,6 +231,7 @@ export type COrderItem = {
   feeItems?: COrderFeeItem[];
   amount: number;
   paidAmount: number;
+  availableInvoiceAmount?: number;
   revenueAmount?: number;
   commissionBaseAmount?: number;
   refundedAmount?: number;
@@ -578,6 +580,8 @@ export type FinanceFundLedgerAllocationItem = {
   accountName?: string;
   accountNoMasked?: string;
   counterpartyName?: string;
+  payMethod?: string;
+  payMethodLabel?: string;
   transactionNo?: string;
   occurredAt?: string;
   sourceSnapshot?: Record<string, unknown>;
@@ -1303,6 +1307,8 @@ export type ContractEntityItem = {
   entityCode: string;
   entityType: string;
   entityName: string;
+  channelId?: number;
+  channelProductIds?: number[];
   enterpriseId?: number;
   personName?: string;
   personPhone?: string;
@@ -2150,8 +2156,12 @@ export type PublicCContractSigning = {
   id: number;
   contractNo: string;
   contractName: string;
+  orderNo?: string;
   customerName?: string;
   phone?: string;
+  amount?: number;
+  unpaidAmount?: number;
+  payable?: boolean;
   content: string;
   contentHash: string;
   status: string;

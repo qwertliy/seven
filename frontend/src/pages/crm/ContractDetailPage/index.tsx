@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -9,8 +8,6 @@ import DataTable from "@/components/DataTable";
 import {
   Button,
   Empty,
-  Form,
-  Input,
   Modal,
   Progress,
   Spin,
@@ -30,13 +27,8 @@ import {
 import { Link, useParams } from "react-router-dom";
 import { submitBizApproval } from "@/api/approval";
 import {
-  allocateContractFundLedger,
-  fetchContractFundLedgerAllocations,
   fetchContractDetail,
-  fetchContractMatchableFundLedgers,
   fetchContractRelatedOrders,
-  type FinanceFundLedgerAllocationItem,
-  type FinanceFundLedgerItem,
   type COrderItem,
   type ContractDetailResponse,
   type ContractItem,
@@ -45,12 +37,10 @@ import type { FileAsset } from "@/api/storage";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
-import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import StageTag from "@/components/crm/StageTag";
 import { formatCurrency, formatDateTime } from "@/components/crm/crmShared";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import FilePreviewModal from "@/components/FilePreviewModal";
-import Select from "@/components/Select";
 import { enumLabel } from "../cCrmShared";
 import "@/styles/common.css";
 import "../detail.css";
@@ -204,21 +194,15 @@ function ContractDetailPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<ContractDetailResponse | null>(null);
-  const [fundAllocations, setFundAllocations] = useState<FinanceFundLedgerAllocationItem[]>([]);
-  const [allocateOpen, setAllocateOpen] = useState(false);
-  const [allocateLoading, setAllocateLoading] = useState(false);
-  const [matchableLedgers, setMatchableLedgers] = useState<FinanceFundLedgerItem[]>([]);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [orderModalLoading, setOrderModalLoading] = useState(false);
   const [orderModalRows, setOrderModalRows] = useState<COrderItem[]>([]);
   const [orderModalPage, setOrderModalPage] = useState(1);
   const [orderModalPageSize, setOrderModalPageSize] = useState(10);
   const [orderModalTotal, setOrderModalTotal] = useState(0);
-  const [allocateForm] = Form.useForm<{ ledgerId?: number; remark?: string }>();
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
-  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const contract = detail?.contract;
   const enterprise = detail?.enterprise;
@@ -238,12 +222,8 @@ function ContractDetailPage() {
     }
     setLoading(true);
     try {
-      const [response, allocationResponse] = await Promise.all([
-        fetchContractDetail(contractId),
-        fetchContractFundLedgerAllocations(contractId),
-      ]);
+      const response = await fetchContractDetail(contractId);
       setDetail(response);
-      setFundAllocations(allocationResponse);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载合同详情失败"
@@ -286,68 +266,6 @@ function ContractDetailPage() {
   const openOrderModal = () => {
     setOrderModalOpen(true);
     void loadRelatedOrders(1, orderModalPageSize);
-  };
-
-  const paymentRows = useMemo(() => fundAllocations, [fundAllocations]);
-
-  const paymentColumns: TableColumnsType<FinanceFundLedgerAllocationItem> = [
-    { title: "流水号", dataIndex: "ledgerNo", width: 160 },
-    { title: "关联订单", dataIndex: "sourceSnapshot", width: 150, render: (value?: Record<string, unknown>) => String(value?.orderNo || "-") },
-    {
-      title: "已匹配金额",
-      dataIndex: "allocatedAmount",
-      width: 140,
-      render: (value?: number) => (
-        <span className="font-semibold text-emerald-600">
-          {formatCurrency(value)}
-        </span>
-      ),
-    },
-    { title: "流水金额", dataIndex: "ledgerAmount", width: 120, render: (value?: number) => formatCurrency(value) },
-    { title: "剩余可匹配", dataIndex: "ledgerUnsettledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
-    { title: "到账账户", dataIndex: "accountName", width: 160 },
-    { title: "交易对方", dataIndex: "counterpartyName", width: 160 },
-    { title: "来源", dataIndex: "sourceSnapshot", width: 150, render: (value?: Record<string, unknown>) => value?.orderNo ? "订单成交匹配" : "渠道关联流水" },
-    {
-      title: "收款时间",
-      dataIndex: "occurredAt",
-      width: 170,
-      render: (value?: string) => formatDateTime(value),
-    },
-  ];
-
-  const openAllocateModal = async () => {
-    try {
-      const response = await fetchContractMatchableFundLedgers(contractId, { page: 1, pageSize: 10 });
-      setMatchableLedgers(response.items);
-      setAllocateOpen(true);
-      allocateForm.resetFields();
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载可关联流水失败");
-    }
-  };
-
-  const submitAllocate = async () => {
-    const values = await allocateForm.validateFields();
-    if (!values.ledgerId) {
-      messageApi.warning("请选择收款流水");
-      return;
-    }
-    setAllocateLoading(true);
-    try {
-      await allocateContractFundLedger(contractId, values.ledgerId, {
-        targetType: "CHANNEL",
-        targetId: channel?.id || contractId,
-        remark: values.remark,
-      });
-      messageApi.success("收款流水已关联到合同渠道");
-      setAllocateOpen(false);
-      await loadData();
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "关联收款流水失败");
-    } finally {
-      setAllocateLoading(false);
-    }
   };
 
   const orderColumns: TableColumnsType<COrderItem> = [
@@ -569,49 +487,16 @@ function ContractDetailPage() {
             </DetailCard>
 
             <DetailCard
-              title="收款记录"
+              title="关联订单学员"
               action={(
                 <div className="flex flex-wrap gap-2">
-                  <PermissionControl permission="crm:contract:invoice-apply">
-                    <Button onClick={() => setInvoiceOpen(true)}>
-                      统一开票
+                  {relatedOrderTotal > relatedOrders.length ? (
+                    <Button type="link" onClick={openOrderModal}>
+                      还有 {relatedOrderTotal - relatedOrders.length} 条，查看全部
                     </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:contract:receive-payment">
-                    <Button type="primary" onClick={() => void openAllocateModal()}>
-                      关联渠道流水
-                    </Button>
-                  </PermissionControl>
+                  ) : null}
                 </div>
               )}
-            >
-              {paymentRows.length ? (
-                <DataTable
-                  rowKey="id"
-                  className="prototype-ant-table"
-                  columns={paymentColumns}
-                  dataSource={paymentRows}
-                  pagination={false}
-                  scroll={{ x: 1220 }}
-                />
-              ) : (
-                <Empty
-                  description={
-                    pendingAmount > 0
-                      ? `暂无渠道收款流水，待收款 ${formatCurrency(pendingAmount)}`
-                      : "暂无收款记录"
-                  }
-                />
-              )}
-            </DetailCard>
-
-            <DetailCard
-              title="关联订单学员"
-              action={relatedOrderTotal > relatedOrders.length ? (
-                <Button type="link" onClick={openOrderModal}>
-                  还有 {relatedOrderTotal - relatedOrders.length} 条，查看全部
-                </Button>
-              ) : null}
             >
               {relatedOrders.length ? (
                 <DataTable
@@ -853,68 +738,6 @@ function ContractDetailPage() {
           setApprovalInstanceId(undefined);
         }}
       />
-      <InvoiceApprovalSubmitDrawer
-        open={invoiceOpen}
-        sourceMode="contract"
-        contractId={contractId}
-        contractNo={contract?.contractNo}
-        onClose={() => setInvoiceOpen(false)}
-        onSubmitted={loadData}
-      />
-      <Modal
-        open={allocateOpen}
-        width={860}
-        title="关联渠道收款流水"
-        confirmLoading={allocateLoading}
-        onCancel={() => setAllocateOpen(false)}
-        onOk={submitAllocate}
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm md:grid-cols-4">
-            <div>
-              <div className="text-xs text-slate-500">合同编号</div>
-              <div className="mt-1 font-medium text-slate-800">{contract?.contractNo || "-"}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500">企业名称</div>
-              <div className="mt-1 font-medium text-slate-800">{contract?.enterpriseName || enterprise?.enterpriseName || "-"}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500">当前渠道</div>
-              <div className="mt-1 font-medium text-slate-800">{channel?.channelName || "-"}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500">待收款</div>
-              <div className="mt-1 font-medium text-slate-800">{formatCurrency(pendingAmount)}</div>
-            </div>
-          </div>
-          <Form form={allocateForm} layout="vertical">
-            <Form.Item label="收款流水" name="ledgerId" rules={[{ required: true, message: "请选择收款流水" }]}>
-              <Select
-                showSearch
-                searchMode="remote"
-                placeholder="请选择未关联渠道或当前渠道流水"
-                onSearch={(keyword) => {
-                  fetchContractMatchableFundLedgers(contractId, {
-                    keyword,
-                    page: 1,
-                    pageSize: 10,
-                  })
-                    .then((response) => setMatchableLedgers(response.items))
-                    .catch(() => setMatchableLedgers([]));
-                }}
-                options={matchableLedgers.map((item) => ({
-                  value: item.id,
-                  label: `${item.ledgerNo} / ${item.counterpartyName || "未知对方"} / 剩余 ${formatCurrency(item.unsettledAmount)}`,
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label="备注" name="remark">
-              <Input.TextArea rows={3} placeholder="可填写关联说明" />
-            </Form.Item>
-          </Form>
-        </div>
-      </Modal>
       <Modal
         open={orderModalOpen}
         width={980}

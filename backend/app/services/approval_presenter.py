@@ -380,10 +380,10 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     },
     "applicationMode": {"SINGLE": "单订单开票", "BATCH": "批量开票", "UNIFIED": "统一开票"},
     "batchInvoiceMode": {"INDEPENDENT": "独立开票", "UNIFIED": "统一开票"},
-    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "CONTRACT_UNIFIED": "合同统一开票"},
+    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "CONTRACT_UNIFIED": "合同统一开票", "CHANNEL_UNIFIED": "渠道统一开票"},
     "titleType": {"PERSONAL": "个人", "ENTERPRISE": "企业"},
     "invoiceType": {"NORMAL": "普票", "SPECIAL": "专票"},
-    "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配"},
+    "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配", "CHANNEL_LEDGER": "渠道流水"},
 }
 
 CURRENCY_FIELD_KEYS = {

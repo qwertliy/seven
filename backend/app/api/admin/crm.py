@@ -1205,7 +1205,7 @@ def list_receipt_account_options_route(
 @router.get("/settings/invoice-subjects")
 def get_invoice_subjects_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply")),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply", "system:order-channel:invoice-apply")),
 ):
     """List configured invoice subjects."""
     _ = current_user

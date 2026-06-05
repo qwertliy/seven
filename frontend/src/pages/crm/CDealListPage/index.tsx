@@ -270,12 +270,10 @@ function CDealListPage() {
               className="h-auto px-0"
               onClick={() => setApprovalOrder(record)}
             >
-              <span className="flex flex-col items-start gap-1">
-                <ApprovalStatusTag status={record.latestApproval.status} />
-                <span className="text-xs text-slate-500">
-                  {record.latestApproval.bizTypeLabel || "审批"}
-                </span>
-              </span>
+              <ApprovalStatusTag
+                status={record.latestApproval.status}
+                labelPrefix={record.latestApproval.bizTypeLabel || "审批"}
+              />
             </Button>
           );
         },
