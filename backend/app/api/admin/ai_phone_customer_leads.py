@@ -12,11 +12,13 @@ from app.services.ai_phone_customer_leads import (
     assign_ai_phone_customer_leads,
     claim_ai_phone_customer_leads,
     create_ai_phone_pending_customer,
+    delete_ai_phone_customer_leads,
     list_ai_phone_customer_leads,
     list_ai_phone_pending_customer_form_options,
     list_ai_phone_pending_customer_import_histories,
     recycle_ai_phone_customer_leads,
     import_ai_phone_pending_customers,
+    update_ai_phone_customer_lead,
 )
 from app.services.ai_phone_customers import (
     get_ai_phone_customer_detail,
@@ -426,6 +428,47 @@ def claim_customer_leads_route(
 ):
     """Claim AI phone customer leads from public pool."""
     result = claim_ai_phone_customer_leads(db, payload, current_user)
+    db.commit()
+    return success_response(result, get_request_id())
+
+
+@router.post("/delete")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="DELETE",
+    action="crm:ai-phone-customer-lead:delete",
+    default_content="删除AI手机客户线索",
+    is_sensitive=True,
+)
+def delete_customer_leads_route(
+    payload: dict[str, object] = Body(...),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:delete")),
+):
+    """Delete pending or public-pool AI phone customers."""
+    result = delete_ai_phone_customer_leads(db, payload, current_user)
+    db.commit()
+    return success_response(result, get_request_id())
+
+
+@router.put("/{customer_id}")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="UPDATE",
+    action="crm:ai-phone-customer-lead:update",
+    default_content="编辑AI手机客户线索",
+    is_sensitive=True,
+)
+def update_customer_lead_route(
+    customer_id: int,
+    payload: dict[str, object] = Body(...),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:update")),
+):
+    """Update one AI phone customer lead."""
+    result = update_ai_phone_customer_lead(db, customer_id, payload, current_user)
     db.commit()
     return success_response(result, get_request_id())
 

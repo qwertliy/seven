@@ -323,7 +323,11 @@ export type AiPhoneCustomerItem = {
   customerStatus?: string | null;
   source?: string | null;
   tags?: string[];
+  tagIds?: number[];
   interestItems?: string[];
+  channelId?: number | null;
+  followStatusId?: number | string | null;
+  remark?: string | null;
   creatorExternalId?: string | null;
   creatorName?: string | null;
   creatorLocalUserId?: number | null;
@@ -355,6 +359,8 @@ export type AiPhoneCustomerLeadItem = AiPhoneCustomerItem & {
   lastFollowAt?: string | null;
 };
 
+export type AiPhoneCustomerLeadView = "pending" | "assigned" | "pool";
+
 export type AiPhonePendingCustomerFormOptions = {
   channels: Array<{
     id: number;
@@ -366,6 +372,12 @@ export type AiPhonePendingCustomerFormOptions = {
     id: number;
     externalId?: string;
     tagName?: string | null;
+  }>;
+  followStatuses: Array<{
+    id: number | string;
+    name?: string | null;
+    groupId?: string | null;
+    groupName?: string | null;
   }>;
   interestFields: Array<{
     id: number;
@@ -656,7 +668,7 @@ export async function fetchAiPhoneCustomerLeadDepartments() {
 }
 
 export async function fetchAiPhoneCustomerLeads(params: {
-  view?: "pending" | "assigned" | "pool";
+  view?: AiPhoneCustomerLeadView;
   keyword?: string;
   departmentExternalId?: string;
   customerStatus?: string;
@@ -908,7 +920,7 @@ export async function fetchAiPhoneCustomerSyncLogs(params: {
 export async function assignAiPhoneCustomerLeads(payload: {
   customerIds: number[];
   ownerId: number;
-  reason: string;
+  view?: AiPhoneCustomerLeadView;
 }) {
   const response = await apiClient.post<
     ApiResponse<{ assignedCount: number }>
@@ -918,7 +930,7 @@ export async function assignAiPhoneCustomerLeads(payload: {
 
 export async function recycleAiPhoneCustomerLeads(payload: {
   customerIds: number[];
-  reason: string;
+  view?: AiPhoneCustomerLeadView;
 }) {
   const response = await apiClient.post<
     ApiResponse<{ recycledCount: number }>
@@ -936,6 +948,36 @@ export async function claimAiPhoneCustomerLeads(payload: {
       failedItems?: Array<{ customerId?: number; customerName?: string; reason?: string }>;
     }>
   >("/api/admin/ai-phone/customer-leads/claim", payload);
+  return response.data.data;
+}
+
+export async function updateAiPhoneCustomerLead(
+  customerId: number,
+  payload: {
+    view: AiPhoneCustomerLeadView;
+    customerName?: string;
+    channelId?: number;
+    tagIds?: number[];
+    interestValues?: string[];
+    followStatusId?: number;
+    remark?: string;
+  },
+) {
+  const response = await apiClient.put<ApiResponse<{ updated: boolean; customerId: number }>>(
+    `/api/admin/ai-phone/customer-leads/${customerId}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteAiPhoneCustomerLeads(payload: {
+  customerIds: number[];
+  view: AiPhoneCustomerLeadView;
+}) {
+  const response = await apiClient.post<ApiResponse<{ deletedCount: number }>>(
+    "/api/admin/ai-phone/customer-leads/delete",
+    payload,
+  );
   return response.data.data;
 }
 

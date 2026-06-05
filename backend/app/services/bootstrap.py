@@ -948,6 +948,8 @@ def seed_initial_data(db: Session) -> None:
         ("crm:ai-phone-customer-lead:create", "单个创建AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 10),
         ("crm:ai-phone-customer-lead:import", "批量导入AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 11),
         ("crm:ai-phone-customer-lead:import-history", "查看AI手机客户导入历史", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 12),
+        ("crm:ai-phone-customer-lead:update", "编辑AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 13),
+        ("crm:ai-phone-customer-lead:delete", "删除AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 14),
         ("crm:c-customer:create", "新建客户", "BUTTON", None, None, "crm:c-customer:list", 1),
         ("crm:c-customer:update", "编辑客户", "BUTTON", None, None, "crm:c-customer:list", 2),
         ("crm:c-customer:import", "导入客户", "BUTTON", None, None, "crm:c-customer:list", 3),

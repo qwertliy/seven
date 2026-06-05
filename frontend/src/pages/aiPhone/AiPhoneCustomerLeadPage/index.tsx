@@ -16,6 +16,7 @@ import {
 } from "antd";
 import type { TableColumnsType } from "antd";
 import {
+  Edit,
   Eye,
   History,
   Inbox,
@@ -25,6 +26,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Trash2,
   UploadCloud,
   UserCheck,
   UserRound,
@@ -34,6 +36,7 @@ import {
   assignAiPhoneCustomerLeads,
   claimAiPhoneCustomerLeads,
   createAiPhonePendingCustomer,
+  deleteAiPhoneCustomerLeads,
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomerLeadDepartments,
   fetchAiPhoneCustomerLeads,
@@ -45,6 +48,7 @@ import {
   syncAiPhoneAllCustomersForLeads,
   syncAiPhoneAllCustomersFullRepair,
   syncAiPhoneCustomerDetailsForLeads,
+  updateAiPhoneCustomerLead,
   type AiPhoneCustomerDetail,
   type AiPhoneCustomerLeadItem,
   type AiPhoneCustomerSyncLogItem,
@@ -218,6 +222,7 @@ export default function AiPhoneCustomerLeadPage({
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [createForm] = Form.useForm();
+  const [editForm] = Form.useForm();
   const [view, setView] = useState<LeadView>(defaultView);
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
@@ -239,7 +244,6 @@ export default function AiPhoneCustomerLeadPage({
   const [actionMode, setActionMode] = useState<ActionMode | null>(null);
   const [actionRecord, setActionRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [ownerId, setOwnerId] = useState<number>();
-  const [reason, setReason] = useState("");
   const [keyword, setKeyword] = useState("");
   const [departmentExternalId, setDepartmentExternalId] = useState<string>();
   const [customerStatus, setCustomerStatus] = useState<string>();
@@ -255,6 +259,7 @@ export default function AiPhoneCustomerLeadPage({
   const [formOptions, setFormOptions] = useState<AiPhonePendingCustomerFormOptions>({
     channels: [],
     tags: [],
+    followStatuses: [],
     interestFields: [],
   });
   const [createOpen, setCreateOpen] = useState(false);
@@ -275,6 +280,10 @@ export default function AiPhoneCustomerLeadPage({
   const [importDetailPageSize, setImportDetailPageSize] = useState(10);
   const [importDetailTotal, setImportDetailTotal] = useState(0);
   const [importDetailTaskId, setImportDetailTaskId] = useState<string>();
+  const [editOpen, setEditOpen] = useState(false);
+  const [editRecord, setEditRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   const departmentOptions = useMemo(
     () =>
@@ -314,6 +323,15 @@ export default function AiPhoneCustomerLeadPage({
         label: item.tagName || item.externalId || String(item.id),
       })),
     [formOptions.tags],
+  );
+
+  const followStatusOptions = useMemo(
+    () =>
+      formOptions.followStatuses.map((item) => ({
+        value: item.id,
+        label: item.groupName ? `${item.groupName} / ${item.name || item.id}` : item.name || String(item.id),
+      })),
+    [formOptions.followStatuses],
   );
 
   const interestField = formOptions.interestFields[0];
@@ -360,7 +378,7 @@ export default function AiPhoneCustomerLeadPage({
       const response = await fetchAiPhonePendingCustomerFormOptions();
       setFormOptions(response);
     } catch {
-      setFormOptions({ channels: [], tags: [], interestFields: [] });
+      setFormOptions({ channels: [], tags: [], followStatuses: [], interestFields: [] });
     }
   }
 
@@ -383,7 +401,11 @@ export default function AiPhoneCustomerLeadPage({
     setActionMode(mode);
     setActionRecord(record || null);
     setOwnerId(undefined);
-    setReason("");
+  }
+
+  function openEdit(record: AiPhoneCustomerLeadItem) {
+    setEditRecord(record);
+    setEditOpen(true);
   }
 
   async function submitAction() {
@@ -400,10 +422,10 @@ export default function AiPhoneCustomerLeadPage({
           messageApi.warning("请选择负责人");
           return;
         }
-        const result = await assignAiPhoneCustomerLeads({ customerIds, ownerId, reason });
+        const result = await assignAiPhoneCustomerLeads({ customerIds, ownerId, view });
         messageApi.success(`分配成功 ${result.assignedCount || 0} 条`);
       } else {
-        const result = await recycleAiPhoneCustomerLeads({ customerIds, reason });
+        const result = await recycleAiPhoneCustomerLeads({ customerIds, view });
         messageApi.success(`回收成功 ${result.recycledCount || 0} 条`);
       }
       setActionMode(null);
@@ -434,6 +456,76 @@ export default function AiPhoneCustomerLeadPage({
     } finally {
       setActionLoading(false);
     }
+  }
+
+  async function submitEditCustomer() {
+    if (!editRecord) return;
+    try {
+      const values = await editForm.validateFields();
+      setEditSubmitting(true);
+      await updateAiPhoneCustomerLead(editRecord.id, {
+        view,
+        customerName: values.customerName,
+        channelId: values.channelId,
+        tagIds: values.tagIds || [],
+        interestValues: values.interestValues || [],
+        followStatusId: values.followStatusId,
+        remark: values.remark,
+      });
+      messageApi.success("编辑成功，已同步AI后台");
+      setEditOpen(false);
+      setEditRecord(null);
+      editForm.resetFields();
+      void loadData(page, pageSize);
+    } catch (error) {
+      if ((error as { errorFields?: unknown[] })?.errorFields) {
+        return;
+      }
+      messageApi.error(error instanceof Error ? error.message : "编辑客户失败");
+    } finally {
+      setEditSubmitting(false);
+    }
+  }
+
+  function deleteCustomers(record?: AiPhoneCustomerLeadItem) {
+    const customerIds = record ? [record.id] : selectedCustomerIds();
+    if (!customerIds.length) {
+      messageApi.warning("请先选择客户");
+      return;
+    }
+    if (view === "assigned") {
+      messageApi.warning("已分配客户暂不支持删除，请先回收至公海");
+      return;
+    }
+    Modal.confirm({
+      title: "删除AI手机客户",
+      content: `确认删除选中的 ${customerIds.length} 条客户吗？删除会同步到AI后台。`,
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        setDeleteLoading(true);
+        try {
+          const result = await deleteAiPhoneCustomerLeads({ customerIds, view });
+          messageApi.success(`删除成功 ${result.deletedCount || 0} 条`);
+          setPage(1);
+          void loadData(1, pageSize);
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "删除客户失败");
+        } finally {
+          setDeleteLoading(false);
+        }
+      },
+    });
+  }
+
+  function openPendingAssignSelected() {
+    const customerIds = selectedCustomerIds();
+    if (!customerIds.length) {
+      messageApi.warning("请先选择待分配客户");
+      return;
+    }
+    openAction("assign");
   }
 
   async function syncAllCustomers() {
@@ -663,6 +755,20 @@ export default function AiPhoneCustomerLeadPage({
     }
   }, [importOpen, importTab]);
 
+  useEffect(() => {
+    if (!editOpen || !editRecord) {
+      return;
+    }
+    editForm.setFieldsValue({
+      customerName: editRecord.customerName || "",
+      channelId: editRecord.channelId ?? undefined,
+      followStatusId: editRecord.followStatusId ?? undefined,
+      interestValues: editRecord.interestItems || [],
+      tagIds: editRecord.tagIds || [],
+      remark: editRecord.remark || "",
+    });
+  }, [editForm, editOpen, editRecord]);
+
   const columns: TableColumnsType<AiPhoneCustomerLeadItem> = [
     {
       title: "客户姓名",
@@ -718,6 +824,17 @@ export default function AiPhoneCustomerLeadPage({
           >
             详情
           </Button>
+          <PermissionControl permission="crm:ai-phone-customer-lead:update">
+            <Button
+              size="small"
+              color="default"
+              variant="filled"
+              icon={<Edit size={14} />}
+              onClick={() => openEdit(record)}
+            >
+              编辑
+            </Button>
+          </PermissionControl>
           {view === "pool" ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:claim">
               <Button
@@ -757,6 +874,20 @@ export default function AiPhoneCustomerLeadPage({
               </PermissionControl>
             </>
           )}
+          {view !== "assigned" ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:delete">
+              <Button
+                size="small"
+                color="danger"
+                variant="filled"
+                icon={<Trash2 size={14} />}
+                loading={deleteLoading}
+                onClick={() => deleteCustomers(record)}
+              >
+                删除
+              </Button>
+            </PermissionControl>
+          ) : null}
         </div>
       ),
     },
@@ -796,31 +927,38 @@ export default function AiPhoneCustomerLeadPage({
     { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
   ];
 
+  function renderSyncActionBar(): ReactNode {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <PermissionControl permission="crm:ai-phone-customer-lead:sync">
+          <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+            同步客户
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+          <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
+            历史补齐
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+          <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
+            详情补齐
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+          <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
+            同步日志
+          </Button>
+        </PermissionControl>
+      </div>
+    );
+  }
+
   function renderActionArea(): ReactNode {
     const showPendingCreateActions = view === "pending";
     return (
       <div className="rounded-md border border-slate-200 bg-slate-50">
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
-              同步客户
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
-            <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
-              历史补齐
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
-            <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
-              详情补齐
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
-            <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
-              同步日志
-            </Button>
-          </PermissionControl>
           {showPendingCreateActions ? (
             <>
               <PermissionControl permission="crm:ai-phone-customer-lead:create">
@@ -838,9 +976,14 @@ export default function AiPhoneCustomerLeadPage({
                   导入历史
                 </Button>
               </PermissionControl>
+              <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <Button icon={<UserCheck size={16} />} onClick={openPendingAssignSelected}>
+                  一键分配
+                </Button>
+              </PermissionControl>
             </>
           ) : null}
-          {view !== "pool" ? (
+          {view === "assigned" ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:assign">
               <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
                 批量分配
@@ -861,6 +1004,13 @@ export default function AiPhoneCustomerLeadPage({
               </Button>
             </PermissionControl>
           ) : null}
+          {view !== "assigned" ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:delete">
+              <Button danger icon={<Trash2 size={16} />} loading={deleteLoading} onClick={() => deleteCustomers()}>
+                批量删除
+              </Button>
+            </PermissionControl>
+          ) : null}
         </div>
       </div>
     );
@@ -878,6 +1028,7 @@ export default function AiPhoneCustomerLeadPage({
           </div>
         ))}
       </div>
+      {renderSyncActionBar()}
       <div className="rounded-md border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-4 pt-3">
           <Tabs
@@ -1024,14 +1175,6 @@ export default function AiPhoneCustomerLeadPage({
               options={userOptions}
             />
           ) : null}
-          <Input.TextArea
-            rows={4}
-            value={reason}
-            maxLength={200}
-            showCount
-            placeholder={actionMode === "assign" ? "请输入分配原因" : "请输入回收原因"}
-            onChange={(event) => setReason(event.target.value)}
-          />
         </div>
       </Modal>
 
@@ -1090,6 +1233,64 @@ export default function AiPhoneCustomerLeadPage({
               options={tagOptions}
               placeholder="请选择客户标签"
             />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={editOpen}
+        title="编辑AI手机客户"
+        confirmLoading={editSubmitting}
+        onCancel={() => {
+          setEditOpen(false);
+          setEditRecord(null);
+          editForm.resetFields();
+        }}
+        onOk={() => void submitEditCustomer()}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+        forceRender
+      >
+        <Form form={editForm} layout="vertical" preserve={false} className="pt-3">
+          <Form.Item
+            label="客户姓名"
+            name="customerName"
+            rules={[
+              { required: true, message: "请输入客户姓名" },
+              { max: 50, message: "客户姓名不能超过50个字符" },
+            ]}
+          >
+            <Input maxLength={50} placeholder="请输入客户姓名" />
+          </Form.Item>
+          <Form.Item label="来源渠道" name="channelId" rules={[{ required: true, message: "请选择来源渠道" }]}>
+            <Select allowClear showSearch optionFilterProp="label" options={channelOptions} placeholder="请选择来源渠道" />
+          </Form.Item>
+          <Form.Item label="跟进状态" name="followStatusId" rules={[{ required: true, message: "请选择跟进状态" }]}>
+            <Select allowClear showSearch optionFilterProp="label" options={followStatusOptions} placeholder="请选择跟进状态" />
+          </Form.Item>
+          <Form.Item label={interestField?.fieldName || "意向项目"} name="interestValues">
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={interestOptions}
+              placeholder="请选择意向项目"
+            />
+          </Form.Item>
+          <Form.Item label="客户标签" name="tagIds">
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={tagOptions}
+              placeholder="请选择客户标签"
+            />
+          </Form.Item>
+          <Form.Item label="备注" name="remark" rules={[{ max: 500, message: "备注不能超过500个字符" }]}>
+            <Input.TextArea rows={3} maxLength={500} showCount placeholder="请输入备注信息" />
           </Form.Item>
         </Form>
       </Modal>

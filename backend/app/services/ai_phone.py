@@ -47,6 +47,14 @@ CUSTOMER_CREATE_PATH = "/enterprise/adminCreateCustomer"
 CUSTOMER_IMPORT_EXCEL_PATH = "/enterprise/importCustomersFromExcel"
 CUSTOMER_IMPORT_TASK_LIST_PATH = "/enterprise/getUserImportTasks"
 CUSTOMER_IMPORT_TASK_RECORD_LIST_PATH = "/enterprise/getUserImportTaskRecords"
+CUSTOMER_PENDING_PUBLIC_UPDATE_PATH = "/enterprise/batchUpdatePendingCustomerInterestAndChannel"
+CUSTOMER_ASSIGNED_UPDATE_PATH = "/enterprise/updateAdminCallCustomerBasicInfo"
+CUSTOMER_PENDING_PUBLIC_DELETE_PATH = "/enterprise/deletePendingOrPublicCustomers"
+CUSTOMER_ASSIGN_PENDING_TO_USER_PATH = "/enterprise/batchAssignCustomerToUser"
+CUSTOMER_REASSIGN_ASSIGNED_TO_USER_PATH = "/enterprise/reassignAssignedCustomerToUser"
+CUSTOMER_REASSIGN_PUBLIC_TO_USER_PATH = "/enterprise/reassignWatersCustomerToUser"
+CUSTOMER_RECYCLE_PENDING_TO_PUBLIC_PATH = "/enterprise/batchAssignCustomerToWaters"
+CUSTOMER_RECYCLE_ASSIGNED_TO_PUBLIC_PATH = "/enterprise/recycleAssignedCustomerToWaters"
 DEVICE_SN_LIST_PATH = "/device/getEnterpriseBoundSnList"
 DEVICE_DETAIL_PATH = "/device/loadDeviceDetail"
 DEVICE_APP_LIST_PATH = "/device/loadDeviceAppList"
@@ -755,6 +763,78 @@ class AiPhoneClient:
             raise AppError("AI-PHONE-CUSTOMER-IMPORT-001", _response_error_message(response) or "AI 手机客户导入失败", 502)
         return response
 
+    def assign_pending_customers_to_user(self, customer_ids: list[int], follow_user_id: str) -> dict[str, Any]:
+        """Assign pending AI phone customers to one third-party user."""
+        return self._post_customer_write(
+            CUSTOMER_ASSIGN_PENDING_TO_USER_PATH,
+            {"customerIds": customer_ids, "followUserId": follow_user_id},
+            "AI-PHONE-CUSTOMER-ASSIGN-001",
+            "AI 手机待分配客户分配失败",
+        )
+
+    def reassign_assigned_customers_to_user(self, customer_ids: list[int], follow_user_id: str) -> dict[str, Any]:
+        """Reassign assigned AI phone customers to one third-party user."""
+        return self._post_customer_write(
+            CUSTOMER_REASSIGN_ASSIGNED_TO_USER_PATH,
+            {"customerIds": customer_ids, "followUserId": follow_user_id},
+            "AI-PHONE-CUSTOMER-REASSIGN-001",
+            "AI 手机已分配客户改派失败",
+        )
+
+    def reassign_public_customers_to_user(self, customer_ids: list[int], follow_user_id: str) -> dict[str, Any]:
+        """Assign public-pool AI phone customers to one third-party user."""
+        return self._post_customer_write(
+            CUSTOMER_REASSIGN_PUBLIC_TO_USER_PATH,
+            {"customerIds": customer_ids, "followUserId": follow_user_id},
+            "AI-PHONE-CUSTOMER-PUBLIC-ASSIGN-001",
+            "AI 手机公海客户分配失败",
+        )
+
+    def recycle_pending_customers_to_public(self, customer_ids: list[int], reason: str) -> dict[str, Any]:
+        """Move pending AI phone customers into the third-party public pool."""
+        return self._post_customer_write(
+            CUSTOMER_RECYCLE_PENDING_TO_PUBLIC_PATH,
+            {"customerIds": customer_ids, "visualType": 1, "watersReason": reason},
+            "AI-PHONE-CUSTOMER-PENDING-RECYCLE-001",
+            "AI 手机待分配客户回收失败",
+        )
+
+    def recycle_assigned_customers_to_public(self, customer_ids: list[int], reason: str) -> dict[str, Any]:
+        """Move assigned AI phone customers into the third-party public pool."""
+        return self._post_customer_write(
+            CUSTOMER_RECYCLE_ASSIGNED_TO_PUBLIC_PATH,
+            {"customerIds": customer_ids, "visualType": 1, "watersReason": reason},
+            "AI-PHONE-CUSTOMER-ASSIGNED-RECYCLE-001",
+            "AI 手机已分配客户回收失败",
+        )
+
+    def update_pending_or_public_customers(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Update editable fields for pending or public-pool AI phone customers."""
+        return self._post_customer_write(
+            CUSTOMER_PENDING_PUBLIC_UPDATE_PATH,
+            payload,
+            "AI-PHONE-CUSTOMER-PENDING-PUBLIC-UPDATE-001",
+            "AI 手机待分配/公海客户编辑失败",
+        )
+
+    def update_assigned_customer_basic_info(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Update editable basic fields for one assigned AI phone customer."""
+        return self._post_customer_write(
+            CUSTOMER_ASSIGNED_UPDATE_PATH,
+            payload,
+            "AI-PHONE-CUSTOMER-ASSIGNED-UPDATE-001",
+            "AI 手机已分配客户编辑失败",
+        )
+
+    def delete_pending_or_public_customers(self, customer_ids: list[int]) -> dict[str, Any]:
+        """Delete pending or public-pool AI phone customers in the third-party system."""
+        return self._post_customer_write(
+            CUSTOMER_PENDING_PUBLIC_DELETE_PATH,
+            {"customerIds": customer_ids},
+            "AI-PHONE-CUSTOMER-DELETE-001",
+            "AI 手机待分配/公海客户删除失败",
+        )
+
     def list_customer_import_tasks(self, page: int = 1, page_size: int = 10) -> dict[str, Any]:
         """Fetch AI phone customer import task histories."""
         normalized_page = max(1, page)
@@ -961,6 +1041,23 @@ class AiPhoneClient:
             response = self._post(path, payload, auth=auth)
         return response
 
+    def _post_customer_write(self, path: str, payload: dict[str, Any], code: str, fallback_message: str) -> dict[str, Any]:
+        """Post one customer write request and raise a business error on third-party failure."""
+        response = self._post_with_auth_refresh(path, payload)
+        if response.get("err"):
+            raise AppError(code, _response_error_message(response) or fallback_message, 502)
+        return response
+
+    def _post_stream_with_auth_refresh(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Post to an authenticated streaming AI phone API and collect JSON line events."""
+        auth = self._get_auth()
+        response = self._post_stream(path, payload, auth=auth)
+        if _is_auth_error(response):
+            self._clear_cached_auth()
+            auth = self._login()
+            response = self._post_stream(path, payload, auth=auth)
+        return response
+
     def _post_mdm_with_auth_refresh(
         self,
         path: str,
@@ -1061,7 +1158,8 @@ class AiPhoneClient:
                 raw = response.read().decode("utf-8")
         except HTTPError as exc:
             raw = exc.read().decode("utf-8", errors="replace")
-            raise AppError("AI-PHONE-HTTP-001", f"AI 手机接口请求失败：HTTP {exc.code}", 502) from exc
+            message = _http_error_message(raw) or f"HTTP {exc.code}"
+            raise AppError("AI-PHONE-HTTP-001", f"AI 手机接口请求失败：{message}", 502) from exc
         except URLError as exc:
             raise AppError("AI-PHONE-HTTP-002", f"AI 手机接口连接失败：{exc.reason}", 502) from exc
 
@@ -1072,6 +1170,67 @@ class AiPhoneClient:
         if not isinstance(parsed, dict):
             raise AppError("AI-PHONE-HTTP-003", "AI 手机接口返回格式异常", 502)
         return parsed
+
+    def _post_stream(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        auth: AiPhoneAuth | None,
+    ) -> dict[str, Any]:
+        """Post to a streaming SCRM endpoint and return collected response events."""
+        url = f"{self.base_url}{SCRM_PREFIX}{path}"
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream, application/json, text/plain, */*",
+            "app-version": "1.0.0",
+            "platform": "web",
+            "device-id": f"web-{int(time.time() * 1000)}",
+        }
+        if auth is not None:
+            headers["authorization"] = auth.token
+            headers["enterprise-id"] = auth.enterprise_id
+            if auth.user_id:
+                headers["user-id"] = auth.user_id
+
+        request = Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=120) as response:
+                raw = response.read().decode("utf-8", errors="replace")
+        except HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            message = _http_error_message(raw) or f"HTTP {exc.code}"
+            raise AppError("AI-PHONE-STREAM-HTTP-001", f"AI 手机流式接口请求失败：{message}", 502) from exc
+        except URLError as exc:
+            raise AppError("AI-PHONE-STREAM-HTTP-002", f"AI 手机流式接口连接失败：{exc.reason}", 502) from exc
+
+        events: list[Any] = []
+        parsed_response: dict[str, Any] | None = None
+        for line in raw.splitlines():
+            text = line.strip()
+            if not text:
+                continue
+            if text.startswith("data:"):
+                text = text[5:].strip()
+            if text in {"[DONE]", "DONE"}:
+                continue
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                events.append({"message": text})
+                continue
+            if isinstance(parsed, dict):
+                parsed_response = parsed
+                events.append(parsed)
+            else:
+                events.append(parsed)
+        if parsed_response is not None:
+            return {**parsed_response, "streamEvents": events}
+        return {"success": True, "data": {"events": events}, "streamEvents": events}
 
     def _post_mdm(
         self,
@@ -1106,7 +1265,8 @@ class AiPhoneClient:
                 raw = response.read().decode("utf-8")
         except HTTPError as exc:
             raw = exc.read().decode("utf-8", errors="replace")
-            raise AppError("AI-PHONE-MDM-HTTP-001", f"AI 手机MDM接口请求失败：HTTP {exc.code}", 502) from exc
+            message = _http_error_message(raw) or f"HTTP {exc.code}"
+            raise AppError("AI-PHONE-MDM-HTTP-001", f"AI 手机MDM接口请求失败：{message}", 502) from exc
         except URLError as exc:
             raise AppError("AI-PHONE-MDM-HTTP-002", f"AI 手机MDM接口连接失败：{exc.reason}", 502) from exc
 
@@ -1794,6 +1954,29 @@ def _response_error_message(response: dict[str, Any]) -> str | None:
 def _is_auth_error(response: dict[str, Any]) -> bool:
     message = _response_error_message(response) or ""
     return any(keyword in message for keyword in ("token已过期", "token无效", "未授权", "请重新登录"))
+
+
+def _http_error_message(raw: str) -> str | None:
+    """Extract a readable error message from a non-2xx third-party response body."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return text[:300]
+    if isinstance(parsed, dict):
+        message = _response_error_message(parsed)
+        if message:
+            return message
+        data = parsed.get("data")
+        if isinstance(data, dict):
+            for key in ("message", "msg", "err", "error", "errorMessage"):
+                value = data.get(key)
+                if value:
+                    return str(value)
+        return json.dumps(parsed, ensure_ascii=False)[:300]
+    return text[:300]
 
 
 def _status_text(value: Any) -> str:

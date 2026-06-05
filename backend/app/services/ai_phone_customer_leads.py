@@ -11,14 +11,16 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.ai_phone import (
     AiPhoneCustomer,
     AiPhoneCustomerChannel,
+    AiPhoneEmployee,
     AiPhoneCustomerField,
     AiPhoneCustomerFollowRecord,
     AiPhoneCustomerLead,
+    AiPhoneCustomerLifecycleGroup,
     AiPhoneCustomerTag,
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient, _normalize_mobile
-from app.services.ai_phone_customers import _parse_datetime, _to_iso, serialize_ai_phone_customer
+from app.services.ai_phone_customers import _parse_datetime, _to_iso, serialize_ai_phone_customer, sync_ai_phone_customers
 from app.services.ai_phone_customers import _fill_customer_row as fill_customer_row
 
 
@@ -97,19 +99,28 @@ def list_ai_phone_customer_leads(
 def assign_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
     """Assign AI phone customer leads to one backend user."""
     customer_ids = _payload_customer_ids(payload)
+    view = _payload_view(payload)
     owner_id = _int_value(payload.get("ownerId"))
-    reason = str(payload.get("reason") or "").strip()
+    reason = str(payload.get("reason") or "").strip() or "手动分配"
     if not owner_id:
         raise AppError("AI-PHONE-LEAD-ASSIGN-OWNER-001", "请选择负责人", 400)
-    if not reason:
-        raise AppError("AI-PHONE-LEAD-ASSIGN-REASON-001", "请输入分配原因", 400)
     owner = db.query(UnifiedUser).filter(UnifiedUser.id == owner_id, UnifiedUser.is_deleted.is_(False)).first()
     if owner is None:
         raise AppError("AI-PHONE-LEAD-ASSIGN-OWNER-404", "负责人不存在", 404)
+    follow_user_id = _third_party_follow_user_id(db, owner.id)
+    customers = _customers_by_ids(db, customer_ids)
+    external_customer_ids = _external_customer_ids(customers)
+    client = AiPhoneClient()
+    if view == "assigned":
+        remote_response = client.reassign_assigned_customers_to_user(external_customer_ids, follow_user_id)
+    elif view == "pool":
+        remote_response = client.reassign_public_customers_to_user(external_customer_ids, follow_user_id)
+    else:
+        remote_response = client.assign_pending_customers_to_user(external_customer_ids, follow_user_id)
 
     now = _now()
     assigned_count = 0
-    for customer in _customers_by_ids(db, customer_ids):
+    for customer in customers:
         lead = ensure_ai_phone_customer_lead(db, customer, current_user.id)
         previous_owner_id = lead.owner_id
         lead.owner_id = owner.id
@@ -133,21 +144,31 @@ def assign_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current
                 "reason": reason,
             },
         )
+    _sync_customer_view_after_write(db, "assigned", current_user.id)
     set_audit_target("ai_phone_customer_lead", None, "AI手机客户线索批量分配")
-    set_audit_content(f"批量分配AI手机客户线索 {assigned_count} 条给【{owner.real_name or owner.username}】，原因：{reason}")
-    set_audit_diff({"customerIds": customer_ids, "ownerId": owner.id, "assignedCount": assigned_count, "reason": reason})
+    set_audit_content(f"批量分配AI手机客户线索 {assigned_count} 条给【{owner.real_name or owner.username}】")
+    set_audit_diff({"customerIds": customer_ids, "thirdPartyCustomerIds": external_customer_ids, "view": view, "ownerId": owner.id, "followUserId": follow_user_id, "assignedCount": assigned_count, "reason": reason, "remoteResponse": _compact_remote_response(remote_response)})
     return {"assignedCount": assigned_count}
 
 
 def recycle_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
     """Recycle AI phone customer leads into public pool."""
     customer_ids = _payload_customer_ids(payload)
-    reason = str(payload.get("reason") or "").strip()
-    if not reason:
-        raise AppError("AI-PHONE-LEAD-RECYCLE-REASON-001", "请输入回收原因", 400)
+    view = _payload_view(payload)
+    reason = str(payload.get("reason") or "").strip() or "手动回收至公海"
+    if view == "pool":
+        raise AppError("AI-PHONE-LEAD-RECYCLE-VIEW-001", "公海池客户无需回收", 400)
+    customers = _customers_by_ids(db, customer_ids)
+    external_customer_ids = _external_customer_ids(customers)
+    client = AiPhoneClient()
+    remote_response = (
+        client.recycle_assigned_customers_to_public(external_customer_ids, reason)
+        if view == "assigned"
+        else client.recycle_pending_customers_to_public(external_customer_ids, reason)
+    )
     now = _now()
     recycled_count = 0
-    for customer in _customers_by_ids(db, customer_ids):
+    for customer in customers:
         lead = ensure_ai_phone_customer_lead(db, customer, current_user.id)
         previous_owner_id = lead.owner_id
         lead.owner_id = None
@@ -169,17 +190,19 @@ def recycle_ai_phone_customer_leads(db: Session, payload: dict[str, Any], curren
             customer,
             {"fromOwnerId": previous_owner_id, "reason": reason},
         )
+    _sync_customer_view_after_write(db, "pool", current_user.id)
     set_audit_target("ai_phone_customer_lead", None, "AI手机客户线索批量回收")
-    set_audit_content(f"批量回收AI手机客户线索 {recycled_count} 条至公海池，原因：{reason}")
-    set_audit_diff({"customerIds": customer_ids, "recycledCount": recycled_count, "reason": reason})
+    set_audit_content(f"批量回收AI手机客户线索 {recycled_count} 条至公海池")
+    set_audit_diff({"customerIds": customer_ids, "thirdPartyCustomerIds": external_customer_ids, "view": view, "recycledCount": recycled_count, "reason": reason, "remoteResponse": _compact_remote_response(remote_response)})
     return {"recycledCount": recycled_count}
 
 
 def claim_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
     """Claim public-pool AI phone customer leads with row-level conflict checks."""
     customer_ids = _payload_customer_ids(payload)
+    follow_user_id = _third_party_follow_user_id(db, current_user.id)
     now = _now()
-    claimed_count = 0
+    eligible_items: list[tuple[AiPhoneCustomer, AiPhoneCustomerLead]] = []
     failed_items: list[dict[str, Any]] = []
     customers = {customer.id: customer for customer in _customers_by_ids(db, customer_ids)}
     for customer_id in customer_ids:
@@ -206,6 +229,17 @@ def claim_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_
         if lead.owner_id or customer.local_user_id:
             failed_items.append({"customerId": customer_id, "customerName": customer.customer_name, "reason": "客户线索已被其他成员领取或已不在公海池"})
             continue
+        eligible_items.append((customer, lead))
+    if not eligible_items:
+        set_audit_target("ai_phone_customer_lead", None, "AI手机客户线索批量领取")
+        set_audit_content(f"从AI手机客户公海批量领取：成功 0 条，失败 {len(failed_items)} 条")
+        set_audit_diff({"customerIds": customer_ids, "claimedCount": 0, "failedCount": len(failed_items), "failedItems": failed_items})
+        return {"claimedCount": 0, "failedCount": len(failed_items), "failedItems": failed_items}
+    eligible_customers = [item[0] for item in eligible_items]
+    external_customer_ids = _external_customer_ids(eligible_customers)
+    remote_response = AiPhoneClient().reassign_public_customers_to_user(external_customer_ids, follow_user_id)
+    claimed_count = 0
+    for customer, lead in eligible_items:
         lead.owner_id = current_user.id
         lead.owner_name = current_user.real_name or current_user.username
         lead.assigned_at = now
@@ -219,9 +253,10 @@ def claim_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_
         _touch_customer_assignment(customer, current_user, now)
         claimed_count += 1
         _record_business_change("领取", customer, {"toOwnerId": current_user.id})
+    _sync_customer_view_after_write(db, "assigned", current_user.id)
     set_audit_target("ai_phone_customer_lead", None, "AI手机客户线索批量领取")
     set_audit_content(f"从AI手机客户公海批量领取：成功 {claimed_count} 条，失败 {len(failed_items)} 条")
-    set_audit_diff({"customerIds": customer_ids, "claimedCount": claimed_count, "failedCount": len(failed_items), "failedItems": failed_items})
+    set_audit_diff({"customerIds": customer_ids, "thirdPartyCustomerIds": external_customer_ids, "followUserId": follow_user_id, "claimedCount": claimed_count, "failedCount": len(failed_items), "failedItems": failed_items, "remoteResponse": _compact_remote_response(remote_response)})
     return {"claimedCount": claimed_count, "failedCount": len(failed_items), "failedItems": failed_items}
 
 
@@ -259,6 +294,65 @@ def import_ai_phone_pending_customers(db: Session, payload: dict[str, Any], curr
     set_audit_content("提交AI手机待分配客户批量导入任务")
     set_audit_diff({"fileUrl": file_url, "response": data or response})
     return result
+
+
+def update_ai_phone_customer_lead(db: Session, customer_id: int, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
+    """Update one AI phone customer through the third-party API and refresh local cache."""
+    view = _payload_view(payload)
+    customer = _customer_by_id(db, customer_id)
+    external_customer_id = _external_customer_ids([customer])[0]
+    request_payload = _build_customer_basic_update_payload(db, customer, payload)
+    remote_response = AiPhoneClient().update_assigned_customer_basic_info(request_payload)
+    _sync_customer_view_after_write(db, view, current_user.id)
+    set_audit_target("ai_phone_customer_lead", customer.id, customer.customer_name or "AI手机客户线索")
+    set_audit_content(f"编辑AI手机客户线索【{customer.customer_name or customer.external_id}】")
+    set_audit_diff(
+        {
+            "customerId": customer.id,
+            "thirdPartyCustomerId": external_customer_id,
+            "view": view,
+            "request": request_payload,
+            "remoteResponse": _compact_remote_response(remote_response),
+        }
+    )
+    return {"updated": True, "customerId": customer.id}
+
+
+def delete_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
+    """Delete pending or public-pool AI phone customers remotely and mark local cache rows deleted."""
+    view = _payload_view(payload)
+    if view == "assigned":
+        raise AppError("AI-PHONE-LEAD-DELETE-VIEW-001", "已分配客户暂不支持删除，请先回收至公海或在AI后台处理", 400)
+    customer_ids = _payload_customer_ids(payload)
+    customers = _customers_by_ids(db, customer_ids)
+    external_customer_ids = _external_customer_ids(customers)
+    remote_response = AiPhoneClient().delete_pending_or_public_customers(external_customer_ids)
+    now = _now()
+    for customer in customers:
+        customer.is_deleted = True
+        customer.updated_by = current_user.id
+        lead = (
+            db.query(AiPhoneCustomerLead)
+            .filter(AiPhoneCustomerLead.ai_customer_id == customer.id, AiPhoneCustomerLead.is_deleted.is_(False))
+            .first()
+        )
+        if lead is not None:
+            lead.is_deleted = True
+            lead.updated_by = current_user.id
+            lead.remark = f"删除于{now.isoformat()}"
+    db.flush()
+    set_audit_target("ai_phone_customer_lead", None, "AI手机客户线索删除")
+    set_audit_content(f"删除AI手机{('公海池' if view == 'pool' else '待分配')}客户 {len(customers)} 条")
+    set_audit_diff(
+        {
+            "customerIds": customer_ids,
+            "thirdPartyCustomerIds": external_customer_ids,
+            "view": view,
+            "deletedCount": len(customers),
+            "remoteResponse": _compact_remote_response(remote_response),
+        }
+    )
+    return {"deletedCount": len(customers)}
 
 
 def list_ai_phone_pending_customer_import_histories(
@@ -316,6 +410,12 @@ def list_ai_phone_pending_customer_form_options(db: Session) -> dict[str, Any]:
         .limit(200)
         .all()
     )
+    lifecycle_groups = (
+        db.query(AiPhoneCustomerLifecycleGroup)
+        .filter(AiPhoneCustomerLifecycleGroup.is_deleted.is_(False))
+        .order_by(AiPhoneCustomerLifecycleGroup.id.asc())
+        .all()
+    )
     custom_fields = (
         db.query(AiPhoneCustomerField)
         .filter(AiPhoneCustomerField.is_deleted.is_(False), AiPhoneCustomerField.enabled.is_(True))
@@ -346,6 +446,17 @@ def list_ai_phone_pending_customer_form_options(db: Session) -> dict[str, Any]:
                 "tagName": row.tag_name,
             }
             for row in tags
+        ],
+        "followStatuses": [
+            {
+                "id": int(status.get("id")) if str(status.get("id") or "").isdigit() else status.get("id"),
+                "name": status.get("name"),
+                "groupId": row.external_id,
+                "groupName": row.group_name,
+            }
+            for row in lifecycle_groups
+            for status in (row.statuses if isinstance(row.statuses, list) else [])
+            if isinstance(status, dict) and status.get("id")
         ],
         "interestFields": [
             {
@@ -417,6 +528,10 @@ def serialize_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, lea
             "claimCount": lead.claim_count if lead else 0,
             "lastFollowUserName": latest_follow.follow_user_name if latest_follow else None,
             "lastFollowAt": _to_iso(latest_follow.follow_at) if latest_follow else None,
+            "channelId": _local_channel_id(db, customer),
+            "followStatusId": _raw_int(customer.raw_payload if isinstance(customer.raw_payload, dict) else {}, "followStatusId"),
+            "tagIds": _local_tag_ids(db, customer),
+            "remark": (customer.raw_payload or {}).get("remark") if isinstance(customer.raw_payload, dict) else customer.remark,
         }
     )
     return data
@@ -513,6 +628,26 @@ def _payload_customer_ids(payload: dict[str, Any]) -> list[int]:
     return ids
 
 
+def _payload_view(payload: dict[str, Any]) -> str:
+    """Normalize operation source view from request payload."""
+    view = str(payload.get("view") or "pending").strip().lower()
+    if view not in VALID_VIEWS:
+        raise AppError("AI-PHONE-LEAD-VIEW-001", "客户列表类型不正确", 400)
+    return view
+
+
+def _customer_by_id(db: Session, customer_id: int) -> AiPhoneCustomer:
+    """Load one active AI phone customer by id."""
+    row = (
+        db.query(AiPhoneCustomer)
+        .filter(AiPhoneCustomer.id == customer_id, AiPhoneCustomer.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
+    return row
+
+
 def _customers_by_ids(db: Session, customer_ids: list[int]) -> list[AiPhoneCustomer]:
     """Load active AI phone customers by ids."""
     rows = (
@@ -524,6 +659,202 @@ def _customers_by_ids(db: Session, customer_ids: list[int]) -> list[AiPhoneCusto
     if not rows:
         raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
     return rows
+
+
+def _external_customer_ids(customers: list[AiPhoneCustomer]) -> list[int]:
+    """Return numeric third-party customer ids for write APIs."""
+    ids: list[int] = []
+    missing: list[int] = []
+    for customer in customers:
+        try:
+            ids.append(int(str(customer.external_id or "").strip()))
+        except ValueError:
+            missing.append(customer.id)
+    if missing or len(ids) != len(customers):
+        raise AppError("AI-PHONE-CUSTOMER-EXTERNAL-ID-001", f"客户缺少有效三方ID：{','.join(map(str, missing))}", 400)
+    return ids
+
+
+def _third_party_follow_user_id(db: Session, local_user_id: int) -> str:
+    """Map one local backend user to the bound AI phone third-party user id."""
+    employee = (
+        db.query(AiPhoneEmployee)
+        .filter(
+            AiPhoneEmployee.local_user_id == local_user_id,
+            AiPhoneEmployee.is_deleted.is_(False),
+            AiPhoneEmployee.external_id.is_not(None),
+        )
+        .first()
+    )
+    if employee is None:
+        raise AppError("AI-PHONE-LEAD-FOLLOW-USER-001", "负责人未绑定AI手机员工，请先在AI手机员工管理中完成绑定", 400)
+    raw_payload = employee.raw_payload if isinstance(employee.raw_payload, dict) else {}
+    for value in (
+        raw_payload.get("userId"),
+        raw_payload.get("followUserId"),
+        raw_payload.get("employeeId"),
+        employee.external_id,
+    ):
+        if value in (None, ""):
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    raise AppError("AI-PHONE-LEAD-FOLLOW-USER-002", "负责人AI手机员工缺少三方用户ID，请先重新同步AI手机员工", 400)
+
+
+def _build_pending_public_update_payload(db: Session, external_customer_ids: list[int], payload: dict[str, Any]) -> dict[str, Any]:
+    """Build third-party update payload for pending and public-pool customers."""
+    request_payload: dict[str, Any] = {"customerIds": external_customer_ids}
+    channel_id = _int_value(payload.get("channelId"))
+    if channel_id:
+        channel = (
+            db.query(AiPhoneCustomerChannel)
+            .filter(AiPhoneCustomerChannel.id == channel_id, AiPhoneCustomerChannel.is_deleted.is_(False))
+            .first()
+        )
+        if channel is None or not channel.external_id:
+            raise AppError("AI-PHONE-LEAD-UPDATE-CHANNEL-001", "来源渠道不存在或未同步三方ID", 400)
+        request_payload["channelCode"] = int(channel.external_id) if str(channel.external_id).isdigit() else channel.external_id
+    interests = _normalize_text_list(payload.get("interestValues"))
+    if interests:
+        request_payload["interests"] = interests
+    if len(request_payload) == 1:
+        raise AppError("AI-PHONE-LEAD-UPDATE-FIELDS-001", "请至少修改来源渠道或意向项目", 400)
+    return request_payload
+
+
+def _build_customer_basic_update_payload(db: Session, customer: AiPhoneCustomer, payload: dict[str, Any]) -> dict[str, Any]:
+    """Build third-party update payload for customer basic info."""
+    request_payload: dict[str, Any] = {"customerId": int(customer.external_id)}
+    customer_name = str(payload.get("customerName") or customer.customer_name or "").strip()
+    if not customer_name:
+        raise AppError("AI-PHONE-LEAD-UPDATE-NAME-001", "请输入客户姓名", 400)
+    request_payload["name"] = customer_name
+    channel_id = _int_value(payload.get("channelId"))
+    if not channel_id:
+        raise AppError("AI-PHONE-LEAD-UPDATE-CHANNEL-003", "请选择来源渠道", 400)
+    channel = (
+        db.query(AiPhoneCustomerChannel)
+        .filter(AiPhoneCustomerChannel.id == channel_id, AiPhoneCustomerChannel.is_deleted.is_(False))
+        .first()
+    )
+    if channel is None or not channel.external_id:
+        raise AppError("AI-PHONE-LEAD-UPDATE-CHANNEL-002", "来源渠道不存在或未同步三方ID", 400)
+    request_payload["channelId"] = int(channel.external_id) if str(channel.external_id).isdigit() else channel.external_id
+    raw_tag_ids = payload.get("tagIds")
+    if isinstance(raw_tag_ids, list):
+        tag_ids = _normalize_id_list(raw_tag_ids)
+        tags = (
+            db.query(AiPhoneCustomerTag)
+            .filter(AiPhoneCustomerTag.id.in_(tag_ids or [-1]), AiPhoneCustomerTag.is_deleted.is_(False))
+            .all()
+        )
+        if len(tags) != len(tag_ids):
+            raise AppError("AI-PHONE-LEAD-UPDATE-TAG-001", "客户标签不存在", 400)
+        request_payload["tagIds"] = [int(tag.external_id) if str(tag.external_id).isdigit() else tag.external_id for tag in tags if tag.external_id]
+    if isinstance(payload.get("interestValues"), list):
+        request_payload["interests"] = _normalize_text_list(payload.get("interestValues"))
+    follow_status_id = _int_value(payload.get("followStatusId"))
+    raw_payload = customer.raw_payload if isinstance(customer.raw_payload, dict) else {}
+    fallback_status = _raw_int(raw_payload, "followStatusId", "followStatusAutoId", "statusId")
+    resolved_follow_status_id = follow_status_id or fallback_status
+    if not resolved_follow_status_id:
+        raise AppError("AI-PHONE-LEAD-UPDATE-FOLLOW-STATUS-001", "请选择跟进状态", 400)
+    request_payload["followStatusId"] = resolved_follow_status_id
+    if "remark" in payload:
+        request_payload["remark"] = str(payload.get("remark") or "").strip()
+    return request_payload
+
+
+def _local_channel_id(db: Session, customer: AiPhoneCustomer) -> int | None:
+    """Resolve local channel id from one customer raw payload."""
+    raw_payload = customer.raw_payload if isinstance(customer.raw_payload, dict) else {}
+    channel_external = raw_payload.get("channelCode") or raw_payload.get("channelId")
+    channel_name = raw_payload.get("channelName") or customer.source
+    query = db.query(AiPhoneCustomerChannel).filter(AiPhoneCustomerChannel.is_deleted.is_(False))
+    if channel_external not in (None, ""):
+        channel = query.filter(AiPhoneCustomerChannel.external_id == str(channel_external)).first()
+        if channel is not None:
+            return channel.id
+    if channel_name:
+        channel = query.filter(AiPhoneCustomerChannel.channel_name == str(channel_name)).first()
+        if channel is not None:
+            return channel.id
+    return None
+
+
+def _local_tag_ids(db: Session, customer: AiPhoneCustomer) -> list[int]:
+    """Resolve local tag ids from one customer raw payload."""
+    raw_payload = customer.raw_payload if isinstance(customer.raw_payload, dict) else {}
+    raw_tags = raw_payload.get("tags") if isinstance(raw_payload.get("tags"), list) else []
+    external_ids = {str(item.get("tagId") or item.get("id") or item.get("autoId")) for item in raw_tags if isinstance(item, dict)}
+    names = set(customer.tags or [])
+    rows = (
+        db.query(AiPhoneCustomerTag)
+        .filter(
+            AiPhoneCustomerTag.is_deleted.is_(False),
+            or_(AiPhoneCustomerTag.external_id.in_(external_ids or {"__none__"}), AiPhoneCustomerTag.tag_name.in_(names or {"__none__"})),
+        )
+        .all()
+    )
+    return [row.id for row in rows]
+
+
+def _raw_int(payload: dict[str, Any], *keys: str) -> int | None:
+    """Read one integer field from a raw third-party payload."""
+    for key in keys:
+        value = payload.get(key)
+        if value in (None, ""):
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _sync_customer_view_after_write(db: Session, view: str, operator_id: int | None) -> None:
+    """Lightly refresh one third-party customer view after a local write operation."""
+    sync_ai_phone_customers(
+        db,
+        view=view,
+        mode="CONSISTENCY",
+        page_size=100,
+        max_pages=20,
+        page_concurrency=3,
+        basic_detail_limit=0,
+        follow_detail_limit=0,
+        deliver_to_crm=False,
+        operator_id=operator_id,
+    )
+
+
+def _compact_remote_response(response: dict[str, Any]) -> dict[str, Any]:
+    """Keep a compact remote response snapshot for audit logs."""
+    data = response.get("data")
+    return {
+        "success": response.get("success"),
+        "err": response.get("err"),
+        "message": _remote_message(response),
+        "data": data if isinstance(data, (dict, list, str, int, float, bool)) else None,
+        "streamEventCount": len(response.get("streamEvents") or []) if isinstance(response.get("streamEvents"), list) else None,
+    }
+
+
+def _remote_message(response: dict[str, Any]) -> str | None:
+    """Extract one human-readable message from a third-party response."""
+    for key in ("msg", "message", "errorMessage"):
+        value = response.get(key)
+        if value:
+            return str(value)
+    data = response.get("data")
+    if isinstance(data, dict):
+        for key in ("msg", "message", "errorMessage"):
+            value = data.get(key)
+            if value:
+                return str(value)
+    return None
 
 
 def _touch_customer_assignment(customer: AiPhoneCustomer, owner: UnifiedUser, assigned_at: datetime) -> None:
