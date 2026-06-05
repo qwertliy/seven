@@ -20,11 +20,50 @@ from app.models.ai_phone import (
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient, _normalize_mobile
-from app.services.ai_phone_customers import _parse_datetime, _to_iso, serialize_ai_phone_customer, sync_ai_phone_customers
+from app.services.ai_phone_customers import get_ai_phone_customer_detail, _parse_datetime, _to_iso, serialize_ai_phone_customer, sync_ai_phone_customers
 from app.services.ai_phone_customers import _fill_customer_row as fill_customer_row
 
 
 VALID_VIEWS = {"pending", "assigned", "pool"}
+
+
+def get_ai_phone_customer_lead_detail_by_phone(db: Session, phone: str | None) -> dict[str, Any]:
+    """Match one AI phone customer lead by phone and return its detail."""
+    normalized_phone = _normalize_mobile(phone)
+    if not normalized_phone:
+        return {"matched": False, "matchedCount": 0, "detail": None, "lead": None}
+    query = (
+        db.query(AiPhoneCustomer, AiPhoneCustomerLead)
+        .join(
+            AiPhoneCustomerLead,
+            and_(
+                AiPhoneCustomerLead.ai_customer_id == AiPhoneCustomer.id,
+                AiPhoneCustomerLead.is_deleted.is_(False),
+            ),
+        )
+        .filter(
+            AiPhoneCustomer.is_deleted.is_(False),
+            AiPhoneCustomer.normalized_phone == normalized_phone,
+        )
+    )
+    matched_count = query.count()
+    row = (
+        query.order_by(
+            AiPhoneCustomer.third_created_at.desc().nullslast(),
+            AiPhoneCustomer.last_synced_at.desc().nullslast(),
+            AiPhoneCustomer.id.desc(),
+        )
+        .first()
+    )
+    if row is None:
+        return {"matched": False, "matchedCount": 0, "detail": None, "lead": None}
+    customer, lead = row
+    return {
+        "matched": True,
+        "matchedCount": matched_count,
+        "detail": get_ai_phone_customer_detail(db, customer.id),
+        "lead": serialize_ai_phone_customer_lead(db, customer, lead),
+    }
 
 
 def list_ai_phone_customer_leads(

@@ -988,6 +988,20 @@ export async function fetchAiPhoneCustomerDetail(customerId: number) {
   return response.data.data;
 }
 
+export async function fetchAiPhoneCustomerLeadMatchDetail(phone?: string | null) {
+  const response = await apiClient.get<
+    ApiResponse<{
+      matched: boolean;
+      matchedCount: number;
+      detail: AiPhoneCustomerDetail | null;
+      lead: AiPhoneCustomerLeadItem | null;
+    }>
+  >("/api/admin/ai-phone/customer-leads/match-detail", {
+    params: cleanParams({ phone }),
+  });
+  return response.data.data;
+}
+
 export type AiPhoneCustomerFieldItem = {
   id: number;
   externalId: string;

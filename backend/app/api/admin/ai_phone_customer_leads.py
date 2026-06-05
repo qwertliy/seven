@@ -13,6 +13,7 @@ from app.services.ai_phone_customer_leads import (
     claim_ai_phone_customer_leads,
     create_ai_phone_pending_customer,
     delete_ai_phone_customer_leads,
+    get_ai_phone_customer_lead_detail_by_phone,
     list_ai_phone_customer_leads,
     list_ai_phone_pending_customer_form_options,
     list_ai_phone_pending_customer_import_histories,
@@ -90,6 +91,25 @@ def list_all_ai_phone_customers_route(
         page_size=page_size,
     )
     return success_response(data, get_request_id())
+
+
+@router.get("/match-detail")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="PRIVATE_ACCESS",
+    action="crm:ai-phone-customer-lead:detail",
+    default_content="按手机号匹配AI手机客户线索详情",
+    is_sensitive=True,
+    record_query=True,
+)
+def match_customer_lead_detail_route(
+    phone: str | None = Query(None, max_length=32),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:detail")),
+):
+    """Match AI phone customer lead detail by customer phone."""
+    return success_response(get_ai_phone_customer_lead_detail_by_phone(db, phone), get_request_id())
 
 
 @router.post("/sync")
