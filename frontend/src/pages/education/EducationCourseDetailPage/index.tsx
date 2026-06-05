@@ -5,26 +5,56 @@ import { ArrowLeftOutlined, EditOutlined, EyeOutlined, PlayCircleOutlined, PlusO
 import {
   createEducationCourseChapter,
   createEducationCourseLesson,
+  fetchEducationCourseCategories,
   fetchEducationCourseDetail,
+  type EducationCourseCategoryOption,
   type EducationCourseChapterItem,
   type EducationCourseDetail,
   type EducationCourseLessonItem,
+  type EducationCoursePayload,
   type EducationCourseStatus,
   type EducationCourseType,
+  updateEducationCourse,
   updateEducationCourseChapter,
   updateEducationCourseLesson,
 } from "@/api/educationCourses";
 import PermissionControl from "@/components/auth/PermissionControl";
+import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
 import "./index.css";
+
+type CourseFormValues = {
+  courseName: string;
+  categoryId: number;
+  courseType: EducationCourseType;
+  price?: number;
+  lessonCount: number;
+  studentCount: number;
+  teacherName?: string;
+  status: EducationCourseStatus;
+  isTrial: boolean;
+  remark?: string;
+};
 
 const courseTypeLabels: Record<EducationCourseType, string> = {
   RECORDED: "录播课",
   LIVE: "直播课",
   OFFLINE: "线下课",
 };
+
+const courseTypeOptions = [
+  { label: "录播课", value: "RECORDED" },
+  { label: "直播课", value: "LIVE" },
+  { label: "线下课", value: "OFFLINE" },
+];
+
+const courseStatusOptions = [
+  { label: "草稿", value: "DRAFT" },
+  { label: "已上架", value: "ON_SHELF" },
+  { label: "已下架", value: "OFF_SHELF" },
+];
 
 function courseStatusTag(status: EducationCourseStatus) {
   if (status === "ON_SHELF") return <StatusTag variant="success" label="已上架" />;
@@ -52,6 +82,21 @@ function durationText(minutes?: number | null) {
   return `时长：${hour}小时${minute}分钟`;
 }
 
+function toCoursePayload(values: CourseFormValues): EducationCoursePayload {
+  return {
+    courseName: values.courseName.trim(),
+    categoryId: values.categoryId,
+    courseType: values.courseType,
+    price: values.price,
+    lessonCount: values.lessonCount,
+    studentCount: values.studentCount,
+    teacherName: values.teacherName?.trim(),
+    status: values.status,
+    isTrial: values.isTrial,
+    remark: values.remark?.trim(),
+  };
+}
+
 function EducationCourseDetailPage() {
   const params = useParams();
   const navigate = useNavigate();
@@ -59,14 +104,21 @@ function EducationCourseDetailPage() {
   const [course, setCourse] = useState<EducationCourseDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [courseOpen, setCourseOpen] = useState(false);
+  const [categories, setCategories] = useState<EducationCourseCategoryOption[]>([]);
   const [chapterOpen, setChapterOpen] = useState(false);
   const [lessonOpen, setLessonOpen] = useState(false);
   const [editingChapter, setEditingChapter] = useState<EducationCourseChapterItem | null>(null);
   const [lessonChapter, setLessonChapter] = useState<EducationCourseChapterItem | null>(null);
   const [editingLesson, setEditingLesson] = useState<EducationCourseLessonItem | null>(null);
+  const [courseForm] = Form.useForm<CourseFormValues>();
   const [chapterForm] = Form.useForm();
   const [lessonForm] = Form.useForm();
 
+  const categoryOptions = useMemo(
+    () => categories.map((item) => ({ label: item.categoryName, value: item.id })),
+    [categories],
+  );
   const chapterCount = course?.chapters.length ?? 0;
   const lessonCount = useMemo(
     () => course?.chapters.reduce((sum, chapter) => sum + (chapter.lessonCount ?? chapter.lessons?.length ?? 0), 0) ?? 0,
@@ -85,10 +137,38 @@ function EducationCourseDetailPage() {
     }
   }
 
+  async function loadCategories() {
+    try {
+      setCategories(await fetchEducationCourseCategories());
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载课程分类失败");
+    }
+  }
+
   useEffect(() => {
     void loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId]);
+
+  function openCourseModal() {
+    if (!course) return;
+    if (!categories.length) {
+      void loadCategories();
+    }
+    courseForm.setFieldsValue({
+      courseName: course.courseName,
+      categoryId: course.categoryId,
+      courseType: course.courseType,
+      price: course.price === undefined ? undefined : Number(course.price),
+      lessonCount: course.stats.lessonCount ?? course.lessonCount ?? 0,
+      studentCount: course.stats.studentCount ?? course.studentCount ?? 0,
+      teacherName: course.teacherName,
+      status: course.status,
+      isTrial: course.isTrial,
+      remark: course.remark,
+    });
+    setCourseOpen(true);
+  }
 
   function openChapterModal(record?: EducationCourseChapterItem) {
     setEditingChapter(record || null);
@@ -114,6 +194,23 @@ function EducationCourseDetailPage() {
       remark: record?.remark,
     });
     setLessonOpen(true);
+  }
+
+  async function submitCourse() {
+    const values = await courseForm.validateFields();
+    if (!course) return;
+    setSaving(true);
+    try {
+      await updateEducationCourse(course.id, toCoursePayload(values));
+      message.success("课程已更新");
+      setCourseOpen(false);
+      await loadData();
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(error instanceof Error ? error.message : "保存课程失败");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function submitChapter() {
@@ -201,7 +298,7 @@ function EducationCourseDetailPage() {
             预览
           </Button>
           <PermissionControl permission="education:course:update">
-            <Button type="primary" icon={<EditOutlined />} onClick={() => navigate(`/education/courses?editId=${course.id}`)}>
+            <Button type="primary" icon={<EditOutlined />} onClick={openCourseModal}>
               编辑课程
             </Button>
           </PermissionControl>
@@ -318,6 +415,63 @@ function EducationCourseDetailPage() {
           </Card>
         </div>
       </div>
+
+      <Modal
+        title="编辑课程"
+        open={courseOpen}
+        onCancel={() => setCourseOpen(false)}
+        onOk={() => void submitCourse()}
+        confirmLoading={saving}
+        destroyOnClose
+        width={680}
+      >
+        <Form form={courseForm} layout="vertical" initialValues={{ courseType: "RECORDED", status: "DRAFT", lessonCount: 0, studentCount: 0, isTrial: false }}>
+          <Form.Item
+            name="courseName"
+            label="课程名称"
+            rules={[
+              { required: true, message: "请输入课程名称" },
+              { max: 200, message: "课程名称不能超过200个字" },
+            ]}
+          >
+            <Input placeholder="消防设施操作员（初级）VIP班" />
+          </Form.Item>
+          <Form.Item name="categoryId" label="课程分类" rules={[{ required: true, message: "请选择课程分类" }]}>
+            <Select
+              showSearch
+              allowClear
+              options={categoryOptions}
+              placeholder="请选择课程分类"
+            />
+          </Form.Item>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+            <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
+              <Select options={courseTypeOptions} />
+            </Form.Item>
+            <Form.Item name="status" label="课程状态" rules={[{ required: true, message: "请选择课程状态" }]}>
+              <Select options={courseStatusOptions} />
+            </Form.Item>
+            <Form.Item name="price" label="价格" rules={[{ type: "number", min: 0, message: "价格不能小于0" }]}>
+              <InputNumber className="w-full" min={0} precision={2} addonBefore="¥" placeholder="2800" />
+            </Form.Item>
+            <Form.Item name="lessonCount" label="课时数" rules={[{ required: true, message: "请输入课时数" }]}>
+              <InputNumber className="w-full" min={0} precision={0} addonAfter="课时" />
+            </Form.Item>
+            <Form.Item name="studentCount" label="学员数" rules={[{ required: true, message: "请输入学员数" }]}>
+              <InputNumber className="w-full" min={0} precision={0} />
+            </Form.Item>
+            <Form.Item name="teacherName" label="讲师" rules={[{ max: 64, message: "讲师姓名不能超过64个字" }]}>
+              <Input placeholder="张老师" />
+            </Form.Item>
+          </div>
+          <Form.Item name="isTrial" label="引流课" valuePropName="checked">
+            <Switch checkedChildren="是" unCheckedChildren="否" />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过500个字" }]}>
+            <Input.TextArea rows={3} placeholder="课程补充说明" />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal title={editingChapter ? "编辑章节" : "添加章节"} open={chapterOpen} onCancel={() => setChapterOpen(false)} onOk={() => void submitChapter()} confirmLoading={saving} destroyOnClose>
         <Form form={chapterForm} layout="vertical" initialValues={{ sort: 0, status: "ACTIVE" }}>

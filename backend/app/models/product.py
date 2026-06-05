@@ -95,7 +95,10 @@ class EducationCourseChapterBinding(AuditMixin, Base):
 
 class EducationCourseChapter(AuditMixin, Base):
     __tablename__ = "education_course_chapters"
-    __table_args__ = (UniqueConstraint("course_id", "chapter_name", name="uq_education_course_chapters_course_name"),)
+    __table_args__ = (
+        UniqueConstraint("course_id", "chapter_name", name="uq_education_course_chapters_course_name"),
+        {"comment": "课程详情章节表"},
+    )
 
     course_id: Mapped[int] = mapped_column(ForeignKey("education_courses.id"), nullable=False, index=True, comment="课程ID")
     chapter_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="章节名称")
@@ -109,7 +112,10 @@ class EducationCourseChapter(AuditMixin, Base):
 
 class EducationCourseLesson(AuditMixin, Base):
     __tablename__ = "education_course_lessons"
-    __table_args__ = (UniqueConstraint("chapter_id", "lesson_title", name="uq_education_course_lessons_chapter_title"),)
+    __table_args__ = (
+        UniqueConstraint("chapter_id", "lesson_title", name="uq_education_course_lessons_chapter_title"),
+        {"comment": "课程详情课时表"},
+    )
 
     course_id: Mapped[int] = mapped_column(ForeignKey("education_courses.id"), nullable=False, index=True, comment="课程ID")
     chapter_id: Mapped[int] = mapped_column(ForeignKey("education_course_chapters.id"), nullable=False, index=True, comment="课程章节ID")
