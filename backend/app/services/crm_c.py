@@ -69,6 +69,7 @@ from app.services.course_products import (
     product_sku_map,
     serialize_product,
 )
+from app.services.booking import resolve_order_site
 from app.schemas.crm import (
     CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
@@ -1538,6 +1539,10 @@ def serialize_c_order(
         "studentId": item.student_id,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
+        "companyId": item.company_id,
+        "companyName": item.company_name_snapshot,
+        "siteId": item.site_id,
+        "siteName": item.site_name_snapshot,
         "customerName": item.customer_name,
         "phone": item.phone,
         "productId": item.product_id,
@@ -5794,6 +5799,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             created_by=source_customer.created_by,
         )
 
+    site = resolve_order_site(db, payload.site_id, current_user)
     deal_owner_id = lead.owner_id if lead and lead.owner_id else current_user.id
     customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
     if customer is None:
@@ -5849,6 +5855,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         lead_id=lead.id if lead else None,
         student_id=existing_student.id if existing_student else None,
         owner_id=owner_id,
+        company_id=site.company_id,
+        company_name_snapshot=site.company_name_snapshot,
+        site_id=site.id,
+        site_name_snapshot=site.site_name,
         customer_name=customer.customer_name,
         phone=customer.phone,
         product_id=product.id,
@@ -6028,11 +6038,15 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         "crm_c_deal",
         order.id,
         order.order_no,
-        f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】",
+        f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】，成交站点【{order.site_name_snapshot or '-'}】",
         {
             "orderNo": order.order_no,
             "contractNo": contract.contract_no,
             "amount": str(order.amount),
+            "companyId": order.company_id,
+            "companyName": order.company_name_snapshot,
+            "siteId": order.site_id,
+            "siteName": order.site_name_snapshot,
             "channelId": channel.id if channel else None,
             "dealPayMethod": deal_pay_method,
             "receiptAccountId": receipt_account.id if receipt_account else None,
@@ -6063,6 +6077,8 @@ def list_c_orders(
     keyword: str | None = None,
     status: str | None = None,
     payment_status: str | None = None,
+    company_id: int | None = None,
+    site_id: int | None = None,
     owner_id: int | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -6090,6 +6106,12 @@ def list_c_orders(
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
+    if company_id:
+        query = query.filter(COrder.company_id == company_id)
+        summary_query = summary_query.filter(COrder.company_id == company_id)
+    if site_id:
+        query = query.filter(COrder.site_id == site_id)
+        summary_query = summary_query.filter(COrder.site_id == site_id)
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)

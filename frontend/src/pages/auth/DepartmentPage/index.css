@@ -1,10 +1,11 @@
 .organization-layout {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: 300px 340px minmax(0, 1fr);
   gap: 16px;
 }
 
 .organization-company-panel,
+.organization-site-panel,
 .organization-department-panel {
   display: flex;
   min-height: 620px;

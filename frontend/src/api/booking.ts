@@ -16,35 +16,45 @@ export type ScheduleCourseType = "OFFLINE" | "LIVE" | "ONE_TO_ONE";
 
 export type EducationSiteItem = {
   id: number;
+  companyId?: number;
+  companyName?: string;
   siteCode: string;
   siteName: string;
+  siteType?: string;
   contactPerson?: string;
   contactPhone?: string;
   address?: string;
   capacity?: number;
   sort: number;
   status: CommonStatus;
+  isDefault?: boolean;
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
 };
 
 export type EducationSitePayload = {
-  siteCode: string;
+  companyId?: number;
+  siteCode?: string;
   siteName: string;
+  siteType?: string;
   contactPerson?: string;
   contactPhone?: string;
   address?: string;
   capacity?: number;
   sort: number;
   status: CommonStatus;
+  isDefault?: boolean;
   remark?: string;
 };
 
 export type EducationSiteOption = {
   id: number;
+  companyId?: number;
+  companyName?: string;
   siteCode: string;
   siteName: string;
+  isDefault?: boolean;
 };
 
 export type EducationScheduleItem = {

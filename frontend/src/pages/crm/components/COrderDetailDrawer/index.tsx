@@ -295,6 +295,8 @@ function COrderDetailDrawer({
             <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
             <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
             <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
+            <Descriptions.Item label="成交站点">{textOrDash(detailOrder?.siteName)}</Descriptions.Item>
+            <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
             <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>
         </section>

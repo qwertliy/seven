@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.security import hash_password
 from app.models.auth import (
     DataPermissionRule,
@@ -13,6 +14,7 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserRole,
 )
+from app.models.booking import EducationSite
 from app.schemas.admin_manage import (
     BatchSetDataPermissionsRequest,
     CompanyCreateRequest,
@@ -62,9 +64,43 @@ def _get_company_or_404(db: Session, company_id: int) -> UnifiedCompany:
     return company
 
 
+def _get_site_or_404(db: Session, site_id: int) -> EducationSite:
+    """Return one site by ID or raise an error."""
+    site = (
+        db.query(EducationSite)
+        .filter(EducationSite.id == site_id, EducationSite.is_deleted.is_(False))
+        .first()
+    )
+    if site is None:
+        raise AppError("SITE-NOT_FOUND-001", "站点不存在", 404)
+    return site
+
+
+def _department_snapshot(dept: UnifiedDepartment | None) -> dict | None:
+    """Build one department audit snapshot."""
+    if dept is None:
+        return None
+    return {
+        "id": dept.id,
+        "code": dept.code,
+        "name": dept.name,
+        "companyId": dept.company_id,
+        "siteId": dept.site_id,
+        "siteName": dept.site_name_snapshot,
+        "parentId": dept.parent_id,
+        "leader": dept.leader,
+        "leaderId": dept.leader_user_id,
+        "phone": dept.phone,
+        "sort": dept.sort,
+        "status": dept.status,
+        "remark": dept.remark,
+    }
+
+
 def _validate_department_parent(
     db: Session,
     company_id: int,
+    site_id: int,
     parent_id: int | None,
     current_dept_id: int | None = None,
 ) -> None:
@@ -84,6 +120,8 @@ def _validate_department_parent(
 
     if parent.company_id != company_id:
         raise AppError("DEPT-PARENT-COMPANY-001", "上级部门必须属于同一公司", 400)
+    if parent.site_id != site_id:
+        raise AppError("DEPT-PARENT-SITE-001", "上级部门必须属于同一站点", 400)
 
     if current_dept_id is None:
         return
@@ -147,10 +185,13 @@ def create_user(db: Session, payload: UserCreateRequest) -> UnifiedUser:
 
 
 def create_company(db: Session, payload: CompanyCreateRequest) -> UnifiedCompany:
+    short_name = _normalize_text(payload.short_name)
+    if short_name is None:
+        raise AppError("COMPANY-SHORT-NAME-001", "公司简称不能为空", 400)
     company = UnifiedCompany(
         code=_generate_unique_code(db, UnifiedCompany, "COMPANY"),
         name=payload.name.strip(),
-        short_name=_normalize_text(payload.short_name),
+        short_name=short_name,
         credit_code=_normalize_text(payload.credit_code),
         legal_person=_normalize_text(payload.legal_person),
         contact_phone=_normalize_text(payload.contact_phone),
@@ -169,8 +210,11 @@ def create_company(db: Session, payload: CompanyCreateRequest) -> UnifiedCompany
 
 def update_company(db: Session, company_id: int, payload: CompanyUpdateRequest) -> UnifiedCompany:
     company = _get_company_or_404(db, company_id)
+    short_name = _normalize_text(payload.short_name)
+    if short_name is None:
+        raise AppError("COMPANY-SHORT-NAME-001", "公司简称不能为空", 400)
     company.name = payload.name.strip()
-    company.short_name = _normalize_text(payload.short_name)
+    company.short_name = short_name
     company.credit_code = _normalize_text(payload.credit_code)
     company.legal_person = _normalize_text(payload.legal_person)
     company.contact_phone = _normalize_text(payload.contact_phone)
@@ -367,10 +411,15 @@ def delete_permission(db: Session, permission_id: int) -> None:
 
 def create_department(db: Session, payload: DepartmentCreateRequest) -> UnifiedDepartment:
     _get_company_or_404(db, payload.company_id)
-    _validate_department_parent(db, payload.company_id, payload.parent_id)
+    site = _get_site_or_404(db, payload.site_id)
+    if site.company_id != payload.company_id:
+        raise AppError("DEPT-SITE-COMPANY-001", "部门所属站点必须属于当前公司", 400)
+    _validate_department_parent(db, payload.company_id, payload.site_id, payload.parent_id)
 
     dept = UnifiedDepartment(
         company_id=payload.company_id,
+        site_id=site.id,
+        site_name_snapshot=site.site_name,
         code=_generate_unique_code(db, UnifiedDepartment, "DEPT"),
         name=payload.name.strip(),
         parent_id=payload.parent_id,
@@ -386,6 +435,9 @@ def create_department(db: Session, payload: DepartmentCreateRequest) -> UnifiedD
     db.add(dept)
     db.commit()
     db.refresh(dept)
+    set_audit_target("unified_department", dept.id, dept.name)
+    set_audit_content(f"新增部门【{dept.name}】，所属站点【{dept.site_name_snapshot or '-'}】")
+    set_audit_diff({"before": None, "after": _department_snapshot(dept)})
     return dept
 
 
@@ -394,10 +446,16 @@ def update_department(db: Session, dept_id: int, payload: DepartmentUpdateReques
     if dept is None:
         raise AppError("DEPT-NOT_FOUND-001", "部门不存在", 404)
 
+    before = _department_snapshot(dept)
     _get_company_or_404(db, payload.company_id)
-    _validate_department_parent(db, payload.company_id, payload.parent_id, current_dept_id=dept_id)
+    site = _get_site_or_404(db, payload.site_id)
+    if site.company_id != payload.company_id:
+        raise AppError("DEPT-SITE-COMPANY-001", "部门所属站点必须属于当前公司", 400)
+    _validate_department_parent(db, payload.company_id, payload.site_id, payload.parent_id, current_dept_id=dept_id)
 
     dept.company_id = payload.company_id
+    dept.site_id = site.id
+    dept.site_name_snapshot = site.site_name
     dept.name = payload.name.strip()
     dept.parent_id = payload.parent_id
     dept.leader = _normalize_text(payload.leader)
@@ -410,6 +468,9 @@ def update_department(db: Session, dept_id: int, payload: DepartmentUpdateReques
     db.add(dept)
     db.commit()
     db.refresh(dept)
+    set_audit_target("unified_department", dept.id, dept.name)
+    set_audit_content(f"修改部门【{dept.name}】，所属站点【{dept.site_name_snapshot or '-'}】")
+    set_audit_diff({"before": before, "after": _department_snapshot(dept)})
     return dept
 
 
@@ -437,10 +498,14 @@ def delete_department(db: Session, dept_id: int) -> None:
     if has_users:
         raise AppError("DEPT-HAS_USERS-001", "请先移除该部门下的用户", 400)
 
+    before = _department_snapshot(dept)
     dept.is_deleted = True
     dept.updated_by = 1
     db.add(dept)
     db.commit()
+    set_audit_target("unified_department", dept.id, dept.name)
+    set_audit_content(f"删除部门【{dept.name}】")
+    set_audit_diff({"before": before, "after": _department_snapshot(dept)})
 
 
 def create_post(db: Session, payload: PostCreateRequest) -> UnifiedPost:

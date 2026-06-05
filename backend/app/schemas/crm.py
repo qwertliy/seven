@@ -192,6 +192,7 @@ class CConfirmDealRequest(BaseModel):
     education: str | None = Field(default=None, max_length=64)
     city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
+    site_id: int | None = Field(default=None, alias="siteId")
     product_id: int = Field(alias="productId")
     channel_id: int | None = Field(default=None, alias="channelId")
     supplier_product_price_id: int | None = Field(default=None, alias="supplierProductPriceId")

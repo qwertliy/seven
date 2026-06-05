@@ -191,6 +191,10 @@ export type COrderItem = {
   leadId?: number;
   ownerId?: number;
   ownerName?: string;
+  companyId?: number;
+  companyName?: string;
+  siteId?: number;
+  siteName?: string;
   customerName: string;
   studentName?: string;
   phone?: string;
@@ -931,6 +935,7 @@ export type CConfirmDealPayload = {
   education?: string;
   city?: RegionCodePath;
   address?: string;
+  siteId?: number;
   productId: number;
   channelId?: number;
   supplierProductPriceId?: number;
@@ -2500,6 +2505,8 @@ export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
+  companyId?: number;
+  siteId?: number;
   ownerId?: number;
   createdAtStart?: string;
   createdAtEnd?: string;
