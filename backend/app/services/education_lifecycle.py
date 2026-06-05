@@ -28,6 +28,7 @@ from app.schemas.education_lifecycle import (
     CertificateReceiveRequest,
     ExamArrangementUpdateRequest,
     ExamRuleSaveRequest,
+    ExamRuleSubjectRequest,
     ExamScoreSaveRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
@@ -42,6 +43,8 @@ from app.services.station_sync import get_station_sync_service
 LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:menu"
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 FIRE_OPERATOR_NAMES = {"消防设施操作员", "消防设施操作员证", "消操"}
+FIRE_OPERATOR_FLOW_TYPE = "FIRE_OPERATOR"
+SIMPLE_EXAM_FLOW_TYPE = "SIMPLE_EXAM"
 MATERIAL_FIELD_TYPES = {
     "TEXT",
     "TEXTAREA",
@@ -70,12 +73,23 @@ LIFECYCLE_NODES = {
     "MAKEUP_STUDENT": "补考学员",
     "PASSED_STUDENT": "考试通过学员",
 }
+SIMPLE_LIFECYCLE_NODES = {
+    "SIMPLE_MATERIAL_REGISTRATION": "资料填写报名",
+    "SIMPLE_EXAM_TIME_CONFIRMING": "考试时间确认",
+    "SIMPLE_EXAM_FAILED": "考试未通过",
+    "SIMPLE_EXAM_PASSED": "考试通过",
+}
+ALL_LIFECYCLE_NODES = {**LIFECYCLE_NODES, **SIMPLE_LIFECYCLE_NODES}
 NODE_NEXT_ACTIONS = {
     "MATERIAL_REGISTRATION": "完善资料并提交审核",
     "PRE_REGISTRATION": "确认预报名信息并等待考试时间",
     "EXAM_TIME_CONFIRMING": "通知学员确认考试时间",
     "MAKEUP_STUDENT": "提交补考报名",
     "PASSED_STUDENT": "跟进证书领取",
+    "SIMPLE_MATERIAL_REGISTRATION": "完善资料并提交报名",
+    "SIMPLE_EXAM_TIME_CONFIRMING": "维护考试时间并等待成绩",
+    "SIMPLE_EXAM_FAILED": "重新报名考试",
+    "SIMPLE_EXAM_PASSED": "考试已通过",
 }
 MATERIAL_STATUSES = {
     "NOT_STARTED": "未填写资料",
@@ -218,6 +232,32 @@ def _fire_work_type_ids(db: Session, work_type_id: int | None = None) -> list[in
     if work_type_id:
         return [work_type_id]
     rows = db.query(WorkType.id).filter(WorkType.is_deleted.is_(False), WorkType.name.in_(FIRE_OPERATOR_NAMES)).all()
+    return [row[0] for row in rows]
+
+
+def _is_fire_work_type(work_type: WorkType | None) -> bool:
+    """Return whether one work type should use the fire-operator lifecycle."""
+    return bool(work_type and work_type.name in FIRE_OPERATOR_NAMES)
+
+
+def _flow_type_for_work_type(work_type: WorkType | None) -> str:
+    """Return lifecycle flow type for one work type."""
+    return FIRE_OPERATOR_FLOW_TYPE if _is_fire_work_type(work_type) else SIMPLE_EXAM_FLOW_TYPE
+
+
+def _is_simple_work_type_id(db: Session, work_type_id: int | None) -> bool:
+    """Return whether the requested work type should use simplified lifecycle nodes."""
+    if work_type_id is None:
+        return False
+    work_type = db.query(WorkType).filter(WorkType.id == work_type_id, WorkType.is_deleted.is_(False)).first()
+    return _flow_type_for_work_type(work_type) == SIMPLE_EXAM_FLOW_TYPE
+
+
+def _work_type_ids_for_lifecycle(db: Session, work_type_id: int | None = None) -> list[int]:
+    """Return lifecycle work type ids, optionally restricted to one work type."""
+    if work_type_id:
+        return [work_type_id]
+    rows = db.query(WorkType.id).filter(WorkType.is_deleted.is_(False), WorkType.status == "ACTIVE").all()
     return [row[0] for row in rows]
 
 
@@ -585,20 +625,23 @@ def _sync_exam_rule_subjects(
     existing_by_code = {item.subject_code: item for item in existing_rows}
     keep_ids: set[int] = set()
     for index, subject in enumerate(subjects):
-        subject_code = subject.subject_code.strip().upper() or _normalize_subject_code(subject.subject_name, index)
+        subject_name = _normalize_text(subject.subject_name) or ("考试科目" if len(subjects) == 1 else None)
+        if subject_name is None:
+            raise AppError("EXAM-RULE-SUBJECT-NAME-REQUIRED", "考试科目名称不能为空", 400)
+        subject_code = (_normalize_text(subject.subject_code) or _normalize_subject_code(subject_name, index)).upper()
         row = existing_by_code.get(subject_code)
         if row is None:
             row = EducationExamRuleSubject(rule_id=rule_id, subject_code=subject_code, created_by=operator_id)
             db.add(row)
-            db.flush()
         row.is_deleted = False
-        row.subject_name = subject.subject_name.strip()
+        row.subject_name = subject_name
         row.pass_score = subject.pass_score
         row.sort = subject.sort or index + 1
         row.required = subject.required
         row.updated_by = operator_id
         row.remark = subject.remark
         db.add(row)
+        db.flush()
         keep_ids.add(row.id)
     stale_rows = [item for item in existing_rows if item.id not in keep_ids]
     if not stale_rows:
@@ -634,9 +677,11 @@ def _validate_exam_rule_payload(db: Session, payload: ExamRuleSaveRequest, rule_
         raise AppError("EXAM-RULE-SUBJECT-REQUIRED", "至少需要配置一个考试科目", 400)
     if payload.subject_mode.strip().upper() == "SINGLE" and len(payload.subjects) != 1:
         raise AppError("EXAM-RULE-SINGLE-SUBJECT-INVALID", "单科目考试只能配置一个科目", 400)
-    subject_codes = [item.subject_code.strip().upper() for item in payload.subjects]
+    subject_codes = [(_normalize_text(item.subject_code) or _normalize_subject_code(_normalize_text(item.subject_name) or "考试科目", index)).upper() for index, item in enumerate(payload.subjects)]
     if len(subject_codes) != len(set(subject_codes)):
         raise AppError("EXAM-RULE-SUBJECT-DUPLICATED", "考试科目编码不能重复", 400)
+    if any((_normalize_text(item.subject_name) is None and len(payload.subjects) > 1) for item in payload.subjects):
+        raise AppError("EXAM-RULE-SUBJECT-NAME-REQUIRED", "考试科目名称不能为空", 400)
     exam_dates = [item.exam_month_day.strip() for item in payload.time_nodes]
     invalid_dates = [item for item in exam_dates if not EXAM_MONTH_DAY_PATTERN.fullmatch(item)]
     if invalid_dates:
@@ -866,7 +911,7 @@ def _material_status_for_order(db: Session, order: COrder, certificate: Certific
 
 def _node_status_for_node(node: str) -> str:
     """Return display status for one derived lifecycle node."""
-    return "COMPLETED" if node == "PASSED_STUDENT" else "IN_PROGRESS"
+    return "COMPLETED" if node in {"PASSED_STUDENT", "SIMPLE_EXAM_PASSED"} else "IN_PROGRESS"
 
 
 def _attempt_groups(scores: list[EducationExamScore]) -> list[tuple[tuple[int, int, int], list[EducationExamScore]]]:
@@ -986,6 +1031,28 @@ def _derive_lifecycle_node(
     return "MATERIAL_REGISTRATION"
 
 
+def _derive_simple_lifecycle_node(
+    order: COrder,
+    scores: list[EducationExamScore],
+    arrangements: list[EducationExamArrangement],
+    free_makeup_count: int | None,
+) -> str:
+    """Derive simplified lifecycle node from exam facts for non-fire work types."""
+    exam_status = _score_exam_status(scores, free_makeup_count)
+    if exam_status == "PASSED" or order.exam_status == "PASSED":
+        return "SIMPLE_EXAM_PASSED"
+    latest_arrangement = _latest_arrangement_row(arrangements)
+    if latest_arrangement is not None:
+        if _has_scores_for_arrangement_attempt(arrangements, scores):
+            return "SIMPLE_EXAM_FAILED"
+        return "SIMPLE_EXAM_TIME_CONFIRMING"
+    if order.exam_status in {"PARTIAL_FAILED", "FAILED"}:
+        return "SIMPLE_EXAM_FAILED"
+    if scores:
+        return "SIMPLE_EXAM_FAILED"
+    return "SIMPLE_MATERIAL_REGISTRATION"
+
+
 def _latest_arrangement_material_status(arrangement: EducationExamArrangement | None) -> str | None:
     """Return material-stage status derived from the latest exam arrangement."""
     if arrangement is None:
@@ -1100,7 +1167,7 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
         )
     )
-    work_type_ids = _fire_work_type_ids(db, work_type_id)
+    work_type_ids = _work_type_ids_for_lifecycle(db, work_type_id)
     if work_type_ids:
         query = query.filter(Certificate.work_type_id.in_(work_type_ids))
     return _apply_order_scope(query, visible_user_ids)
@@ -1437,15 +1504,21 @@ def _derived_lifecycle_rows(
             submissions_map.setdefault(submission.order_id, []).append(submission)
     result: list[dict[str, Any]] = []
     for order, student, certificate, work_type in rows:
+        flow_type = _flow_type_for_work_type(work_type)
         material_status = material_status_map.get(order.id, "NOT_STARTED")
         scores = score_map.get(order.id, [])
         arrangements = arrangement_map.get(order.id, [])
         sync_tasks = sync_task_map.get(order.id, [])
-        node = _derive_lifecycle_node(order, material_status, scores, arrangements, makeup_map.get(certificate.work_type_id if certificate else -1))
+        free_makeup_count = makeup_map.get(certificate.work_type_id if certificate else -1)
+        node = (
+            _derive_lifecycle_node(order, material_status, scores, arrangements, free_makeup_count)
+            if flow_type == FIRE_OPERATOR_FLOW_TYPE
+            else _derive_simple_lifecycle_node(order, scores, arrangements, free_makeup_count)
+        )
         stay_base_date: date | None = None
-        if node == "MATERIAL_REGISTRATION":
+        if node in {"MATERIAL_REGISTRATION", "SIMPLE_MATERIAL_REGISTRATION"}:
             stay_base_date = _to_local_date(order.paid_at) or _to_local_date(order.created_at)
-        elif node == "MAKEUP_STUDENT":
+        elif node in {"MAKEUP_STUDENT", "SIMPLE_EXAM_FAILED"}:
             latest_exam_time = max((item.exam_time for item in scores if item.exam_time), default=None)
             stay_base_date = (_to_local_date(latest_exam_time) + timedelta(days=1)) if latest_exam_time else None
         latest_arrangement_row = _latest_arrangement_row(arrangements)
@@ -1476,8 +1549,9 @@ def _derived_lifecycle_rows(
                 "certificateName": order.certificate_name or (certificate.certificate_name if certificate else None),
                 "workTypeId": certificate.work_type_id if certificate else None,
                 "workTypeName": work_type.name if work_type else None,
+                "flowType": flow_type,
                 "currentNode": node,
-                "currentNodeName": LIFECYCLE_NODES.get(node, node),
+                "currentNodeName": ALL_LIFECYCLE_NODES.get(node, node),
                 "nodeStatus": _node_status_for_node(node),
                 "nodeStatusName": NODE_STATUS_LABELS.get(_node_status_for_node(node), _node_status_for_node(node)),
                 "warningStatus": "NORMAL",
@@ -1903,6 +1977,41 @@ def _lifecycle_exam_time_stage_sql_condition(exam_time_stage: str | None, apprai
 
 def _lifecycle_stage_sql_condition(current_node: str | None, exam_time_stage: str | None = None, appraisal_fee_status: str | None = None) -> str:
     """Return SQL condition for one lifecycle stage based on fact tables."""
+    if current_node == "SIMPLE_MATERIAL_REGISTRATION":
+        return (
+            "COALESCE(o.exam_status, 'WAIT_EXAM') = 'WAIT_EXAM' "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_arrangements a WHERE a.order_id = o.id) "
+            "AND NOT EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id)"
+        )
+    if current_node == "SIMPLE_EXAM_TIME_CONFIRMING":
+        return (
+            "EXISTS ("
+            "SELECT 1 FROM ("
+            "SELECT DISTINCT ON (a.order_id) a.order_id, a.id, a.round_no, a.payment_no, a.attempt_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
+            ") latest WHERE NOT EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id "
+            "AND (es.arrangement_id = latest.id OR (es.arrangement_id IS NULL AND es.round_no = latest.round_no AND es.payment_no = latest.payment_no AND es.attempt_no = latest.attempt_no)) "
+            "AND (es.pass_status <> 'UNKNOWN' OR es.score IS NOT NULL))"
+            ") AND COALESCE(o.exam_status, 'WAIT_EXAM') = 'WAIT_EXAM'"
+        )
+    if current_node == "SIMPLE_EXAM_FAILED":
+        return (
+            "("
+            "o.exam_status IN ('PARTIAL_FAILED', 'FAILED') "
+            "OR (COALESCE(o.exam_status, 'WAIT_EXAM') <> 'PASSED' AND EXISTS (SELECT 1 FROM education_exam_scores es WHERE es.order_id = o.id AND (es.pass_status IN ('FAILED', 'ABSENT') OR es.score IS NOT NULL)))"
+            ") AND NOT EXISTS ("
+            "SELECT 1 FROM ("
+            "SELECT DISTINCT ON (a.order_id) a.order_id, a.id, a.round_no, a.payment_no, a.attempt_no "
+            "FROM education_exam_arrangements a WHERE a.order_id = o.id "
+            "ORDER BY a.order_id, a.round_no DESC, a.payment_no DESC, a.attempt_no DESC, a.updated_at DESC NULLS LAST, a.id DESC"
+            ") latest WHERE NOT EXISTS (SELECT 1 FROM education_exam_scores es_result WHERE es_result.order_id = o.id "
+            "AND (es_result.arrangement_id = latest.id OR (es_result.arrangement_id IS NULL AND es_result.round_no = latest.round_no AND es_result.payment_no = latest.payment_no AND es_result.attempt_no = latest.attempt_no)) "
+            "AND (es_result.pass_status <> 'UNKNOWN' OR es_result.score IS NOT NULL))"
+            ")"
+        )
+    if current_node == "SIMPLE_EXAM_PASSED":
+        return "o.exam_status = 'PASSED'"
     if current_node == "MATERIAL_REGISTRATION":
         return (
             "("
@@ -2021,10 +2130,11 @@ def _scoped_lifecycle_order_ids(
     work_type_id: int | None,
     page: int,
     page_size: int,
+    fire_only: bool = False,
 ) -> tuple[list[int], int]:
     """Return accurately counted and paged lifecycle order ids."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
-    work_type_ids = _fire_work_type_ids(db, work_type_id)
+    work_type_ids = _fire_work_type_ids(db, work_type_id) if fire_only else _work_type_ids_for_lifecycle(db, work_type_id)
     certificate_ids = _certificate_ids_for_work_types(db, work_type_ids)
     if not certificate_ids:
         return [], 0
@@ -2095,7 +2205,8 @@ def _scoped_lifecycle_order_ids(
 def _scoped_lifecycle_node_counts(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, int]:
     """Return lifecycle node counts computed by database facts."""
     counts: dict[str, int] = {}
-    for node in LIFECYCLE_NODES:
+    nodes = SIMPLE_LIFECYCLE_NODES if _is_simple_work_type_id(db, work_type_id) else LIFECYCLE_NODES
+    for node in nodes:
         _order_ids, total = _scoped_lifecycle_order_ids(
             db,
             current_user,
@@ -2112,6 +2223,7 @@ def _scoped_lifecycle_node_counts(db: Session, current_user: UnifiedUser, work_t
             work_type_id=work_type_id,
             page=1,
             page_size=1,
+            fire_only=False,
         )
         counts[node] = total
     return counts
@@ -2137,6 +2249,7 @@ def _scoped_material_status_counts(db: Session, current_user: UnifiedUser, work_
             work_type_id=work_type_id,
             page=1,
             page_size=1,
+            fire_only=False,
         )
         result[status] = total
     return result
@@ -2162,6 +2275,7 @@ def _scoped_makeup_action_counts(db: Session, current_user: UnifiedUser, work_ty
             work_type_id=work_type_id,
             page=1,
             page_size=1,
+            fire_only=False,
         )
         result[action] = total
     return result
@@ -2187,6 +2301,7 @@ def _scoped_passed_certificate_counts(db: Session, current_user: UnifiedUser, wo
             work_type_id=work_type_id,
             page=1,
             page_size=1,
+            fire_only=False,
         )
         result[status] = total
     return result
@@ -2212,6 +2327,79 @@ def _empty_lifecycle_overview_counts() -> dict[str, int]:
         "makeup_free_retake": 0,
         "passed_unreceived": 0,
         "passed_received": 0,
+    }
+
+
+def _work_type_or_none(db: Session, work_type_id: int | None) -> WorkType | None:
+    """Return one active work type by id when provided."""
+    if work_type_id is None:
+        return None
+    return db.query(WorkType).filter(WorkType.id == work_type_id, WorkType.is_deleted.is_(False)).first()
+
+
+def _lifecycle_node_definitions(flow_type: str) -> list[dict[str, Any]]:
+    """Return lifecycle node definitions for one flow type."""
+    nodes = LIFECYCLE_NODES if flow_type == FIRE_OPERATOR_FLOW_TYPE else SIMPLE_LIFECYCLE_NODES
+    return [{"node": node, "nodeName": name, "nextAction": NODE_NEXT_ACTIONS.get(node)} for node, name in nodes.items()]
+
+
+def list_lifecycle_work_types(db: Session) -> list[dict[str, Any]]:
+    """List active work types with enabled exam rules for the lifecycle page."""
+    rows = (
+        db.query(WorkType)
+        .filter(
+            WorkType.is_deleted.is_(False),
+            WorkType.status == "ACTIVE",
+            db.query(EducationExamRule.id)
+            .filter(
+                EducationExamRule.work_type_id == WorkType.id,
+                EducationExamRule.is_deleted.is_(False),
+                EducationExamRule.status == "ACTIVE",
+            )
+            .exists(),
+        )
+        .order_by(WorkType.sort.asc(), WorkType.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": item.id,
+            "code": item.code,
+            "name": item.name,
+            "sort": item.sort,
+            "flowType": _flow_type_for_work_type(item),
+            "nodes": _lifecycle_node_definitions(_flow_type_for_work_type(item)),
+        }
+        for item in rows
+    ]
+
+
+def _simple_lifecycle_overview(db: Session, current_user: UnifiedUser, work_type_id: int | None) -> dict[str, Any]:
+    """Return simplified lifecycle overview stats for non-fire work types."""
+    counts = _scoped_lifecycle_node_counts(db, current_user, work_type_id)
+    node_counts = {node: counts.get(node, 0) for node in SIMPLE_LIFECYCLE_NODES}
+    return {
+        "total": sum(node_counts.values()),
+        "flowType": SIMPLE_EXAM_FLOW_TYPE,
+        "nodeCounts": [{"node": node, "nodeName": SIMPLE_LIFECYCLE_NODES[node], "count": node_counts[node]} for node in SIMPLE_LIFECYCLE_NODES],
+        "cards": {
+            "materialUnfilled": node_counts["SIMPLE_MATERIAL_REGISTRATION"],
+            "materialReadyToSubmit": 0,
+            "materialRejected": 0,
+            "materialSubmitted": 0,
+            "shortlistPending": 0,
+            "unselectedExamTime": node_counts["SIMPLE_EXAM_TIME_CONFIRMING"],
+            "examTimeSelected": 0,
+            "appraisalFeePending": 0,
+            "makeupPending": node_counts["SIMPLE_EXAM_FAILED"],
+            "makeupSingle": 0,
+            "makeupReapply": node_counts["SIMPLE_EXAM_FAILED"],
+            "makeupFreeRetake": 0,
+            "passedUnreceived": 0,
+            "passedReceived": node_counts["SIMPLE_EXAM_PASSED"],
+            "warningCount": 0,
+            "archivedPassed": node_counts["SIMPLE_EXAM_PASSED"],
+        },
     }
 
 
@@ -2490,6 +2678,9 @@ def _scoped_lifecycle_overview_counts(db: Session, current_user: UnifiedUser, wo
 
 def lifecycle_overview(db: Session, current_user: UnifiedUser, work_type_id: int | None = None) -> dict[str, Any]:
     """Return lifecycle overview stats from order, material, exam time and score facts."""
+    work_type = _work_type_or_none(db, work_type_id)
+    if work_type_id is not None and _flow_type_for_work_type(work_type) == SIMPLE_EXAM_FLOW_TYPE:
+        return _simple_lifecycle_overview(db, current_user, work_type_id)
     overview_counts = _scoped_lifecycle_overview_counts(db, current_user, work_type_id)
     node_counts = {
         "MATERIAL_REGISTRATION": overview_counts["material_node"],
@@ -2501,6 +2692,7 @@ def lifecycle_overview(db: Session, current_user: UnifiedUser, work_type_id: int
     total = sum(node_counts.values())
     return {
         "total": total,
+        "flowType": FIRE_OPERATOR_FLOW_TYPE,
         "nodeCounts": [{"node": node, "nodeName": LIFECYCLE_NODES[node], "count": node_counts[node]} for node in LIFECYCLE_NODES],
         "cards": {
             "materialUnfilled": overview_counts["material_unfilled"],
@@ -2539,6 +2731,7 @@ def list_lifecycles(
     work_type_id: int | None = None,
     page: int = 1,
     page_size: int = 20,
+    fire_only: bool = False,
 ) -> tuple[list[dict], int]:
     """List lifecycle rows derived from order facts with backend filters and pagination."""
     order_ids, total = _scoped_lifecycle_order_ids(
@@ -2557,6 +2750,7 @@ def list_lifecycles(
         work_type_id,
         page,
         page_size,
+        fire_only=fire_only,
     )
     if not order_ids:
         return [], total
@@ -2782,14 +2976,23 @@ def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: li
 def advance_lifecycle(db: Session, current_user: UnifiedUser, order_id: int, payload: LifecycleAdvanceRequest) -> dict:
     """Create an auditable manual lifecycle transition hint for one order."""
     to_node = payload.to_node.strip().upper()
-    if to_node not in LIFECYCLE_NODES:
+    if to_node not in ALL_LIFECYCLE_NODES:
         raise AppError("LIFECYCLE-NODE-INVALID", "生命周期节点不正确", 400)
-    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
-    if to_node == "MATERIAL_REGISTRATION":
+    order, student, certificate, work_type = _order_context_or_404(db, order_id)
+    if to_node in {"MATERIAL_REGISTRATION", "SIMPLE_MATERIAL_REGISTRATION"}:
         arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
         scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
         round_no, payment_no, attempt_no = _next_arrangement_numbers_for_action(arrangements, scores, order.exam_next_action)
-        makeup_type = _normalized_makeup_type(round_no, attempt_no, order.exam_next_action)
+        makeup_type = "RETAKE" if _flow_type_for_work_type(work_type) == SIMPLE_EXAM_FLOW_TYPE and scores else _normalized_makeup_type(round_no, attempt_no, order.exam_next_action)
+        if makeup_type == "RETAKE":
+            existing_keys = {
+                (item.round_no or 1, item.payment_no or 1, item.attempt_no or 1)
+                for item in arrangements
+            } | {
+                (item.round_no or 1, item.payment_no or 1, item.attempt_no or 1)
+                for item in scores
+            }
+            round_no, payment_no, attempt_no = _normalize_score_batch_numbers(existing_keys, round_no, payment_no, attempt_no, makeup_type, force_new_paid_batch=True)
         arrangement = EducationExamArrangement(
             order_id=order.id,
             student_id=student.id,
@@ -2804,18 +3007,22 @@ def advance_lifecycle(db: Session, current_user: UnifiedUser, order_id: int, pay
         )
         db.add(arrangement)
         order.enrollment_status = "REVIEWING"
+        order.exam_status = "WAIT_EXAM"
+        order.exam_next_action = "WAIT_RESULT"
         order.updated_by = current_user.id
         order.updated_at = datetime.now(UTC)
         db.commit()
         db.refresh(arrangement)
         set_audit_target("education_exam_arrangement", arrangement.id, student.student_name)
-        set_audit_content(f"安排学员【{student.student_name}】第{round_no}批次第{attempt_no}次考试，并标记报名已提交审核")
-        set_audit_diff({"orderId": order.id, "roundNo": round_no, "paymentNo": payment_no, "attemptNo": attempt_no, "makeupType": makeup_type, "registrationStatus": "SUBMITTED"})
-        return {"id": order.id, "currentNode": "MATERIAL_REGISTRATION", "currentNodeName": LIFECYCLE_NODES["MATERIAL_REGISTRATION"], "arrangementId": arrangement.id}
+        action_name = "重新报名考试" if makeup_type == "RETAKE" else "安排考试报名"
+        work_type_name = work_type.name if work_type else "未知工种"
+        set_audit_content(f"{action_name}：学员【{student.student_name}】工种【{work_type_name}】第{round_no}轮第{attempt_no}次考试，并标记报名已提交审核")
+        set_audit_diff({"orderId": order.id, "workTypeId": certificate.work_type_id if certificate else None, "roundNo": round_no, "paymentNo": payment_no, "attemptNo": attempt_no, "makeupType": makeup_type, "registrationStatus": "SUBMITTED"})
+        return {"id": order.id, "currentNode": to_node, "currentNodeName": ALL_LIFECYCLE_NODES[to_node], "arrangementId": arrangement.id}
     set_audit_target("education_lifecycle_order", order.id, order.order_no)
-    set_audit_content(f"登记学员【{student.student_name}】订单【{order.order_no}】生命周期操作【{LIFECYCLE_NODES[to_node]}】")
+    set_audit_content(f"登记学员【{student.student_name}】订单【{order.order_no}】生命周期操作【{ALL_LIFECYCLE_NODES[to_node]}】")
     set_audit_diff({"orderId": order.id, "toNode": to_node, "reason": payload.reason})
-    return {"id": order.id, "currentNode": to_node, "currentNodeName": LIFECYCLE_NODES[to_node]}
+    return {"id": order.id, "currentNode": to_node, "currentNodeName": ALL_LIFECYCLE_NODES[to_node]}
 
 
 def _next_arrangement_numbers(arrangements: list[EducationExamArrangement], scores: list[EducationExamScore]) -> tuple[int, int, int]:

@@ -5,8 +5,11 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import {
   fetchWorkMaterialTemplates,
   fetchFireOperatorMaterials,
+  fetchLifecycleMaterials,
   saveFireOperatorMaterials,
+  saveLifecycleMaterials,
   type LifecycleStudent,
+  type LifecycleFlowType,
   type MaterialSubmissionItemPayload,
   type WorkMaterialTemplate,
 } from "@/api/educationLifecycle";
@@ -23,6 +26,7 @@ type StudentMaterialDrawerProps = {
   mode: DrawerMode;
   record: LifecycleStudent | StudentListItem | null;
   source?: "lifecycle" | "student";
+  flowType?: LifecycleFlowType;
   onClose: () => void;
 };
 
@@ -90,7 +94,7 @@ function normalizeSubmissionValue(fieldType: string, value: unknown) {
 }
 
 /** Render the material filling/view drawer for a lifecycle student. */
-function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClose }: StudentMaterialDrawerProps) {
+function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", flowType = "FIRE_OPERATOR", onClose }: StudentMaterialDrawerProps) {
   const [form] = Form.useForm<MaterialValues>();
   const [template, setTemplate] = useState<WorkMaterialTemplate | null>(null);
 
@@ -152,7 +156,9 @@ function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClo
         const result =
           source === "student"
             ? await fetchStudentMaterials(record.id, "latestOrderId" in record ? record.latestOrderId : undefined)
-            : await fetchFireOperatorMaterials(record.id);
+            : flowType === "FIRE_OPERATOR"
+              ? await fetchFireOperatorMaterials(record.id)
+              : await fetchLifecycleMaterials(record.id);
         if (cancelled) {
           return;
         }
@@ -195,8 +201,10 @@ function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClo
     });
     if (source === "student") {
       await saveStudentMaterials(record.id, { items }, "latestOrderId" in record ? record.latestOrderId : undefined);
-    } else {
+    } else if (flowType === "FIRE_OPERATOR") {
       await saveFireOperatorMaterials(record.id, { items });
+    } else {
+      await saveLifecycleMaterials(record.id, { items });
     }
     message.success("资料已保存");
     onClose();

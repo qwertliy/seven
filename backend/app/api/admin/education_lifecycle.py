@@ -30,6 +30,7 @@ from app.services.education_lifecycle import (
     get_exam_rule_detail,
     get_material_submissions,
     lifecycle_overview,
+    list_lifecycle_work_types,
     list_exam_scores,
     list_exam_rules,
     list_lifecycles,
@@ -50,6 +51,110 @@ from app.services.finance import create_appraisal_fee_advance_payment, create_fi
 
 
 router = APIRouter()
+
+
+@router.get("/education/lifecycle/work-types")
+def list_lifecycle_work_types_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:menu")),
+):
+    """List work types available in lifecycle page."""
+    return success_response(list_lifecycle_work_types(db), get_request_id())
+
+
+@router.get("/education/lifecycle/overview")
+def lifecycle_overview_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:menu")),
+):
+    """Fetch lifecycle overview stats for one work type."""
+    return success_response(lifecycle_overview(db, current_user, work_type_id=work_type_id), get_request_id())
+
+
+@router.get("/education/lifecycle/students")
+def lifecycle_list_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    current_node: str | None = Query(default=None, alias="currentNode", max_length=40),
+    exam_time_stage: str | None = Query(default=None, alias="examTimeStage", max_length=32),
+    appraisal_fee_status: str | None = Query(default=None, alias="appraisalFeeStatus", max_length=32),
+    exam_next_action: str | None = Query(default=None, alias="examNextAction", max_length=32),
+    certificate_status: str | None = Query(default=None, alias="certificateStatus", max_length=32),
+    node_status: str | None = Query(default=None, alias="nodeStatus", max_length=32),
+    warning_status: str | None = Query(default=None, alias="warningStatus", max_length=32),
+    material_status: str | None = Query(default=None, alias="materialStatus", max_length=32),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:menu")),
+):
+    """List lifecycle records for one work type."""
+    items, total = list_lifecycles(
+        db,
+        current_user,
+        keyword=keyword,
+        current_node=current_node,
+        exam_time_stage=exam_time_stage,
+        appraisal_fee_status=appraisal_fee_status,
+        exam_next_action=exam_next_action,
+        certificate_status=certificate_status,
+        node_status=node_status,
+        warning_status=warning_status,
+        material_status=material_status,
+        teacher_id=teacher_id,
+        work_type_id=work_type_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/education/lifecycle/students/{order_id}/advance")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:advance", default_content="推进工种生命周期节点")
+def advance_lifecycle_route(
+    order_id: int,
+    payload: LifecycleAdvanceRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:advance")),
+):
+    """Advance one lifecycle record with generic permissions."""
+    return success_response(advance_lifecycle(db, current_user, order_id, payload), get_request_id())
+
+
+@router.put("/education/lifecycle/students/{order_id}/exam-arrangements")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:exam-time:update", default_content="维护工种生命周期考试时间")
+def update_lifecycle_exam_arrangement_route(
+    order_id: int,
+    payload: ExamArrangementUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:exam-time:update")),
+):
+    """Create or update one lifecycle exam arrangement with generic permissions."""
+    return success_response(update_exam_arrangement(db, current_user, order_id, payload), get_request_id())
+
+
+@router.post("/education/lifecycle/students/{order_id}/materials")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:lifecycle:material:update", default_content="保存工种生命周期资料")
+def save_lifecycle_materials_route(
+    order_id: int,
+    payload: MaterialSubmissionSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:material:update")),
+):
+    """Save lifecycle material submissions with generic permissions."""
+    return success_response(save_material_submissions(db, current_user, order_id, payload), get_request_id())
+
+
+@router.get("/education/lifecycle/students/{order_id}/materials")
+def get_lifecycle_materials_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:detail")),
+):
+    """Get lifecycle material submissions with generic permissions."""
+    return success_response(get_material_submissions(db, current_user, order_id), get_request_id())
 
 
 @router.get("/education/exam-scores")
@@ -280,6 +385,7 @@ def fire_operator_lifecycle_list_route(
         work_type_id=work_type_id,
         page=page,
         page_size=page_size,
+        fire_only=True,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
