@@ -6,13 +6,21 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate
-from app.models.product import EducationCourse, EducationCourseCategory, EducationCourseChapterBinding
+from app.models.product import (
+    EducationCourse,
+    EducationCourseCategory,
+    EducationCourseChapter,
+    EducationCourseChapterBinding,
+    EducationCourseLesson,
+)
 from app.models.question_bank import QuestionBank, QuestionBankChapter, QuestionBankSubject
 from app.schemas.education_course import (
     CourseChapterBindingSaveRequest,
     EducationCourseCategoryCreateRequest,
     EducationCourseCategoryUpdateRequest,
+    EducationCourseChapterSaveRequest,
     EducationCourseCreateRequest,
+    EducationCourseLessonSaveRequest,
     EducationCourseUpdateRequest,
 )
 from app.services.code_generation import (
@@ -32,6 +40,7 @@ COURSE_STATUS_LABELS = {"DRAFT": "草稿", "ON_SHELF": "已上架", "OFF_SHELF":
 CATEGORY_STATUSES = {"ACTIVE", "DISABLED"}
 CATEGORY_STATUS_LABELS = {"ACTIVE": "启用", "DISABLED": "禁用"}
 CATEGORY_ICONS = {"fire", "shield", "building", "badge"}
+COURSE_CHAPTER_STATUSES = {"ACTIVE", "DISABLED"}
 
 
 def validate_course_payload(payload: EducationCourseCreateRequest | EducationCourseUpdateRequest) -> None:
@@ -504,82 +513,280 @@ def serialize_course(item: EducationCourse) -> dict:
     }
 
 
-def get_course_detail(db: Session, course_id: int) -> dict:
-    """Return one course detail with bound course-system chapters."""
-    course = get_course_or_404(db, course_id)
-    rows = (
-        db.query(
-            EducationCourseChapterBinding,
-            QuestionBankChapter,
-            QuestionBankSubject,
-            QuestionBank,
-            Certificate,
-        )
-        .join(QuestionBankChapter, QuestionBankChapter.id == EducationCourseChapterBinding.chapter_id)
-        .join(QuestionBankSubject, QuestionBankSubject.id == EducationCourseChapterBinding.subject_id)
-        .join(QuestionBank, QuestionBank.id == QuestionBankChapter.bank_id)
-        .outerjoin(Certificate, Certificate.id == QuestionBank.certificate_id)
-        .filter(
-            EducationCourseChapterBinding.course_id == course_id,
-            EducationCourseChapterBinding.is_deleted.is_(False),
-            EducationCourseChapterBinding.status == "ACTIVE",
-            QuestionBankChapter.is_deleted.is_(False),
-            QuestionBankSubject.is_deleted.is_(False),
-            QuestionBank.is_deleted.is_(False),
-        )
-        .order_by(
-            QuestionBankSubject.sort.asc(),
-            QuestionBankSubject.id.asc(),
-            EducationCourseChapterBinding.sort.asc(),
-            QuestionBankChapter.sort.asc(),
-            QuestionBankChapter.id.asc(),
-        )
+def _lesson_snapshot(item: EducationCourseLesson) -> dict:
+    """Return one standalone course lesson for API responses."""
+    return {
+        "id": item.id,
+        "courseId": item.course_id,
+        "chapterId": item.chapter_id,
+        "lessonTitle": item.lesson_title,
+        "durationMinutes": item.duration_minutes,
+        "sort": item.sort,
+        "status": item.status,
+        "isFree": item.is_free,
+        "videoUrl": item.video_url,
+        "remark": item.remark,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _course_chapter_snapshot(item: EducationCourseChapter, lessons: list[EducationCourseLesson] | None = None) -> dict:
+    """Return one standalone course chapter for API responses."""
+    lesson_rows = lessons or []
+    lesson_items = [_lesson_snapshot(lesson) for lesson in lesson_rows]
+    return {
+        "id": item.id,
+        "courseId": item.course_id,
+        "chapterName": item.chapter_name,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "lessonCount": len(lesson_items),
+        "durationMinutes": sum(lesson.duration_minutes for lesson in lesson_rows),
+        "lessons": lesson_items,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def list_course_chapters(db: Session, course_id: int) -> list[dict]:
+    """Return standalone chapters and lessons for one course."""
+    get_course_or_404(db, course_id)
+    chapters = (
+        db.query(EducationCourseChapter)
+        .filter(EducationCourseChapter.course_id == course_id, EducationCourseChapter.is_deleted.is_(False))
+        .order_by(EducationCourseChapter.sort.asc(), EducationCourseChapter.id.asc())
         .all()
     )
+    lessons = (
+        db.query(EducationCourseLesson)
+        .filter(EducationCourseLesson.course_id == course_id, EducationCourseLesson.is_deleted.is_(False))
+        .order_by(EducationCourseLesson.sort.asc(), EducationCourseLesson.id.asc())
+        .all()
+    )
+    lessons_by_chapter: dict[int, list[EducationCourseLesson]] = {}
+    for lesson in lessons:
+        lessons_by_chapter.setdefault(lesson.chapter_id, []).append(lesson)
+    return [_course_chapter_snapshot(chapter, lessons_by_chapter.get(chapter.id, [])) for chapter in chapters]
 
-    subjects: dict[int, dict] = {}
+
+def get_course_chapter_or_404(db: Session, course_id: int, chapter_id: int) -> EducationCourseChapter:
+    """Fetch one standalone course chapter or raise a 404 error."""
+    item = (
+        db.query(EducationCourseChapter)
+        .filter(
+            EducationCourseChapter.id == chapter_id,
+            EducationCourseChapter.course_id == course_id,
+            EducationCourseChapter.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if item is None:
+        raise AppError("EDUCATION-COURSE-CHAPTER-NOT-FOUND", "课程章节不存在", 404)
+    return item
+
+
+def validate_course_chapter_payload(
+    db: Session,
+    course_id: int,
+    payload: EducationCourseChapterSaveRequest,
+    chapter_id: int | None = None,
+) -> str:
+    """Validate standalone course chapter payload and return normalized name."""
+    chapter_name = payload.chapter_name.strip()
+    if not chapter_name:
+        raise AppError("EDUCATION-COURSE-CHAPTER-NAME-REQUIRED", "章节名称不能为空", 400)
+    if payload.status not in COURSE_CHAPTER_STATUSES:
+        raise AppError("EDUCATION-COURSE-CHAPTER-STATUS-INVALID", "章节状态不正确", 400)
+    duplicate_query = db.query(EducationCourseChapter.id).filter(
+        EducationCourseChapter.course_id == course_id,
+        EducationCourseChapter.chapter_name == chapter_name,
+        EducationCourseChapter.is_deleted.is_(False),
+    )
+    if chapter_id is not None:
+        duplicate_query = duplicate_query.filter(EducationCourseChapter.id != chapter_id)
+    if duplicate_query.first() is not None:
+        raise AppError("EDUCATION-COURSE-CHAPTER-NAME-DUPLICATED", "当前课程下已存在同名章节", 400)
+    return chapter_name
+
+
+def validate_course_lesson_payload(
+    db: Session,
+    chapter_id: int,
+    payload: EducationCourseLessonSaveRequest,
+    lesson_id: int | None = None,
+) -> str:
+    """Validate standalone course lesson payload and return normalized title."""
+    lesson_title = payload.lesson_title.strip()
+    if not lesson_title:
+        raise AppError("EDUCATION-COURSE-LESSON-TITLE-REQUIRED", "课时标题不能为空", 400)
+    if payload.status not in COURSE_CHAPTER_STATUSES:
+        raise AppError("EDUCATION-COURSE-LESSON-STATUS-INVALID", "课时状态不正确", 400)
+    duplicate_query = db.query(EducationCourseLesson.id).filter(
+        EducationCourseLesson.chapter_id == chapter_id,
+        EducationCourseLesson.lesson_title == lesson_title,
+        EducationCourseLesson.is_deleted.is_(False),
+    )
+    if lesson_id is not None:
+        duplicate_query = duplicate_query.filter(EducationCourseLesson.id != lesson_id)
+    if duplicate_query.first() is not None:
+        raise AppError("EDUCATION-COURSE-LESSON-TITLE-DUPLICATED", "当前章节下已存在同名课时", 400)
+    return lesson_title
+
+
+def create_course_chapter(
+    db: Session,
+    course_id: int,
+    payload: EducationCourseChapterSaveRequest,
+    operator_id: int | None = None,
+) -> dict:
+    """Create one standalone course chapter."""
+    course = get_course_or_404(db, course_id)
+    chapter_name = validate_course_chapter_payload(db, course.id, payload)
+    item = EducationCourseChapter(
+        course_id=course.id,
+        chapter_name=chapter_name,
+        sort=payload.sort,
+        status=payload.status,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    set_audit_target("education_course_chapter", item.id, item.chapter_name)
+    set_audit_content(f"新增课程【{course.course_name}】章节【{item.chapter_name}】")
+    set_audit_diff({"courseId": course.id, "chapterName": item.chapter_name})
+    db.commit()
+    db.refresh(item)
+    return _course_chapter_snapshot(item, [])
+
+
+def update_course_chapter(
+    db: Session,
+    course_id: int,
+    chapter_id: int,
+    payload: EducationCourseChapterSaveRequest,
+    operator_id: int | None = None,
+) -> dict:
+    """Update one standalone course chapter."""
+    item = get_course_chapter_or_404(db, course_id, chapter_id)
+    chapter_name = validate_course_chapter_payload(db, course_id, payload, chapter_id)
+    before = {"chapterName": item.chapter_name, "sort": item.sort, "status": item.status, "remark": item.remark}
+    item.chapter_name = chapter_name
+    item.sort = payload.sort
+    item.status = payload.status
+    item.updated_by = operator_id
+    item.remark = normalize_text(payload.remark)
+    set_audit_target("education_course_chapter", item.id, item.chapter_name)
+    set_audit_content(f"编辑课程章节【{item.chapter_name}】")
+    set_audit_diff({"before": before, "after": {"chapterName": item.chapter_name, "sort": item.sort, "status": item.status, "remark": item.remark}})
+    db.commit()
+    db.refresh(item)
+    lessons = (
+        db.query(EducationCourseLesson)
+        .filter(EducationCourseLesson.chapter_id == item.id, EducationCourseLesson.is_deleted.is_(False))
+        .order_by(EducationCourseLesson.sort.asc(), EducationCourseLesson.id.asc())
+        .all()
+    )
+    return _course_chapter_snapshot(item, lessons)
+
+
+def create_course_lesson(
+    db: Session,
+    course_id: int,
+    chapter_id: int,
+    payload: EducationCourseLessonSaveRequest,
+    operator_id: int | None = None,
+) -> dict:
+    """Create one lesson under a standalone course chapter."""
+    chapter = get_course_chapter_or_404(db, course_id, chapter_id)
+    lesson_title = validate_course_lesson_payload(db, chapter.id, payload)
+    item = EducationCourseLesson(
+        course_id=course_id,
+        chapter_id=chapter.id,
+        lesson_title=lesson_title,
+        duration_minutes=payload.duration_minutes,
+        sort=payload.sort,
+        status=payload.status,
+        is_free=payload.is_free,
+        video_url=normalize_text(payload.video_url),
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    set_audit_target("education_course_lesson", item.id, item.lesson_title)
+    set_audit_content(f"新增课程章节【{chapter.chapter_name}】课时【{item.lesson_title}】")
+    set_audit_diff({"courseId": course_id, "chapterId": chapter.id, "lessonTitle": item.lesson_title})
+    db.commit()
+    db.refresh(item)
+    return _lesson_snapshot(item)
+
+
+def update_course_lesson(
+    db: Session,
+    course_id: int,
+    chapter_id: int,
+    lesson_id: int,
+    payload: EducationCourseLessonSaveRequest,
+    operator_id: int | None = None,
+) -> dict:
+    """Update one lesson under a standalone course chapter."""
+    get_course_chapter_or_404(db, course_id, chapter_id)
+    item = (
+        db.query(EducationCourseLesson)
+        .filter(
+            EducationCourseLesson.id == lesson_id,
+            EducationCourseLesson.course_id == course_id,
+            EducationCourseLesson.chapter_id == chapter_id,
+            EducationCourseLesson.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if item is None:
+        raise AppError("EDUCATION-COURSE-LESSON-NOT-FOUND", "课程课时不存在", 404)
+    lesson_title = validate_course_lesson_payload(db, chapter_id, payload, lesson_id)
+    before = {
+        "lessonTitle": item.lesson_title,
+        "durationMinutes": item.duration_minutes,
+        "sort": item.sort,
+        "status": item.status,
+        "isFree": item.is_free,
+    }
+    item.lesson_title = lesson_title
+    item.duration_minutes = payload.duration_minutes
+    item.sort = payload.sort
+    item.status = payload.status
+    item.is_free = payload.is_free
+    item.video_url = normalize_text(payload.video_url)
+    item.updated_by = operator_id
+    item.remark = normalize_text(payload.remark)
+    set_audit_target("education_course_lesson", item.id, item.lesson_title)
+    set_audit_content(f"编辑课程课时【{item.lesson_title}】")
+    set_audit_diff({"before": before, "after": _lesson_snapshot(item)})
+    db.commit()
+    db.refresh(item)
+    return _lesson_snapshot(item)
+
+
+def get_course_detail(db: Session, course_id: int) -> dict:
+    """Return one course detail with standalone course chapters."""
+    course = get_course_or_404(db, course_id)
+    chapters = list_course_chapters(db, course_id)
+    lesson_count = sum(chapter["lessonCount"] for chapter in chapters)
     certificates: dict[int, dict] = {}
-    for binding, chapter, subject, bank, certificate in rows:
-        subject_item = subjects.setdefault(
-            subject.id,
-            {
-                "id": subject.id,
-                "subjectName": subject.subject_name,
-                "bankId": bank.id,
-                "bankName": bank.bank_name,
-                "certificateId": certificate.id if certificate else None,
-                "certificateName": certificate.certificate_name if certificate else None,
-                "sort": subject.sort,
-                "chapters": [],
-            },
-        )
-        subject_item["chapters"].append(
-            {
-                "id": chapter.id,
-                "chapterName": chapter.chapter_name,
-                "sort": binding.sort,
-                "status": chapter.status,
-                "isTry": chapter.is_try,
-                "isSprint": chapter.is_sprint,
-                "remark": chapter.remark,
-            }
-        )
-        if certificate and certificate.id not in certificates:
-            certificates[certificate.id] = {
-                "id": certificate.id,
-                "certificateName": certificate.certificate_name,
-                "certificateCode": certificate.certificate_code,
-                "certificateShortName": certificate.certificate_short_name,
-            }
-
     detail = serialize_course(course)
     detail.update(
         {
-            "subjects": list(subjects.values()),
+            "chapters": chapters,
+            "subjects": [],
             "certificates": list(certificates.values()),
             "stats": {
                 "studentCount": course.student_count,
-                "lessonCount": course.lesson_count,
+                "lessonCount": lesson_count or course.lesson_count,
                 "completionRate": None,
                 "rating": None,
             },

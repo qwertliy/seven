@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, text
+﻿from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -1064,6 +1064,10 @@ def seed_initial_data(db: Session) -> None:
         ("education:course:on-shelf", "上架课程", "BUTTON", None, None, "education:course:menu", 3),
         ("education:course:off-shelf", "下架课程", "BUTTON", None, None, "education:course:menu", 4),
         ("education:course:export", "导出课程", "BUTTON", None, None, "education:course:menu", 5),
+        ("education:course:chapter:create", "新增课程章节", "BUTTON", None, None, "education:course:menu", 6),
+        ("education:course:chapter:update", "编辑课程章节", "BUTTON", None, None, "education:course:menu", 7),
+        ("education:course:lesson:create", "新增课程课时", "BUTTON", None, None, "education:course:menu", 8),
+        ("education:course:lesson:update", "编辑课程课时", "BUTTON", None, None, "education:course:menu", 9),
         ("education:course-category:create", "新增分类", "BUTTON", None, None, "education:course-category:menu", 1),
         ("education:course-category:update", "编辑分类", "BUTTON", None, None, "education:course-category:menu", 2),
         ("education:course-category:delete", "删除分类", "BUTTON", None, None, "education:course-category:menu", 3),

@@ -32,11 +32,26 @@ export type EducationCourseItem = {
 
 export type EducationCourseChapterItem = {
   id: number;
+  courseId?: number;
   chapterName: string;
   sort: number;
   status: string;
-  isTry: boolean;
-  isSprint: boolean;
+  lessonCount?: number;
+  durationMinutes?: number;
+  lessons?: EducationCourseLessonItem[];
+  remark?: string;
+};
+
+export type EducationCourseLessonItem = {
+  id: number;
+  courseId: number;
+  chapterId: number;
+  lessonTitle: string;
+  durationMinutes: number;
+  sort: number;
+  status: string;
+  isFree: boolean;
+  videoUrl?: string;
   remark?: string;
 };
 
@@ -59,6 +74,7 @@ export type EducationCourseCertificateItem = {
 };
 
 export type EducationCourseDetail = EducationCourseItem & {
+  chapters: EducationCourseChapterItem[];
   subjects: EducationCourseSubjectItem[];
   certificates: EducationCourseCertificateItem[];
   stats: {
@@ -103,6 +119,23 @@ export type EducationCoursePayload = {
   remark?: string;
 };
 
+export type EducationCourseChapterPayload = {
+  chapterName: string;
+  sort: number;
+  status: string;
+  remark?: string;
+};
+
+export type EducationCourseLessonPayload = {
+  lessonTitle: string;
+  durationMinutes: number;
+  sort: number;
+  status: string;
+  isFree: boolean;
+  videoUrl?: string;
+  remark?: string;
+};
+
 export async function fetchEducationCourses(params: EducationCourseQuery) {
   const response = await apiClient.get<ApiResponse<{
     items: EducationCourseItem[];
@@ -130,6 +163,38 @@ export async function fetchEducationCourseCategories() {
 export async function fetchEducationCourseDetail(id: number) {
   const response = await apiClient.get<ApiResponse<EducationCourseDetail>>(
     `/api/admin/education/courses/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createEducationCourseChapter(courseId: number, payload: EducationCourseChapterPayload) {
+  const response = await apiClient.post<ApiResponse<EducationCourseChapterItem>>(
+    `/api/admin/education/courses/${courseId}/chapters`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateEducationCourseChapter(courseId: number, chapterId: number, payload: EducationCourseChapterPayload) {
+  const response = await apiClient.put<ApiResponse<EducationCourseChapterItem>>(
+    `/api/admin/education/courses/${courseId}/chapters/${chapterId}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function createEducationCourseLesson(courseId: number, chapterId: number, payload: EducationCourseLessonPayload) {
+  const response = await apiClient.post<ApiResponse<EducationCourseLessonItem>>(
+    `/api/admin/education/courses/${courseId}/chapters/${chapterId}/lessons`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateEducationCourseLesson(courseId: number, chapterId: number, lessonId: number, payload: EducationCourseLessonPayload) {
+  const response = await apiClient.put<ApiResponse<EducationCourseLessonItem>>(
+    `/api/admin/education/courses/${courseId}/chapters/${chapterId}/lessons/${lessonId}`,
+    payload,
   );
   return response.data.data;
 }

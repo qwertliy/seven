@@ -93,6 +93,38 @@ class EducationCourseChapterBinding(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text, comment="备注")
 
 
+class EducationCourseChapter(AuditMixin, Base):
+    __tablename__ = "education_course_chapters"
+    __table_args__ = (UniqueConstraint("course_id", "chapter_name", name="uq_education_course_chapters_course_name"),)
+
+    course_id: Mapped[int] = mapped_column(ForeignKey("education_courses.id"), nullable=False, index=True, comment="课程ID")
+    chapter_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="章节名称")
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="排序值")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, comment="状态")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
+class EducationCourseLesson(AuditMixin, Base):
+    __tablename__ = "education_course_lessons"
+    __table_args__ = (UniqueConstraint("chapter_id", "lesson_title", name="uq_education_course_lessons_chapter_title"),)
+
+    course_id: Mapped[int] = mapped_column(ForeignKey("education_courses.id"), nullable=False, index=True, comment="课程ID")
+    chapter_id: Mapped[int] = mapped_column(ForeignKey("education_course_chapters.id"), nullable=False, index=True, comment="课程章节ID")
+    lesson_title: Mapped[str] = mapped_column(String(200), nullable=False, comment="课时标题")
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="时长分钟")
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="排序值")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, comment="状态")
+    is_free: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否试听")
+    video_url: Mapped[str | None] = mapped_column(String(500), comment="视频地址")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class CourseProduct(AuditMixin, Base):
     __tablename__ = "course_products"
     __table_args__ = (UniqueConstraint("product_code", name="uq_course_products_code"),)

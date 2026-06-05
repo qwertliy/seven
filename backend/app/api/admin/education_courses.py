@@ -13,7 +13,9 @@ from app.schemas.education_course import (
     CourseChapterBindingSaveRequest,
     EducationCourseCategoryCreateRequest,
     EducationCourseCategoryUpdateRequest,
+    EducationCourseChapterSaveRequest,
     EducationCourseCreateRequest,
+    EducationCourseLessonSaveRequest,
     EducationCourseUpdateRequest,
 )
 from app.schemas.question_banks import QuestionBankChapterSaveRequest, QuestionBankSubjectSaveRequest
@@ -22,6 +24,8 @@ from app.services.education_courses import (
     COURSE_TYPE_LABELS,
     create_category,
     create_course,
+    create_course_chapter,
+    create_course_lesson,
     delete_category,
     ensure_course_system_bank,
     get_course_detail,
@@ -30,11 +34,14 @@ from app.services.education_courses import (
     list_course_system_tree,
     list_category_tree,
     list_course_categories,
+    list_course_chapters,
     list_courses as list_courses_service,
     serialize_category,
     serialize_course,
     update_category,
     update_course,
+    update_course_chapter,
+    update_course_lesson,
     update_course_status,
     replace_chapter_bound_courses,
 )
@@ -363,6 +370,92 @@ def get_course_detail_route(
 ):
     """Return one course detail."""
     return success_response(get_course_detail(db, course_id), get_request_id())
+
+
+@router.get("/education/courses/{course_id}/chapters")
+def list_course_chapters_route(
+    course_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+):
+    """Return standalone chapters for one course."""
+    return success_response(list_course_chapters(db, course_id), get_request_id())
+
+
+@router.post("/education/courses/{course_id}/chapters")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="CREATE",
+    action="education:course:chapter:create",
+    default_content="新增课程章节",
+)
+def create_course_chapter_route(
+    course_id: int,
+    payload: EducationCourseChapterSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:chapter:create")),
+):
+    """Create one standalone course chapter."""
+    return success_response(create_course_chapter(db, course_id, payload, current_user.id), get_request_id(), status_code=201)
+
+
+@router.put("/education/courses/{course_id}/chapters/{chapter_id}")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="UPDATE",
+    action="education:course:chapter:update",
+    default_content="编辑课程章节",
+)
+def update_course_chapter_route(
+    course_id: int,
+    chapter_id: int,
+    payload: EducationCourseChapterSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:chapter:update")),
+):
+    """Update one standalone course chapter."""
+    return success_response(update_course_chapter(db, course_id, chapter_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/courses/{course_id}/chapters/{chapter_id}/lessons")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="CREATE",
+    action="education:course:lesson:create",
+    default_content="新增课程课时",
+)
+def create_course_lesson_route(
+    course_id: int,
+    chapter_id: int,
+    payload: EducationCourseLessonSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:lesson:create")),
+):
+    """Create one lesson under a standalone course chapter."""
+    return success_response(create_course_lesson(db, course_id, chapter_id, payload, current_user.id), get_request_id(), status_code=201)
+
+
+@router.put("/education/courses/{course_id}/chapters/{chapter_id}/lessons/{lesson_id}")
+@audit_log(
+    module="education",
+    module_name="课程管理",
+    operation_type="UPDATE",
+    action="education:course:lesson:update",
+    default_content="编辑课程课时",
+)
+def update_course_lesson_route(
+    course_id: int,
+    chapter_id: int,
+    lesson_id: int,
+    payload: EducationCourseLessonSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:course:lesson:update")),
+):
+    """Update one lesson under a standalone course chapter."""
+    return success_response(update_course_lesson(db, course_id, chapter_id, lesson_id, payload, current_user.id), get_request_id())
 
 
 @router.post("/education/courses")

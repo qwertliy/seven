@@ -45,3 +45,24 @@ class CourseChapterBindingSaveRequest(BaseModel):
     """Replace course bindings for one course-system chapter."""
 
     course_ids: list[int] = Field(default_factory=list, alias="courseIds", max_length=200)
+
+
+class EducationCourseChapterSaveRequest(BaseModel):
+    """Create or update one standalone course chapter."""
+
+    chapter_name: str = Field(alias="chapterName", min_length=1, max_length=200)
+    sort: int = Field(default=0, ge=0)
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class EducationCourseLessonSaveRequest(BaseModel):
+    """Create or update one lesson under a standalone course chapter."""
+
+    lesson_title: str = Field(alias="lessonTitle", min_length=1, max_length=200)
+    duration_minutes: int = Field(default=0, alias="durationMinutes", ge=0)
+    sort: int = Field(default=0, ge=0)
+    status: str = Field(default="ACTIVE", max_length=32)
+    is_free: bool = Field(default=False, alias="isFree")
+    video_url: str | None = Field(default=None, alias="videoUrl", max_length=500)
+    remark: str | None = None

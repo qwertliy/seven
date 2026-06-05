@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Card, Empty, Skeleton, Space, Tag, message } from "antd";
+import { Button, Card, Empty, Form, Input, InputNumber, Modal, Skeleton, Space, Switch, Tag, message } from "antd";
+import { ArrowLeftOutlined, EditOutlined, EyeOutlined, PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import {
-  ArrowLeftOutlined,
-  EditOutlined,
-  EyeOutlined,
-  PlayCircleOutlined,
-} from "@ant-design/icons";
-import {
+  createEducationCourseChapter,
+  createEducationCourseLesson,
   fetchEducationCourseDetail,
+  type EducationCourseChapterItem,
   type EducationCourseDetail,
+  type EducationCourseLessonItem,
   type EducationCourseStatus,
   type EducationCourseType,
+  updateEducationCourseChapter,
+  updateEducationCourseLesson,
 } from "@/api/educationCourses";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
@@ -23,12 +24,6 @@ const courseTypeLabels: Record<EducationCourseType, string> = {
   RECORDED: "录播课",
   LIVE: "直播课",
   OFFLINE: "线下课",
-};
-
-const statusLabels: Record<EducationCourseStatus, string> = {
-  DRAFT: "草稿",
-  ON_SHELF: "已上架",
-  OFF_SHELF: "已下架",
 };
 
 function courseStatusTag(status: EducationCourseStatus) {
@@ -47,15 +42,34 @@ function metricText(value?: number | null, suffix = "") {
   return `${value.toLocaleString()}${suffix}`;
 }
 
+function durationText(minutes?: number | null) {
+  const value = minutes ?? 0;
+  if (value <= 0) return "时长：未设置";
+  const hour = Math.floor(value / 60);
+  const minute = value % 60;
+  if (!hour) return `时长：${minute}分钟`;
+  if (!minute) return `时长：${hour}小时`;
+  return `时长：${hour}小时${minute}分钟`;
+}
+
 function EducationCourseDetailPage() {
   const params = useParams();
   const navigate = useNavigate();
   const courseId = Number(params.id);
   const [course, setCourse] = useState<EducationCourseDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [chapterOpen, setChapterOpen] = useState(false);
+  const [lessonOpen, setLessonOpen] = useState(false);
+  const [editingChapter, setEditingChapter] = useState<EducationCourseChapterItem | null>(null);
+  const [lessonChapter, setLessonChapter] = useState<EducationCourseChapterItem | null>(null);
+  const [editingLesson, setEditingLesson] = useState<EducationCourseLessonItem | null>(null);
+  const [chapterForm] = Form.useForm();
+  const [lessonForm] = Form.useForm();
 
-  const chapterCount = useMemo(
-    () => course?.subjects.reduce((sum, subject) => sum + subject.chapters.length, 0) ?? 0,
+  const chapterCount = course?.chapters.length ?? 0;
+  const lessonCount = useMemo(
+    () => course?.chapters.reduce((sum, chapter) => sum + (chapter.lessonCount ?? chapter.lessons?.length ?? 0), 0) ?? 0,
     [course],
   );
 
@@ -72,24 +86,105 @@ function EducationCourseDetailPage() {
   }
 
   useEffect(() => {
-    loadData();
+    void loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId]);
 
+  function openChapterModal(record?: EducationCourseChapterItem) {
+    setEditingChapter(record || null);
+    chapterForm.setFieldsValue({
+      chapterName: record?.chapterName,
+      sort: record?.sort ?? 0,
+      status: record?.status || "ACTIVE",
+      remark: record?.remark,
+    });
+    setChapterOpen(true);
+  }
+
+  function openLessonModal(chapter: EducationCourseChapterItem, record?: EducationCourseLessonItem) {
+    setLessonChapter(chapter);
+    setEditingLesson(record || null);
+    lessonForm.setFieldsValue({
+      lessonTitle: record?.lessonTitle,
+      durationMinutes: record?.durationMinutes ?? 0,
+      sort: record?.sort ?? 0,
+      status: record?.status || "ACTIVE",
+      isFree: record?.isFree ?? false,
+      videoUrl: record?.videoUrl,
+      remark: record?.remark,
+    });
+    setLessonOpen(true);
+  }
+
+  async function submitChapter() {
+    const values = await chapterForm.validateFields();
+    setSaving(true);
+    try {
+      const payload = {
+        chapterName: values.chapterName.trim(),
+        sort: values.sort ?? 0,
+        status: values.status || "ACTIVE",
+        remark: values.remark?.trim(),
+      };
+      if (editingChapter) {
+        await updateEducationCourseChapter(courseId, editingChapter.id, payload);
+        message.success("章节已更新");
+      } else {
+        await createEducationCourseChapter(courseId, payload);
+        message.success("章节已新增");
+      }
+      setChapterOpen(false);
+      setEditingChapter(null);
+      chapterForm.resetFields();
+      await loadData();
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(error instanceof Error ? error.message : "保存章节失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitLesson() {
+    const values = await lessonForm.validateFields();
+    if (!lessonChapter) return;
+    setSaving(true);
+    try {
+      const payload = {
+        lessonTitle: values.lessonTitle.trim(),
+        durationMinutes: values.durationMinutes ?? 0,
+        sort: values.sort ?? 0,
+        status: values.status || "ACTIVE",
+        isFree: values.isFree ?? false,
+        videoUrl: values.videoUrl?.trim(),
+        remark: values.remark?.trim(),
+      };
+      if (editingLesson) {
+        await updateEducationCourseLesson(courseId, lessonChapter.id, editingLesson.id, payload);
+        message.success("课时已更新");
+      } else {
+        await createEducationCourseLesson(courseId, lessonChapter.id, payload);
+        message.success("课时已新增");
+      }
+      setLessonOpen(false);
+      setLessonChapter(null);
+      setEditingLesson(null);
+      lessonForm.resetFields();
+      await loadData();
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(error instanceof Error ? error.message : "保存课时失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (loading && !course) {
-    return (
-      <div className="education-course-detail-page">
-        <Skeleton active paragraph={{ rows: 12 }} />
-      </div>
-    );
+    return <Skeleton active paragraph={{ rows: 12 }} />;
   }
 
   if (!course) {
-    return (
-      <div className="education-course-detail-page">
-        <Empty description="课程不存在或暂无权限访问" />
-      </div>
-    );
+    return <Empty description="课程不存在或暂无权限访问" />;
   }
 
   return (
@@ -121,32 +216,12 @@ function EducationCourseDetailPage() {
                 <PlayCircleOutlined />
               </div>
               <div className="education-course-basic-fields">
-                <div className="education-course-field">
-                  <span>课程名称</span>
-                  <strong>{course.courseName}</strong>
-                </div>
-                <div className="education-course-field">
-                  <span>课程分类</span>
-                  <strong>{course.categoryName}</strong>
-                </div>
-                <div className="education-course-field">
-                  <span>课程类型</span>
-                  <strong>{courseTypeLabels[course.courseType] ?? course.courseType}</strong>
-                </div>
-                <div className="education-course-field">
-                  <span>课程状态</span>
-                  <strong>{courseStatusTag(course.status)}</strong>
-                </div>
-                <div className="education-course-field">
-                  <span>课程价格</span>
-                  <strong className="education-course-price">
-                    ¥{Number(course.price ?? 0).toLocaleString()}
-                  </strong>
-                </div>
-                <div className="education-course-field">
-                  <span>原价</span>
-                  <strong>-</strong>
-                </div>
+                <div className="education-course-field"><span>课程名称</span><strong>{course.courseName}</strong></div>
+                <div className="education-course-field"><span>课程分类</span><strong>{course.categoryName}</strong></div>
+                <div className="education-course-field"><span>课程类型</span><strong>{courseTypeLabels[course.courseType] ?? course.courseType}</strong></div>
+                <div className="education-course-field"><span>课程状态</span><strong>{courseStatusTag(course.status)}</strong></div>
+                <div className="education-course-field"><span>课程价格</span><strong className="education-course-price">¥{Number(course.price ?? 0).toLocaleString()}</strong></div>
+                <div className="education-course-field"><span>原价</span><strong>-</strong></div>
               </div>
             </div>
             <div className="education-course-description">
@@ -155,45 +230,55 @@ function EducationCourseDetailPage() {
             </div>
           </Card>
 
-          <Card title="课程章节" className="education-course-detail-card">
-            {course.subjects.length ? (
+          <Card
+            title="课程章节"
+            className="education-course-detail-card"
+            extra={
+              <PermissionControl permission="education:course:chapter:create">
+                <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openChapterModal()}>
+                  添加章节
+                </Button>
+              </PermissionControl>
+            }
+          >
+            {course.chapters.length ? (
               <div className="education-course-chapters">
-                {course.subjects.map((subject, subjectIndex) => (
-                  <div className="education-course-subject" key={subject.id}>
+                {course.chapters.map((chapter, chapterIndex) => (
+                  <div className="education-course-subject" key={chapter.id}>
                     <div className="education-course-subject-head">
                       <div>
-                        <strong>
-                          第{subjectIndex + 1}章 {subject.subjectName}
-                        </strong>
-                        <span>
-                          {subject.chapters.length}节课 | 关联题库：{subject.bankName}
-                        </span>
+                        <strong>第{chapterIndex + 1}章 {chapter.chapterName}</strong>
+                        <span>{chapter.lessonCount ?? chapter.lessons?.length ?? 0}节课 | {durationText(chapter.durationMinutes).replace("时长：", "共")}</span>
                       </div>
-                      {subject.certificateName ? <Tag color="blue">{subject.certificateName}</Tag> : null}
+                      <Space>
+                        <PermissionControl permission="education:course:lesson:create">
+                          <Button size="small" color="default" variant="filled" onClick={() => openLessonModal(chapter)}>添加课时</Button>
+                        </PermissionControl>
+                        <PermissionControl permission="education:course:chapter:update">
+                          <Button size="small" color="default" variant="filled" onClick={() => openChapterModal(chapter)}>编辑</Button>
+                        </PermissionControl>
+                      </Space>
                     </div>
                     <div className="education-course-chapter-list">
-                      {subject.chapters.map((chapter, chapterIndex) => (
-                        <div className="education-course-chapter" key={chapter.id}>
-                          <span className="education-course-chapter-play">
-                            <PlayCircleOutlined />
-                          </span>
+                      {(chapter.lessons || []).map((lesson, lessonIndex) => (
+                        <div className="education-course-chapter" key={lesson.id}>
+                          <span className="education-course-chapter-play"><PlayCircleOutlined /></span>
                           <div>
-                            <strong>
-                              {subjectIndex + 1}.{chapterIndex + 1} {chapter.chapterName}
-                            </strong>
-                            <span>
-                              {chapter.isTry ? "试听章节" : "正式章节"}
-                              {chapter.isSprint ? " | 冲刺章节" : ""}
-                            </span>
+                            <strong>{chapterIndex + 1}.{lessonIndex + 1} {lesson.lessonTitle}</strong>
+                            <span>{durationText(lesson.durationMinutes)}{lesson.isFree ? " | 试听课时" : ""}</span>
                           </div>
+                          <PermissionControl permission="education:course:lesson:update">
+                            <Button size="small" color="default" variant="filled" onClick={() => openLessonModal(chapter, lesson)}>编辑</Button>
+                          </PermissionControl>
                         </div>
                       ))}
+                      {!(chapter.lessons || []).length ? <div className="education-course-empty-line">暂无课时</div> : null}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <Empty description="暂未绑定课程章节" />
+              <Empty description="暂无课程章节" />
             )}
           </Card>
         </div>
@@ -201,41 +286,22 @@ function EducationCourseDetailPage() {
         <div className="education-course-detail-side">
           <Card title="课程统计" className="education-course-detail-card">
             <div className="education-course-metrics">
-              <div>
-                <strong>{metricText(course.stats.studentCount)}</strong>
-                <span>学员数</span>
-              </div>
-              <div>
-                <strong>{metricText(course.stats.completionRate, "%")}</strong>
-                <span>完课率</span>
-              </div>
-              <div>
-                <strong>{metricText(course.stats.lessonCount)}</strong>
-                <span>课时数</span>
-              </div>
-              <div>
-                <strong>{metricText(course.stats.rating)}</strong>
-                <span>评分</span>
-              </div>
+              <div><strong>{metricText(course.stats.studentCount)}</strong><span>学员数</span></div>
+              <div><strong>{metricText(course.stats.completionRate, "%")}</strong><span>完课率</span></div>
+              <div><strong>{metricText(lessonCount || course.stats.lessonCount)}</strong><span>课时数</span></div>
+              <div><strong>{metricText(course.stats.rating)}</strong><span>评分</span></div>
             </div>
           </Card>
 
           <Card title="课程设置" className="education-course-detail-card">
             <div className="education-course-setting-list">
-              <span>主讲讲师</span>
-              <strong>{displayText(course.teacherName)}</strong>
-              <span>有效期</span>
-              <strong>-</strong>
-              <span>学习模式</span>
-              <strong>{courseTypeLabels[course.courseType] ?? course.courseType}</strong>
-              <span>配套题库</span>
-              <strong>{chapterCount ? "已关联" : "未关联"}</strong>
-              <span>课程编码</span>
-              <strong>{course.courseCode}</strong>
-              <span>创建时间</span>
-              <strong>{formatDateTime(course.createdAt)}</strong>
-              <span>更新时间</span>
-              <strong>{formatDateTime(course.updatedAt)}</strong>
+              <span>主讲讲师</span><strong>{displayText(course.teacherName)}</strong>
+              <span>有效期</span><strong>-</strong>
+              <span>学习模式</span><strong>{courseTypeLabels[course.courseType] ?? course.courseType}</strong>
+              <span>课程章节</span><strong>{chapterCount ? "已配置" : "未配置"}</strong>
+              <span>课程编码</span><strong>{course.courseCode}</strong>
+              <span>创建时间</span><strong>{formatDateTime(course.createdAt)}</strong>
+              <span>更新时间</span><strong>{formatDateTime(course.updatedAt)}</strong>
             </div>
           </Card>
 
@@ -243,9 +309,7 @@ function EducationCourseDetailPage() {
             {course.certificates.length ? (
               <div className="education-course-certificates">
                 {course.certificates.map((certificate) => (
-                  <Tag color="blue" key={certificate.id}>
-                    {certificate.certificateShortName || certificate.certificateName}
-                  </Tag>
+                  <Tag color="blue" key={certificate.id}>{certificate.certificateShortName || certificate.certificateName}</Tag>
                 ))}
               </div>
             ) : (
@@ -254,6 +318,43 @@ function EducationCourseDetailPage() {
           </Card>
         </div>
       </div>
+
+      <Modal title={editingChapter ? "编辑章节" : "添加章节"} open={chapterOpen} onCancel={() => setChapterOpen(false)} onOk={() => void submitChapter()} confirmLoading={saving} destroyOnClose>
+        <Form form={chapterForm} layout="vertical" initialValues={{ sort: 0, status: "ACTIVE" }}>
+          <Form.Item name="chapterName" label="章节名称" rules={[{ required: true, message: "请输入章节名称" }, { max: 200, message: "章节名称不能超过200个字" }]}>
+            <Input placeholder="第一章 消防基础知识" />
+          </Form.Item>
+          <Form.Item name="sort" label="排序" rules={[{ type: "number", min: 0, message: "排序不能小于0" }]}>
+            <InputNumber className="w-full" min={0} />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过500个字" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title={editingLesson ? "编辑课时" : "添加课时"} open={lessonOpen} onCancel={() => setLessonOpen(false)} onOk={() => void submitLesson()} confirmLoading={saving} destroyOnClose>
+        <Form form={lessonForm} layout="vertical" initialValues={{ durationMinutes: 0, sort: 0, status: "ACTIVE", isFree: false }}>
+          <Form.Item name="lessonTitle" label="课时标题" rules={[{ required: true, message: "请输入课时标题" }, { max: 200, message: "课时标题不能超过200个字" }]}>
+            <Input placeholder="1.1 燃烧基础知识" />
+          </Form.Item>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+            <Form.Item name="durationMinutes" label="时长（分钟）" rules={[{ type: "number", min: 0, message: "时长不能小于0" }]}>
+              <InputNumber className="w-full" min={0} />
+            </Form.Item>
+            <Form.Item name="sort" label="排序" rules={[{ type: "number", min: 0, message: "排序不能小于0" }]}>
+              <InputNumber className="w-full" min={0} />
+            </Form.Item>
+          </div>
+          <Form.Item name="isFree" label="试听课时" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="videoUrl" label="视频地址" rules={[{ max: 500, message: "视频地址不能超过500个字" }]}>
+            <Input placeholder="请输入视频地址" />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过500个字" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

@@ -158,6 +158,17 @@
   border-top: 1px solid #eef2f7;
 }
 
+.education-course-chapter > div {
+  flex: 1;
+}
+
+.education-course-empty-line {
+  padding: 18px 16px;
+  border-top: 1px solid #eef2f7;
+  color: #64748b;
+  font-size: 13px;
+}
+
 .education-course-chapter-play {
   display: inline-flex;
   width: 34px;
