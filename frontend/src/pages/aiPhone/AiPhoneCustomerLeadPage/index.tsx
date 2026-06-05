@@ -8,7 +8,6 @@ import {
   Input,
   Modal,
   Select,
-  Space,
   Spin,
   Tabs,
   Tag,
@@ -67,7 +66,9 @@ import type { FileAsset } from "@/api/storage";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
+import PrototypeTabs from "@/components/PrototypeTabs";
 import PermissionControl from "@/components/auth/PermissionControl";
+import MetricCard from "@/components/crm/MetricCard";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
@@ -137,23 +138,23 @@ function compactTags(values?: string[] | null, color?: string) {
     return <span className="text-slate-400">-</span>;
   }
   return (
-    <Space size={4} wrap>
+    <div className="flex flex-wrap gap-1">
       {values.slice(0, 2).map((value) => (
         <Tag key={value} color={color}>
           {value}
         </Tag>
       ))}
       {values.length > 2 ? <Tag>+{values.length - 2}</Tag> : null}
-    </Space>
+    </div>
   );
 }
 
 function pendingStatsCards(stats: Record<string, number>, total: number) {
   return [
-    ["客户总数", stats.total || total || 0, "border-slate-200 bg-slate-50"],
-    ["待分配客户", stats.pending || 0, "border-amber-100 bg-amber-50"],
-    ["已分配客户", stats.assigned || 0, "border-blue-100 bg-blue-50"],
-    ["公海池", stats.pool || 0, "border-emerald-100 bg-emerald-50"],
+    ["客户总数", stats.total || total || 0, "text-slate-900"],
+    ["待分配客户", stats.pending || 0, "text-amber-600"],
+    ["已分配客户", stats.assigned || 0, "text-blue-600"],
+    ["公海池", stats.pool || 0, "text-emerald-600"],
   ] as const;
 }
 
@@ -982,38 +983,32 @@ export default function AiPhoneCustomerLeadPage({
     { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
   ];
 
-  function renderSyncActionBar(): ReactNode {
-    return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-          <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
-            同步客户
-          </Button>
-        </PermissionControl>
-        <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
-          <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
-            历史补齐
-          </Button>
-        </PermissionControl>
-        <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
-          <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
-            详情补齐
-          </Button>
-        </PermissionControl>
-        <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
-          <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
-            同步日志
-          </Button>
-        </PermissionControl>
-      </div>
-    );
-  }
-
-  function renderActionArea(): ReactNode {
+  function renderUnifiedActionBar(): ReactNode {
     const showPendingCreateActions = view === "pending";
+    const hasSelectedRows = selectedRowKeys.length > 0;
     return (
-      <div className="rounded-md border border-slate-200 bg-slate-50">
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+      <div className="mb-4 rounded-lg bg-white px-4 py-3 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync">
+            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+              同步客户
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+            <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
+              历史补齐
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+            <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
+              详情补齐
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+            <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
+              同步日志
+            </Button>
+          </PermissionControl>
           {showPendingCreateActions ? (
             <>
               <PermissionControl permission="crm:ai-phone-customer-lead:create">
@@ -1031,48 +1026,51 @@ export default function AiPhoneCustomerLeadPage({
                   导入历史
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:assign">
-                <Button icon={<UserCheck size={16} />} onClick={openPendingAssignSelected}>
-                  一键分配
-                </Button>
-              </PermissionControl>
+              {hasSelectedRows ? (
+                <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                  <Button icon={<UserCheck size={16} />} onClick={openPendingAssignSelected}>
+                    批量分配
+                  </Button>
+                </PermissionControl>
+              ) : null}
             </>
           ) : null}
-          {view === "assigned" ? (
+          {view === "assigned" && hasSelectedRows ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:assign">
               <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
                 批量分配
               </Button>
             </PermissionControl>
           ) : null}
-          {view !== "pool" ? (
+          {view !== "pool" && hasSelectedRows ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
               <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
                 回收至公海
               </Button>
             </PermissionControl>
           ) : null}
-          {view === "pool" ? (
+          {view === "pool" && hasSelectedRows ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:claim">
               <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
                 批量领取
               </Button>
             </PermissionControl>
           ) : null}
-          {view !== "assigned" ? (
+          {view !== "assigned" && hasSelectedRows ? (
             <PermissionControl permission="crm:ai-phone-customer-lead:delete">
               <Button danger icon={<Trash2 size={16} />} loading={deleteLoading} onClick={() => deleteCustomers()}>
                 批量删除
               </Button>
             </PermissionControl>
           ) : null}
+          <div className="ml-auto text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="prototype-page-shell">
       {contextHolder}
       {detailLoading ? (
         <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px]">
@@ -1083,70 +1081,75 @@ export default function AiPhoneCustomerLeadPage({
         </div>
       ) : null}
       <PageHeader title="AI客户线索" />
-      <div className="grid gap-3 md:grid-cols-4">
-        {pendingStatsCards(stats, total).map(([label, value, className]) => (
-          <div key={label} className={`rounded-md border px-4 py-3 ${className}`}>
-            <div className="text-xs text-slate-500">{label}</div>
-            <div className="mt-1 text-xl font-semibold text-slate-900">{value}</div>
-          </div>
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {pendingStatsCards(stats, total).map(([label, value, accent]) => (
+          <MetricCard key={label} value={`${value}`} label={label} accent={accent} />
         ))}
       </div>
-      {renderSyncActionBar()}
-      <div className="rounded-md border border-slate-200 bg-white">
-        <div className="border-b border-slate-100 px-4 pt-3">
-          <Tabs
-            activeKey={view}
-            onChange={(key) => {
-              setView(key as LeadView);
-              setPage(1);
-            }}
-            items={[
-              { key: "pending", label: `待分配客户 ${stats.pending || 0}` },
-              { key: "assigned", label: `已分配客户 ${stats.assigned || 0}` },
-              { key: "pool", label: `公海池 ${stats.pool || 0}` },
-            ]}
-          />
-        </div>
-        <div className="space-y-3 p-4">
-          {renderActionArea()}
-          <div className="flex flex-wrap items-center gap-2">
+      <PrototypeTabs
+        activeKey={view}
+        onChange={(key) => {
+          setView(key as LeadView);
+          setPage(1);
+        }}
+        items={[
+          { key: "pending", label: "待分配客户", count: stats.pending || 0, countColor: "#f59e0b" },
+          { key: "assigned", label: "已分配客户", count: stats.assigned || 0, countColor: "#2563eb" },
+          { key: "pool", label: "公海池", count: stats.pool || 0, countColor: "#16a34a" },
+        ]}
+      />
+      {renderUnifiedActionBar()}
+      <div className="prototype-filter-card" onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          setPage(1);
+          void loadData(1, pageSize);
+        }
+      }}>
+        <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-6">
+          <div>
+            <label className="prototype-filter-label">关键词</label>
             <Input
               allowClear
-              className="w-[220px]"
               prefix={<Search size={15} />}
-              placeholder="搜索姓名/手机号"
+              placeholder="姓名 / 手机号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
-              onPressEnter={() => void loadData(1, pageSize)}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">所属部门</label>
             <Select
               allowClear
               showSearch
-              className="w-[220px]"
-              placeholder="所属部门"
+              placeholder="全部部门"
               value={departmentExternalId}
               optionFilterProp="label"
               onChange={setDepartmentExternalId}
               options={departmentOptions}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">跟进状态</label>
             <Select
               allowClear
-              className="w-[140px]"
-              placeholder="跟进状态"
+              placeholder="全部状态"
               value={customerStatus}
               onChange={setCustomerStatus}
               options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">标签/意向项目</label>
             <Input
               allowClear
-              className="w-[180px]"
-              placeholder="标签/意向项目"
+              placeholder="全部标签/项目"
               value={tagKeyword}
               onChange={(event) => setTagKeyword(event.target.value)}
-              onPressEnter={() => void loadData(1, pageSize)}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">匹配方式</label>
             <Select
-              className="w-[110px]"
               value={tagMatchMode}
               onChange={setTagMatchMode}
               options={[
@@ -1154,26 +1157,35 @@ export default function AiPhoneCustomerLeadPage({
                 { value: "ALL", label: "全部匹配" },
               ]}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">负责人</label>
             <Input
               allowClear
-              className="w-[160px]"
-              placeholder="负责人"
+              placeholder="全部负责人"
               value={ownerKeyword}
               onChange={(event) => setOwnerKeyword(event.target.value)}
-              onPressEnter={() => void loadData(1, pageSize)}
             />
+          </div>
+          <div className="xl:col-span-2">
+            <label className="prototype-filter-label">创建时间</label>
             <RangePicker
               value={dateRange}
               onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)}
               placeholder={["创建开始", "创建结束"]}
             />
-            {view === "pool" ? (
+          </div>
+          {view === "pool" ? (
+            <div className="xl:col-span-2">
+              <label className="prototype-filter-label">回收时间</label>
               <RangePicker
                 value={recycledRange}
                 onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)}
                 placeholder={["回收开始", "回收结束"]}
               />
-            ) : null}
+            </div>
+          ) : null}
+          <div className="flex gap-2">
             <Button
               type="primary"
               icon={<Search size={16} />}
@@ -1188,33 +1200,31 @@ export default function AiPhoneCustomerLeadPage({
               重置
             </Button>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Space wrap>
-              <span className="text-sm text-slate-500">列表操作按钮已统一到上方</span>
-            </Space>
-            <div className="text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>
-          </div>
-          <DataTable<AiPhoneCustomerLeadItem>
-            rowKey={(record) => String(record.id)}
-            columns={columns}
-            dataSource={items}
-            loading={loading}
-            rowSelection={{
-              selectedRowKeys,
-              onChange: setSelectedRowKeys,
-            }}
-            pagination={{
-              current: page,
-              pageSize,
-              total,
-              showSizeChanger: true,
-              onChange: (nextPage, nextPageSize) => {
-                setPage(nextPage);
-                setPageSize(nextPageSize);
-              },
-            }}
-          />
         </div>
+      </div>
+      <div className="prototype-table-card">
+        <DataTable<AiPhoneCustomerLeadItem>
+          rowKey={(record) => String(record.id)}
+          className="prototype-ant-table crm-table-spacious-pagination"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          rowSelection={{
+            selectedRowKeys,
+            onChange: setSelectedRowKeys,
+          }}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (nextPage, nextPageSize) => {
+              setPage(nextPage);
+              setPageSize(nextPageSize);
+            },
+          }}
+          scroll={{ x: view === "pool" ? 2050 : 2020 }}
+        />
       </div>
 
       <Modal
