@@ -66,7 +66,6 @@ import "@/styles/common.css";
 const { RangePicker } = DatePicker;
 
 type LeadView = "pending" | "assigned" | "pool";
-type PendingActionTab = "sync" | "local";
 type ActionMode = "assign" | "recycle";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -220,7 +219,6 @@ export default function AiPhoneCustomerLeadPage({
   const [messageApi, contextHolder] = message.useMessage();
   const [createForm] = Form.useForm();
   const [view, setView] = useState<LeadView>(defaultView);
-  const [pendingActionTab, setPendingActionTab] = useState<PendingActionTab>("sync");
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
@@ -442,19 +440,21 @@ export default function AiPhoneCustomerLeadPage({
     setSyncing(true);
     try {
       const result = await syncAiPhoneAllCustomersForLeads({
+        view,
         pageSize: 100,
         maxPages: 200,
         pageConcurrency: 5,
         basicDetailLimit: 0,
         followDetailLimit: 0,
       });
+      const viewLabel = view === "assigned" ? "已分配客户" : view === "pool" ? "公海池客户" : "待分配客户";
       messageApi.success(
-        `同步完成：三方${result.thirdPartyTotal || 0}条，本地${result.localTotalAfter || 0}条，新增${result.createdCount || 0}条，更新${result.updatedCount || 0}条`,
+        `${viewLabel}同步完成：三方${result.thirdPartyTotal || 0}条，本地${result.localTotalAfter || 0}条，新增${result.createdCount || 0}条，更新${result.updatedCount || 0}条`,
       );
       setPage(1);
       void loadData(1, pageSize);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "同步待分配客户失败");
+      messageApi.error(error instanceof Error ? error.message : "同步客户失败");
     } finally {
       setSyncing(false);
     }
@@ -463,13 +463,14 @@ export default function AiPhoneCustomerLeadPage({
   async function repairAllCustomers() {
     Modal.confirm({
       title: "历史补齐",
-      content: "将从三方重新分页拉取全部待分配客户并更新本地缓存。",
+      content: "将从三方重新分页拉取当前列表客户并更新本地缓存。",
       okText: "开始补齐",
       cancelText: "取消",
       onOk: async () => {
         setRepairSyncing(true);
         try {
           const result = await syncAiPhoneAllCustomersFullRepair({
+            view,
             pageSize: 100,
             maxPages: 200,
             pageConcurrency: 5,
@@ -496,7 +497,7 @@ export default function AiPhoneCustomerLeadPage({
   async function repairCustomerDetails() {
     Modal.confirm({
       title: "详情补齐",
-      content: "将分批补齐待分配客户的基础详情和跟进详情，本次默认处理50个客户。",
+      content: "将分批补齐当前列表客户的基础详情和跟进详情，本次默认处理50个客户。",
       okText: "开始补齐",
       cancelText: "取消",
       onOk: async () => {
@@ -795,42 +796,33 @@ export default function AiPhoneCustomerLeadPage({
     { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
   ];
 
-  function renderPendingActionArea(): ReactNode {
+  function renderActionArea(): ReactNode {
+    const showPendingCreateActions = view === "pending";
     return (
       <div className="rounded-md border border-slate-200 bg-slate-50">
-        <div className="border-b border-slate-200 px-4 pt-3">
-          <Tabs
-            activeKey={pendingActionTab}
-            onChange={(key) => setPendingActionTab(key as PendingActionTab)}
-            items={[
-              { key: "sync", label: "同步操作" },
-              { key: "local", label: "本地操作" },
-            ]}
-          />
-        </div>
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          {pendingActionTab === "sync" ? (
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync">
+            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+              同步客户
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+            <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
+              历史补齐
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+            <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
+              详情补齐
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+            <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
+              同步日志
+            </Button>
+          </PermissionControl>
+          {showPendingCreateActions ? (
             <>
-              <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-                <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
-                  同步AI手机客户
-                </Button>
-              </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
-                <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
-                  历史补齐
-                </Button>
-              </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
-                <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
-                  详情补齐
-                </Button>
-              </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
-                <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
-                  同步日志
-                </Button>
-              </PermissionControl>
               <PermissionControl permission="crm:ai-phone-customer-lead:create">
                 <Button icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
                   单个创建
@@ -847,20 +839,28 @@ export default function AiPhoneCustomerLeadPage({
                 </Button>
               </PermissionControl>
             </>
-          ) : (
-            <>
-              <PermissionControl permission="crm:ai-phone-customer-lead:assign">
-                <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
-                  批量分配
-                </Button>
-              </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
-                <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
-                  回收至公海
-                </Button>
-              </PermissionControl>
-            </>
-          )}
+          ) : null}
+          {view !== "pool" ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+              <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
+                批量分配
+              </Button>
+            </PermissionControl>
+          ) : null}
+          {view !== "pool" ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+              <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
+                回收至公海
+              </Button>
+            </PermissionControl>
+          ) : null}
+          {view === "pool" ? (
+            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+              <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
+                批量领取
+              </Button>
+            </PermissionControl>
+          ) : null}
         </div>
       </div>
     );
@@ -894,7 +894,7 @@ export default function AiPhoneCustomerLeadPage({
           />
         </div>
         <div className="space-y-3 p-4">
-          {view === "pending" ? renderPendingActionArea() : null}
+          {renderActionArea()}
           <div className="flex flex-wrap items-center gap-2">
             <Input
               allowClear
@@ -976,27 +976,7 @@ export default function AiPhoneCustomerLeadPage({
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Space wrap>
-              {view === "assigned" ? (
-                <>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:assign">
-                    <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
-                      批量分配
-                    </Button>
-                  </PermissionControl>
-                  <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
-                    <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
-                      回收至公海
-                    </Button>
-                  </PermissionControl>
-                </>
-              ) : null}
-              {view === "pool" ? (
-                <PermissionControl permission="crm:ai-phone-customer-lead:claim">
-                  <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
-                    批量领取
-                  </Button>
-                </PermissionControl>
-              ) : null}
+              <span className="text-sm text-slate-500">列表操作按钮已统一到上方</span>
             </Space>
             <div className="text-sm text-slate-500">当前已选择 {selectedRowKeys.length} 条</div>
           </div>

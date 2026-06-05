@@ -756,6 +756,7 @@ export async function fetchAiPhoneAllCustomersForLeads(params: {
 }
 
 export async function syncAiPhoneAllCustomersForLeads(payload?: {
+  view?: "pending" | "assigned" | "pool";
   pageSize?: number;
   maxPages?: number;
   pageConcurrency?: number;

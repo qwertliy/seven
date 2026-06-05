@@ -16,6 +16,7 @@ from app.models.ai_phone import (
     AiPhoneCustomer,
     AiPhoneCustomerBasicDetail,
     AiPhoneCustomerFollowRecord,
+    AiPhoneCustomerLead,
     AiPhoneCustomerSyncLog,
     AiPhoneDepartment,
     AiPhoneEmployee,
@@ -198,6 +199,7 @@ def _json_array_text_ilike(column_name: str, keyword: str, param_name: str) -> A
 def sync_ai_phone_customers(
     db: Session,
     *,
+    view: str = "pending",
     mode: str = "INCREMENTAL",
     lookback_minutes: int = 35,
     page_size: int = 100,
@@ -214,6 +216,7 @@ def sync_ai_phone_customers(
     operator_id: int | None = None,
 ) -> dict[str, Any]:
     """Synchronize AI phone customers and complete details."""
+    normalized_view = _normalize_customer_view(view)
     normalized_mode = str(mode or "INCREMENTAL").upper()
     normalized_page_size = min(max(1, int(page_size)), 200)
     normalized_max_pages = max(1, int(max_pages))
@@ -221,6 +224,7 @@ def sync_ai_phone_customers(
     window_start = window_start or (window_end - timedelta(minutes=max(1, lookback_minutes)))
     consistency_mode = normalized_mode in {"CONSISTENCY", "FULL", "FULL_SYNC"}
     page_result = _fetch_customer_list_pages(
+        view=normalized_view,
         page_size=normalized_page_size,
         max_pages=normalized_max_pages,
         page_concurrency=page_concurrency,
@@ -232,7 +236,9 @@ def sync_ai_phone_customers(
 
     local_total_before = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
     now = _now()
-    queued_items = fetched_items if consistency_mode else [item for item in fetched_items if _in_window(_customer_business_time(item), window_start, window_end)]
+    # Lead-list manual sync must align local business state with the third-party list category,
+    # so customer rows returned by the selected list should always be written back.
+    queued_items = fetched_items
     created_count = 0
     updated_count = 0
     failed_items: list[dict[str, Any]] = []
@@ -257,12 +263,13 @@ def sync_ai_phone_customers(
                 created_count += 1
             else:
                 updated_count += 1
-            _fill_customer_row(row, item, now)
+            _fill_customer_row(row, item, now, view=normalized_view)
             upserted_ids.append(row.id)
         except Exception as exc:
             failed_items.append({"message": str(exc), "raw": item})
     db.flush()
     _enrich_customer_employee_bindings(db, upserted_ids)
+    _sync_customer_lead_states(db, upserted_ids, normalized_view, operator_id, now)
     db.flush()
 
     detail_scope_ids = [] if consistency_mode else upserted_ids
@@ -304,6 +311,7 @@ def sync_ai_phone_customers(
     local_total_after = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
     return {
         "mode": normalized_mode,
+        "view": normalized_view,
         "scannedCount": len(fetched_items),
         "queuedCount": len(queued_items),
         "successCount": len(queued_items) - len(failed_items),
@@ -350,6 +358,7 @@ def sync_ai_phone_customers(
 def sync_ai_phone_customers_by_latest_created_time(
     db: Session,
     *,
+    view: str = "pending",
     page_size: int = 100,
     max_pages: int = 200,
     page_concurrency: int = 5,
@@ -362,6 +371,7 @@ def sync_ai_phone_customers_by_latest_created_time(
     operator_id: int | None = None,
 ) -> dict[str, Any]:
     """Synchronize customers created after the latest local third-party created time."""
+    normalized_view = _normalize_customer_view(view)
     normalized_created_time_count = _normalize_local_customer_created_times(db)
     latest_created_at = (
         db.query(func.max(AiPhoneCustomer.third_created_at))
@@ -372,6 +382,7 @@ def sync_ai_phone_customers_by_latest_created_time(
     if latest_created_at is None:
         result = sync_ai_phone_customers(
             db,
+            view=normalized_view,
             mode="CONSISTENCY",
             page_size=page_size,
             max_pages=max_pages,
@@ -392,6 +403,7 @@ def sync_ai_phone_customers_by_latest_created_time(
     window_start = latest_created_at.astimezone(UTC) if latest_created_at.tzinfo else latest_created_at.replace(tzinfo=UTC)
     result = sync_ai_phone_customers(
         db,
+        view=normalized_view,
         mode="INCREMENTAL",
         page_size=page_size,
         max_pages=max_pages,
@@ -423,6 +435,7 @@ def run_ai_phone_customer_sync_with_log(
     started_at = _now()
     normalized_sync_type = str(sync_type or "INCREMENTAL").upper()
     request_payload = dict(payload)
+    view = _normalize_customer_view(request_payload.get("view"))
     page_size = int(request_payload.get("pageSize") or 100)
     max_pages = int(request_payload.get("maxPages") or 200)
     page_concurrency = int(request_payload.get("pageConcurrency") or 5)
@@ -433,6 +446,7 @@ def run_ai_phone_customer_sync_with_log(
         if normalized_sync_type == "HISTORY_REPAIR":
             result = sync_ai_phone_customers(
                 db,
+                view=view,
                 mode="CONSISTENCY",
                 page_size=page_size,
                 max_pages=max_pages,
@@ -448,6 +462,7 @@ def run_ai_phone_customer_sync_with_log(
         else:
             result = sync_ai_phone_customers_by_latest_created_time(
                 db,
+                view=view,
                 page_size=page_size,
                 max_pages=max_pages,
                 page_concurrency=page_concurrency,
@@ -769,9 +784,10 @@ def _serialize_customer_sync_log(row: AiPhoneCustomerSyncLog) -> dict[str, Any]:
     }
 
 
-def _fetch_customer_list_pages(*, page_size: int, max_pages: int, page_concurrency: int) -> dict[str, Any]:
+def _fetch_customer_list_pages(*, view: str, page_size: int, max_pages: int, page_concurrency: int) -> dict[str, Any]:
     """Fetch AI phone customer list pages concurrently with per-page failure capture."""
-    first_page = _fetch_customer_list_page(1, page_size)
+    normalized_view = _normalize_customer_view(view)
+    first_page = _fetch_customer_list_page(normalized_view, 1, page_size)
     first_items = first_page["items"]
     total = int(first_page.get("total") or 0)
     if max_pages <= 1:
@@ -796,7 +812,7 @@ def _fetch_customer_list_pages(*, page_size: int, max_pages: int, page_concurren
 
     if page_numbers:
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = {executor.submit(_fetch_customer_list_page, page_no, page_size): page_no for page_no in page_numbers}
+            futures = {executor.submit(_fetch_customer_list_page, normalized_view, page_no, page_size): page_no for page_no in page_numbers}
             for future in as_completed(futures):
                 page_no = futures[future]
                 try:
@@ -824,9 +840,15 @@ def _fetch_customer_list_pages(*, page_size: int, max_pages: int, page_concurren
     }
 
 
-def _fetch_customer_list_page(page_no: int, page_size: int) -> dict[str, Any]:
-    """Fetch one AI phone pending customer list page."""
-    return AiPhoneClient().list_pending_customers(page_no, page_size)
+def _fetch_customer_list_page(view: str, page_no: int, page_size: int) -> dict[str, Any]:
+    """Fetch one AI phone customer list page for the specified lead view."""
+    client = AiPhoneClient()
+    normalized_view = _normalize_customer_view(view)
+    if normalized_view == "assigned":
+        return client.list_assigned_customers(page_no, page_size)
+    if normalized_view == "pool":
+        return client.list_public_customers(page_no, page_size)
+    return client.list_pending_customers(page_no, page_size)
 
 
 def _customer_total_check_message(local_total: int, third_party_total: int, page_failed_items: list[dict[str, Any]]) -> str:
@@ -1142,8 +1164,9 @@ def _fetch_all_customer_follow_payload(client: AiPhoneClient, external_id: str) 
     return {"list": merged_items, "pagination": pagination}
 
 
-def _fill_customer_row(row: AiPhoneCustomer, item: dict[str, Any], synced_at: datetime) -> None:
+def _fill_customer_row(row: AiPhoneCustomer, item: dict[str, Any], synced_at: datetime, *, view: str = "pending") -> None:
     """Fill one customer ORM row from third-party payload."""
+    normalized_view = _normalize_customer_view(view)
     row.customer_name = _text(_first_value(item, "customerName", "name", "realName", "nickName"))
     row.customer_phone = _text(_first_value(item, "customerPhone", "phone", "mobile", "tel"))
     row.normalized_phone = _normalize_phone(row.customer_phone) or None
@@ -1159,10 +1182,85 @@ def _fill_customer_row(row: AiPhoneCustomer, item: dict[str, Any], synced_at: da
     row.department_external_id = department.get("externalId") or _text(_first_value(item, "departmentId", "deptId", "orgId"))
     row.department_name = department.get("name") or _text(_first_value(item, "departmentName", "deptName", "orgName", "assignedUserDepartment"))
     row.assigned_at = _to_datetime(_first_value(item, "assignTime", "assignedAt", "distributionTime"))
+    if normalized_view in {"pending", "pool"}:
+        row.local_user_id = None
+        row.employee_external_id = None
+        row.employee_name = None
+        row.assigned_at = None
     row.third_created_at = _customer_business_time(item)
     row.raw_payload = item
     row.last_synced_at = synced_at
     row.updated_by = 1
+
+
+def _normalize_customer_view(value: Any) -> str:
+    """Normalize customer lead view for three third-party list categories."""
+    text = str(value or "pending").strip().lower()
+    if text in {"assigned", "pool", "pending"}:
+        return text
+    return "pending"
+
+
+def _sync_customer_lead_states(
+    db: Session,
+    customer_ids: list[int],
+    view: str,
+    operator_id: int | None,
+    synced_at: datetime,
+) -> None:
+    """Align local lead business states with the authoritative third-party customer view."""
+    normalized_view = _normalize_customer_view(view)
+    rows = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.id.in_(customer_ids or [-1])).all()
+    if not rows:
+        return
+    leads = {
+        row.ai_customer_id: row
+        for row in db.query(AiPhoneCustomerLead)
+        .filter(
+            AiPhoneCustomerLead.ai_customer_id.in_([item.id for item in rows]),
+            AiPhoneCustomerLead.is_deleted.is_(False),
+        )
+        .all()
+    }
+    for customer in rows:
+        lead = leads.get(customer.id)
+        if lead is None:
+            lead = AiPhoneCustomerLead(
+                ai_customer_id=customer.id,
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+            db.add(lead)
+            db.flush()
+            lead.lead_no = lead.lead_no or f"AICL{lead.id:08d}"
+            leads[customer.id] = lead
+        lead.updated_by = operator_id
+        if normalized_view == "assigned":
+            lead.owner_id = customer.local_user_id
+            lead.owner_name = customer.employee_name
+            lead.assigned_at = customer.assigned_at or lead.assigned_at or synced_at
+            lead.in_public_pool = False
+            lead.lead_status = "ASSIGNED"
+            lead.recycled_at = None
+            lead.recycled_by = None
+            lead.recycle_reason = None
+        elif normalized_view == "pool":
+            lead.owner_id = None
+            lead.owner_name = None
+            lead.assigned_at = None
+            lead.in_public_pool = True
+            lead.lead_status = "PUBLIC"
+            lead.recycled_at = lead.recycled_at or synced_at
+            lead.recycled_by = lead.recycled_by or operator_id
+        else:
+            lead.owner_id = None
+            lead.owner_name = None
+            lead.assigned_at = None
+            lead.in_public_pool = False
+            lead.lead_status = "PENDING"
+            lead.recycled_at = None
+            lead.recycled_by = None
+            lead.recycle_reason = None
 
 
 def _enrich_customer_employee_bindings(db: Session, customer_ids: list[int]) -> None:

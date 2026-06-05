@@ -116,6 +116,7 @@ def sync_all_ai_phone_customers_route(
         db,
         sync_type="INCREMENTAL",
         payload={
+            "view": str(raw_payload.get("view") or "pending"),
             "pageSize": page_size,
             "maxPages": max_pages,
             "pageConcurrency": page_concurrency,
@@ -152,6 +153,7 @@ def sync_full_repair_ai_phone_customers_route(
     """Run a full repair sync for historical AI phone customers."""
     raw_payload = payload or {}
     request_payload = {
+        "view": str(raw_payload.get("view") or "pending"),
         "pageSize": int(raw_payload.get("pageSize") or 100),
         "maxPages": int(raw_payload.get("maxPages") or 200),
         "pageConcurrency": int(raw_payload.get("pageConcurrency") or 5),

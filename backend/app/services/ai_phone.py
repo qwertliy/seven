@@ -32,6 +32,8 @@ SMS_LIST_PATH = "/user/getSmsList"
 WECHAT_CALL_LIST_PATH = "/wechat/getWxCallList"
 VISIT_RECORD_LIST_PATH = "/user/getVisitRecordList"
 PENDING_CUSTOMER_LIST_PATH = "/enterprise/getAdminPendingCustomerList"
+ASSIGNED_CUSTOMER_LIST_PATH = "/enterprise/getAdminAssignedCustomerList"
+PUBLIC_CUSTOMER_LIST_PATH = "/enterprise/getAdminPublicCustomerList"
 CUSTOMER_BASIC_DETAIL_PATH = "/enterprise/getAdminCallCustomerBasicInfo"
 CUSTOMER_FOLLOW_DETAIL_PATH = "/enterprise/getAdminCallCustomerFollowDetail"
 CUSTOMER_CUSTOM_FIELDS_PATH = "/enterprise/getEnterpriseCustomFields"
@@ -604,6 +606,28 @@ class AiPhoneClient:
         items = _extract_list_items(response)
         if not isinstance(items, list):
             raise AppError("AI-PHONE-PENDING-CUSTOMER-LIST-001", "AI 手机待分配客户列表返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_assigned_customers(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of assigned AI phone customers."""
+        response = self._post_with_auth_refresh(ASSIGNED_CUSTOMER_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-ASSIGNED-CUSTOMER-LIST-001", "AI 手机已分配客户列表返回格式异常", 502)
+        return {
+            "items": [item for item in items if isinstance(item, dict)],
+            "total": _extract_total(response, len(items)),
+        }
+
+    def list_public_customers(self, page: int, page_size: int) -> dict[str, Any]:
+        """Fetch one page of public-pool AI phone customers."""
+        response = self._post_with_auth_refresh(PUBLIC_CUSTOMER_LIST_PATH, {"pageNo": page, "pageSize": page_size})
+        items = _extract_list_items(response)
+        if not isinstance(items, list):
+            raise AppError("AI-PHONE-PUBLIC-CUSTOMER-LIST-001", "AI 手机公海客户列表返回格式异常", 502)
         return {
             "items": [item for item in items if isinstance(item, dict)],
             "total": _extract_total(response, len(items)),

@@ -47,13 +47,17 @@ def list_ai_phone_customer_leads(
     normalized_view = view if view in VALID_VIEWS else "pending"
     normalized_page = max(1, page)
     normalized_page_size = min(max(1, page_size), 100)
-    query = db.query(AiPhoneCustomer, AiPhoneCustomerLead).outerjoin(
-        AiPhoneCustomerLead,
-        and_(
-            AiPhoneCustomerLead.ai_customer_id == AiPhoneCustomer.id,
-            AiPhoneCustomerLead.is_deleted.is_(False),
-        ),
-    ).filter(AiPhoneCustomer.is_deleted.is_(False))
+    query = (
+        db.query(AiPhoneCustomer, AiPhoneCustomerLead)
+        .join(
+            AiPhoneCustomerLead,
+            and_(
+                AiPhoneCustomerLead.ai_customer_id == AiPhoneCustomer.id,
+                AiPhoneCustomerLead.is_deleted.is_(False),
+            ),
+        )
+        .filter(AiPhoneCustomer.is_deleted.is_(False))
+    )
     query = _apply_view_filter(query, normalized_view)
     query = _apply_common_filters(
         query,
@@ -366,9 +370,10 @@ def ensure_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, operat
     )
     if lead is not None:
         return lead
+    inferred_assigned = bool(customer.assigned_at or customer.employee_name or customer.employee_external_id)
     lead = AiPhoneCustomerLead(
         ai_customer_id=customer.id,
-        lead_status="PENDING" if not customer.local_user_id else "ASSIGNED",
+        lead_status="ASSIGNED" if inferred_assigned else "PENDING",
         owner_id=customer.local_user_id,
         owner_name=customer.employee_name,
         assigned_at=customer.assigned_at,
@@ -388,8 +393,9 @@ def serialize_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, lea
     owner_id = lead.owner_id if lead and lead.owner_id else customer.local_user_id
     owner_name = lead.owner_name if lead and lead.owner_name else customer.employee_name
     assigned_at = lead.assigned_at if lead and lead.assigned_at else customer.assigned_at
-    is_pool = not bool(owner_id)
-    lead_status = lead.lead_status if lead and lead.lead_status else ("ASSIGNED" if owner_id else "PENDING")
+    inferred_assigned = bool(owner_id or owner_name or assigned_at or customer.employee_external_id)
+    is_pool = bool(lead.in_public_pool) if lead else False
+    lead_status = lead.lead_status if lead and lead.lead_status else ("ASSIGNED" if inferred_assigned else "PENDING")
     latest_follow = (
         db.query(AiPhoneCustomerFollowRecord)
         .filter(AiPhoneCustomerFollowRecord.customer_id == customer.id)
@@ -419,33 +425,10 @@ def serialize_ai_phone_customer_lead(db: Session, customer: AiPhoneCustomer, lea
 def _apply_view_filter(query: Any, view: str) -> Any:
     """Apply list tab filtering."""
     if view == "assigned":
-        return query.filter(
-            or_(
-                AiPhoneCustomerLead.owner_id.is_not(None),
-                AiPhoneCustomer.local_user_id.is_not(None),
-            )
-        )
+        return query.filter(AiPhoneCustomerLead.lead_status == "ASSIGNED")
     if view == "pool":
-        return query.filter(
-            and_(
-                AiPhoneCustomerLead.owner_id.is_(None),
-                AiPhoneCustomer.local_user_id.is_(None),
-                AiPhoneCustomerLead.recycled_at.is_not(None),
-            )
-        )
-    return query.filter(
-        or_(
-            and_(
-                AiPhoneCustomerLead.id.is_(None),
-                AiPhoneCustomer.local_user_id.is_(None),
-            ),
-            and_(
-                AiPhoneCustomerLead.owner_id.is_(None),
-                AiPhoneCustomer.local_user_id.is_(None),
-                AiPhoneCustomerLead.recycled_at.is_(None),
-            ),
-        )
-    )
+        return query.filter(AiPhoneCustomerLead.in_public_pool.is_(True))
+    return query.filter(AiPhoneCustomerLead.lead_status == "PENDING")
 
 
 def _apply_common_filters(query: Any, **filters: Any) -> Any:
@@ -497,31 +480,20 @@ def _apply_common_filters(query: Any, **filters: Any) -> Any:
 def _lead_stats(db: Session) -> dict[str, int]:
     """Return tab counts for AI phone customer leads."""
     base_query = (
-        db.query(AiPhoneCustomer, AiPhoneCustomerLead)
-        .outerjoin(
-            AiPhoneCustomerLead,
+        db.query(AiPhoneCustomerLead)
+        .join(
+            AiPhoneCustomer,
             and_(
-                AiPhoneCustomerLead.ai_customer_id == AiPhoneCustomer.id,
-                AiPhoneCustomerLead.is_deleted.is_(False),
+                AiPhoneCustomer.id == AiPhoneCustomerLead.ai_customer_id,
+                AiPhoneCustomer.is_deleted.is_(False),
             ),
         )
-        .filter(AiPhoneCustomer.is_deleted.is_(False))
+        .filter(AiPhoneCustomerLead.is_deleted.is_(False))
     )
-    total = db.query(func.count(AiPhoneCustomer.id)).filter(AiPhoneCustomer.is_deleted.is_(False)).scalar() or 0
-    assigned = base_query.filter(
-        or_(
-            AiPhoneCustomerLead.owner_id.is_not(None),
-            AiPhoneCustomer.local_user_id.is_not(None),
-        )
-    ).count()
-    pool = base_query.filter(
-        and_(
-            AiPhoneCustomerLead.owner_id.is_(None),
-            AiPhoneCustomer.local_user_id.is_(None),
-            AiPhoneCustomerLead.recycled_at.is_not(None),
-        )
-    ).count()
-    pending = max(0, int(total) - int(assigned) - int(pool))
+    total = base_query.count()
+    assigned = base_query.filter(AiPhoneCustomerLead.lead_status == "ASSIGNED").count()
+    pool = base_query.filter(AiPhoneCustomerLead.in_public_pool.is_(True)).count()
+    pending = base_query.filter(AiPhoneCustomerLead.lead_status == "PENDING").count()
     return {
         "total": int(total),
         "assigned": int(assigned),
