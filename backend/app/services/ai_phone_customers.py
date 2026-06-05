@@ -25,6 +25,8 @@ from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient
 from app.services.ai_phone_customer_crm_delivery import deliver_ai_phone_customers_to_crm
 
+AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS = 24
+
 
 def list_ai_phone_customer_departments(db: Session) -> list[dict[str, Any]]:
     """Return cached AI phone departments for customer filters."""
@@ -132,7 +134,7 @@ def get_ai_phone_customer_detail(db: Session, customer_id: int, *, lazy_sync: bo
     if customer is None:
         raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
     lazy_sync_result: dict[str, Any] | None = None
-    if lazy_sync and (customer.basic_detail_synced_at is None or customer.follow_detail_synced_at is None):
+    if lazy_sync and _customer_detail_needs_refresh(customer):
         lazy_sync_result = sync_one_ai_phone_customer_detail(customer_id)
         db.expire_all()
         customer = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.id == customer_id, AiPhoneCustomer.is_deleted.is_(False)).first()
@@ -1571,6 +1573,23 @@ def _to_datetime(value: Any) -> datetime | None:
 def _to_iso(value: datetime | None) -> str | None:
     """Serialize datetime into ISO string."""
     return value.isoformat() if value else None
+
+
+def _customer_detail_needs_refresh(customer: AiPhoneCustomer) -> bool:
+    """Return whether customer details are missing or stale."""
+    expired_before = _now() - timedelta(hours=AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS)
+    return _datetime_expired(customer.basic_detail_synced_at, expired_before) or _datetime_expired(
+        customer.follow_detail_synced_at,
+        expired_before,
+    )
+
+
+def _datetime_expired(value: datetime | None, expired_before: datetime) -> bool:
+    """Return whether a datetime is missing or older than the expire boundary."""
+    if value is None:
+        return True
+    normalized_value = value if value.tzinfo else value.replace(tzinfo=UTC)
+    return normalized_value < expired_before
 
 
 def _now() -> datetime:
