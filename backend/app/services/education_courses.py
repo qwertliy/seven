@@ -293,7 +293,7 @@ def list_course_system_tree(db: Session) -> dict:
     """Return certificate-centered subject and chapter tree data."""
     certificates = (
         db.query(Certificate)
-        .filter(Certificate.is_deleted.is_(False))
+        .filter(Certificate.is_deleted.is_(False), Certificate.status == "ACTIVE")
         .order_by(Certificate.created_at.desc(), Certificate.id.desc())
         .all()
     )
