@@ -35,6 +35,24 @@ const SOURCE_LABELS: Record<string, string> = {
   IMPORT: "导入",
   AI_PHONE: "AI手机",
   WECHAT: "微信",
+  SYSTEM: "系统渠道",
+  CUSTOM: "自定义渠道",
+  EXTERNAL: "外部渠道",
+  "0": "系统渠道",
+  "1": "自定义渠道",
+  "2": "导入渠道",
+  "3": "外部渠道",
+};
+
+const CHANNEL_TYPE_LABELS: Record<string, string> = {
+  SYSTEM: "系统渠道",
+  CUSTOM: "自定义渠道",
+  IMPORT: "导入渠道",
+  EXTERNAL: "外部渠道",
+  "0": "系统渠道",
+  "1": "自定义渠道",
+  "2": "导入渠道",
+  "3": "外部渠道",
 };
 
 function displayText(value?: string | number | null) {
@@ -51,6 +69,12 @@ function statusLabel(value?: string | null) {
 function sourceLabel(value?: string | null) {
   if (!value) return "-";
   return SOURCE_LABELS[value] || value;
+}
+
+function channelTypeLabel(value?: string | number | null) {
+  if (value === undefined || value === null || value === "") return "-";
+  const key = String(value);
+  return CHANNEL_TYPE_LABELS[key] || CHANNEL_TYPE_LABELS[key.toUpperCase()] || key;
 }
 
 function formatDurationClock(value?: number | null) {
@@ -216,7 +240,7 @@ function CustomerProfilePanel({
         <InfoTile label="手机号" value={displayText(customerPhone)} />
         <InfoTile label="微信号" value={displayText(profile.wechat)} />
         <InfoTile label="来源渠道" value={sourceLabel(source)} />
-        <InfoTile label="渠道类型" value={displayText(profile.channelType)} />
+        <InfoTile label="渠道类型" value={channelTypeLabel(profile.channelType)} />
         <InfoTile label="创建方式" value={displayText(profile.createType)} />
         <InfoTile label="客户状态" value={statusLabel(status)} />
         <InfoTile label="备注" value={displayText(profile.remark)} />

@@ -15,6 +15,7 @@ from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCustomer,
     AiPhoneCustomerBasicDetail,
+    AiPhoneCustomerChannel,
     AiPhoneCustomerFollowRecord,
     AiPhoneCustomerLead,
     AiPhoneCustomerSyncLog,
@@ -1037,15 +1038,16 @@ def serialize_customer_basic_info(row: AiPhoneCustomer, basic: AiPhoneCustomerBa
     basic_info = profile.get("basicInfo") if isinstance(profile, dict) else {}
     basic_info = basic_info if isinstance(basic_info, dict) else {}
     channel = basic_info.get("channel") if isinstance(basic_info, dict) and isinstance(basic_info.get("channel"), dict) else {}
+    local_channel = _resolve_customer_channel(row, channel)
     groups = basic_info.get("groups") if isinstance(basic_info, dict) and isinstance(basic_info.get("groups"), list) else []
     tags = basic_info.get("tags") if isinstance(basic_info, dict) and isinstance(basic_info.get("tags"), list) else row.tags or []
     return {
         "customerName": _text(_first_value(basic_info, "name", "customerName")) or row.customer_name,
         "customerPhone": _text(_first_value(basic_info, "mobile", "phone", "customerPhone")) or row.customer_phone,
         "wechat": _text(_first_value(basic_info, "weixin", "wechat", "wechatNo")),
-        "source": _text(_first_value(channel, "channelName")) or row.source,
-        "sourceCode": _text(_first_value(channel, "channelCode")) or None,
-        "channelType": _text(_first_value(channel, "channelType")) or None,
+        "source": (local_channel.channel_name if local_channel else None) or _text(_first_value(channel, "channelName")) or row.source,
+        "sourceCode": (local_channel.channel_code if local_channel else None) or _text(_first_value(channel, "channelCode")) or None,
+        "channelType": _customer_channel_type_label(local_channel.channel_type if local_channel else _first_value(channel, "channelType")),
         "createType": _text(_first_value(basic_info, "createTypeName")) or _create_type_label(_first_value(basic_info, "createType")),
         "customerStatus": _basic_status_label(basic_info, row.customer_status),
         "remark": _text(_first_value(basic_info, "remark")) or row.remark,
@@ -1136,6 +1138,44 @@ def _detail_target_ids(
     if not include_fallback:
         return []
     return [row[0] for row in base_query.limit(limit).all()]
+
+
+def _resolve_customer_channel(row: AiPhoneCustomer, channel: dict[str, Any]) -> AiPhoneCustomerChannel | None:
+    """Resolve cached channel metadata for one AI phone customer."""
+    raw_payload = row.raw_payload if isinstance(row.raw_payload, dict) else {}
+    external_id = _text(_first_value(channel, "channelId", "channelCode", "autoId", "id")) or _text(
+        _first_value(raw_payload, "channelId", "channelCode")
+    )
+    channel_name = _text(_first_value(channel, "channelName", "name")) or _text(_first_value(raw_payload, "channelName")) or row.source
+    db = Session.object_session(row)
+    if db is None:
+        return None
+    query = db.query(AiPhoneCustomerChannel).filter(AiPhoneCustomerChannel.is_deleted.is_(False))
+    if external_id:
+        matched = query.filter(AiPhoneCustomerChannel.external_id == external_id).first()
+        if matched is not None:
+            return matched
+    if channel_name:
+        return query.filter(AiPhoneCustomerChannel.channel_name == channel_name).first()
+    return None
+
+
+def _customer_channel_type_label(value: Any) -> str | None:
+    """Return Chinese label for an AI phone customer channel type."""
+    raw_value = _text(value)
+    if not raw_value:
+        return None
+    mapping = {
+        "0": "系统渠道",
+        "1": "自定义渠道",
+        "2": "导入渠道",
+        "3": "外部渠道",
+        "SYSTEM": "系统渠道",
+        "CUSTOM": "自定义渠道",
+        "IMPORT": "导入渠道",
+        "EXTERNAL": "外部渠道",
+    }
+    return mapping.get(raw_value.upper(), raw_value)
 
 
 def _fetch_all_customer_follow_payload(client: AiPhoneClient, external_id: str) -> dict[str, Any]:

@@ -33,6 +33,12 @@ import {
 } from "lucide-react";
 import { fetchUsers, type UserListItem } from "@/api/auth";
 import {
+  confirmCDeal,
+  fetchCFieldOptions,
+  type CConfirmDealPayload,
+  type FieldOptionGroups,
+} from "@/api/crm";
+import {
   assignAiPhoneCustomerLeads,
   claimAiPhoneCustomerLeads,
   createAiPhonePendingCustomer,
@@ -64,6 +70,7 @@ import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
+import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
 import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
@@ -284,6 +291,10 @@ export default function AiPhoneCustomerLeadPage({
   const [editRecord, setEditRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [dealOpen, setDealOpen] = useState(false);
+  const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const [dealSubmitting, setDealSubmitting] = useState(false);
+  const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
 
   const departmentOptions = useMemo(
     () =>
@@ -407,6 +418,11 @@ export default function AiPhoneCustomerLeadPage({
   function openEdit(record: AiPhoneCustomerLeadItem) {
     setEditRecord(record);
     setEditOpen(true);
+  }
+
+  function openDeal(record: AiPhoneCustomerLeadItem) {
+    setDealRecord(record);
+    setDealOpen(true);
   }
 
   async function submitAction() {
@@ -740,6 +756,21 @@ export default function AiPhoneCustomerLeadPage({
     }
   }
 
+  async function submitDeal(payload: CConfirmDealPayload) {
+    setDealSubmitting(true);
+    try {
+      const result = await confirmCDeal(payload);
+      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
+      setDealOpen(false);
+      setDealRecord(null);
+      void loadData(page, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "添加成交失败");
+    } finally {
+      setDealSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     void loadData();
   }, [view, page, pageSize]);
@@ -747,6 +778,7 @@ export default function AiPhoneCustomerLeadPage({
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
+    fetchCFieldOptions().then(setDealFieldOptions).catch(() => setDealFieldOptions({}));
     void loadPendingFormOptions();
   }, []);
 
@@ -860,6 +892,19 @@ export default function AiPhoneCustomerLeadPage({
             </PermissionControl>
           ) : (
             <>
+              {view === "assigned" ? (
+                <PermissionControl permission="crm:c-deal:create">
+                  <Button
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    icon={<Plus size={14} />}
+                    onClick={() => openDeal(record)}
+                  >
+                    添加成交
+                  </Button>
+                </PermissionControl>
+              ) : null}
               <PermissionControl permission="crm:ai-phone-customer-lead:assign">
                 <Button
                   size="small"
@@ -1413,7 +1458,7 @@ export default function AiPhoneCustomerLeadPage({
 
       <Modal
         open={Boolean(detail)}
-        width="94vw"
+        width="70vw"
         title={null}
         footer={null}
         centered
@@ -1468,6 +1513,25 @@ export default function AiPhoneCustomerLeadPage({
           }}
         />
       </Modal>
+      {dealRecord ? (
+        <ConfirmDealModal
+          open={dealOpen}
+          loading={dealSubmitting}
+          title="添加成交"
+          sourceType="manual"
+          fieldOptions={dealFieldOptions}
+          initialValues={{
+            customerName: dealRecord.customerName || undefined,
+            phone: dealRecord.customerPhone || undefined,
+            remark: dealRecord.leadNo ? `AI手机客户线索：${dealRecord.leadNo}` : "AI手机客户线索",
+          }}
+          onCancel={() => {
+            setDealOpen(false);
+            setDealRecord(null);
+          }}
+          onSubmit={submitDeal}
+        />
+      ) : null}
     </div>
   );
 }
