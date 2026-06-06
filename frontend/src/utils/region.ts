@@ -60,6 +60,16 @@ export function normalizeRegionCodes(value?: unknown): RegionCodePath | undefine
     return [trimmed];
   }
 
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (Array.isArray(record.codes)) {
+      return normalizeRegionCodes(record.codes);
+    }
+    if (Array.isArray(record.value)) {
+      return normalizeRegionCodes(record.value);
+    }
+  }
+
   return [String(value)];
 }
 
@@ -72,4 +82,19 @@ export function formatRegion(value?: unknown): string {
     return "-";
   }
   return codes.map((code) => regionNameMap.get(code) ?? code).join(" ");
+}
+
+/**
+ * 将地区码路径格式化为中文地区名称数组。
+ */
+export function formatRegionParts(value?: unknown): string[] {
+  const codes = normalizeRegionCodes(value);
+  if (!codes?.length) {
+    return [];
+  }
+  const names = codes.map((code) => regionNameMap.get(code) ?? code);
+  if (names.length >= 2 && names[1] === "市辖区") {
+    names[1] = names[0];
+  }
+  return names;
 }

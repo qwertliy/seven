@@ -82,6 +82,7 @@ export type WorkMaterialTemplate = {
       fieldName: string;
       originalFieldName?: string;
       fieldType: string;
+      options: Array<Record<string, unknown>>;
     }
   >;
   remark?: string;

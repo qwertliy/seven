@@ -17,6 +17,12 @@ from app.models.auth import (
     UnifiedUserRole,
 )
 from app.models.business import FieldDefinition, FieldOption
+from app.models.certificate import WorkType
+from app.models.education_lifecycle import (
+    StudentMaterialField,
+    WorkMaterialTemplate,
+    WorkMaterialTemplateField,
+)
 from app.models.scheduled_job import ScheduledJob
 from app.models.business import SystemOrderChannel
 
@@ -33,6 +39,207 @@ LEGACY_PERMISSION_CODE_MAPPING = {
 
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
+}
+
+FIRE_SIGNUP_MATERIAL_FIELDS = [
+    {
+        "code": "fire_signup_nation",
+        "name": "民族",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入民族 如：汉族、蒙古族",
+        "group": "基础信息",
+        "sort": 60,
+        "required": True,
+        "sensitive": False,
+        "help": "消防报名基础信息页字段：民族。",
+    },
+    {
+        "code": "fire_signup_person_type",
+        "name": "人员类型",
+        "type": "SELECT",
+        "source": "MATERIAL",
+        "placeholder": "请选择人员类型",
+        "group": "基础信息",
+        "sort": 70,
+        "required": True,
+        "sensitive": False,
+        "options": [
+            {"label": "社会人员", "value": "社会人员"},
+            {"label": "消防文员", "value": "消防文员"},
+            {"label": "专职消防人员", "value": "专职消防人员"},
+            {"label": "国家综合性消防救援队伍干部", "value": "国家综合性消防救援队伍干部"},
+            {"label": "国家综合性消防救援队伍消防员", "value": "国家综合性消防救援队伍消防员"},
+        ],
+        "help": "消防报名基础信息页字段：人员类型，按鉴定站下拉选项维护。",
+    },
+    {
+        "code": "fire_signup_id_card_region",
+        "name": "户口所在地",
+        "type": "ADDRESS",
+        "source": "MATERIAL",
+        "placeholder": "请选择省市区",
+        "group": "户籍信息",
+        "sort": 80,
+        "required": True,
+        "sensitive": True,
+        "help": "消防报名基础信息页字段：户口所在地省市区。",
+    },
+    {
+        "code": "fire_signup_political_status",
+        "name": "政治面貌",
+        "type": "SELECT",
+        "source": "MATERIAL",
+        "placeholder": "请选择政治面貌",
+        "group": "户籍信息",
+        "sort": 90,
+        "required": False,
+        "sensitive": False,
+        "options": [
+            {"label": "中国共产党党员", "value": "中国共产党党员"},
+            {"label": "民主党派人士", "value": "民主党派人士"},
+            {"label": "群众", "value": "群众"},
+        ],
+        "help": "消防报名基础信息页字段：政治面貌。",
+    },
+    {
+        "code": "fire_signup_id_card_address",
+        "name": "身份证地址",
+        "type": "TEXTAREA",
+        "source": "MATERIAL",
+        "placeholder": "请输入身份证地址",
+        "group": "户籍信息",
+        "sort": 100,
+        "required": True,
+        "sensitive": True,
+        "help": "消防报名基础信息页字段：身份证地址。",
+    },
+    {
+        "code": "fire_signup_candidate_identity",
+        "name": "报考身份",
+        "type": "RADIO",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "身份与工作",
+        "sort": 110,
+        "required": True,
+        "sensitive": False,
+        "options": [
+            {"label": "在职人员", "value": "EMPLOYED"},
+            {"label": "待业人员", "value": "UNEMPLOYED"},
+            {"label": "应届毕业生", "value": "FRESH_GRADUATE"},
+        ],
+        "help": "消防报名基础信息页单选项：在职人员、待业人员、应届毕业生。",
+    },
+    {
+        "code": "fire_signup_work_unit",
+        "name": "工作单位",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入工作单位",
+        "group": "身份与工作",
+        "sort": 120,
+        "required": False,
+        "sensitive": False,
+        "help": "在职人员填写。",
+    },
+    {
+        "code": "fire_signup_work_start_date",
+        "name": "参加工作时间",
+        "type": "DATE",
+        "source": "MATERIAL",
+        "placeholder": "请选择参加工作时间",
+        "group": "身份与工作",
+        "sort": 130,
+        "required": False,
+        "sensitive": False,
+        "help": "在职人员填写。",
+    },
+    {
+        "code": "fire_signup_school_name",
+        "name": "所在学校",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入所在学校",
+        "group": "学校信息",
+        "sort": 150,
+        "required": False,
+        "sensitive": False,
+        "help": "应届毕业生填写。",
+    },
+    {
+        "code": "fire_signup_major_name",
+        "name": "专业名称",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入专业名称",
+        "group": "学校信息",
+        "sort": 168,
+        "required": False,
+        "sensitive": False,
+        "help": "学历选择后消防报名页展示专业名称下拉，本系统按文本维护专业名称，插件按文本匹配页面选项。",
+    },
+    {
+        "code": "fire_signup_graduation_date",
+        "name": "毕业时间",
+        "type": "DATE",
+        "source": "MATERIAL",
+        "placeholder": "请选择毕业时间",
+        "group": "学校信息",
+        "sort": 170,
+        "required": False,
+        "sensitive": False,
+        "help": "应届毕业生填写。",
+    },
+    {
+        "code": "fire_signup_contact_region",
+        "name": "联系省市区",
+        "type": "ADDRESS",
+        "source": "MATERIAL",
+        "placeholder": "请选择省市区",
+        "group": "联系方式",
+        "sort": 190,
+        "required": True,
+        "sensitive": True,
+        "help": "详细地址对应省市区级联字段。",
+    },
+    {
+        "code": "fire_signup_contact_address",
+        "name": "详细地址",
+        "type": "TEXTAREA",
+        "source": "MATERIAL",
+        "placeholder": "请输入详细地址",
+        "group": "联系方式",
+        "sort": 200,
+        "required": True,
+        "sensitive": True,
+        "help": "消防报名基础信息页字段：详细地址。",
+    },
+    {
+        "code": "fire_signup_photo",
+        "name": "考生照片",
+        "type": "IMAGE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "附件",
+        "sort": 210,
+        "required": True,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名基础信息页字段：上传考生照片。",
+    },
+]
+
+REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES = {
+    "fire_signup_name",
+    "fire_signup_gender",
+    "fire_signup_id_card_no",
+    "fire_signup_birth_date",
+    "fire_signup_age",
+    "fire_signup_mobile",
+    "fire_signup_occupation",
+    "fire_signup_school_type",
+    "fire_signup_education_level",
 }
 
 
@@ -82,6 +289,142 @@ def align_postgres_sequences(db: Session) -> None:
                 text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, true)"),
                 {"sequence_name": sequence_name, "next_value": max_id},
             )
+
+
+def seed_fire_signup_material_template(db: Session) -> None:
+    """Seed fire-operator signup material fields and bind them to the work template."""
+    work_type = (
+        db.query(WorkType)
+        .filter(
+            WorkType.is_deleted.is_(False),
+            WorkType.status == "ACTIVE",
+            WorkType.name.in_(["消防设施操作员", "消防设施操作员证", "消操"]),
+        )
+        .order_by(WorkType.id.asc())
+        .first()
+    )
+    if work_type is None:
+        return
+
+    field_by_code = {
+        item.field_code: item
+        for item in db.query(StudentMaterialField)
+        .filter(
+            StudentMaterialField.field_code.in_([field["code"] for field in FIRE_SIGNUP_MATERIAL_FIELDS]),
+            StudentMaterialField.is_deleted.is_(False),
+        )
+        .all()
+    }
+    for field_seed in FIRE_SIGNUP_MATERIAL_FIELDS:
+        field = field_by_code.get(field_seed["code"])
+        if field is None:
+            field = StudentMaterialField(
+                field_code=field_seed["code"],
+                field_name=field_seed["name"],
+                field_type=field_seed["type"],
+                value_source=field_seed["source"],
+                status="ACTIVE",
+                created_by=1,
+            )
+            db.add(field)
+            db.flush()
+            field_by_code[field.field_code] = field
+        field.field_name = field_seed["name"]
+        field.field_type = field_seed["type"]
+        field.value_source = field_seed["source"]
+        field.option_source = field_seed.get("option_source")
+        if not field_seed.get("preserve_options") or not field.options_json:
+            field.options_json = field_seed.get("options")
+        field.validation_rules = field_seed.get("validation_rules")
+        field.placeholder = field_seed.get("placeholder")
+        field.help_text = field_seed.get("help")
+        field.example_file_url = field_seed.get("example_file_url")
+        field.is_sensitive = bool(field_seed.get("sensitive", False))
+        field.is_file = bool(field_seed.get("is_file", False)) or field.field_type in {"FILE", "IMAGE"}
+        field.status = "ACTIVE"
+        field.is_deleted = False
+        field.updated_by = 1
+        field.remark = "系统内置消防设施操作员报名资料字段"
+        db.add(field)
+
+    template = (
+        db.query(WorkMaterialTemplate)
+        .filter(WorkMaterialTemplate.work_type_id == work_type.id, WorkMaterialTemplate.is_deleted.is_(False))
+        .first()
+    )
+    if template is None:
+        template = WorkMaterialTemplate(
+            work_type_id=work_type.id,
+            template_name="消防设施操作员报名资料模板",
+            status="ACTIVE",
+            description="根据消防职业技能鉴定考试网报名基础信息页生成的系统内置资料模板。",
+            created_by=1,
+            updated_by=1,
+            remark="系统内置消防设施操作员报名资料模板",
+        )
+        db.add(template)
+        db.flush()
+    else:
+        template.template_name = "消防设施操作员报名资料模板"
+        template.status = "ACTIVE"
+        template.description = template.description or "根据消防职业技能鉴定考试网报名基础信息页生成的系统内置资料模板。"
+        template.updated_by = 1
+        db.add(template)
+
+    existing_relations = {
+        item.field_id: item
+        for item in db.query(WorkMaterialTemplateField)
+        .filter(WorkMaterialTemplateField.template_id == template.id)
+        .all()
+    }
+    removed_field_ids = [
+        item.id
+        for item in db.query(StudentMaterialField.id)
+        .filter(StudentMaterialField.field_code.in_(REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES))
+        .all()
+    ]
+    if removed_field_ids:
+        (
+            db.query(WorkMaterialTemplateField)
+            .filter(
+                WorkMaterialTemplateField.template_id == template.id,
+                WorkMaterialTemplateField.field_id.in_(removed_field_ids),
+            )
+            .delete(synchronize_session=False)
+        )
+        (
+            db.query(StudentMaterialField)
+            .filter(StudentMaterialField.id.in_(removed_field_ids))
+            .update(
+                {
+                    StudentMaterialField.status: "DISABLED",
+                    StudentMaterialField.is_deleted: True,
+                    StudentMaterialField.updated_by: 1,
+                    StudentMaterialField.remark: "基础身份信息已改由学员主档维护，消防报名资料模板不再单独配置",
+                },
+                synchronize_session=False,
+            )
+        )
+    for field_seed in FIRE_SIGNUP_MATERIAL_FIELDS:
+        field = field_by_code[field_seed["code"]]
+        relation = existing_relations.get(field.id)
+        if relation is None:
+            relation = WorkMaterialTemplateField(template_id=template.id, field_id=field.id, created_by=1)
+            db.add(relation)
+        relation.group_name = field_seed["group"]
+        relation.sort = int(field_seed["sort"])
+        relation.is_required = bool(field_seed["required"])
+        relation.allow_student_fill = field.value_source == "MATERIAL"
+        relation.allow_admin_fill = True
+        relation.need_review = bool(field.is_sensitive or field.is_file)
+        relation.include_in_official_submit = True
+        relation.custom_label = field.field_name
+        relation.custom_placeholder = field.placeholder
+        relation.custom_help_text = field.help_text
+        relation.validation_override = field_seed.get("validation_rules")
+        relation.updated_by = 1
+        relation.remark = "系统内置消防报名模板字段绑定"
+        db.add(relation)
 
 
 def seed_initial_data(db: Session) -> None:
@@ -661,6 +1004,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
         ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
         ("education:menu", "教务管理", "MENU", None, None, None, 46),
+        ("edu:chrome_plugin", "Chrome插件", "BUTTON", None, None, "education:menu", 1),
         ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
         (
             "education:student:menu",
@@ -1233,6 +1577,7 @@ def seed_initial_data(db: Session) -> None:
 
     seed_builtin_approval_definitions(db)
     seed_ai_phone_field_options(db)
+    seed_fire_signup_material_template(db)
 
     special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
     if special_channel is None:
