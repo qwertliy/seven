@@ -498,13 +498,27 @@ def list_c_customers_route(
     owner_id: int | None = Query(default=None, alias="ownerId"),
     city: str | None = Query(default=None),
     tag_ids: str | None = Query(default=None, alias="tagIds"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
 ):
     """List C-end customer records with pagination."""
-    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, tag_ids=tag_ids, page=page, page_size=page_size)
+    items, total, stats = list_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
