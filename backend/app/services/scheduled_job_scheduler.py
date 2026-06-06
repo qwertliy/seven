@@ -141,15 +141,22 @@ def dispatch_due_scheduled_jobs(db: Session, batch_size: int = 10) -> dict[str, 
         .limit(batch_size)
         .all()
     )
+    job_ids = [int(job.id) for job in rows]
+    # Release the SKIP LOCKED row locks before waiting for child processes.
+    # The child runner locks the same scheduled_jobs row while it marks the job
+    # RUNNING, so holding the scanner transaction here can self-block until the
+    # parent timeout.
+    db.commit()
     scanned = 0
     sent = 0
     failed = 0
-    for job in rows:
+    for job_id in job_ids:
         scanned += 1
         try:
-            run_scheduled_job(db, job.id, trigger_type="AUTO", operator_id=None)
+            run_scheduled_job(db, job_id, trigger_type="AUTO", operator_id=None)
             sent += 1
         except Exception:
+            db.rollback()
             failed += 1
     return {"scanned": scanned, "sent": sent, "failed": failed, "staleClosed": cleanup_result["closed"]}
 
@@ -177,6 +184,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
     if job is None:
         raise AppError("SCHEDULED-JOB-NOT-FOUND", "定时任务不存在", 404)
     timeout_seconds = max(1, int(job.timeout_seconds or 120))
+    db.commit()
     process_context = get_context("fork")
     result_queue: Queue = process_context.Queue(maxsize=1)
     process = process_context.Process(target=_run_scheduled_job_child, args=(job_id, trigger_type, operator_id, result_queue), daemon=True)

@@ -12,6 +12,7 @@ import {
   type COrderItem,
   type OptionItem,
 } from "@/api/crm";
+import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
@@ -62,6 +63,7 @@ function CDealListPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
+  const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [stats, setStats] = useState({
@@ -77,6 +79,7 @@ function CDealListPage() {
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [ownerId, setOwnerId] = useState<number>();
+  const [siteId, setSiteId] = useState<number>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -131,10 +134,11 @@ function CDealListPage() {
 
   const loadMeta = async () => {
     try {
-      const [meta, options] = await Promise.all([fetchCCrmMetaOptions(), fetchCFieldOptions()]);
+      const [meta, options, sites] = await Promise.all([fetchCCrmMetaOptions(), fetchCFieldOptions(), fetchOrganizationSiteOptions()]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
+      setSiteOptions(sites);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
@@ -148,6 +152,7 @@ function CDealListPage() {
       const response = await fetchCDeals({
         keyword: keyword || undefined,
         status,
+        siteId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
         createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
@@ -236,6 +241,7 @@ function CDealListPage() {
         ),
       },
       { title: "成交渠道", dataIndex: "channelName", width: 160, render: textOrDash },
+      { title: "成交站点", dataIndex: "siteName", width: 150, render: textOrDash },
       {
         title: "已收金额",
         dataIndex: "paidAmount",
@@ -387,6 +393,7 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
+    setSiteId(undefined);
     setCreatedAtRange(null);
     setPaidAtRange(null);
     setOwnerId(undefined);
@@ -470,6 +477,17 @@ function CDealListPage() {
               value={status}
               onChange={setStatus}
               options={cOrderStatusOptions()}
+            />
+          </div>
+          <div className="c-deal-filter-site">
+            <label className="prototype-filter-label">站点</label>
+            <Select
+              allowClear
+              showSearch
+              placeholder="全部站点"
+              value={siteId}
+              onChange={setSiteId}
+              options={siteOptions.map((item) => ({ value: item.id, label: item.siteName }))}
             />
           </div>
           <div className="c-deal-filter-date">

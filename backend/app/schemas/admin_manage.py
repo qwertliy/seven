@@ -155,7 +155,7 @@ class SystemInvoiceSubjectsUpdateRequest(BaseModel):
 
 class CompanyCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    short_name: str = Field(alias="shortName", min_length=1, max_length=64)
     credit_code: str | None = Field(default=None, alias="creditCode", max_length=32)
     legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
     contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=20)
@@ -167,7 +167,7 @@ class CompanyCreateRequest(BaseModel):
 
 class CompanyUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    short_name: str = Field(alias="shortName", min_length=1, max_length=64)
     credit_code: str | None = Field(default=None, alias="creditCode", max_length=32)
     legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
     contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=20)
@@ -180,6 +180,7 @@ class CompanyUpdateRequest(BaseModel):
 class DepartmentCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     company_id: int = Field(alias="companyId")
+    site_id: int = Field(alias="siteId")
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
     leader_id: int | None = Field(default=None, alias="leaderId")
@@ -192,6 +193,7 @@ class DepartmentCreateRequest(BaseModel):
 class DepartmentUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     company_id: int = Field(alias="companyId")
+    site_id: int = Field(alias="siteId")
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
     leader_id: int | None = Field(default=None, alias="leaderId")
@@ -223,6 +225,25 @@ class UserUpdateRequest(BaseModel):
     post_id: int | None = Field(default=None, alias="postId")
     status: str = "ACTIVE"
     role_ids: list[int] = Field(default_factory=list, alias="roleIds")
+
+
+class OrganizationSiteCreateRequest(BaseModel):
+    company_id: int = Field(alias="companyId")
+    site_code: str | None = Field(default=None, alias="siteCode", max_length=64)
+    site_name: str = Field(alias="siteName", min_length=1, max_length=128)
+    site_type: str = Field(default="BRANCH", alias="siteType", max_length=32)
+    contact_person: str | None = Field(default=None, alias="contactPerson", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
+    address: str | None = Field(default=None, max_length=255)
+    capacity: int | None = Field(default=None, ge=0, le=100000)
+    sort: int = Field(default=0, ge=0, le=100000)
+    status: str = Field(default="ACTIVE", max_length=32)
+    is_default: bool = Field(default=False, alias="isDefault")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class OrganizationSiteUpdateRequest(OrganizationSiteCreateRequest):
+    pass
 
 
 class RoleCreateRequest(BaseModel):

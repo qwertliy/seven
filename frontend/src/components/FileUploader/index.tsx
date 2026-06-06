@@ -1,6 +1,6 @@
 import { Avatar, Button, Image, Progress, Tag, Upload, message } from "antd";
 import type { UploadProps } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { uploadFileToQiniu, type FileAsset } from "@/api/storage";
 import useAuth from "@/components/auth/useAuth";
 import FilePreviewModal from "@/components/FilePreviewModal";
@@ -103,6 +103,10 @@ function formatUploadedAt(value?: string) {
   });
 }
 
+function fileAssetIdentity(file: FileAsset) {
+  return file.key || file.url || file.name;
+}
+
 /**
  * Upload files through the shared Qiniu storage flow.
  */
@@ -124,6 +128,16 @@ function FileUploader({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
+  const latestValueRef = useRef<FileAsset[]>(value);
+
+  useEffect(() => {
+    latestValueRef.current = value;
+  }, [value]);
+
+  const emitFiles = (files: FileAsset[]) => {
+    latestValueRef.current = files;
+    onChange?.(files);
+  };
 
   const uploadProps: UploadProps = {
     multiple: maxCount > 1,
@@ -151,9 +165,13 @@ function FileUploader({
             : undefined
         );
         setProgress(100);
-        onChange?.([...value, asset]);
+        const existingFiles = latestValueRef.current;
+        const assetKey = fileAssetIdentity(asset);
+        const nextFiles = existingFiles.some((item) => fileAssetIdentity(item) === assetKey)
+          ? existingFiles
+          : [...existingFiles, asset].slice(0, maxCount);
+        emitFiles(nextFiles);
         onSuccess?.(asset);
-        messageApi.success("文件已上传");
       } catch (error) {
         onError?.(error instanceof Error ? error : new Error("文件上传失败"));
         messageApi.error(
@@ -167,7 +185,8 @@ function FileUploader({
   };
 
   const removeFile = (target: FileAsset) => {
-    onChange?.(value.filter((item) => item.key !== target.key));
+    const targetKey = fileAssetIdentity(target);
+    emitFiles(value.filter((item) => fileAssetIdentity(item) !== targetKey));
   };
 
   return (

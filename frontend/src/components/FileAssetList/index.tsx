@@ -103,6 +103,7 @@ function FileAssetList({
       <FilePreviewModal
         open={Boolean(previewFile)}
         file={previewFile}
+        files={files}
         bizType={bizType}
         bizId={bizId}
         onClose={() => setPreviewFile(null)}

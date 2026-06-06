@@ -213,6 +213,7 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   targetProductName: "目标产品",
   sourceTotalAmount: "原费用合计",
   targetTotalAmount: "目标费用合计",
+  dealPrice: "成交价格",
   totalDiffAmount: "总差价",
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
@@ -386,6 +387,7 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   targetProductName: "目标产品",
   sourceTotalAmount: "原费用合计",
   targetTotalAmount: "目标费用合计",
+  dealPrice: "成交价格",
   totalDiffAmount: "总差价",
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
@@ -469,8 +471,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   period_month: "申请月份",
   rebateItems: "返费明细",
   rebate_items: "返费明细",
-  invoiceFiles: "发票凭证池",
-  invoice_files: "发票凭证池",
+  invoiceFiles: "发票凭证",
+  invoice_files: "发票凭证",
   invoiceCount: "发票数量",
   invoice_count: "发票数量",
   transferScreenshotFiles: "转账截图",
@@ -917,10 +919,8 @@ function formatRebateItem(value: Record<string, unknown>, index: number) {
   const orderAmount = typeof value.orderAmount === "number" ? formatCurrency(value.orderAmount) : value.orderAmount || "-";
   const baseAmount = typeof value.baseAmount === "number" ? formatCurrency(value.baseAmount) : value.baseAmount || "-";
   const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
-  const invoiceFiles = Array.isArray(value.invoiceFiles || value.invoice_files) ? (value.invoiceFiles || value.invoice_files) as unknown[] : [];
   const transferFiles = Array.isArray(value.transferScreenshotFiles || value.transfer_screenshot_files) ? (value.transferScreenshotFiles || value.transfer_screenshot_files) as unknown[] : [];
-  const invoiceText = invoiceFiles.length ? `，关联发票${invoiceFiles.length}项` : "，未关联发票";
-  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}${invoiceText}，转账截图${transferFiles.length}项`;
+  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，转账截图${transferFiles.length}项`;
 }
 
 function formatSupplierExpenseItem(value: Record<string, unknown>, index: number) {
@@ -1040,7 +1040,7 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "products") {
           return formatContractProductItem(item as Record<string, unknown>, index);
         }
-        if (fieldKey === "attachments") {
+        if (fieldKey === "attachments" || fieldKey === "invoiceFiles" || fieldKey === "invoice_files") {
           return formatFileAssetItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {

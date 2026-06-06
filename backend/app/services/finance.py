@@ -1854,7 +1854,6 @@ def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel:
         "rebateAmount": _to_float(item.rebate_amount),
         "amountModified": item.amount_modified,
         "amountRemark": item.amount_remark,
-        "invoiceFiles": item.invoice_files or [],
         "transferScreenshotFiles": item.transfer_screenshot_files or [],
     }
 
@@ -3887,18 +3886,18 @@ def _serialize_candidate_order(
     channel_missing: bool,
 ) -> dict[str, Any]:
     """Serialize one candidate rebate order."""
-    commission_base_amount = _money(getattr(order, "commission_base_amount", None)) if getattr(order, "commission_base_amount", None) is not None else _money(order.amount)
+    rebate_base_amount = _money(order.amount)
     if channel is None:
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
     elif _is_special_rebate_channel(channel):
-        default_rebate_amount = _special_channel_default_rebate_amount(commission_base_amount)
+        default_rebate_amount = _special_channel_default_rebate_amount(rebate_base_amount)
         validation_message = None
     elif price is None:
         default_rebate_amount = None
         validation_message = "未设置底价无法反费，请联系管理员"
     else:
-        default_rebate_amount = max(0.0, commission_base_amount - _money(price.base_price))
+        default_rebate_amount = max(0.0, rebate_base_amount - _money(price.base_price))
         validation_message = None
     return {
         "orderId": order.id,
@@ -4212,7 +4211,6 @@ def _build_rebate_item_from_order(
     order: COrder,
     channel: SystemOrderChannel | None,
     payload_item,
-    invoice_file_identities: set[str] | None = None,
 ) -> FinanceRebateApplicationItem:
     """Build one rebate item from order and chosen channel."""
     if channel is None:
@@ -4230,11 +4228,11 @@ def _build_rebate_item_from_order(
     )
     if channel_price is None and not is_special_channel:
         raise AppError("FINANCE-REBATE-PRICE-001", f"订单【{order.order_no}】当前产品未配置该渠道，不能申请返费", 400)
-    commission_base_amount = _money(order.commission_base_amount) if order.commission_base_amount is not None else _money(order.amount)
+    rebate_base_amount = _money(order.amount)
     default_amount = (
-        _special_channel_default_rebate_amount(commission_base_amount)
+        _special_channel_default_rebate_amount(rebate_base_amount)
         if is_special_channel
-        else commission_base_amount - _money(channel_price.base_price)
+        else rebate_base_amount - _money(channel_price.base_price)
     )
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
@@ -4245,20 +4243,9 @@ def _build_rebate_item_from_order(
         raise AppError("FINANCE-REBATE-AMOUNT-001", "返费金额不能小于0", 400)
     if not is_special_channel and rebate_amount > _to_decimal(default_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
-    if is_special_channel and rebate_amount > _to_decimal(commission_base_amount):
+    if is_special_channel and rebate_amount > _to_decimal(rebate_base_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
-    invoice_files = payload_item.get("invoice_files") or []
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
-    if not invoice_files:
-        raise AppError("FINANCE-REBATE-INVOICE-002", f"订单【{order.order_no}】请选择关联发票", 400)
-    if invoice_file_identities is not None:
-        invalid_invoice_files = [
-            document
-            for document in invoice_files
-            if not isinstance(document, dict) or _file_asset_identity(document) not in invoice_file_identities
-        ]
-        if invalid_invoice_files:
-            raise AppError("FINANCE-REBATE-INVOICE-003", f"订单【{order.order_no}】关联发票不属于本次申请", 400)
     if is_special_channel and not transfer_screenshot_files:
         raise AppError("FINANCE-REBATE-TRANSFER-001", f"特殊渠道订单【{order.order_no}】必须上传转账截图", 400)
     return FinanceRebateApplicationItem(
@@ -4277,7 +4264,7 @@ def _build_rebate_item_from_order(
         rebate_amount=rebate_amount,
         amount_modified=bool(payload_item.get("amount_modified", False)),
         amount_remark=_normalize_text(payload_item.get("amount_remark")),
-        invoice_files=invoice_files,
+        invoice_files=[],
         transfer_screenshot_files=transfer_screenshot_files,
         validation_status="PENDING",
         validation_message=None,
@@ -4347,7 +4334,7 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
     for payload_item in payload.items:
         order = order_map[int(payload_item.order_id)]
         channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
-        item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False), invoice_file_identities))
+        item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
     rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
     base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
     rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
@@ -4419,7 +4406,6 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
         "approvalInstanceId": instance.id,
         "orderCount": len(item_rows),
         "invoiceCount": len(_rebate_application_invoice_files(application, item_rows)),
-        "orderInvoiceRelationCount": sum(len(item.invoice_files or []) for item in item_rows),
         "rebateAmount": _money(application.rebate_amount),
     })
     return get_finance_rebate_application_detail(db, application.id, current_user)

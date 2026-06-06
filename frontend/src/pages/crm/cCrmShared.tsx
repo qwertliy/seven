@@ -22,6 +22,7 @@ import type {
 } from "@/api/crm";
 import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
+import { fetchCurrentOrganization, fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
 import Select from "@/components/Select";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
@@ -1092,6 +1093,7 @@ export function ConfirmDealModal({
   const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [templateOptions, setTemplateOptions] = useState<Array<{ id: number; name: string; isDefault?: boolean }>>([]);
   const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
+  const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
   const [supplierPriceOptions, setSupplierPriceOptions] = useState<SystemSupplierProductPriceOption[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
   const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
@@ -1238,6 +1240,7 @@ export function ConfirmDealModal({
       education: initialValues?.education,
       city: normalizeRegionCodes(initialValues?.city),
       address: initialValues?.address,
+      siteId: initialValues?.siteId,
       productId: initialValues?.productId,
       channelId: initialValues?.channelId,
       supplierProductPriceId: initialValues?.supplierProductPriceId,
@@ -1260,6 +1263,15 @@ export function ConfirmDealModal({
       setBoundStudentIdCardNo(initialValues.idCardNo);
     }
     fetchSystemOrderChannelOptions().then(setChannelOptions).catch(() => setChannelOptions([]));
+    Promise.all([fetchOrganizationSiteOptions(), fetchCurrentOrganization()])
+      .then(([sites, context]) => {
+        setSiteOptions(sites);
+        const defaultSiteId = initialValues?.siteId || context.siteId || sites.find((item) => item.isDefault)?.id || sites[0]?.id;
+        if (defaultSiteId) {
+          form.setFieldValue("siteId", defaultSiteId);
+        }
+      })
+      .catch(() => setSiteOptions([]));
     fetchSystemSupplierProductPriceOptions({ productId: initialValues?.productId, page: 1, pageSize: 20 }).then((response) => setSupplierPriceOptions(response.items)).catch(() => setSupplierPriceOptions([]));
     fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
     fetchCContractTemplateOptions()
@@ -1579,6 +1591,21 @@ export function ConfirmDealModal({
               </Form.Item>
             </>
           ) : null}
+          <Form.Item
+            className="md:col-span-2"
+            label="成交站点"
+            name="siteId"
+            rules={[{ required: true, message: "请选择成交站点" }]}
+          >
+            <Select
+              showSearch
+              placeholder="请选择成交站点"
+              options={siteOptions.map((item) => ({
+                value: item.id,
+                label: `${item.siteName}${item.companyName ? ` / ${item.companyName}` : ""}`,
+              }))}
+            />
+          </Form.Item>
           <Form.Item
             className="md:col-span-2"
             label="产品套餐"

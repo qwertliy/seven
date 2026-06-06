@@ -191,6 +191,10 @@ export type COrderItem = {
   leadId?: number;
   ownerId?: number;
   ownerName?: string;
+  companyId?: number;
+  companyName?: string;
+  siteId?: number;
+  siteName?: string;
   customerName: string;
   studentName?: string;
   phone?: string;
@@ -882,6 +886,7 @@ export type COrderProductChangePreview = {
   feeDiffItems: COrderProductChangeFeeItem[];
   sourceTotalAmount: number;
   targetTotalAmount: number;
+  dealPrice?: number;
   totalDiffAmount: number;
   extraPaymentBeforeDiscount: number;
   discountAmount?: number;
@@ -930,6 +935,7 @@ export type CConfirmDealPayload = {
   education?: string;
   city?: RegionCodePath;
   address?: string;
+  siteId?: number;
   productId: number;
   channelId?: number;
   supplierProductPriceId?: number;
@@ -2389,6 +2395,8 @@ export async function fetchCCustomers(params?: {
   ownerId?: number;
   city?: string;
   tagIds?: string;
+  createdFrom?: string;
+  createdTo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2499,6 +2507,8 @@ export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
+  companyId?: number;
+  siteId?: number;
   ownerId?: number;
   createdAtStart?: string;
   createdAtEnd?: string;
@@ -2593,6 +2603,7 @@ export async function createCOrderProductChangeApplication(
   payload: {
     targetProductId: number;
     internalReferrerId?: number;
+    dealPrice?: number;
     discountAmount?: number;
     discountReason?: string;
     changeReason: string;
