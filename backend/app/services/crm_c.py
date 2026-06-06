@@ -3383,6 +3383,8 @@ def list_c_customers(
     owner_id: int | None = None,
     city: str | None = None,
     tag_ids: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
@@ -3410,6 +3412,14 @@ def list_c_customers(
     summary_query = _apply_tag_filter(summary_query, Customer.tags, parsed_tag_ids)
     query = _apply_city_filter(query, Customer.city, city)
     summary_query = _apply_city_filter(summary_query, Customer.city, city)
+    created_start = _parse_datetime_text(created_from)
+    if created_start:
+        query = query.filter(Customer.created_at >= created_start)
+        summary_query = summary_query.filter(Customer.created_at >= created_start)
+    created_end = _parse_datetime_text(created_to)
+    if created_end:
+        query = query.filter(Customer.created_at <= created_end)
+        summary_query = summary_query.filter(Customer.created_at <= created_end)
     total = query.count()
     rows = query.order_by(Customer.created_at.desc(), Customer.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     labels = _option_label_map(db)

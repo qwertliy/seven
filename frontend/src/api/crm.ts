@@ -2379,6 +2379,8 @@ export async function fetchCCustomers(params?: {
   ownerId?: number;
   city?: string;
   tagIds?: string;
+  createdFrom?: string;
+  createdTo?: string;
   page?: number;
   pageSize?: number;
 }) {

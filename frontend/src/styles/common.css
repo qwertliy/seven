@@ -27,6 +27,28 @@
   min-width: 0;
 }
 
+.crm-created-shortcut-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -8px 0 8px;
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px 16px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+.crm-created-range-picker {
+  width: 260px;
+}
+
+.crm-created-shortcut-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .prototype-table-card {
   overflow: hidden;
   border-radius: 8px;
@@ -178,6 +200,22 @@
   > tr.crm-reminder-row-future
   > td:first-child {
   border-left: 3px solid #10b981;
+}
+
+@media (max-width: 768px) {
+  .crm-created-shortcut-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .crm-created-range-picker {
+    width: 100%;
+  }
+
+  .crm-created-shortcut-actions {
+    justify-content: flex-start;
+    margin-left: 0;
+  }
 }
 
 .prototype-table thead th {

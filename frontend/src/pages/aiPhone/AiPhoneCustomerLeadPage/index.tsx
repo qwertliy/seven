@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import type { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import {
   Button,
   DatePicker,
@@ -85,6 +85,17 @@ const { RangePicker } = DatePicker;
 
 type LeadView = "pending" | "assigned" | "pool";
 type ActionMode = "assign" | "recycle";
+type DateRangeValue = [Dayjs, Dayjs] | null;
+
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
 
 const STATUS_LABELS: Record<string, string> = {
   NEW: "新客户",
@@ -137,6 +148,22 @@ function statusLabel(value?: string | null) {
 function sourceLabel(value?: string | null) {
   if (!value) return "-";
   return SOURCE_LABELS[value] || value;
+}
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
 }
 
 function compactTags(values?: string[] | null, color?: string) {
@@ -265,10 +292,12 @@ export default function AiPhoneCustomerLeadPage({
   const [selectedTag, setSelectedTag] = useState<string>();
   const [selectedInterest, setSelectedInterest] = useState<string>();
   const [ownerEmployeeId, setOwnerEmployeeId] = useState<string>();
-  const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
-  const [recycledRange, setRecycledRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
+  const [dateRange, setDateRange] = useState<DateRangeValue>(null);
+  const [recycledRange, setRecycledRange] = useState<DateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [queryKey, setQueryKey] = useState(0);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<Record<string, number>>({});
   const [formOptions, setFormOptions] = useState<AiPhonePendingCustomerFormOptions>({
@@ -754,10 +783,30 @@ export default function AiPhoneCustomerLeadPage({
     setSelectedTag(undefined);
     setSelectedInterest(undefined);
     setOwnerEmployeeId(undefined);
+    setCreatedRangeKey("all");
     setDateRange(null);
     setRecycledRange(null);
     setPage(1);
-    setTimeout(() => void loadData(1, pageSize), 0);
+    setQueryKey((previous) => previous + 1);
+  }
+
+  function search() {
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  }
+
+  function applyCreatedRangeShortcut(key: CreatedRangeShortcutKey) {
+    setCreatedRangeKey(key);
+    setDateRange(createdRangeFor(key));
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  }
+
+  function applyCreatedRangeAll() {
+    setCreatedRangeKey("all");
+    setDateRange(null);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
   }
 
   async function submitCreateCustomer() {
@@ -827,7 +876,7 @@ export default function AiPhoneCustomerLeadPage({
 
   useEffect(() => {
     void loadData();
-  }, [view, page, pageSize]);
+  }, [view, page, pageSize, queryKey]);
 
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
@@ -1190,13 +1239,11 @@ export default function AiPhoneCustomerLeadPage({
       {renderUnifiedActionBar()}
       <div className="prototype-filter-card" onKeyDown={(event) => {
         if (event.key === "Enter") {
-          setPage(1);
-          void loadData(1, pageSize);
+          search();
         }
       }}>
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-end">
-          <div className="grid flex-1 grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-6">
-            <div>
+        <div className="flex flex-wrap items-end gap-4">
+            <div className="min-w-[176px] flex-[1_1_176px]">
               <label className="prototype-filter-label">关键词</label>
               <Input
                 allowClear
@@ -1206,7 +1253,7 @@ export default function AiPhoneCustomerLeadPage({
                 onChange={(event) => setKeyword(event.target.value)}
               />
             </div>
-            <div>
+            <div className="min-w-[176px] flex-[1_1_176px]">
               <label className="prototype-filter-label">所属部门</label>
               <Select
                 allowClear
@@ -1218,7 +1265,7 @@ export default function AiPhoneCustomerLeadPage({
                 options={departmentOptions}
               />
             </div>
-            <div>
+            <div className="min-w-[176px] flex-[1_1_176px]">
               <label className="prototype-filter-label">跟进状态</label>
               <Select
                 allowClear
@@ -1228,7 +1275,7 @@ export default function AiPhoneCustomerLeadPage({
                 options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
               />
             </div>
-            <div>
+            <div className="min-w-[176px] flex-[1_1_176px]">
               <label className="prototype-filter-label">客户标签</label>
               <Select
                 allowClear
@@ -1240,7 +1287,7 @@ export default function AiPhoneCustomerLeadPage({
                 options={tagFilterOptions}
               />
             </div>
-            <div>
+            <div className="min-w-[176px] flex-[1_1_176px]">
               <label className="prototype-filter-label">意向项目</label>
               <Select
                 allowClear
@@ -1252,7 +1299,7 @@ export default function AiPhoneCustomerLeadPage({
                 options={interestOptions}
               />
             </div>
-            <div>
+            <div className="min-w-[176px] flex-[1_1_176px]">
               <label className="prototype-filter-label">负责人</label>
               <Select
                 allowClear
@@ -1264,40 +1311,54 @@ export default function AiPhoneCustomerLeadPage({
                 options={ownerEmployeeOptions}
               />
             </div>
-            <div className="xl:col-span-2">
-              <label className="prototype-filter-label">创建时间</label>
-              <RangePicker
-                value={dateRange}
-                onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)}
-                placeholder={["创建开始", "创建结束"]}
-              />
-            </div>
             {view === "pool" ? (
-            <div className="xl:col-span-2">
+            <div className="min-w-[300px] flex-[1_1_300px]">
               <label className="prototype-filter-label">回收时间</label>
               <RangePicker
                 value={recycledRange}
-                onChange={(value) => setRecycledRange(value as [Dayjs, Dayjs] | null)}
+                onChange={(value) => setRecycledRange(value as DateRangeValue)}
                 placeholder={["回收开始", "回收结束"]}
               />
             </div>
             ) : null}
-          </div>
-          <div className="flex shrink-0 justify-end gap-2">
+        </div>
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            type={createdRangeKey === "all" ? "primary" : "default"}
+            onClick={applyCreatedRangeAll}
+          >
+            全部
+          </Button>
+          {CREATED_RANGE_OPTIONS.map((option) => (
             <Button
-              type="primary"
-              icon={<Search size={16} />}
-              onClick={() => {
-                setPage(1);
-                void loadData(1, pageSize);
-              }}
+              key={option.key}
+              size="small"
+              type={createdRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyCreatedRangeShortcut(option.key)}
             >
-              查询
+              {option.label}
             </Button>
-            <Button icon={<RefreshCcw size={16} />} onClick={resetFilters}>
-              重置
-            </Button>
-          </div>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={dateRange}
+          onChange={(value) => {
+            setCreatedRangeKey(value ? undefined : "all");
+            setDateRange(value as DateRangeValue);
+          }}
+          placeholder={["创建开始", "创建结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
+          <Button type="primary" icon={<Search size={16} />} onClick={search}>
+            查询
+          </Button>
+          <Button icon={<RefreshCcw size={16} />} onClick={resetFilters}>
+            重置
+          </Button>
         </div>
       </div>
       <div className="prototype-table-card">

@@ -5,6 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, bindparam, exists, func, or_, text
 from sqlalchemy.orm import Session
@@ -27,6 +28,7 @@ from app.services.ai_phone import AiPhoneClient
 from app.services.ai_phone_customer_crm_delivery import deliver_ai_phone_customers_to_crm
 
 AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS = 24
+AI_PHONE_CUSTOMER_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 def list_ai_phone_customer_departments(db: Session) -> list[dict[str, Any]]:
@@ -375,7 +377,7 @@ def sync_ai_phone_customers_by_latest_created_time(
 ) -> dict[str, Any]:
     """Synchronize customers created after the latest local third-party created time."""
     normalized_view = _normalize_customer_view(view)
-    normalized_created_time_count = _normalize_local_customer_created_times(db)
+    normalized_created_time_count = _normalize_local_customer_business_times(db)
     latest_created_at = (
         db.query(func.max(AiPhoneCustomer.third_created_at))
         .filter(AiPhoneCustomer.is_deleted.is_(False))
@@ -1223,7 +1225,7 @@ def _fill_customer_row(row: AiPhoneCustomer, item: dict[str, Any], synced_at: da
     department = _extract_customer_department(item)
     row.department_external_id = department.get("externalId") or _text(_first_value(item, "departmentId", "deptId", "orgId"))
     row.department_name = department.get("name") or _text(_first_value(item, "departmentName", "deptName", "orgName", "assignedUserDepartment"))
-    row.assigned_at = _to_datetime(_first_value(item, "assignTime", "assignedAt", "distributionTime"))
+    row.assigned_at = _to_customer_list_datetime(_first_value(item, "assignTime", "assignedAt", "distributionTime"))
     if normalized_view in {"pending", "pool"}:
         row.local_user_id = None
         row.employee_external_id = None
@@ -1388,22 +1390,42 @@ def _customer_business_time(item: dict[str, Any]) -> datetime | None:
 
 def _customer_created_time(item: dict[str, Any]) -> datetime | None:
     """Return the third-party customer created timestamp."""
-    return _to_datetime(_first_value(item, "createTime", "createdAt", "createdTime", "createDate", "createdDate"))
+    return _to_customer_list_datetime(_first_value(item, "createTime", "createdAt", "createdTime", "createDate", "createdDate"))
 
 
-def _normalize_local_customer_created_times(db: Session) -> int:
-    """Backfill local customer created timestamps from cached third-party payloads."""
+def _normalize_local_customer_business_times(db: Session) -> int:
+    """Backfill local customer business timestamps from cached third-party payloads."""
     rows = (
         db.query(AiPhoneCustomer)
         .filter(AiPhoneCustomer.is_deleted.is_(False), AiPhoneCustomer.raw_payload.is_not(None))
         .all()
     )
+    lead_map = {
+        row.ai_customer_id: row
+        for row in db.query(AiPhoneCustomerLead)
+        .filter(AiPhoneCustomerLead.is_deleted.is_(False))
+        .all()
+    }
     changed = 0
     for row in rows:
         payload = row.raw_payload if isinstance(row.raw_payload, dict) else {}
         created_at = _customer_created_time(payload)
         if created_at is not None and row.third_created_at != created_at:
             row.third_created_at = created_at
+            changed += 1
+        assigned_at = _to_customer_list_datetime(_first_value(payload, "assignTime", "assignedAt", "distributionTime"))
+        if assigned_at is not None and row.assigned_at != assigned_at:
+            row.assigned_at = assigned_at
+            changed += 1
+        lead = lead_map.get(row.id)
+        if (
+            assigned_at is not None
+            and lead is not None
+            and lead.lead_status == "ASSIGNED"
+            and not lead.in_public_pool
+            and lead.assigned_at != assigned_at
+        ):
+            lead.assigned_at = assigned_at
             changed += 1
     if changed:
         db.flush()
@@ -1608,6 +1630,38 @@ def _to_datetime(value: Any) -> datetime | None:
         if parsed is None:
             return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _to_customer_list_datetime(value: Any) -> datetime | None:
+    """Parse AI customer list business time as China local time."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        text = value.replace(tzinfo=None).isoformat(sep=" ")
+    else:
+        text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        parsed = _to_datetime(int(text))
+        return parsed.astimezone(AI_PHONE_CUSTOMER_TIMEZONE) if parsed else None
+    normalized = text.replace("T", " ").strip()
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1]
+    if "+" in normalized[10:] or normalized[10:].rfind("-") > 0:
+        normalized = normalized.replace("+00:00", "").replace("-00:00", "")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        for pattern in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
+            try:
+                parsed = datetime.strptime(normalized, pattern)
+                break
+            except ValueError:
+                parsed = None
+        if parsed is None:
+            return None
+    return parsed.replace(tzinfo=AI_PHONE_CUSTOMER_TIMEZONE)
 
 
 def _to_iso(value: datetime | None) -> str | None:
