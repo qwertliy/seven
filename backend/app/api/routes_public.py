@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
@@ -10,6 +10,7 @@ from app.api.deps import db_dependency
 from app.core.request_context import get_request_id
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
+from app.core.config import get_settings
 from app.schemas.booking import EducationPublicScheduleSignRequest
 from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
@@ -30,6 +31,7 @@ from app.services.feishu_approval_view import (
     decode_feishu_detail_token,
     decode_feishu_task_action_token,
 )
+from app.services.public_orders import list_public_latest_orders
 
 router = APIRouter(prefix="/api/public", tags=["Public"])
 
@@ -59,6 +61,38 @@ class CContractPaymentRequest(BaseModel):
     """Validate one public contract payment request."""
 
     token: str
+
+
+def _assert_latest_orders_token(token: str | None, authorization: str | None) -> None:
+    """Validate the public latest-order API token."""
+    configured_token = get_settings().public_latest_orders_token
+    if not configured_token:
+        raise AppError("PUBLIC-LATEST-ORDERS-TOKEN-NOT-CONFIGURED", "最新订单公共接口未配置访问令牌", 503)
+    header_token = None
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        header_token = value.strip() if scheme.lower() == "bearer" else authorization.strip()
+    request_token = (token or header_token or "").strip()
+    if request_token != configured_token:
+        raise AppError("PUBLIC-LATEST-ORDERS-TOKEN-INVALID", "最新订单公共接口访问令牌无效", 403)
+
+
+@router.get("/orders/latest")
+def list_public_latest_orders_route(
+    token: str | None = Query(default=None, min_length=1),
+    limit: int = Query(default=1000, ge=1, le=5000),
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(db_dependency),
+):
+    """Return latest orders created from yesterday 04:00 to now."""
+    try:
+        _assert_latest_orders_token(token, authorization)
+        return success_response(list_public_latest_orders(db, limit=limit), get_request_id())
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
 
 
 @router.get("/approval/feishu/detail")

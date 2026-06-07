@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     approval_detail_base_url: str | None = Field(default=None, alias="APPROVAL_DETAIL_BASE_URL")
     contract_sign_base_url: str | None = Field(default=None, alias="CONTRACT_SIGN_BASE_URL")
     public_frontend_base_url: str = Field(default="http://localhost:5175", alias="PUBLIC_FRONTEND_BASE_URL")
+    public_latest_orders_token: str | None = Field(default=None, alias="PUBLIC_LATEST_ORDERS_TOKEN")
     qiniu_access_key: str | None = Field(default=None, alias="QINIU_ACCESS_KEY")
     qiniu_secret_key: str | None = Field(default=None, alias="QINIU_SECRET_KEY")
     qiniu_default_bucket: str | None = Field(default=None, alias="QINIU_DEFAULT_BUCKET")
