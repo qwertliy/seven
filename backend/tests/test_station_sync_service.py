@@ -13,7 +13,7 @@ from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Student, Customer
 from app.models.certificate import Certificate, WorkType
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
-from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, list_sync_tasks, save_exam_scores
+from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, lifecycle_base_query, list_sync_tasks, save_exam_scores
 from app.schemas.education_lifecycle import ExamScoreSaveRequest
 from app.core.config import get_settings
 from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines, stop_station_sync_async_runner
@@ -400,6 +400,19 @@ def test_create_sync_task_marks_rejected_material(monkeypatch) -> None:
     assert submission.review_status == "REJECTED"
     assert submission.issue_reason == "资料不符合要求"
     assert arrangement.registration_status == "REJECTED"
+
+
+def test_lifecycle_base_query_excludes_invalid_orders() -> None:
+    """Verify invalid orders are removed from lifecycle workflows."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    order.order_effect_status = "INVALID"
+    db.commit()
+
+    rows = lifecycle_base_query(db, user).all()
+
+    assert rows == []
 
 
 def test_create_sync_task_stores_admission_ticket_exam_time(monkeypatch) -> None:

@@ -143,6 +143,22 @@ LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt"}
 LIFECYCLE_SORT_ORDERS = {"ascend", "descend"}
 
 
+def _active_lifecycle_order_conditions() -> tuple[Any, ...]:
+    """Return ORM filters for orders that should remain in lifecycle workflows."""
+    return (
+        COrder.is_deleted.is_(False),
+        or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+    )
+
+
+def _active_lifecycle_order_sql_conditions(alias: str = "o") -> list[str]:
+    """Return SQL filters for orders that should remain in lifecycle workflows."""
+    return [
+        f"{alias}.is_deleted = false",
+        f"COALESCE({alias}.order_effect_status, 'VALID') = 'VALID'",
+    ]
+
+
 def _normalized_makeup_type(round_no: int | None, attempt_no: int | None, makeup_type: str | None) -> str:
     """Return the business-safe exam type for one attempt."""
     normalized = (makeup_type or "NORMAL").strip().upper()
@@ -879,7 +895,7 @@ def _order_context_or_404(db: Session, order_id: int) -> tuple[COrder, Student, 
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
             COrder.id == order_id,
-            COrder.is_deleted.is_(False),
+            *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
         )
         .first()
@@ -1174,7 +1190,7 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
-            COrder.is_deleted.is_(False),
+            *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
         )
@@ -2198,7 +2214,7 @@ def _scoped_lifecycle_order_ids(
         "certificate_ids": certificate_ids,
     }
     conditions = [
-        "o.is_deleted = false",
+        *_active_lifecycle_order_sql_conditions("o"),
         "(o.student_order_type IS NULL OR o.student_order_type <> 'APPRAISAL_FEE_PAYMENT')",
         "o.certificate_id = ANY(:certificate_ids)",
         _lifecycle_stage_sql_condition(current_node, exam_time_stage, appraisal_fee_status),
@@ -2545,7 +2561,7 @@ def _scoped_lifecycle_overview_counts(db: Session, current_user: UnifiedUser, wo
         return _empty_lifecycle_overview_counts()
     params: dict[str, Any] = {"certificate_ids": certificate_ids}
     scope_conditions = [
-        "o.is_deleted = false",
+        *_active_lifecycle_order_sql_conditions("o"),
         "s.is_deleted = false",
         "(o.student_order_type IS NULL OR o.student_order_type <> 'APPRAISAL_FEE_PAYMENT')",
         "o.certificate_id = ANY(:certificate_ids)",
@@ -2958,7 +2974,7 @@ def save_student_material_context(
 
 def _student_order_for_materials(db: Session, student_id: int, order_id: int | None = None) -> COrder:
     """Return the order used by student-list material actions."""
-    query = db.query(COrder).filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
+    query = db.query(COrder).filter(COrder.student_id == student_id, *_active_lifecycle_order_conditions())
     if order_id:
         query = query.filter(COrder.id == order_id)
     item = query.order_by(COrder.created_at.desc(), COrder.id.desc()).first()
@@ -3037,7 +3053,7 @@ def _exam_time_import_candidate_rows(
         .join(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
         .join(WorkLevel, Certificate.work_level_id == WorkLevel.id)
         .filter(
-            COrder.is_deleted.is_(False),
+            *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
             func.lower(func.regexp_replace(Student.id_card_no, r"\s+", "", "g")).in_(sorted(id_card_nos)),
