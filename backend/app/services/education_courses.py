@@ -98,6 +98,8 @@ def _course_snapshot(item: EducationCourse) -> dict[str, object | None]:
         "category_name": item.category_name,
         "course_type": item.course_type,
         "price": money_to_str(item.price),
+        "course_intro": item.course_intro,
+        "validity_days": item.validity_days,
         "lesson_count": item.lesson_count,
         "student_count": item.student_count,
         "teacher_id": item.teacher_id,
@@ -124,6 +126,8 @@ def _category_snapshot(item: EducationCourseCategory) -> dict[str, object | None
 def _course_change_diff(before: dict[str, object | None], after: dict[str, object | None]) -> list[dict[str, str]]:
     """Build changed course fields for operation audit."""
     field_labels: list[tuple[str, str, dict[str, str] | None]] = [
+        ("course_intro", "课程简介", None),
+        ("validity_days", "有效期天数", None),
         ("course_name", "课程名称", None),
         ("category_name", "课程分类", None),
         ("course_type", "课程类型", COURSE_TYPE_LABELS),
@@ -501,6 +505,8 @@ def serialize_course(item: EducationCourse) -> dict:
         "categoryName": _course_category_name(item),
         "courseType": item.course_type,
         "price": money_to_str(item.price),
+        "courseIntro": item.course_intro,
+        "validityDays": item.validity_days,
         "lessonCount": item.lesson_count,
         "studentCount": item.student_count,
         "teacherId": item.teacher_id,
@@ -772,18 +778,100 @@ def update_course_lesson(
     return _lesson_snapshot(item)
 
 
+def _certificate_items(rows) -> list[dict]:
+    """Serialize certificate rows for course detail."""
+    return [
+        {
+            "id": row.id,
+            "certificateName": row.certificate_name,
+            "certificateCode": row.certificate_code,
+            "certificateShortName": row.certificate_short_name,
+        }
+        for row in rows
+    ]
+
+
+def _course_certificates(db: Session, course: EducationCourse) -> list[dict]:
+    """Return certificates related to a course through course-system chapter bindings."""
+    rows = (
+        db.query(
+            Certificate.id,
+            Certificate.certificate_name,
+            Certificate.certificate_code,
+            Certificate.certificate_short_name,
+        )
+        .join(QuestionBank, QuestionBank.certificate_id == Certificate.id)
+        .join(QuestionBankSubject, QuestionBankSubject.bank_id == QuestionBank.id)
+        .join(EducationCourseChapterBinding, EducationCourseChapterBinding.subject_id == QuestionBankSubject.id)
+        .filter(
+            EducationCourseChapterBinding.course_id == course.id,
+            EducationCourseChapterBinding.is_deleted.is_(False),
+            EducationCourseChapterBinding.status == "ACTIVE",
+            QuestionBankSubject.is_deleted.is_(False),
+            QuestionBank.is_deleted.is_(False),
+            Certificate.is_deleted.is_(False),
+            Certificate.status == "ACTIVE",
+        )
+        .distinct()
+        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
+        .all()
+    )
+    if rows:
+        return _certificate_items(rows)
+
+    exact_rows = (
+        db.query(
+            Certificate.id,
+            Certificate.certificate_name,
+            Certificate.certificate_code,
+            Certificate.certificate_short_name,
+        )
+        .filter(
+            Certificate.is_deleted.is_(False),
+            Certificate.status == "ACTIVE",
+            or_(
+                Certificate.certificate_name == course.category_name,
+                Certificate.certificate_short_name == course.category_name,
+            ),
+        )
+        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
+        .all()
+    )
+    if exact_rows:
+        return _certificate_items(exact_rows)
+
+    keyword = f"{course.course_name or ''} {course.category_name or ''}"
+    candidate_rows = (
+        db.query(
+            Certificate.id,
+            Certificate.certificate_name,
+            Certificate.certificate_code,
+            Certificate.certificate_short_name,
+        )
+        .filter(Certificate.is_deleted.is_(False), Certificate.status == "ACTIVE")
+        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
+        .all()
+    )
+    matched_rows = [
+        row
+        for row in candidate_rows
+        if row.certificate_name in keyword or (row.certificate_short_name and row.certificate_short_name in keyword)
+    ]
+    return _certificate_items(matched_rows)
+
+
 def get_course_detail(db: Session, course_id: int) -> dict:
     """Return one course detail with standalone course chapters."""
     course = get_course_or_404(db, course_id)
     chapters = list_course_chapters(db, course_id)
     lesson_count = sum(chapter["lessonCount"] for chapter in chapters)
-    certificates: dict[int, dict] = {}
+    certificates = _course_certificates(db, course)
     detail = serialize_course(course)
     detail.update(
         {
             "chapters": chapters,
             "subjects": [],
-            "certificates": list(certificates.values()),
+            "certificates": certificates,
             "stats": {
                 "studentCount": course.student_count,
                 "lessonCount": lesson_count or course.lesson_count,
@@ -1052,6 +1140,8 @@ def create_course(db: Session, payload: EducationCourseCreateRequest, operator_i
         category_name=category.category_name,
         course_type=payload.course_type,
         price=payload.price,
+        course_intro=normalize_text(payload.course_intro),
+        validity_days=payload.validity_days,
         lesson_count=payload.lesson_count,
         student_count=payload.student_count,
         teacher_id=payload.teacher_id,
@@ -1087,6 +1177,8 @@ def update_course(
     item.category_name = category.category_name
     item.course_type = payload.course_type
     item.price = payload.price
+    item.course_intro = normalize_text(payload.course_intro)
+    item.validity_days = payload.validity_days
     item.lesson_count = payload.lesson_count
     item.student_count = payload.student_count
     item.teacher_id = payload.teacher_id

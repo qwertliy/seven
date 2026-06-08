@@ -7,6 +7,8 @@ class EducationCourseBaseRequest(BaseModel):
     category_name: str | None = Field(default=None, alias="categoryName", max_length=100)
     course_type: str = Field(alias="courseType", min_length=1, max_length=32)
     price: float | None = Field(default=None, ge=0)
+    course_intro: str | None = Field(default=None, alias="courseIntro", max_length=2000)
+    validity_days: int | None = Field(default=None, alias="validityDays", ge=1)
     lesson_count: int = Field(default=0, alias="lessonCount", ge=0)
     student_count: int = Field(default=0, alias="studentCount", ge=0)
     teacher_id: int | None = Field(default=None, alias="teacherId")

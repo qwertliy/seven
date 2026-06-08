@@ -30,6 +30,8 @@ type CourseFormValues = {
   categoryId: number;
   courseType: EducationCourseType;
   price?: number;
+  courseIntro?: string;
+  validityDays?: number;
   lessonCount: number;
   studentCount: number;
   teacherName?: string;
@@ -88,6 +90,8 @@ function toCoursePayload(values: CourseFormValues): EducationCoursePayload {
     categoryId: values.categoryId,
     courseType: values.courseType,
     price: values.price,
+    courseIntro: values.courseIntro?.trim(),
+    validityDays: values.validityDays,
     lessonCount: values.lessonCount,
     studentCount: values.studentCount,
     teacherName: values.teacherName?.trim(),
@@ -160,6 +164,8 @@ function EducationCourseDetailPage() {
       categoryId: course.categoryId,
       courseType: course.courseType,
       price: course.price === undefined ? undefined : Number(course.price),
+      courseIntro: course.courseIntro,
+      validityDays: course.validityDays,
       lessonCount: course.stats.lessonCount ?? course.lessonCount ?? 0,
       studentCount: course.stats.studentCount ?? course.studentCount ?? 0,
       teacherName: course.teacherName,
@@ -323,7 +329,7 @@ function EducationCourseDetailPage() {
             </div>
             <div className="education-course-description">
               <span>课程简介</span>
-              <p>{course.remark || "暂无课程简介"}</p>
+              <p>{course.courseIntro || "暂无课程简介"}</p>
             </div>
           </Card>
 
@@ -393,7 +399,7 @@ function EducationCourseDetailPage() {
           <Card title="课程设置" className="education-course-detail-card">
             <div className="education-course-setting-list">
               <span>主讲讲师</span><strong>{displayText(course.teacherName)}</strong>
-              <span>有效期</span><strong>-</strong>
+              <span>有效期</span><strong>{course.validityDays ? `${course.validityDays}天` : "-"}</strong>
               <span>学习模式</span><strong>{courseTypeLabels[course.courseType] ?? course.courseType}</strong>
               <span>课程章节</span><strong>{chapterCount ? "已配置" : "未配置"}</strong>
               <span>课程编码</span><strong>{course.courseCode}</strong>
@@ -454,6 +460,9 @@ function EducationCourseDetailPage() {
             <Form.Item name="price" label="价格" rules={[{ type: "number", min: 0, message: "价格不能小于0" }]}>
               <InputNumber className="w-full" min={0} precision={2} addonBefore="¥" placeholder="2800" />
             </Form.Item>
+            <Form.Item name="validityDays" label="有效期天数" rules={[{ type: "number", min: 1, message: "有效期天数不能小于1" }]}>
+              <InputNumber className="w-full" min={1} precision={0} addonAfter="天" placeholder="365" />
+            </Form.Item>
             <Form.Item name="lessonCount" label="课时数" rules={[{ required: true, message: "请输入课时数" }]}>
               <InputNumber className="w-full" min={0} precision={0} addonAfter="课时" />
             </Form.Item>
@@ -466,6 +475,9 @@ function EducationCourseDetailPage() {
           </div>
           <Form.Item name="isTrial" label="引流课" valuePropName="checked">
             <Switch checkedChildren="是" unCheckedChildren="否" />
+          </Form.Item>
+          <Form.Item name="courseIntro" label="课程简介" rules={[{ max: 2000, message: "课程简介不能超过2000个字" }]}>
+            <Input.TextArea rows={4} placeholder="请输入课程简介" />
           </Form.Item>
           <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过500个字" }]}>
             <Input.TextArea rows={3} placeholder="课程补充说明" />

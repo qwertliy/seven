@@ -19,6 +19,8 @@ export type EducationCourseItem = {
   categoryName: string;
   courseType: EducationCourseType;
   price?: string;
+  courseIntro?: string;
+  validityDays?: number;
   lessonCount: number;
   studentCount: number;
   teacherId?: number;
@@ -111,6 +113,8 @@ export type EducationCoursePayload = {
   categoryId: number;
   courseType: EducationCourseType;
   price?: number;
+  courseIntro?: string;
+  validityDays?: number;
   lessonCount: number;
   studentCount: number;
   teacherName?: string;

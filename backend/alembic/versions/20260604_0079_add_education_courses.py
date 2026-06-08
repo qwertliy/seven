@@ -218,6 +218,8 @@ def upgrade() -> None:
             sa.Column("category_name", sa.String(length=100), nullable=False, comment="课程分类"),
             sa.Column("course_type", sa.String(length=32), nullable=False, comment="课程类型"),
             sa.Column("price", sa.Numeric(12, 2), nullable=True, comment="价格"),
+            sa.Column("course_intro", sa.Text(), nullable=True, comment="课程简介"),
+            sa.Column("validity_days", sa.Integer(), nullable=True, comment="有效期天数"),
             sa.Column("lesson_count", sa.Integer(), nullable=False, server_default="0", comment="课时数"),
             sa.Column("student_count", sa.Integer(), nullable=False, server_default="0", comment="学员数"),
             sa.Column("teacher_id", sa.Integer(), nullable=True, comment="讲师ID"),

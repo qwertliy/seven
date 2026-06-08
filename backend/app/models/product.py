@@ -47,6 +47,8 @@ class EducationCourse(AuditMixin, Base):
     category_id: Mapped[int | None] = mapped_column(ForeignKey("education_course_categories.id"), comment="课程分类ID")
     course_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="课程类型")
     price: Mapped[float | None] = mapped_column(Numeric(12, 2), comment="价格")
+    course_intro: Mapped[str | None] = mapped_column(Text, comment="课程简介")
+    validity_days: Mapped[int | None] = mapped_column(Integer, comment="有效期天数")
     lesson_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="课时数")
     student_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="学员数")
     teacher_id: Mapped[int | None] = mapped_column(Integer, comment="讲师ID")
