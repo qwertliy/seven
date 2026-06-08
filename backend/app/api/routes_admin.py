@@ -9,6 +9,7 @@ from app.api.admin.badge_counts import router as badge_counts_router
 from app.api.admin.booking import router as booking_router
 from app.api.admin.approvals import router as approvals_router
 from app.api.admin.certificates import router as certificates_router
+from app.api.admin.chrome_plugin import router as chrome_plugin_router
 from app.api.admin.companies import router as companies_router
 from app.api.admin.course_products import router as course_products_router
 from app.api.admin.crm import router as crm_router
@@ -48,6 +49,7 @@ router.include_router(notifications_router)
 router.include_router(operation_logs_router)
 router.include_router(permissions_router)
 router.include_router(approvals_router)
+router.include_router(chrome_plugin_router)
 router.include_router(companies_router)
 router.include_router(crm_router)
 router.include_router(departments_router)

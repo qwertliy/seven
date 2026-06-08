@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type Key } from "react";
-import { Button, Card, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { Button, Card, DatePicker, Descriptions, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
@@ -10,6 +10,8 @@ import StatusTag from "@/components/StatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import { hasPermission } from "@/components/auth/permission";
+import useAuth from "@/components/auth/useAuth";
 import type { FileAsset } from "@/api/storage";
 import {
   advanceLifecycle,
@@ -36,6 +38,7 @@ import {
 } from "@/api/educationLifecycle";
 import type { AppraisalFeeAdvancePaymentItem, AppraisalFeePreviewResponse } from "@/api/crm";
 import { formatDate, formatDateTime } from "@/utils/date";
+import { submitOnEnter } from "@/utils/form";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import StudentMaterialDrawer from "./StudentMaterialDrawer";
@@ -70,6 +73,9 @@ type LifecycleScopedFilters = {
   examNextAction?: string;
   certificateStatus?: string;
 };
+
+type LifecycleSortField = "stayDays" | "lastSyncedAt";
+type LifecycleSortOrder = "ascend" | "descend";
 
 const LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn";
 
@@ -128,7 +134,7 @@ function formatScoreSummary(record: LifecycleStudent) {
           key={subject.subjectType}
           color={subject.passStatus === "PASSED" ? "green" : subject.passStatus === "FAILED" ? "red" : "default"}
         >
-          {subject.subjectName}: {subject.score ?? "待考"}
+          {subject.subjectName}: {subject.passStatus === "ABSENT" ? "缺考" : subject.score ?? "待考"}
         </Tag>
       ))}
     </Space>
@@ -193,6 +199,36 @@ function examTimeText(value?: string | null) {
   return value ? formatDateTime(value) : "-";
 }
 
+/** Render the latest station sync message without stretching table rows. */
+function latestSyncMessageText(value?: string | null) {
+  if (!value) return "-";
+  return (
+    <Tooltip title={value}>
+      <span className="block max-w-[260px] truncate text-slate-700">{value}</span>
+    </Tooltip>
+  );
+}
+
+/** Render compact dropdown entry for table operation columns. */
+function moreActionDropdown(items: MenuProps["items"], onClick: MenuProps["onClick"], loading = false) {
+  if (!items?.length) return null;
+  return (
+    <Dropdown menu={{ items, onClick }} trigger={["hover"]}>
+      <Button
+        aria-label="更多操作"
+        title="更多操作"
+        size="small"
+        color="default"
+        variant="filled"
+        loading={loading}
+        icon={<i className="bi bi-three-dots" />}
+      >
+        <span className="sr-only">更多操作</span>
+      </Button>
+    </Dropdown>
+  );
+}
+
 function isMaterialNode(node: LifecycleNode) {
   return node === "MATERIAL_REGISTRATION" || node === "SIMPLE_MATERIAL_REGISTRATION";
 }
@@ -221,6 +257,7 @@ function FireOperatorLifecyclePanel({
     [isFireOperator, nodes],
   );
   const initialNode = nodeOptions[0]?.value || (isFireOperator ? "MATERIAL_REGISTRATION" : "SIMPLE_MATERIAL_REGISTRATION");
+  const { user } = useAuth();
   const [form] = Form.useForm<FilterValues>();
   const [data, setData] = useState<LifecycleListResponse>({
     items: [],
@@ -240,6 +277,8 @@ function FireOperatorLifecyclePanel({
   const [activeExamNextAction, setActiveExamNextAction] = useState<string | undefined>();
   const [activeCertificateStatus, setActiveCertificateStatus] = useState<string | undefined>();
   const [activeSummaryKey, setActiveSummaryKey] = useState<string>("all");
+  const [sortField, setSortField] = useState<LifecycleSortField>();
+  const [sortOrder, setSortOrder] = useState<LifecycleSortOrder>();
   const [materialDrawerOpen, setMaterialDrawerOpen] = useState(false);
   const [materialDrawerMode, setMaterialDrawerMode] = useState<"fill" | "view">("fill");
   const [materialDrawerRecord, setMaterialDrawerRecord] = useState<LifecycleStudent | null>(null);
@@ -273,6 +312,8 @@ function FireOperatorLifecyclePanel({
     nextPageSize = pageSize,
     node = activeNode,
     scopedFilters?: LifecycleScopedFilters,
+    nextSortField: LifecycleSortField | null | undefined = sortField,
+    nextSortOrder: LifecycleSortOrder | null | undefined = sortOrder,
   ) {
     const values = form.getFieldsValue();
     const filters = scopedFilters ?? {
@@ -298,6 +339,8 @@ function FireOperatorLifecyclePanel({
         examNextAction: currentExamNextAction,
         certificateStatus: currentCertificateStatus,
         materialStatus: currentMaterialStatus,
+        sortField: nextSortField ?? undefined,
+        sortOrder: nextSortOrder ?? undefined,
         workTypeId,
         page: nextPage,
         pageSize: nextPageSize,
@@ -358,6 +401,22 @@ function FireOperatorLifecyclePanel({
       certificateStatus: isFireOperator && isPassedNode(activeNode) ? activeCertificateStatus : undefined,
     };
   }
+
+  const handleTableChange: TableProps<LifecycleStudent>["onChange"] = (_pagination, _filters, sorter, extra) => {
+    if (extra.action !== "sort") return;
+    const currentSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+    const field = typeof currentSorter?.field === "string" ? currentSorter.field : undefined;
+    const order = currentSorter?.order === "ascend" || currentSorter?.order === "descend" ? currentSorter.order : undefined;
+    if ((field === "stayDays" || field === "lastSyncedAt") && order) {
+      setSortField(field);
+      setSortOrder(order);
+      void loadData(1, pageSize, activeNode, currentScopedFilters(), field, order);
+      return;
+    }
+    setSortField(undefined);
+    setSortOrder(undefined);
+    void loadData(1, pageSize, activeNode, currentScopedFilters(), null, null);
+  };
 
   const activeNodeLabel = nodeOptions.find((item) => item.value === activeNode)?.label || workTypeName;
   const activeNodeCount = overview.nodeCounts.find((item) => item.node === activeNode)?.count ?? 0;
@@ -639,6 +698,8 @@ function FireOperatorLifecyclePanel({
       message.success(result.remark || "鉴定站同步完成");
       loadData();
       loadOverview();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "鉴定站同步失败");
     } finally {
       setSyncLoadingKey((current) => (current === loadingKey ? null : current));
     }
@@ -764,13 +825,36 @@ function FireOperatorLifecyclePanel({
     ];
   }
 
+  function syncColumns(): TableColumnsType<LifecycleStudent> {
+    return [
+      {
+        title: "最近同步",
+        dataIndex: "lastSyncedAt",
+        width: 160,
+        sorter: true,
+        sortOrder: sortField === "lastSyncedAt" ? sortOrder : null,
+        render: (value) => formatDateTime(value),
+      },
+      { title: "同步消息", dataIndex: "latestSyncMessage", width: 280, render: latestSyncMessageText },
+    ];
+  }
+
+  const stayDaysColumn = {
+    title: "滞留天数",
+    dataIndex: "stayDays",
+    width: 100,
+    sorter: true,
+    sortOrder: sortField === "stayDays" ? sortOrder : null,
+    render: (value: number) => `${value || 0} 天`,
+  };
+
   const columns: TableColumnsType<LifecycleStudent> = useMemo(() => {
     if (isMaterialNode(activeNode)) {
       return [
         ...studentColumns(),
         { title: "资料状态", dataIndex: "materialStatusName", width: 140, render: (value) => <StatusTag variant="warning" label={value} /> },
         { title: "驳回原因", dataIndex: "materialIssueReason", width: 260, render: (value) => value || "-" },
-        { title: "停留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
+        stayDaysColumn,
         { title: "下一步操作", dataIndex: "nextAction", width: 220, render: (value) => value || "-" },
         {
           title: "教务老师",
@@ -778,25 +862,37 @@ function FireOperatorLifecyclePanel({
           width: 140,
           render: (value, record) => <UserProfilePopover userId={record.teacherId} name={value || "未分配"} />,
         },
-        { title: "最近同步", dataIndex: "lastSyncedAt", width: 160, render: (value) => formatDateTime(value) },
+        ...syncColumns(),
         {
           title: "操作",
           key: "actions",
-          width: 260,
+          width: 150,
           fixed: "right",
-          render: (_, record) => (
-            <div className="prototype-table-actions">
-              <Button size="small" color="primary" variant="filled" onClick={() => openMaterialDrawer(record, "fill")}>填写</Button>
-              <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
-              {isFireOperator ? syncHistoryButton(record) : null}
-              {record.materialStatus !== "SUBMITTED" ? (
-                <Button size="small" color="default" variant="filled" onClick={() => handleSubmitReview(record)}>提交审核</Button>
-              ) : null}
-              {record.materialStatus === "SUBMITTED" ? (
-                <Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "AUDIT_STATUS_SYNC")} onClick={() => handleSync(record, "AUDIT_STATUS_SYNC")}>同步审核信息</Button>
-              ) : null}
-            </div>
-          ),
+          render: (_, record) => {
+            const auditSyncKey = getSyncLoadingKey(record, "AUDIT_STATUS_SYNC");
+            const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
+            if (isFireOperator) {
+              moreItems.push({ key: "sync-history", label: "同步记录" });
+            }
+            if (record.materialStatus !== "SUBMITTED") {
+              moreItems.push({ key: "submit-review", label: "提交审核" });
+            }
+            if (isFireOperator && record.materialStatus === "SUBMITTED") {
+              moreItems.push({ key: "audit-sync", label: "同步审核信息", disabled: syncLoadingKey === auditSyncKey });
+            }
+            const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+              if (key === "exam-info") openExamDrawer(record);
+              if (key === "sync-history") openSyncHistory(record);
+              if (key === "submit-review") handleSubmitReview(record);
+              if (key === "audit-sync") void handleSync(record, "AUDIT_STATUS_SYNC");
+            };
+            return (
+              <div className="prototype-table-actions pr-2">
+                <Button size="small" color="primary" variant="filled" onClick={() => openMaterialDrawer(record, "fill")}>填写</Button>
+                {moreActionDropdown(moreItems, onMoreClick, syncLoadingKey === auditSyncKey)}
+              </div>
+            );
+          },
         },
       ];
     }
@@ -805,8 +901,32 @@ function FireOperatorLifecyclePanel({
       return [
         ...studentColumns(),
         { title: "预报名编号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
+        stayDaysColumn,
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
-        { title: "操作", key: "actions", width: 340, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{syncHistoryButton(record)}<Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "EXAM_TIME_SYNC")} onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步考试时间</Button></div> },
+        ...syncColumns(),
+        {
+          title: "操作",
+          key: "actions",
+          width: 150,
+          fixed: "right",
+          render: (_, record) => {
+            const examTimeSyncKey = getSyncLoadingKey(record, "EXAM_TIME_SYNC");
+            const moreItems: MenuProps["items"] = [
+              { key: "sync-history", label: "同步记录" },
+              { key: "exam-time-sync", label: "同步考试时间", disabled: syncLoadingKey === examTimeSyncKey },
+            ];
+            const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+              if (key === "sync-history") openSyncHistory(record);
+              if (key === "exam-time-sync") void handleSync(record, "EXAM_TIME_SYNC");
+            };
+            return (
+              <div className="prototype-table-actions pr-2">
+                <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
+                {moreActionDropdown(moreItems, onMoreClick, syncLoadingKey === examTimeSyncKey)}
+              </div>
+            );
+          },
+        },
       ];
     }
 
@@ -862,42 +982,64 @@ function FireOperatorLifecyclePanel({
               <StatusTag variant="info" label={value || "-"} />
             ),
         },
+        stayDaysColumn,
         { title: "下一步操作", dataIndex: "nextAction", width: 180, render: (value) => value || "-" },
+        ...syncColumns(),
         {
           title: "操作",
           key: "actions",
-          width: 380,
+          width: 150,
           fixed: "right",
-          render: (_, record) => (
-            <div className="prototype-table-actions">
-              <PermissionControl permission={isFireOperator ? "education:lifecycle:fire-operator:exam-time:update" : "education:lifecycle:exam-time:update"}>
-                <Button size="small" color="primary" variant="filled" onClick={() => openExamArrangementModal(record)}>维护时间</Button>
-              </PermissionControl>
-              {isFireOperator && record.appraisalFeeCanApply ? (
-                <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:apply">
-                  <Button size="small" color="default" variant="filled" onClick={() => void openAppraisalPreview([record.orderId || record.id])}>申请支出</Button>
-                </PermissionControl>
-              ) : null}
-              {isFireOperator && canCreateAdvancePayment(record) ? (
-                <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:advance-payment">
-                  <Button
-                    size="small"
-                    color="default"
-                    variant="filled"
-                    loading={advancePaymentLoadingId === (record.orderId || record.id)}
-                    onClick={() => void handleAdvancePayment(record)}
-                  >
-                    代缴鉴定费
-                  </Button>
-                </PermissionControl>
-              ) : null}
-              <Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>
-              {isFireOperator ? syncHistoryButton(record) : null}
-              {isFireOperator ? (
-                <Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC")} onClick={() => handleSync(record, "ADMISSION_TICKET_SYNC")}>同步准考证</Button>
-              ) : null}
-            </div>
-          ),
+          render: (_, record) => {
+            const admissionSyncKey = getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC");
+            const scoreSyncKey = getSyncLoadingKey(record, "SCORE_SYNC");
+            const advancePaymentKey = record.orderId || record.id;
+            const examTimePermission = isFireOperator ? "education:lifecycle:fire-operator:exam-time:update" : "education:lifecycle:exam-time:update";
+            const canUpdateExamTime = hasPermission(user, examTimePermission);
+            const primaryLabel = canUpdateExamTime ? "维护时间" : "考试信息";
+            const moreItems: MenuProps["items"] = [];
+            if (isFireOperator && record.appraisalFeeCanApply && hasPermission(user, "education:lifecycle:fire-operator:appraisal-fee:apply")) {
+              moreItems.push({ key: "appraisal-apply", label: "申请支出" });
+            }
+            if (isFireOperator && canCreateAdvancePayment(record) && hasPermission(user, "education:lifecycle:fire-operator:appraisal-fee:advance-payment")) {
+              moreItems.push({ key: "advance-payment", label: "代缴鉴定费", disabled: advancePaymentLoadingId === advancePaymentKey });
+            }
+            if (canUpdateExamTime) {
+              moreItems.push({ key: "exam-info", label: "考试信息" });
+            }
+            if (isFireOperator) {
+              moreItems.push(
+                { key: "sync-history", label: "同步记录" },
+                { key: "admission-ticket-sync", label: "同步准考证", disabled: syncLoadingKey === admissionSyncKey },
+                { key: "score-sync", label: "同步成绩", disabled: syncLoadingKey === scoreSyncKey },
+              );
+            }
+            const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+              if (key === "appraisal-apply") void openAppraisalPreview([record.orderId || record.id]);
+              if (key === "advance-payment") void handleAdvancePayment(record);
+              if (key === "exam-info") openExamDrawer(record);
+              if (key === "sync-history") openSyncHistory(record);
+              if (key === "admission-ticket-sync") void handleSync(record, "ADMISSION_TICKET_SYNC");
+              if (key === "score-sync") void handleSync(record, "SCORE_SYNC");
+            };
+            return (
+              <div className="prototype-table-actions pr-2">
+                <Button
+                  size="small"
+                  color={canUpdateExamTime ? "primary" : "default"}
+                  variant="filled"
+                  onClick={() => (canUpdateExamTime ? openExamArrangementModal(record) : openExamDrawer(record))}
+                >
+                  {primaryLabel}
+                </Button>
+                {moreActionDropdown(
+                  moreItems,
+                  onMoreClick,
+                  syncLoadingKey === admissionSyncKey || syncLoadingKey === scoreSyncKey || advancePaymentLoadingId === advancePaymentKey,
+                )}
+              </div>
+            );
+          },
         },
       ];
     }
@@ -908,8 +1050,35 @@ function FireOperatorLifecyclePanel({
         { title: "轮次", dataIndex: "roundNo", width: 90 },
         { title: "下一步", dataIndex: "examNextActionName", width: 160, render: (value) => value ? <StatusTag variant="info" label={isFireOperator ? value : "重新报名考试"} /> : "重新报名考试" },
         { title: "最新成绩", key: "scoreSummary", width: 260, render: (_, record) => formatScoreSummary(record) },
-        { title: "滞留天数", dataIndex: "stayDays", width: 90, render: (value) => `${value || 0} 天` },
-        { title: "操作", key: "actions", width: isFireOperator ? 360 : 240, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>{isFireOperator ? "安排补考" : "重新报名"}</Button><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{isFireOperator ? syncHistoryButton(record) : null}{isFireOperator ? <Button size="small" color="default" variant="filled" loading={syncLoadingKey === getSyncLoadingKey(record, "EXAM_TIME_SYNC")} onClick={() => handleSync(record, "EXAM_TIME_SYNC")}>同步补考时间</Button> : null}</div> },
+        stayDaysColumn,
+        ...syncColumns(),
+        {
+          title: "操作",
+          key: "actions",
+          width: 150,
+          fixed: "right",
+          render: (_, record) => {
+            const examTimeSyncKey = getSyncLoadingKey(record, "EXAM_TIME_SYNC");
+            const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
+            if (isFireOperator) {
+              moreItems.push(
+                { key: "sync-history", label: "同步记录" },
+                { key: "exam-time-sync", label: "同步补考时间", disabled: syncLoadingKey === examTimeSyncKey },
+              );
+            }
+            const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+              if (key === "exam-info") openExamDrawer(record);
+              if (key === "sync-history") openSyncHistory(record);
+              if (key === "exam-time-sync") void handleSync(record, "EXAM_TIME_SYNC");
+            };
+            return (
+              <div className="prototype-table-actions pr-2">
+                <Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>{isFireOperator ? "安排补考" : "重新报名"}</Button>
+                {moreActionDropdown(moreItems, onMoreClick, syncLoadingKey === examTimeSyncKey)}
+              </div>
+            );
+          },
+        },
       ];
     }
 
@@ -918,13 +1087,38 @@ function FireOperatorLifecyclePanel({
       { title: "考试状态", dataIndex: "examStatusName", width: 150, render: (_, record) => examStatusTag(record) },
       { title: "最新成绩", key: "scoreSummary", width: 260, render: (_, record) => formatScoreSummary(record) },
       { title: "领证状态", dataIndex: "certificateStatusName", width: 120, render: (value, record) => <StatusTag variant={record.certificateStatus === "CERTIFICATE_RECEIVED" ? "success" : "warning"} label={value || "未领证"} /> },
+      stayDaysColumn,
       { title: "领取人", dataIndex: "certificateReceiverTypeName", width: 100, render: (value) => value || "-" },
       { title: "领证时间", dataIndex: "certificateReceivedAt", width: 120, render: (value) => (value ? formatDate(value) : "-") },
       { title: "证书编号", dataIndex: "certificateNumber", width: 160, render: (value) => value || "-" },
       { title: "教务老师", dataIndex: "teacherName", width: 140, render: (value, record) => <UserProfilePopover userId={record.teacherId} name={value || "未分配"} /> },
-      { title: "操作", key: "actions", width: isFireOperator ? 240 : 140, fixed: "right", render: (_, record) => <div className="prototype-table-actions"><Button size="small" color="default" variant="filled" onClick={() => openExamDrawer(record)}>考试信息</Button>{isFireOperator ? syncHistoryButton(record) : null}{isFireOperator ? <Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button> : null}</div> },
+      ...syncColumns(),
+      {
+        title: "操作",
+        key: "actions",
+        width: 150,
+        fixed: "right",
+        render: (_, record) => {
+          const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
+          if (isFireOperator) {
+            moreItems.push({ key: "sync-history", label: "同步记录" });
+          }
+          const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+            if (key === "exam-info") openExamDrawer(record);
+            if (key === "sync-history") openSyncHistory(record);
+          };
+          return (
+            <div className="prototype-table-actions pr-2">
+              {isFireOperator ? (
+                <Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button>
+              ) : null}
+              {moreActionDropdown(moreItems, onMoreClick)}
+            </div>
+          );
+        },
+      },
     ];
-    }, [activeNode, syncLoadingKey, advancePaymentLoadingId]);
+    }, [activeNode, syncLoadingKey, advancePaymentLoadingId, user, sortField, sortOrder]);
 
   return (
     <div>
@@ -998,7 +1192,7 @@ function FireOperatorLifecyclePanel({
       ) : null}
 
       <Card className="mb-4">
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" onKeyDown={submitOnEnter(() => loadData(1, pageSize, activeNode, currentScopedFilters()))}>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(260px,1fr)_minmax(180px,240px)_auto] md:items-end">
             <Form.Item name="keyword" label="学员姓名/电话/身份证" className="mb-0"><Input allowClear placeholder="输入关键字" /></Form.Item>
             {isMaterialNode(activeNode) ? (
@@ -1052,6 +1246,7 @@ function FireOperatorLifecyclePanel({
           loading={loading}
           columns={columns}
           dataSource={data.items}
+          onChange={handleTableChange}
           rowSelection={isFireOperator && isExamTimeNode(activeNode) ? {
             selectedRowKeys: selectedAppraisalOrderIds,
             preserveSelectedRowKeys: false,

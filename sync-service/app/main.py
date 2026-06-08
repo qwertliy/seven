@@ -58,21 +58,37 @@ if __name__ == "__main__":
     elif command == "verify-channels":
         print_channel_verify()
     elif command == "summary-students":
-        print_student_summary()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        print_student_summary(min_legacy_student_id=args.min_legacy_student_id)
     elif command == "sync-students":
-        run_student_sync()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_student_sync(min_legacy_student_id=args.min_legacy_student_id)
     elif command == "summary-legacy-exams":
         print_legacy_exam_summary()
     elif command == "sync-legacy-exams":
-        run_legacy_exam_sync()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-exam-id", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_exam_sync(min_legacy_exam_id=args.min_legacy_exam_id or args.min_id)
     elif command == "summary-legacy-costs":
         print_legacy_cost_summary()
     elif command == "sync-legacy-costs":
         parser = argparse.ArgumentParser()
         parser.add_argument("--sample-limit", type=int, default=None)
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-cost-id", type=int, default=None)
         parser.add_argument("--dry-run", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        run_legacy_cost_sync(sample_limit=args.sample_limit, dry_run=args.dry_run)
+        run_legacy_cost_sync(
+            sample_limit=args.sample_limit,
+            dry_run=args.dry_run,
+            min_legacy_cost_id=args.min_legacy_cost_id or args.min_id,
+        )
     elif command == "clear-question-bank":
         run_question_bank_clear()
     elif command == "sync-question-bank":

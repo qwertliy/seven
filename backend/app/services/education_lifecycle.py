@@ -38,6 +38,7 @@ from app.schemas.education_lifecycle import (
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 from app.services.station_sync import get_station_sync_service
+from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines
 
 
 LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:menu"
@@ -136,6 +137,26 @@ APPRAISAL_FEE_NOT_REQUIRED_TYPES = {"MAKEUP", "FREE_RETAKE"}
 EXAM_PASS_STATUSES = {"UNKNOWN", "PASSED", "FAILED", "ABSENT"}
 ARRANGEMENT_REGISTRATION_STATUSES = {"PENDING", "SUBMITTED", "REJECTED", "APPROVED"}
 DIRECT_STATION_SYNC_TYPES = {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC", "SCORE_SYNC"}
+STATION_PRACTICAL_SUBJECT_CODES = {"LEARN", "PRACTICE", "SKILL"}
+STATION_THEORY_SUBJECT_CODES = {"THEORY"}
+LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt"}
+LIFECYCLE_SORT_ORDERS = {"ascend", "descend"}
+
+
+def _active_lifecycle_order_conditions() -> tuple[Any, ...]:
+    """Return ORM filters for orders that should remain in lifecycle workflows."""
+    return (
+        COrder.is_deleted.is_(False),
+        or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+    )
+
+
+def _active_lifecycle_order_sql_conditions(alias: str = "o") -> list[str]:
+    """Return SQL filters for orders that should remain in lifecycle workflows."""
+    return [
+        f"{alias}.is_deleted = false",
+        f"COALESCE({alias}.order_effect_status, 'VALID') = 'VALID'",
+    ]
 
 
 def _normalized_makeup_type(round_no: int | None, attempt_no: int | None, makeup_type: str | None) -> str:
@@ -216,6 +237,12 @@ def _stay_days_from_base(base_date: date | None) -> int:
         return 0
     today = datetime.now(SHANGHAI_TZ).date()
     return max((today - base_date).days, 0)
+
+
+def _latest_datetime(values: list[datetime | None]) -> datetime | None:
+    """Return the latest non-empty datetime."""
+    candidates = [item for item in values if item is not None]
+    return max(candidates) if candidates else None
 
 
 def _has_submission_value(value_text: object | None, value_json: object | None, file_items: list[dict] | None) -> bool:
@@ -497,6 +524,7 @@ def _template_fields(db: Session, template_ids: list[int]) -> dict[int, list[dic
                 "fieldName": relation.custom_label or field.field_name,
                 "originalFieldName": field.field_name,
                 "fieldType": field.field_type,
+                "options": field.options_json or [],
                 "groupName": relation.group_name,
                 "sort": relation.sort,
                 "isRequired": relation.is_required,
@@ -867,7 +895,7 @@ def _order_context_or_404(db: Session, order_id: int) -> tuple[COrder, Student, 
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
             COrder.id == order_id,
-            COrder.is_deleted.is_(False),
+            *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
         )
         .first()
@@ -1162,7 +1190,7 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
-            COrder.is_deleted.is_(False),
+            *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
         )
@@ -1209,6 +1237,35 @@ def _sync_tasks_for_orders(db: Session, order_ids: list[int]) -> dict[int, list[
 def _sync_task_time(item: EducationSyncTask) -> datetime | None:
     """Return the effective sync task timestamp."""
     return item.finished_at or item.started_at or item.created_at
+
+
+def _latest_sync_message(sync_tasks: list[EducationSyncTask]) -> str | None:
+    """Return the latest sync task message for lifecycle list display."""
+    if not sync_tasks:
+        return None
+    latest_task = max(
+        sync_tasks,
+        key=lambda item: (
+            _sync_task_time(item) or datetime.min.replace(tzinfo=UTC),
+            item.id or 0,
+        ),
+    )
+    summary = latest_task.response_summary or {}
+    candidates: list[Any] = [
+        latest_task.remark,
+        latest_task.error_message,
+        summary.get("message") if isinstance(summary, dict) else None,
+        summary.get("errorMessage") if isinstance(summary, dict) else None,
+    ]
+    if isinstance(summary, dict):
+        details = summary.get("details")
+        if isinstance(details, dict):
+            candidates.extend([details.get("message"), details.get("errorMessage")])
+    for candidate in candidates:
+        value = _normalize_text(candidate)
+        if value:
+            return value[:500]
+    return SYNC_TASK_LABELS.get(latest_task.task_type, latest_task.task_type)
 
 
 def _latest_arrangement_attempt(arrangements: list[EducationExamArrangement]) -> list[EducationExamArrangement]:
@@ -1515,14 +1572,22 @@ def _derived_lifecycle_rows(
             if flow_type == FIRE_OPERATOR_FLOW_TYPE
             else _derive_simple_lifecycle_node(order, scores, arrangements, free_makeup_count)
         )
+        latest_arrangement_row = _latest_arrangement_row(arrangements)
+        pre_registration_no = latest_arrangement_row.pre_registration_no if latest_arrangement_row else None
+        latest_exam_time_value = _latest_datetime([item.exam_time for item in scores])
         stay_base_date: date | None = None
         if node in {"MATERIAL_REGISTRATION", "SIMPLE_MATERIAL_REGISTRATION"}:
             stay_base_date = _to_local_date(order.paid_at) or _to_local_date(order.created_at)
+        elif node == "PRE_REGISTRATION":
+            stay_base_date = _to_local_date(latest_arrangement_row.updated_at if latest_arrangement_row else None) or _to_local_date(order.updated_at)
+        elif node in {"EXAM_TIME_CONFIRMING", "SIMPLE_EXAM_TIME_CONFIRMING"}:
+            stay_base_date = _to_local_date(latest_arrangement_row.shortlisted_at if latest_arrangement_row else None)
+            stay_base_date = stay_base_date or _to_local_date(latest_arrangement_row.updated_at if latest_arrangement_row else None)
         elif node in {"MAKEUP_STUDENT", "SIMPLE_EXAM_FAILED"}:
-            latest_exam_time = max((item.exam_time for item in scores if item.exam_time), default=None)
-            stay_base_date = (_to_local_date(latest_exam_time) + timedelta(days=1)) if latest_exam_time else None
-        latest_arrangement_row = _latest_arrangement_row(arrangements)
-        pre_registration_no = latest_arrangement_row.pre_registration_no if latest_arrangement_row else None
+            stay_base_date = (_to_local_date(latest_exam_time_value) + timedelta(days=1)) if latest_exam_time_value else None
+            stay_base_date = stay_base_date or _to_local_date(order.updated_at)
+        elif node in {"PASSED_STUDENT", "SIMPLE_EXAM_PASSED"}:
+            stay_base_date = _to_local_date(latest_exam_time_value) or _to_local_date(order.updated_at)
         latest_sync_at = max(
             [item.synced_at for item in scores if item.synced_at] + [_sync_task_time(item) for item in sync_tasks if _sync_task_time(item)] or [None],
             default=None,
@@ -1602,6 +1667,7 @@ def _derived_lifecycle_rows(
                 "teacherId": order.teacher_id,
                 "ownerId": order.owner_id or student.owner_id,
                 "lastSyncedAt": _serialize_timestamp(latest_sync_at),
+                "latestSyncMessage": _latest_sync_message(sync_tasks),
                 "createdAt": _serialize_timestamp(order.created_at),
                 "updatedAt": _serialize_timestamp(order.updated_at),
             }
@@ -2130,24 +2196,25 @@ def _scoped_lifecycle_order_ids(
     work_type_id: int | None,
     page: int,
     page_size: int,
+    sort_field: str | None = None,
+    sort_order: str | None = None,
     fire_only: bool = False,
 ) -> tuple[list[int], int]:
     """Return accurately counted and paged lifecycle order ids."""
+    normalized_sort_field, normalized_sort_order = _normalize_lifecycle_sort(sort_field, sort_order)
     _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
     work_type_ids = _fire_work_type_ids(db, work_type_id) if fire_only else _work_type_ids_for_lifecycle(db, work_type_id)
     certificate_ids = _certificate_ids_for_work_types(db, work_type_ids)
     if not certificate_ids:
         return [], 0
     params: dict[str, Any] = {
-        "limit": page_size,
-        "offset": (page - 1) * page_size,
         "keyword": f"%{keyword.strip()}%" if keyword else None,
         "teacher_id": teacher_id,
         "visible_user_ids": list(visible_user_ids or []),
         "certificate_ids": certificate_ids,
     }
     conditions = [
-        "o.is_deleted = false",
+        *_active_lifecycle_order_sql_conditions("o"),
         "(o.student_order_type IS NULL OR o.student_order_type <> 'APPRAISAL_FEE_PAYMENT')",
         "o.certificate_id = ANY(:certificate_ids)",
         _lifecycle_stage_sql_condition(current_node, exam_time_stage, appraisal_fee_status),
@@ -2190,13 +2257,95 @@ def _scoped_lifecycle_order_ids(
     where_sql = " AND ".join(f"({condition})" for condition in conditions)
     base_sql = f"""
         WITH filtered AS (
-            SELECT o.id, o.created_at
+            SELECT o.id, o.created_at, o.updated_at, o.paid_at, o.exam_status
             FROM c_orders o
             WHERE {where_sql}
         )
     """
     count_sql = text(base_sql + " SELECT COUNT(*) FROM filtered")
-    page_sql = text(base_sql + " SELECT id FROM filtered ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+    params["limit"] = page_size
+    params["offset"] = (page - 1) * page_size
+    if normalized_sort_field:
+        order_clause = _lifecycle_sql_order_clause(normalized_sort_field, normalized_sort_order or "descend")
+        page_sql = text(
+            base_sql
+            + f"""
+            , latest_arrangement AS (
+                SELECT DISTINCT ON (a.order_id)
+                    a.order_id,
+                    a.updated_at,
+                    a.shortlisted_at
+                FROM education_exam_arrangements a
+                JOIN filtered f ON f.id = a.order_id
+                ORDER BY
+                    a.order_id,
+                    a.round_no DESC,
+                    a.payment_no DESC,
+                    a.attempt_no DESC,
+                    a.updated_at DESC NULLS LAST,
+                    a.id DESC
+            ),
+            score_stats AS (
+                SELECT
+                    es.order_id,
+                    MAX(es.exam_time) AS latest_exam_time,
+                    MAX(es.synced_at) AS latest_score_synced_at
+                FROM education_exam_scores es
+                JOIN filtered f ON f.id = es.order_id
+                GROUP BY es.order_id
+            ),
+            sync_task_stats AS (
+                SELECT
+                    est.order_id,
+                    MAX(COALESCE(est.finished_at, est.started_at, est.created_at)) AS latest_task_synced_at
+                FROM education_sync_tasks est
+                JOIN filtered f ON f.id = est.order_id
+                GROUP BY est.order_id
+            ),
+            sortable AS (
+                SELECT
+                    f.id,
+                    f.created_at,
+                    CASE
+                        WHEN ss.latest_score_synced_at IS NULL THEN sts.latest_task_synced_at
+                        WHEN sts.latest_task_synced_at IS NULL THEN ss.latest_score_synced_at
+                        ELSE GREATEST(ss.latest_score_synced_at, sts.latest_task_synced_at)
+                    END AS latest_synced_at,
+                    GREATEST(
+                        CURRENT_DATE - COALESCE(
+                            CASE
+                                WHEN :sort_current_node = 'MATERIAL_REGISTRATION' THEN
+                                    COALESCE(
+                                        CASE
+                                            WHEN f.paid_at ~ '^\\d{{4}}-\\d{{2}}-\\d{{2}}' THEN substring(f.paid_at, 1, 10)::date
+                                            ELSE NULL
+                                        END,
+                                        f.created_at::date
+                                    )
+                                WHEN :sort_current_node = 'PRE_REGISTRATION' THEN COALESCE(la.updated_at::date, f.updated_at::date)
+                                WHEN :sort_current_node = 'EXAM_TIME_CONFIRMING' THEN COALESCE(la.shortlisted_at::date, la.updated_at::date)
+                                WHEN :sort_current_node = 'MAKEUP_STUDENT' THEN COALESCE(ss.latest_exam_time::date + 1, f.updated_at::date)
+                                WHEN :sort_current_node = 'PASSED_STUDENT' THEN COALESCE(ss.latest_exam_time::date, f.updated_at::date)
+                                ELSE f.created_at::date
+                            END,
+                            CURRENT_DATE
+                        ),
+                        0
+                    ) AS stay_days
+                FROM filtered f
+                LEFT JOIN latest_arrangement la ON la.order_id = f.id
+                LEFT JOIN score_stats ss ON ss.order_id = f.id
+                LEFT JOIN sync_task_stats sts ON sts.order_id = f.id
+            )
+            SELECT id
+            FROM sortable
+            ORDER BY {order_clause}
+            LIMIT :limit OFFSET :offset
+            """
+        )
+        params["sort_current_node"] = (current_node or "").strip().upper()
+    else:
+        page_sql = text(base_sql + " SELECT id FROM filtered ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
     total = db.execute(count_sql, params).scalar_one()
     order_ids = [row[0] for row in db.execute(page_sql, params).all()]
     return order_ids, total
@@ -2412,7 +2561,7 @@ def _scoped_lifecycle_overview_counts(db: Session, current_user: UnifiedUser, wo
         return _empty_lifecycle_overview_counts()
     params: dict[str, Any] = {"certificate_ids": certificate_ids}
     scope_conditions = [
-        "o.is_deleted = false",
+        *_active_lifecycle_order_sql_conditions("o"),
         "s.is_deleted = false",
         "(o.student_order_type IS NULL OR o.student_order_type <> 'APPRAISAL_FEE_PAYMENT')",
         "o.certificate_id = ANY(:certificate_ids)",
@@ -2715,6 +2864,38 @@ def lifecycle_overview(db: Session, current_user: UnifiedUser, work_type_id: int
     }
 
 
+def _normalize_lifecycle_sort(sort_field: str | None, sort_order: str | None) -> tuple[str | None, str | None]:
+    """Return one allowed lifecycle sort pair."""
+    normalized_field = (sort_field or "").strip()
+    normalized_order = (sort_order or "").strip()
+    if normalized_field not in LIFECYCLE_SORT_FIELDS or normalized_order not in LIFECYCLE_SORT_ORDERS:
+        return None, None
+    return normalized_field, normalized_order
+
+
+def _lifecycle_sql_order_clause(sort_field: str, sort_order: str) -> str:
+    """Return a safe SQL ORDER BY clause for lifecycle list sorting."""
+    direction = "ASC" if sort_order == "ascend" else "DESC"
+    if sort_field == "lastSyncedAt":
+        return f"latest_synced_at {direction} NULLS LAST, id {direction}"
+    return f"stay_days {direction}, id {direction}"
+
+
+def _lifecycle_rows_for_order_ids(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    work_type_id: int | None,
+) -> list[dict[str, Any]]:
+    """Return lifecycle rows for order ids preserving incoming order."""
+    if not order_ids:
+        return []
+    order_position = {order_id: index for index, order_id in enumerate(order_ids)}
+    rows = lifecycle_base_query(db, current_user, work_type_id).filter(COrder.id.in_(order_ids)).all()
+    rows.sort(key=lambda row: order_position.get(row[0].id, 0))
+    return _derived_lifecycle_rows(db, rows)
+
+
 def list_lifecycles(
     db: Session,
     current_user: UnifiedUser,
@@ -2729,6 +2910,8 @@ def list_lifecycles(
     certificate_status: str | None = None,
     teacher_id: int | None = None,
     work_type_id: int | None = None,
+    sort_field: str | None = None,
+    sort_order: str | None = None,
     page: int = 1,
     page_size: int = 20,
     fire_only: bool = False,
@@ -2750,14 +2933,13 @@ def list_lifecycles(
         work_type_id,
         page,
         page_size,
+        sort_field=sort_field,
+        sort_order=sort_order,
         fire_only=fire_only,
     )
     if not order_ids:
         return [], total
-    order_position = {order_id: index for index, order_id in enumerate(order_ids)}
-    rows = lifecycle_base_query(db, current_user, work_type_id).filter(COrder.id.in_(order_ids)).all()
-    rows.sort(key=lambda row: order_position.get(row[0].id, 0))
-    paged = _derived_lifecycle_rows(db, rows)
+    paged = _lifecycle_rows_for_order_ids(db, current_user, order_ids, work_type_id)
     user_ids = {user_id for item in paged for user_id in (item.get("teacherId"), item.get("ownerId")) if user_id is not None}
     user_map = _get_user_profile_map(db, user_ids)
     for item in paged:
@@ -2792,7 +2974,7 @@ def save_student_material_context(
 
 def _student_order_for_materials(db: Session, student_id: int, order_id: int | None = None) -> COrder:
     """Return the order used by student-list material actions."""
-    query = db.query(COrder).filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
+    query = db.query(COrder).filter(COrder.student_id == student_id, *_active_lifecycle_order_conditions())
     if order_id:
         query = query.filter(COrder.id == order_id)
     item = query.order_by(COrder.created_at.desc(), COrder.id.desc()).first()
@@ -2871,7 +3053,7 @@ def _exam_time_import_candidate_rows(
         .join(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
         .join(WorkLevel, Certificate.work_level_id == WorkLevel.id)
         .filter(
-            COrder.is_deleted.is_(False),
+            *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
             func.lower(func.regexp_replace(Student.id_card_no, r"\s+", "", "g")).in_(sorted(id_card_nos)),
@@ -3347,13 +3529,93 @@ def _run_station_sync_task(
 
 def _run_station_sync_async(coro) -> dict[str, Any]:
     """Run one async station sync coroutine from sync service code."""
-    import asyncio
+    return run_station_sync_coroutine(coro)
 
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-    raise AppError("STATION-SYNC-ASYNC-BLOCKED", "当前环境已有运行中的事件循环，请改为异步调用", 500)
+
+def run_station_sync_tasks_concurrently(
+    db: Session,
+    current_user: UnifiedUser,
+    targets: list[dict[str, Any]],
+    task_type: str,
+    *,
+    concurrency: int = 1,
+) -> list[dict[str, Any]]:
+    """Run station sync payload fetches concurrently and apply results sequentially."""
+    normalized_type = task_type.strip().upper()
+    if normalized_type not in DIRECT_STATION_SYNC_TYPES:
+        raise AppError("SYNC-TASK-TYPE-INVALID", "当前同步类型不支持直接执行", 400)
+    service = get_station_sync_service()
+    password = _station_password_for_student()
+    prepared: list[tuple[EducationSyncTask, COrder, Student]] = []
+    coros = []
+    for target in targets:
+        order_id = int(target["orderId"])
+        order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+        task = EducationSyncTask(
+            order_id=order.id,
+            student_id=student.id,
+            task_type=normalized_type,
+            task_status="RUNNING",
+            started_at=datetime.now(UTC),
+            request_payload={
+                "orderId": order.id,
+                "studentId": student.id,
+                "taskType": normalized_type,
+                "idCardNoMasked": _mask_id_card(student.id_card_no),
+                "worker": "python-in-process-concurrent",
+                "concurrency": max(1, int(concurrency or 1)),
+            },
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark="已创建同步任务，正在并发调用鉴定站同步 worker",
+        )
+        db.add(task)
+        db.flush()
+        prepared.append((task, order, student))
+        if not student.id_card_no:
+            coros.append(_raise_station_sync_error("STATION-SYNC-ID-CARD-MISSING", "学员身份证号为空，无法同步鉴定站信息", 400))
+        elif normalized_type == "SCORE_SYNC":
+            coros.append(service.get_exam_score(id_card=student.id_card_no, password=password))
+        else:
+            coros.append(service.get_exam_time(id_card=student.id_card_no, password=password, is_single_pass=False))
+    db.commit()
+
+    payload_results = run_station_sync_coroutines(coros, concurrency=max(1, int(concurrency or 1)))
+    results: list[dict[str, Any]] = []
+    for (task, order, student), payload_result in zip(prepared, payload_results, strict=False):
+        try:
+            task = db.merge(task)
+            order = db.merge(order)
+            student = db.merge(student)
+            if isinstance(payload_result, BaseException):
+                if isinstance(payload_result, AppError):
+                    raise payload_result
+                raise AppError("STATION-SYNC-UNKNOWN", f"鉴定站同步失败：{payload_result}", 502) from payload_result
+            if normalized_type == "SCORE_SYNC":
+                result = _apply_station_score_payload(db, current_user, order, student, task, payload_result)
+            else:
+                result = _apply_station_time_payload(db, current_user, order, student, task, normalized_type, payload_result)
+            task.task_status = "SUCCESS"
+            task.finished_at = datetime.now(UTC)
+            task.response_summary = result
+            task.remark = result.get("message") or "鉴定站同步完成"
+            task.updated_by = current_user.id
+            db.commit()
+            results.append({"orderId": order.id, "status": "SUCCESS", "taskId": task.id, "message": task.remark})
+        except AppError as exc:
+            _mark_sync_task_failed(task, current_user.id, exc.code, exc.message, exc.details)
+            db.commit()
+            results.append({"orderId": order.id, "status": "FAILED", "taskId": task.id, "message": exc.message, "errorCode": exc.code})
+        except Exception as exc:
+            _mark_sync_task_failed(task, current_user.id, "STATION-SYNC-UNKNOWN", str(exc), None)
+            db.commit()
+            results.append({"orderId": order.id, "status": "FAILED", "taskId": task.id, "message": str(exc), "errorCode": "STATION-SYNC-UNKNOWN"})
+    return results
+
+
+async def _raise_station_sync_error(code: str, message: str, status_code: int) -> dict[str, Any]:
+    """Raise an AppError from a coroutine slot used by concurrent sync."""
+    raise AppError(code, message, status_code)
 
 
 def _station_password_for_student() -> str:
@@ -3473,7 +3735,7 @@ def _apply_station_time_payload(
     if (task_type == "ADMISSION_TICKET_SYNC" or has_admission_fact) and best_time is None and payload.get("admissionTicketNo"):
         arrangement.is_shortlisted = True
         arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
-    if task_type in {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC"} and (payload.get("examUserIndex") or best_time is not None or payload.get("admissionTicketNo") or has_admission_fact):
+    if task_type in {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC"} and (best_time is not None or payload.get("admissionTicketNo") or has_admission_fact):
         arrangement.is_shortlisted = True
         arrangement.shortlisted_at = arrangement.shortlisted_at or datetime.now(UTC)
     if (task_type in {"EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC"} or has_admission_fact) and best_time is None and not payload.get("examUserIndex") and not payload.get("admissionTicketNo"):
@@ -3519,24 +3781,15 @@ def _sync_exam_time_subjects_from_station_payload(
         ("LEARN", "实操", payload.get("learnTime")),
     ]
     changed_subjects: list[str] = []
-    for subject_code, fallback_name, time_value in subject_specs:
+    for station_subject_code, fallback_name, time_value in subject_specs:
         exam_time = _station_time_to_datetime(time_value)
         if exam_time is None:
             continue
-        subject = _exam_subject_by_payload(db, certificate, None, subject_code)
+        subject = _station_subject_by_code(db, certificate, station_subject_code)
+        subject_code = subject.subject_code if subject else station_subject_code
+        subject_aliases = _station_subject_aliases(subject_code)
         subject_name = subject.subject_name if subject else fallback_name
-        item = (
-            db.query(EducationExamScore)
-            .filter(
-                EducationExamScore.order_id == order.id,
-                EducationExamScore.round_no == arrangement.round_no,
-                EducationExamScore.payment_no == arrangement.payment_no,
-                EducationExamScore.attempt_no == arrangement.attempt_no,
-                EducationExamScore.subject_type == subject_code,
-                EducationExamScore.legacy_exam_id.is_(None),
-            )
-            .first()
-        )
+        item, _duplicates = _find_station_score_row(db, order.id, arrangement, subject_aliases)
         if item is None:
             item = EducationExamScore(
                 order_id=order.id,
@@ -3599,27 +3852,20 @@ def _apply_station_score_payload(
         raise AppError("STATION-SYNC-SCORE-FAILED", message, 502, {"payload": _safe_station_payload(payload)})
     arrangement = _ensure_latest_arrangement(db, current_user, order, student)
     subjects = [
-        ("THEORY", "理论", payload.get("theoryGrade"), payload.get("theoryPass"), payload.get("theoryTime")),
-        ("LEARN", "实操", payload.get("learnGrade"), payload.get("learnPass"), payload.get("learnTime")),
+        ("THEORY", "理论", payload.get("theoryGrade"), payload.get("theoryPass"), payload.get("theoryTime"), payload.get("theoryAbsent")),
+        ("LEARN", "实操", payload.get("learnGrade"), payload.get("learnPass"), payload.get("learnTime"), payload.get("learnAbsent")),
     ]
     certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first() if order.certificate_id else None
     changed_subjects: list[str] = []
-    for subject_code, subject_name, score_value, pass_value, time_value in subjects:
-        if score_value in (None, "", 0) and not time_value:
+    for station_subject_code, fallback_subject_name, score_value, pass_value, time_value, absent_value in subjects:
+        score = _numeric_score(score_value)
+        is_absent = _station_absent_flag(absent_value)
+        if score is None and not is_absent:
             continue
-        subject = _exam_subject_by_payload(db, certificate, None, subject_code)
-        item = (
-            db.query(EducationExamScore)
-            .filter(
-                EducationExamScore.order_id == order.id,
-                EducationExamScore.round_no == arrangement.round_no,
-                EducationExamScore.payment_no == arrangement.payment_no,
-                EducationExamScore.attempt_no == arrangement.attempt_no,
-                EducationExamScore.subject_type == subject_code,
-                EducationExamScore.legacy_exam_id.is_(None),
-            )
-            .first()
-        )
+        subject = _station_subject_by_code(db, certificate, station_subject_code)
+        subject_code = subject.subject_code if subject else station_subject_code
+        subject_aliases = _station_subject_aliases(subject_code)
+        item, duplicates = _find_station_score_row(db, order.id, arrangement, subject_aliases)
         if item is None:
             item = EducationExamScore(
                 order_id=order.id,
@@ -3637,14 +3883,24 @@ def _apply_station_score_payload(
         item.makeup_type = arrangement.makeup_type
         item.rule_subject_id = subject.id if subject else None
         item.subject_type = subject_code
-        item.subject_name = subject.subject_name if subject else subject_name
-        item.score = _numeric_score(score_value)
-        item.pass_status = "PASSED" if str(pass_value) == "1" else "FAILED"
+        item.subject_name = subject.subject_name if subject else fallback_subject_name
+        item.score = score
+        if is_absent:
+            item.pass_status = "ABSENT"
+        elif subject is not None:
+            item.pass_status = _derive_subject_pass_status(score, subject.pass_score)
+        elif str(pass_value) == "1":
+            item.pass_status = "PASSED"
+        elif str(pass_value) == "0":
+            item.pass_status = "FAILED"
+        else:
+            item.pass_status = _derive_subject_pass_status(score, subject.pass_score if subject else 60)
         item.exam_time = _station_time_to_datetime(time_value)
         item.exam_time_period = _station_time_period(time_value)
         item.synced_at = datetime.now(UTC)
         item.raw_snapshot = _safe_station_payload(payload)
         item.updated_by = current_user.id
+        _remove_duplicate_station_score_rows(db, keep=item, duplicates=duplicates)
         changed_subjects.append(item.subject_name)
     if not changed_subjects:
         raise AppError("STATION-SYNC-SCORE-EMPTY", "鉴定站暂未返回可落库的成绩", 409, {"payload": _safe_station_payload(payload)})
@@ -3719,6 +3975,94 @@ def _station_time_period(value: Any) -> str | None:
     if isinstance(value, dict):
         return _normalize_text(str(value.get("timeQuan") or ""))
     return None
+
+
+def _station_subject_aliases(subject_code: str) -> set[str]:
+    """Return compatible local subject codes for one station subject code."""
+    normalized = subject_code.strip().upper()
+    if normalized in STATION_PRACTICAL_SUBJECT_CODES:
+        return set(STATION_PRACTICAL_SUBJECT_CODES)
+    if normalized in STATION_THEORY_SUBJECT_CODES:
+        return set(STATION_THEORY_SUBJECT_CODES)
+    return {normalized}
+
+
+def _station_subject_by_code(db: Session, certificate: Certificate | None, subject_code: str) -> EducationExamRuleSubject | None:
+    """Resolve a station subject code to the active local exam rule subject."""
+    direct = _exam_subject_by_payload(db, certificate, None, subject_code)
+    if direct is not None:
+        return direct
+    aliases = _station_subject_aliases(subject_code)
+    for alias in aliases:
+        subject = _exam_subject_by_payload(db, certificate, None, alias)
+        if subject is not None:
+            return subject
+    rule_subjects = _active_exam_rule_subjects_for_certificate(db, certificate)
+    if aliases & STATION_PRACTICAL_SUBJECT_CODES:
+        return next((item for item in rule_subjects if any(keyword in item.subject_name for keyword in ("实操", "技能"))), None)
+    if aliases & STATION_THEORY_SUBJECT_CODES:
+        return next((item for item in rule_subjects if "理论" in item.subject_name), None)
+    return None
+
+
+def _find_station_score_row(
+    db: Session,
+    order_id: int,
+    arrangement: EducationExamArrangement,
+    subject_aliases: set[str],
+) -> tuple[EducationExamScore | None, list[EducationExamScore]]:
+    """Find the best existing score row for one station subject result."""
+    aliases = {item.strip().upper() for item in subject_aliases if item.strip()}
+    candidates = (
+        db.query(EducationExamScore)
+        .filter(
+            EducationExamScore.order_id == order_id,
+            EducationExamScore.subject_type.in_(aliases),
+            or_(
+                EducationExamScore.arrangement_id == arrangement.id,
+                (
+                    (EducationExamScore.round_no == arrangement.round_no)
+                    & (EducationExamScore.payment_no == arrangement.payment_no)
+                    & (EducationExamScore.attempt_no == arrangement.attempt_no)
+                ),
+            ),
+        )
+        .order_by(EducationExamScore.id.asc())
+        .all()
+    )
+    if not candidates:
+        return None, []
+
+    def rank(item: EducationExamScore) -> tuple[int, int, int, int]:
+        same_arrangement = 0 if item.arrangement_id == arrangement.id else 1
+        legacy_placeholder = 0 if item.legacy_exam_id is not None else 1
+        empty_placeholder = 0 if item.score is None and item.pass_status == "UNKNOWN" else 1
+        return same_arrangement, legacy_placeholder, empty_placeholder, item.id
+
+    item = sorted(candidates, key=rank)[0]
+    return item, [candidate for candidate in candidates if candidate.id != item.id]
+
+
+def _remove_duplicate_station_score_rows(db: Session, *, keep: EducationExamScore, duplicates: list[EducationExamScore]) -> None:
+    """Remove duplicate station-created rows after merging into the kept score row."""
+    delete_ids = [
+        item.id
+        for item in duplicates
+        if item.legacy_exam_id is None
+        and item.score == keep.score
+        and item.pass_status == keep.pass_status
+        and item.id is not None
+    ]
+    if delete_ids:
+        db.query(EducationExamScore).filter(EducationExamScore.id.in_(delete_ids)).delete(synchronize_session=False)
+
+
+def _station_absent_flag(value: Any) -> bool:
+    """Return whether a station score field explicitly marks absence."""
+    if value is None:
+        return False
+    text = str(value).strip().lower()
+    return text in {"2", "true", "yes", "y", "是", "缺考", "absent"}
 
 
 def _numeric_score(value: Any) -> float | None:

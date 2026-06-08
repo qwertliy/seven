@@ -193,10 +193,12 @@ def print_c_crm_verify() -> None:
     print(f"- target lead assignments: {result['target']['leadAssignments']}")
 
 
-def print_student_summary() -> None:
+def print_student_summary(min_legacy_student_id: int | None = None) -> None:
     """Print legacy student migration source counts."""
-    counts = get_student_source_counts()
+    counts = get_student_source_counts(min_legacy_student_id=min_legacy_student_id)
     print("Legacy student source summary:")
+    if min_legacy_student_id is not None:
+        print(f"- min legacy student id: {min_legacy_student_id}")
     print(f"- total students: {counts.source_total}")
     print(f"- not deleted students: {counts.source_not_deleted}")
     print(f"- distinct phones: {counts.source_distinct_phones}")
@@ -254,10 +256,12 @@ def run_question_bank_sync(sample_limit: int | None = None, dry_run: bool = Fals
     print(f"- error count: {len(result.errors)}")
 
 
-def run_legacy_exam_sync() -> None:
+def run_legacy_exam_sync(min_legacy_exam_id: int | None = None) -> None:
     """Sync legacy fire operator exam time and score rows."""
-    result = sync_legacy_exams()
+    result = sync_legacy_exams(min_legacy_exam_id=min_legacy_exam_id)
     print("Legacy exam sync completed.")
+    if min_legacy_exam_id is not None:
+        print(f"- min legacy exam id: {min_legacy_exam_id}")
     print(f"- source exams: {result.source_total}")
     print(f"- matched orders: {result.matched_orders}")
     print(f"- unmatched legacy students: {result.unmatched_legacy_students}")
@@ -266,11 +270,21 @@ def run_legacy_exam_sync() -> None:
     print(f"- score rows upserted: {result.score_rows_upserted}")
 
 
-def run_legacy_cost_sync(sample_limit: int | None = None, dry_run: bool = False) -> None:
+def run_legacy_cost_sync(
+    sample_limit: int | None = None,
+    dry_run: bool = False,
+    min_legacy_cost_id: int | None = None,
+) -> None:
     """Sync legacy student costs into finance tables."""
-    result = sync_legacy_costs(sample_limit=sample_limit, dry_run=dry_run)
+    result = sync_legacy_costs(
+        sample_limit=sample_limit,
+        dry_run=dry_run,
+        min_legacy_cost_id=min_legacy_cost_id,
+    )
     print("Legacy student cost sync completed.")
     print(f"- dry run: {dry_run}")
+    if min_legacy_cost_id is not None:
+        print(f"- min legacy cost id: {min_legacy_cost_id}")
     print(f"- source total: {result.source_total}")
     print(f"- source active processed: {result.source_active}")
     print(f"- matched cost rows: {result.matched_orders}")
@@ -290,10 +304,12 @@ def run_legacy_cost_sync(sample_limit: int | None = None, dry_run: bool = False)
     print(f"- error count: {len(result.errors)}")
 
 
-def run_student_sync() -> None:
+def run_student_sync(min_legacy_student_id: int | None = None) -> None:
     """Sync legacy students into normalized students and unified orders."""
-    result = sync_students_and_orders()
+    result = sync_students_and_orders(min_legacy_student_id=min_legacy_student_id)
     print("Student/order migration completed.")
+    if min_legacy_student_id is not None:
+        print(f"- min legacy student id: {min_legacy_student_id}")
     print(f"- source total: {result.source_total}")
     print(f"- source not deleted: {result.source_not_deleted}")
     print(f"- source distinct phones: {result.source_distinct_phones}")

@@ -23,6 +23,23 @@
   width: 100%;
 }
 
+.prototype-filter-card .ant-input,
+.prototype-filter-card .ant-input-number,
+.prototype-filter-card .ant-select-single,
+.prototype-filter-card .ant-picker {
+  height: 32px;
+}
+
+.prototype-filter-card .ant-input-number-input,
+.prototype-filter-card .ant-select-single .ant-select-selector,
+.prototype-filter-card .ant-picker .ant-picker-input > input {
+  height: 30px;
+}
+
+.prototype-filter-card .ant-select-single .ant-select-selector {
+  align-items: center;
+}
+
 .prototype-filter-card .ant-picker-range .ant-picker-input {
   min-width: 0;
 }

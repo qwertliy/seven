@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "教务消防报名助手",
+  "description": "在消防职业技能鉴定考试网辅助教务人员登录和填写报名资料。",
+  "version": "0.1.0",
+  "permissions": ["sidePanel", "storage", "activeTab", "tabs", "scripting"],
+  "host_permissions": ["https://xfhyjd.119.gov.cn/*", "http://localhost/*", "http://127.0.0.1/*", "https://*/*", "http://*/*"],
+  "background": {
+    "service_worker": "background/index.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "side-panel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://xfhyjd.119.gov.cn/*"],
+      "js": ["content/index.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "教务消防报名助手"
+  }
+}
