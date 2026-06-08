@@ -85,36 +85,64 @@ def _latest_payment_record(db: Session, order: COrder, payment_order: CPaymentOr
     return query.filter(CPaymentRecord.pay_method == "CHINAUMS_BILLS_QR").order_by(CPaymentRecord.id.desc()).first()
 
 
-def _paid_refund_amount(db: Session, order_id: int) -> Decimal:
-    """Return successful or processing refund amount for an order."""
+def _product_change_payment_refund_ids(db: Session, order_id: int) -> list[int]:
+    """Return payment refund IDs created by product-change difference refunds."""
+    rows = (
+        db.query(COrderRefundApplication.payment_refund_id)
+        .filter(
+            COrderRefundApplication.order_id == order_id,
+            COrderRefundApplication.refund_biz_type == "PRODUCT_CHANGE",
+            COrderRefundApplication.payment_refund_id.isnot(None),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    return [int(row[0]) for row in rows if row[0] is not None]
+
+
+def _successful_refund_application_amount(db: Session, order_id: int, *, exclude_product_change: bool = False, product_change_only: bool = False) -> Decimal:
+    """Return successful refund application amount for an order."""
+    query = db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0)).filter(
+        COrderRefundApplication.order_id == order_id,
+        COrderRefundApplication.refund_status == "REFUND_SUCCESS",
+        COrderRefundApplication.is_deleted.is_(False),
+    )
+    if exclude_product_change:
+        query = query.filter(or_(COrderRefundApplication.refund_biz_type.is_(None), COrderRefundApplication.refund_biz_type != "PRODUCT_CHANGE"))
+    if product_change_only:
+        query = query.filter(COrderRefundApplication.refund_biz_type == "PRODUCT_CHANGE")
+    return _to_decimal(query.scalar())
+
+
+def _paid_refund_amount(db: Session, order_id: int, *, exclude_product_change: bool = False) -> Decimal:
+    """Return successful or processing payment refund amount for an order."""
     payment_order_ids = [row[0] for row in db.query(CPaymentOrder.id).filter(CPaymentOrder.order_id == order_id).all()]
     if not payment_order_ids:
         return Decimal("0.00")
-    amount_cent = (
-        db.query(func.coalesce(func.sum(CPaymentRefund.refund_amount_cent), 0))
-        .filter(CPaymentRefund.payment_order_id.in_(payment_order_ids), CPaymentRefund.refund_status.in_(["SUCCESS", "PROCESSING"]))
-        .scalar()
+    query = db.query(func.coalesce(func.sum(CPaymentRefund.refund_amount_cent), 0)).filter(
+        CPaymentRefund.payment_order_id.in_(payment_order_ids),
+        CPaymentRefund.refund_status.in_(["SUCCESS", "PROCESSING"]),
     )
+    if exclude_product_change:
+        excluded_refund_ids = _product_change_payment_refund_ids(db, order_id)
+        if excluded_refund_ids:
+            query = query.filter(CPaymentRefund.id.notin_(excluded_refund_ids))
+    amount_cent = query.scalar()
     return _from_cent(int(amount_cent or 0))
 
 
 def _current_refundable_amount(db: Session, order: COrder) -> Decimal:
     """Return the latest refundable amount for an order."""
     paid_amount = _to_decimal(order.paid_amount)
-    refunded_amount = _to_decimal(order.refunded_amount)
-    payment_refunded_amount = _paid_refund_amount(db, order.id)
+    product_change_refunded_amount = _successful_refund_application_amount(db, order.id, product_change_only=True)
+    application_refunded_amount = _successful_refund_application_amount(db, order.id, exclude_product_change=True)
+    order_refunded_amount = _to_decimal(order.refunded_amount)
+    if product_change_refunded_amount > 0 and order_refunded_amount >= application_refunded_amount + product_change_refunded_amount:
+        order_refunded_amount = max(Decimal("0.00"), order_refunded_amount - product_change_refunded_amount)
+    refunded_amount = order_refunded_amount
+    payment_refunded_amount = _paid_refund_amount(db, order.id, exclude_product_change=True)
     if payment_refunded_amount > refunded_amount:
         refunded_amount = payment_refunded_amount
-    application_amount = (
-        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
-        .filter(
-            COrderRefundApplication.order_id == order.id,
-            COrderRefundApplication.refund_status == "REFUND_SUCCESS",
-            COrderRefundApplication.is_deleted.is_(False),
-        )
-        .scalar()
-    )
-    application_refunded_amount = _to_decimal(application_amount)
     if application_refunded_amount > refunded_amount:
         refunded_amount = application_refunded_amount
     return max(Decimal("0.00"), paid_amount - refunded_amount)
@@ -130,17 +158,16 @@ def _assert_refund_amount_available(refund_amount: Decimal, refundable_amount: D
 
 def _sync_order_refund_state(db: Session, order: COrder, *, operator_id: int | None) -> None:
     """Recalculate order refund amount and unified order status."""
-    refunded_amount = _paid_refund_amount(db, order.id)
-    application_amount = (
-        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
-        .filter(
-            COrderRefundApplication.order_id == order.id,
-            COrderRefundApplication.refund_status == "REFUND_SUCCESS",
-            COrderRefundApplication.is_deleted.is_(False),
-        )
-        .scalar()
+    product_change_refunded_amount = _successful_refund_application_amount(db, order.id, product_change_only=True)
+    application_refunded_amount = _successful_refund_application_amount(db, order.id, exclude_product_change=True)
+    order_refunded_amount = _to_decimal(order.refunded_amount)
+    if product_change_refunded_amount > 0 and order_refunded_amount >= application_refunded_amount + product_change_refunded_amount:
+        order_refunded_amount = max(Decimal("0.00"), order_refunded_amount - product_change_refunded_amount)
+    refunded_amount = max(
+        order_refunded_amount,
+        _paid_refund_amount(db, order.id, exclude_product_change=True),
+        application_refunded_amount,
     )
-    refunded_amount = max(refunded_amount, _to_decimal(application_amount))
     order.refunded_amount = refunded_amount
     paid_amount = _to_decimal(order.paid_amount)
     if refunded_amount >= paid_amount and paid_amount > 0:
