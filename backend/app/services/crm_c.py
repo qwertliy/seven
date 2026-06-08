@@ -5615,6 +5615,22 @@ def _apply_c_order_scope(query, current_user: UnifiedUser, db: Session):
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 
+def _c_order_keyword_condition(db: Session, keyword: str):
+    """Build the keyword search condition for C-end deal orders."""
+    normalized = _normalize_text(keyword) or ""
+    like = f"%{normalized}%"
+    student_id_query = db.query(Student.id).filter(
+        Student.id_card_no.ilike(like),
+        Student.is_deleted.is_(False),
+    )
+    return or_(
+        COrder.order_no.ilike(like),
+        COrder.customer_name.ilike(like),
+        COrder.phone.ilike(like),
+        COrder.student_id.in_(student_id_query),
+    )
+
+
 def _apply_c_contract_scope(query, current_user: UnifiedUser, db: Session):
     """Apply C-end contract related-user data scope."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["contract"])
@@ -6106,10 +6122,11 @@ def list_c_orders(
     summary_query = _c_order_query(db).filter(*base_conditions)
     query = _apply_c_order_scope(query, current_user, db)
     summary_query = _apply_c_order_scope(summary_query, current_user, db)
-    if keyword:
-        like = f"%{keyword}%"
-        query = query.filter(or_(COrder.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
-        summary_query = summary_query.filter(or_(COrder.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
+        query = query.filter(keyword_condition)
+        summary_query = summary_query.filter(keyword_condition)
     if status:
         query = query.filter(COrder.status == status)
         summary_query = summary_query.filter(COrder.status == status)

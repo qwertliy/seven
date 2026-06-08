@@ -19,15 +19,25 @@
 
 .prototype-filter-card .ant-select,
 .prototype-filter-card .ant-input-number,
+.prototype-filter-card .ant-input-affix-wrapper,
 .prototype-filter-card .ant-picker {
   width: 100%;
 }
 
 .prototype-filter-card .ant-input,
 .prototype-filter-card .ant-input-number,
+.prototype-filter-card .ant-input-affix-wrapper,
 .prototype-filter-card .ant-select-single,
 .prototype-filter-card .ant-picker {
   height: 32px;
+}
+
+.prototype-filter-card .ant-input-affix-wrapper {
+  align-items: center;
+}
+
+.prototype-filter-card .ant-input-affix-wrapper > input.ant-input {
+  height: auto;
 }
 
 .prototype-filter-card .ant-input-number-input,

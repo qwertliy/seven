@@ -463,7 +463,7 @@ function CDealListPage() {
             <label className="prototype-filter-label">关键词</label>
             <Input
               allowClear
-              placeholder="订单号 / 姓名"
+              placeholder="订单号 / 姓名 / 手机号 / 身份证号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
             />

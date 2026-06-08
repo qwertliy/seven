@@ -35,7 +35,7 @@ from app.services.crm import (
     get_enterprise_detail,
     sync_b_contract_channel,
 )
-from app.services.crm_c import confirm_c_deal
+from app.services.crm_c import confirm_c_deal, list_c_orders
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 from app.services.students import list_student_orders
@@ -1021,6 +1021,84 @@ def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> Non
 
     assert result["order"]["ownerId"] == current_user.id
     assert db_session.query(Customer).filter(Customer.id == customer.id).first().owner_id == previous_owner.id
+
+
+def test_c_deal_list_keyword_matches_student_id_card(db_session) -> None:
+    """Verify C-end deal keyword search can match the linked student's ID card number."""
+    user = _seed_user(db_session)
+    certificate, product = _seed_certificate_product(db_session)
+    matched_student = Student(
+        student_no="STU202606080001",
+        student_name="身份证命中学员",
+        phone="13900139001",
+        id_card_no="110101199912123456",
+        gender="1",
+        student_status="ACTIVE",
+        order_count=1,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    other_student = Student(
+        student_no="STU202606080002",
+        student_name="普通学员",
+        phone="13900139002",
+        id_card_no="220202198805056789",
+        gender="1",
+        student_status="ACTIVE",
+        order_count=1,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([matched_student, other_student])
+    db_session.flush()
+    matched_order = COrder(
+        order_no="CO202606080001",
+        student_id=matched_student.id,
+        owner_id=user.id,
+        customer_name=matched_student.student_name,
+        phone=matched_student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=0.0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    other_order = COrder(
+        order_no="CO202606080002",
+        student_id=other_student.id,
+        owner_id=user.id,
+        customer_name=other_student.student_name,
+        phone=other_student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=0.0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([matched_order, other_order])
+    db_session.commit()
+
+    items, total, stats = list_c_orders(db_session, user, keyword="199912123456")
+
+    assert total == 1
+    assert stats["total"] == 1
+    assert [item["orderNo"] for item in items] == [matched_order.order_no]
 
 
 def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses(db_session) -> None:
