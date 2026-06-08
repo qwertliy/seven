@@ -142,6 +142,28 @@ type VoidFormValues = {
   files: FileAsset[];
 };
 
+function getItemSnapshotValue(item: FinanceInvoiceApplicationItem, key: string, fallbackKey?: string) {
+  const snapshot = item.sourceSnapshot || {};
+  return snapshot[key] ?? (fallbackKey ? snapshot[fallbackKey] : undefined);
+}
+
+function getItemSnapshotText(item: FinanceInvoiceApplicationItem, key: string, fallbackKey?: string) {
+  const value = getItemSnapshotValue(item, key, fallbackKey);
+  return value === undefined || value === null || value === "" ? "-" : String(value);
+}
+
+function getItemSnapshotNumber(item: FinanceInvoiceApplicationItem, key: string, fallbackKey?: string) {
+  const value = getItemSnapshotValue(item, key, fallbackKey);
+  if (value === undefined || value === null || value === "") return undefined;
+  const numberValue = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numberValue) ? numberValue : undefined;
+}
+
+function isLedgerUnifiedInvoiceApplication(record?: FinanceInvoiceApplication | null) {
+  if (!record) return false;
+  return record.sourceType === "CHANNEL_UNIFIED" || (record.items || []).some((item) => item.itemType === "CHANNEL_LEDGER");
+}
+
 /**
  * Render finance invoice application list and processing actions.
  */
@@ -343,6 +365,7 @@ function InvoiceApplicationPage() {
     ),
   );
   const shouldShowRedRecordBlueInfo = Boolean(isRedFlushRecord && relatedBlueInvoices.length);
+  const isLedgerUnifiedDetail = isLedgerUnifiedInvoiceApplication(detail);
 
   const invoiceColorType = (record: FinanceInvoiceApplication) => (record.sourceType === "RED_FLUSH" || record.invoiceAmount < 0 ? "red" : "blue");
   const invoiceColorLabel = (record: FinanceInvoiceApplication) => (invoiceColorType(record) === "red" ? "红票" : "蓝票");
@@ -468,7 +491,7 @@ function InvoiceApplicationPage() {
     [voidForm, displayExternalStatus, displayStatusLabel, invoiceColorLabel, invoiceColorType, statusVariant],
   );
 
-  const detailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
+  const orderDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
     { title: "订单号", dataIndex: "orderNo", width: 170 },
     {
       title: "学员",
@@ -482,6 +505,46 @@ function InvoiceApplicationPage() {
     { title: "流水号", dataIndex: "ledgerNo", width: 170 },
     { title: "开票金额", dataIndex: "invoiceAmount", width: 130, render: formatCurrency },
     { title: "已红冲", dataIndex: "redFlushedAmount", width: 130, render: formatCurrency },
+  ];
+  const ledgerDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
+    { title: "流水号", dataIndex: "ledgerNo", width: 180, fixed: "left", render: (value?: string) => value || "-" },
+    { title: "渠道", width: 180, render: (_, record) => getItemSnapshotText(record, "channelName", "channel_name") },
+    { title: "交易对方", width: 180, render: (_, record) => getItemSnapshotText(record, "counterpartyName", "counterparty_name") },
+    {
+      title: "流水金额",
+      width: 130,
+      render: (_, record) => {
+        const value = getItemSnapshotNumber(record, "ledgerAmount", "ledger_amount");
+        return value === undefined ? "-" : formatCurrency(value);
+      },
+    },
+    {
+      title: "已开票金额",
+      width: 130,
+      render: (_, record) => {
+        const value = getItemSnapshotNumber(record, "issuedAmount", "issued_amount");
+        return value === undefined ? "-" : formatCurrency(value);
+      },
+    },
+    {
+      title: "审批中金额",
+      width: 130,
+      render: (_, record) => {
+        const value = getItemSnapshotNumber(record, "approvingAmount", "approving_amount");
+        return value === undefined ? "-" : formatCurrency(value);
+      },
+    },
+    {
+      title: "可开票金额",
+      width: 130,
+      render: (_, record) => {
+        const value = getItemSnapshotNumber(record, "availableAmount", "available_amount");
+        return value === undefined ? "-" : formatCurrency(value);
+      },
+    },
+    { title: "本次开票", dataIndex: "invoiceAmount", width: 130, render: formatCurrency },
+    { title: "已红冲", dataIndex: "redFlushedAmount", width: 130, render: formatCurrency },
+    { title: "收款时间", width: 170, render: (_, record) => dateTimeOrDash(getItemSnapshotText(record, "occurredAt", "occurred_at")) },
   ];
 
   return (
@@ -648,12 +711,22 @@ function InvoiceApplicationPage() {
                 <Info label="关联蓝票" value={<RelatedInvoiceLinks records={relatedBlueInvoices} onView={openRelatedDetail} />} />
               </DetailSection>
             ) : null}
-            <DataTable<FinanceInvoiceApplicationItem>
-              rowKey="id"
-              columns={detailItemColumns}
-              dataSource={detail.items || []}
-              pagination={false}
-            />
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="h-3 w-1 rounded-full bg-slate-700" />
+                  <h3 className="text-sm font-semibold text-slate-900">{isLedgerUnifiedDetail ? "开票流水明细" : "开票明细"}</h3>
+                </div>
+                <span className="text-xs text-slate-400">{detail.items?.length || 0} 项</span>
+              </div>
+              <DataTable<FinanceInvoiceApplicationItem>
+                rowKey="id"
+                columns={isLedgerUnifiedDetail ? ledgerDetailItemColumns : orderDetailItemColumns}
+                dataSource={detail.items || []}
+                pagination={false}
+                scroll={{ x: isLedgerUnifiedDetail ? 1390 : 950 }}
+              />
+            </section>
           </div>
         ) : null}
       </Drawer>

@@ -242,6 +242,9 @@ export type COrderItem = {
   paymentStatus: string;
   status: string;
   refundStatus?: string;
+  invoiceStatus?: string;
+  issuedInvoiceAmount?: number;
+  approvingInvoiceAmount?: number;
   hasActiveProductChange?: boolean;
   latestProductChangeStatus?: string;
   latestProductChangeApprovalStatus?: string;

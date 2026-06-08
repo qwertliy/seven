@@ -1527,6 +1527,7 @@ def serialize_c_order(
     """Serialize one C-end deal order."""
     issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
+    invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
     available_invoice_amount = max(
         _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
         Decimal("0.00"),
@@ -1588,7 +1589,7 @@ def serialize_c_order(
         "serviceFirstApprovedAt": _serialize_timestamp(item.service_first_approved_at),
         "serviceFirstReason": item.service_first_reason,
         "refundStatus": item.refund_status,
-        "invoiceStatus": item.invoice_status,
+        "invoiceStatus": invoice_status,
         "issuedInvoiceAmount": _money(issued_invoice_amount),
         "approvingInvoiceAmount": _money(approving_invoice_amount),
         "availableInvoiceAmount": _money(available_invoice_amount),

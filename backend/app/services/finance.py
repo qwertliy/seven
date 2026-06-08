@@ -1537,7 +1537,7 @@ def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
         "approvingAmount": _money(approving),
         "availableAmount": _money(available),
         "paymentStatus": order.payment_status,
-        "invoiceStatus": order.invoice_status or "NOT_INVOICED",
+        "invoiceStatus": order.invoice_status if order.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED",
         "paidAt": order.paid_at,
         "createdAt": order.created_at.isoformat() if order.created_at else None,
     }
