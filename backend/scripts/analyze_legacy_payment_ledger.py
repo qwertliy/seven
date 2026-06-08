@@ -1,0 +1,995 @@
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import warnings
+from collections import Counter
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from openpyxl import load_workbook
+from sqlalchemy import text
+
+
+DEFAULT_FILE = "/Users/mazhaolin/Downloads/2024-2026瀚联缴费明细表.xlsx"
+TARGET_SHEETS = ("收款明细", "202401起收款汇总")
+EXCEL_ERROR_VALUES = {"#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NAME?", "#NULL!", "#NUM!"}
+REFUND_KEYWORDS = ("退学", "退费", "退款", "退班")
+INVOICE_NOTE_KEYWORDS = ("作废", "红冲", "重开", "重开发票", "发票作废")
+BUSINESS_NOTE_KEYWORDS = REFUND_KEYWORDS + INVOICE_NOTE_KEYWORDS
+ID_CARD_RE = re.compile(r"^[1-9]\d{16}[\dXx]$")
+ID_CARD_BASE_RE = re.compile(r"([1-9]\d{16}[\dXx])")
+
+
+def normalize_text(value: Any) -> str:
+    """Convert one worksheet cell value to a trimmed display string."""
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def normalize_header(value: Any) -> str:
+    """Normalize a worksheet header cell for stable column mapping."""
+    return re.sub(r"\s+", "", normalize_text(value))
+
+
+def mask_id_card(value: Any) -> str:
+    """Return an ID card number for local-only analysis reports."""
+    text = normalize_text(value)
+    return text
+
+
+def split_id_card(value: Any) -> dict[str, str]:
+    """Split a ledger ID card cell into raw text, base ID card, and suffix marker."""
+    raw = normalize_text(value).upper()
+    match = ID_CARD_BASE_RE.search(raw)
+    if not match:
+        return {"raw": raw, "base": "", "suffix": raw}
+    base = match.group(1)
+    suffix = f"{raw[:match.start()]}{raw[match.end():]}".strip()
+    return {"raw": raw, "base": base, "suffix": suffix}
+
+
+def money_value(value: Any) -> Decimal | None:
+    """Parse a worksheet value as money without accepting mixed business text."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float | Decimal):
+        return Decimal(str(value)).quantize(Decimal("0.01"))
+    text = normalize_text(value).replace(",", "").replace("￥", "").replace("¥", "")
+    if not text:
+        return None
+    try:
+        return Decimal(text).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return None
+
+
+def serializable(value: Any) -> Any:
+    """Convert Python and Decimal values to JSON-serializable values."""
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: serializable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [serializable(item) for item in value]
+    return value
+
+
+def append_sample(bucket: list[dict[str, Any]], sample: dict[str, Any], limit: int) -> None:
+    """Append a sample item while respecting the configured sample limit."""
+    if len(bucket) < limit:
+        bucket.append(sample)
+
+
+def build_headers(row: tuple[Any, ...]) -> dict[str, int]:
+    """Build a normalized header-to-column map from one worksheet row."""
+    headers: dict[str, int] = {}
+    for index, value in enumerate(row, start=1):
+        header = normalize_header(value)
+        if header:
+            headers[header] = index
+    return headers
+
+
+def row_value(row: tuple[Any, ...], columns: dict[str, int], header: str) -> Any:
+    """Read one row value by normalized header name."""
+    index = columns.get(normalize_header(header))
+    if not index or index > len(row):
+        return None
+    return row[index - 1]
+
+
+def row_has_data(row: tuple[Any, ...]) -> bool:
+    """Return whether a worksheet row contains at least one non-empty value."""
+    return any(value not in (None, "") for value in row)
+
+
+def detect_business_note_tags(row: tuple[Any, ...]) -> list[str]:
+    """Detect refund or invoice status keywords in one row."""
+    text = " ".join(normalize_text(value) for value in row if value not in (None, ""))
+    return [keyword for keyword in BUSINESS_NOTE_KEYWORDS if keyword in text]
+
+
+def classify_business_note_tags(tags: list[str]) -> dict[str, list[str]]:
+    """Classify business note tags into refund and invoice status groups."""
+    refund_tags = [tag for tag in tags if tag in REFUND_KEYWORDS]
+    invoice_tags = [tag for tag in tags if tag in INVOICE_NOTE_KEYWORDS]
+    return {"refundTags": refund_tags, "invoiceTags": invoice_tags}
+
+
+def clean_business_note_text(value: Any) -> dict[str, Any]:
+    """Remove business note words from a mixed date/status cell."""
+    raw = normalize_text(value)
+    if not raw:
+        return {"raw": "", "cleaned": "", "tags": []}
+    tags = [keyword for keyword in BUSINESS_NOTE_KEYWORDS if keyword in raw]
+    cleaned = raw
+    for tag in tags:
+        cleaned = cleaned.replace(tag, "")
+    return {"raw": raw, "cleaned": cleaned.strip(), "tags": tags}
+
+
+def detect_named_error_cells(row: tuple[Any, ...], headers: dict[str, int]) -> list[dict[str, Any]]:
+    """Return Excel formula error cells that belong to named business columns."""
+    errors: list[dict[str, Any]] = []
+    named_columns = {index: header for header, index in headers.items() if header}
+    for index, value in enumerate(row, start=1):
+        if index in named_columns and normalize_text(value) in EXCEL_ERROR_VALUES:
+            errors.append({"column": index, "header": named_columns[index], "value": normalize_text(value)})
+    return errors
+
+
+def summarize_counter(counter: Counter[str], limit: int = 20) -> list[dict[str, Any]]:
+    """Return the most common counter entries in a compact JSON shape."""
+    return [{"value": value, "count": count} for value, count in counter.most_common(limit)]
+
+
+def summarize_id_card_suffixes(counter: Counter[str], examples: dict[str, str]) -> list[dict[str, Any]]:
+    """Return suffix counts, including the concrete ID card when one suffix appears once."""
+    rows: list[dict[str, Any]] = []
+    for suffix, count in counter.most_common():
+        row: dict[str, Any] = {"后缀": suffix, "count": count}
+        if count == 1:
+            row["身份证号码"] = examples.get(suffix, "")
+        rows.append(row)
+    return rows
+
+
+def normalize_match_text(value: Any) -> str:
+    """Normalize product and class text for fuzzy ledger/order matching."""
+    text_value = normalize_text(value)
+    text_value = re.sub(r"[（）()【】\\[\\]{}]", "", text_value)
+    text_value = re.sub(r"[\\s_+/、,，:：]", "-", text_value)
+    for word in ["消防设施操作员", "消防设施操作", "操作员", "元规则", "规则"]:
+        text_value = text_value.replace(word, "")
+    return re.sub(r"-+", "-", text_value).strip("-").lower()
+
+
+def match_tokens(value: Any) -> set[str]:
+    """Split normalized product text into useful matching tokens."""
+    normalized = normalize_match_text(value)
+    tokens = {item for item in re.split(r"[-]", normalized) if item}
+    return {item for item in tokens if item not in {"基础班", "班", "元", "消防", "设施"}}
+
+
+def product_match_score(ledger_project: str, order_product: str) -> int:
+    """Score how well a ledger project matches an order product name."""
+    ledger_norm = normalize_match_text(ledger_project)
+    order_norm = normalize_match_text(order_product)
+    if not ledger_norm or not order_norm:
+        return 0
+    if ledger_norm == order_norm:
+        return 100
+    if ledger_norm in order_norm or order_norm in ledger_norm:
+        return 80
+    ledger_tokens = match_tokens(ledger_project)
+    order_tokens = match_tokens(order_product)
+    intersection_score = len(ledger_tokens.intersection(order_tokens))
+    contained_score = sum(1 for token in ledger_tokens if token and token in order_norm)
+    reverse_contained_score = sum(1 for token in order_tokens if token and token in ledger_norm)
+    return max(intersection_score, contained_score, reverse_contained_score)
+
+
+def is_appraisal_project(value: Any) -> bool:
+    """Return whether a ledger project is only about appraisal fee handling."""
+    text_value = normalize_text(value)
+    return "鉴定费" in text_value and not any(keyword in text_value for keyword in ["基础班", "VIP", "监控", "维保", "实操", "冲刺", "电工", "保安", "救援"])
+
+
+def has_free_keyword(row: dict[str, Any]) -> bool:
+    """Return whether any ledger row display field contains 免费."""
+    return any("免费" in normalize_text(value) for value in row.values())
+
+
+def zero_amount_action(row: dict[str, Any]) -> str:
+    """Resolve intended order correction for one zero-amount ledger row."""
+    if row["refundTags"]:
+        return "MARK_REFUNDED_ORDER"
+    if has_free_keyword(row):
+        return "MARK_FREE_SERVICE_ORDER"
+    return "ZERO_AMOUNT_REVIEW"
+
+
+def analyze_payment_detail_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
+    """Analyze the 收款明细 sheet as payment ledger rows."""
+    header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True))
+    columns = build_headers(header_row)
+    money_columns = ["培训费", "鉴定费", "其他", "合计", "交行实际到账", "手续费"]
+    money_totals: dict[str, Decimal] = {name: Decimal("0.00") for name in money_columns}
+    money_invalid: Counter[str] = Counter()
+    account_counter: Counter[str] = Counter()
+    class_counter: Counter[str] = Counter()
+    salesperson_counter: Counter[str] = Counter()
+    base_id_card_counter: Counter[str] = Counter()
+    id_card_suffix_counter: Counter[str] = Counter()
+    id_card_suffix_examples: dict[str, str] = {}
+    refund_note_counter: Counter[str] = Counter()
+    invoice_note_counter: Counter[str] = Counter()
+    refund_note_samples: list[dict[str, Any]] = []
+    invoice_note_samples: list[dict[str, Any]] = []
+    blank_value_samples: list[dict[str, Any]] = []
+    unrecognized_id_samples: list[dict[str, Any]] = []
+    base_id_total_amounts: dict[str, Decimal] = {}
+    rows = 0
+    blank_rows = 0
+    unrecognized_id_rows = 0
+    refund_note_rows = 0
+    invoice_note_rows = 0
+
+    for row_number, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not row_has_data(row):
+            blank_rows += 1
+            continue
+        rows += 1
+        id_info = split_id_card(row_value(row, columns, "身份证号码"))
+        id_card = id_info["raw"]
+        base_id_card = id_info["base"]
+        payer = normalize_text(row_value(row, columns, "缴款人"))
+        if base_id_card:
+            base_id_card_counter[base_id_card] += 1
+            if id_info["suffix"]:
+                id_card_suffix_counter[id_info["suffix"]] += 1
+                id_card_suffix_examples.setdefault(id_info["suffix"], id_card)
+        elif id_card:
+            unrecognized_id_rows += 1
+            append_sample(
+                unrecognized_id_samples,
+                {"row": row_number, "缴款人": payer, "身份证号码": mask_id_card(id_card)},
+                sample_limit,
+            )
+        account = normalize_text(row_value(row, columns, "到账账户"))
+        class_type = normalize_text(row_value(row, columns, "班级类型"))
+        salesperson = normalize_text(row_value(row, columns, "业务员"))
+        if account:
+            account_counter[account] += 1
+        if class_type:
+            class_counter[class_type] += 1
+        if salesperson:
+            salesperson_counter[salesperson] += 1
+
+        for name in money_columns:
+            raw = row_value(row, columns, name)
+            amount = money_value(raw)
+            if amount is None:
+                if raw not in (None, ""):
+                    money_invalid[name] += 1
+                continue
+            money_totals[name] += amount
+        row_total = money_value(row_value(row, columns, "合计")) or Decimal("0.00")
+        if base_id_card:
+            base_id_total_amounts[base_id_card] = base_id_total_amounts.get(base_id_card, Decimal("0.00")) + row_total
+
+        error_cells = detect_named_error_cells(row, columns)
+        if error_cells:
+            append_sample(
+                blank_value_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "合计": serializable(row_total),
+                    "按空值处理字段": error_cells,
+                },
+                sample_limit,
+            )
+        note_tags = detect_business_note_tags(row)
+        classified = classify_business_note_tags(note_tags)
+        if classified["refundTags"]:
+            refund_note_rows += 1
+            refund_note_counter.update(classified["refundTags"])
+            append_sample(
+                refund_note_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "班级类型": class_type,
+                    "合计": serializable(row_total),
+                    "refundTags": classified["refundTags"],
+                },
+                sample_limit,
+            )
+        if classified["invoiceTags"]:
+            invoice_note_rows += 1
+            invoice_note_counter.update(classified["invoiceTags"])
+            append_sample(
+                invoice_note_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "班级类型": class_type,
+                    "合计": serializable(row_total),
+                    "invoiceTags": classified["invoiceTags"],
+                },
+                sample_limit,
+            )
+
+    duplicate_id_cards = [
+        {"身份证号码": mask_id_card(value), "count": count}
+        for value, count in base_id_card_counter.most_common()
+        if value and count > 1
+    ][:sample_limit]
+    return {
+        "sheetName": ws.title,
+        "headerRow": 1,
+        "reportedMaxRow": ws.max_row,
+        "reportedMaxColumn": ws.max_column,
+        "headers": list(columns.keys()),
+        "analyzedRows": rows,
+        "blankRowsAfterHeader": blank_rows,
+        "distinctBaseIdCards": len(base_id_card_counter),
+        "duplicateBaseIdCardSamples": duplicate_id_cards,
+        "idCardSuffixCounts": dict(id_card_suffix_counter),
+        "idCardSuffixStats": summarize_id_card_suffixes(id_card_suffix_counter, id_card_suffix_examples),
+        "unrecognizedIdCardRows": unrecognized_id_rows,
+        "unrecognizedIdCardSamples": unrecognized_id_samples,
+        "moneyTotals": money_totals,
+        "invalidMoneyCellCounts": dict(money_invalid),
+        "topReceiptAccounts": summarize_counter(account_counter),
+        "topClassTypes": summarize_counter(class_counter),
+        "topSalespersons": summarize_counter(salesperson_counter),
+        "blankValueRows": len(blank_value_samples),
+        "blankValueSamples": blank_value_samples,
+        "refundNoteRows": refund_note_rows,
+        "refundKeywordCounts": dict(refund_note_counter),
+        "refundNoteSamples": refund_note_samples,
+        "invoiceNoteRows": invoice_note_rows,
+        "invoiceKeywordCounts": dict(invoice_note_counter),
+        "invoiceNoteSamples": invoice_note_samples,
+    }
+
+
+def analyze_payment_summary_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
+    """Analyze the 202401起收款汇总 sheet as business payment summary rows."""
+    header_row = next(ws.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True))
+    columns = build_headers(header_row)
+    money_columns = ["培训费", "鉴定费", "其他", "合计", "开票金额", "返费金额"]
+    money_totals: dict[str, Decimal] = {name: Decimal("0.00") for name in money_columns}
+    money_invalid: Counter[str] = Counter()
+    project_counter: Counter[str] = Counter()
+    owner_counter: Counter[str] = Counter()
+    base_id_card_counter: Counter[str] = Counter()
+    id_card_suffix_counter: Counter[str] = Counter()
+    id_card_suffix_examples: dict[str, str] = {}
+    receipt_account_counter: Counter[str] = Counter()
+    refund_note_counter: Counter[str] = Counter()
+    invoice_note_counter: Counter[str] = Counter()
+    refund_note_samples: list[dict[str, Any]] = []
+    invoice_note_samples: list[dict[str, Any]] = []
+    cleaned_note_samples: list[dict[str, Any]] = []
+    blank_value_samples: list[dict[str, Any]] = []
+    unrecognized_id_samples: list[dict[str, Any]] = []
+    zero_total_samples: list[dict[str, Any]] = []
+    base_id_total_amounts: dict[str, Decimal] = {}
+    rows = 0
+    blank_rows = 0
+    unrecognized_id_rows = 0
+    refund_note_rows = 0
+    invoice_note_rows = 0
+    rows_with_zero_total = 0
+
+    for row_number, row in enumerate(ws.iter_rows(min_row=3, max_col=80, values_only=True), start=3):
+        if not row_has_data(row):
+            blank_rows += 1
+            continue
+        rows += 1
+        payer = normalize_text(row_value(row, columns, "缴款人"))
+        id_info = split_id_card(row_value(row, columns, "身份证号码"))
+        id_card = id_info["raw"]
+        base_id_card = id_info["base"]
+        project = normalize_text(row_value(row, columns, "缴款项目"))
+        owner = normalize_text(row_value(row, columns, "业绩归属"))
+        receipt_account = normalize_text(row_value(row, columns, "到账账户"))
+        if base_id_card:
+            base_id_card_counter[base_id_card] += 1
+            if id_info["suffix"]:
+                id_card_suffix_counter[id_info["suffix"]] += 1
+                id_card_suffix_examples.setdefault(id_info["suffix"], id_card)
+        elif id_card:
+            unrecognized_id_rows += 1
+            append_sample(
+                unrecognized_id_samples,
+                {"row": row_number, "缴款人": payer, "身份证号码": mask_id_card(id_card), "缴款项目": project},
+                sample_limit,
+            )
+        if project:
+            project_counter[project] += 1
+        if owner:
+            owner_counter[owner] += 1
+        if receipt_account:
+            receipt_account_counter[receipt_account] += 1
+
+        for name in money_columns:
+            raw = row_value(row, columns, name)
+            amount = money_value(raw)
+            if amount is None:
+                if raw not in (None, ""):
+                    money_invalid[name] += 1
+                continue
+            money_totals[name] += amount
+
+        total = money_value(row_value(row, columns, "合计"))
+        if base_id_card:
+            base_id_total_amounts[base_id_card] = base_id_total_amounts.get(base_id_card, Decimal("0.00")) + (total or Decimal("0.00"))
+        if total is not None and total == 0:
+            rows_with_zero_total += 1
+            append_sample(
+                zero_total_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "缴款项目": project,
+                },
+                sample_limit,
+            )
+
+        error_cells = detect_named_error_cells(row, columns)
+        if error_cells:
+            append_sample(
+                blank_value_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "缴款项目": project,
+                    "合计": serializable(total),
+                    "按空值处理字段": error_cells,
+                },
+                sample_limit,
+            )
+
+        note_tags = detect_business_note_tags(row)
+        classified = classify_business_note_tags(note_tags)
+        for field_name in ["开票日期", "返费日期", "鉴定费请款日期", "已报名时间（确认收入）"]:
+            cleaned = clean_business_note_text(row_value(row, columns, field_name))
+            if cleaned["tags"]:
+                append_sample(
+                    cleaned_note_samples,
+                    {
+                        "row": row_number,
+                        "字段": field_name,
+                        "原值": cleaned["raw"],
+                        "清洗后": cleaned["cleaned"],
+                        "tags": cleaned["tags"],
+                    },
+                    sample_limit,
+                )
+        if classified["refundTags"]:
+            refund_note_rows += 1
+            refund_note_counter.update(classified["refundTags"])
+            append_sample(
+                refund_note_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "缴款项目": project,
+                    "合计": serializable(total),
+                    "refundTags": classified["refundTags"],
+                },
+                sample_limit,
+            )
+        if classified["invoiceTags"]:
+            invoice_note_rows += 1
+            invoice_note_counter.update(classified["invoiceTags"])
+            append_sample(
+                invoice_note_samples,
+                {
+                    "row": row_number,
+                    "缴款人": payer,
+                    "身份证号码": mask_id_card(id_card),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "缴款项目": project,
+                    "合计": serializable(total),
+                    "invoiceTags": classified["invoiceTags"],
+                },
+                sample_limit,
+            )
+
+    duplicate_id_cards = [
+        {"身份证号码": mask_id_card(value), "count": count}
+        for value, count in base_id_card_counter.most_common()
+        if value and count > 1
+    ][:sample_limit]
+    return {
+        "sheetName": ws.title,
+        "headerRow": 2,
+        "reportedMaxRow": ws.max_row,
+        "reportedMaxColumn": ws.max_column,
+        "boundedReadMaxColumn": 80,
+        "headers": list(columns.keys()),
+        "analyzedRows": rows,
+        "blankRowsAfterHeader": blank_rows,
+        "distinctBaseIdCards": len(base_id_card_counter),
+        "duplicateBaseIdCardSamples": duplicate_id_cards,
+        "idCardSuffixCounts": dict(id_card_suffix_counter),
+        "idCardSuffixStats": summarize_id_card_suffixes(id_card_suffix_counter, id_card_suffix_examples),
+        "unrecognizedIdCardRows": unrecognized_id_rows,
+        "unrecognizedIdCardSamples": unrecognized_id_samples,
+        "moneyTotals": money_totals,
+        "invalidMoneyCellCounts": dict(money_invalid),
+        "topPaymentProjects": summarize_counter(project_counter),
+        "topPerformanceOwners": summarize_counter(owner_counter),
+        "topReceiptAccounts": summarize_counter(receipt_account_counter),
+        "zeroTotalRows": rows_with_zero_total,
+        "zeroTotalSamples": zero_total_samples,
+        "blankValueRows": len(blank_value_samples),
+        "blankValueSamples": blank_value_samples,
+        "refundNoteRows": refund_note_rows,
+        "refundKeywordCounts": dict(refund_note_counter),
+        "refundNoteSamples": refund_note_samples,
+        "invoiceNoteRows": invoice_note_rows,
+        "invoiceKeywordCounts": dict(invoice_note_counter),
+        "invoiceNoteSamples": invoice_note_samples,
+        "cleanedBusinessNoteSamples": cleaned_note_samples,
+    }
+
+
+def analyze_workbook(path: Path, sample_limit: int) -> dict[str, Any]:
+    """Analyze the first useful payment ledger sheets without mutating business data."""
+    if not path.exists():
+        raise FileNotFoundError(f"台账文件不存在：{path}")
+    warnings.filterwarnings("ignore", message="Print area cannot be set")
+    warnings.filterwarnings("ignore", message="Cell .* is marked as a date")
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        result: dict[str, Any] = {
+            "file": str(path),
+            "availableSheets": workbook.sheetnames,
+            "targetSheets": list(TARGET_SHEETS),
+            "sheets": {},
+        }
+        for sheet_name in TARGET_SHEETS:
+            if sheet_name not in workbook.sheetnames:
+                result["sheets"][sheet_name] = {"missing": True}
+                continue
+            worksheet = workbook[sheet_name]
+            if sheet_name == "收款明细":
+                result["sheets"][sheet_name] = analyze_payment_detail_sheet(worksheet, sample_limit)
+            else:
+                result["sheets"][sheet_name] = analyze_payment_summary_sheet(worksheet, sample_limit)
+        if all(sheet_name in workbook.sheetnames for sheet_name in TARGET_SHEETS):
+            result["crossSheetMatch"] = collect_sheet_identity_rows(path, sample_limit)
+            try:
+                result["databaseMatch"] = analyze_current_database_match(path, sample_limit)
+            except Exception as exc:  # noqa: BLE001 - report DB matching failure without blocking ledger analysis.
+                result["databaseMatch"] = {"error": str(exc)}
+        return serializable(result)
+    finally:
+        workbook.close()
+
+
+def collect_sheet_identity_rows(path: Path, sample_limit: int) -> dict[str, Any]:
+    """Collect bounded cross-sheet identity matching statistics by base ID card."""
+    warnings.filterwarnings("ignore", message="Print area cannot be set")
+    warnings.filterwarnings("ignore", message="Cell .* is marked as a date")
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        detail_ws = workbook["收款明细"]
+        summary_ws = workbook["202401起收款汇总"]
+        detail_columns = build_headers(next(detail_ws.iter_rows(min_row=1, max_row=1, values_only=True)))
+        summary_columns = build_headers(next(summary_ws.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True)))
+        detail_by_id: dict[str, dict[str, Any]] = {}
+        for row_number, row in enumerate(detail_ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not row_has_data(row):
+                continue
+            id_info = split_id_card(row_value(row, detail_columns, "身份证号码"))
+            base_id_card = id_info["base"]
+            if not base_id_card:
+                continue
+            amount = money_value(row_value(row, detail_columns, "合计")) or Decimal("0.00")
+            bucket = detail_by_id.setdefault(
+                base_id_card,
+                {"rows": 0, "sum": Decimal("0.00"), "positiveRows": 0, "negativeRows": 0},
+            )
+            bucket["rows"] += 1
+            bucket["sum"] += amount
+            if amount > 0:
+                bucket["positiveRows"] += 1
+            if amount < 0:
+                bucket["negativeRows"] += 1
+
+        summary_ids: set[str] = set()
+        missing_samples: list[dict[str, Any]] = []
+        zero_refund_offset_samples: list[dict[str, Any]] = []
+        zero_refund_without_offset_samples: list[dict[str, Any]] = []
+        zero_refund_rows = 0
+        matched_summary_rows = 0
+        total_summary_rows = 0
+        for row_number, row in enumerate(summary_ws.iter_rows(min_row=3, max_col=80, values_only=True), start=3):
+            if not row_has_data(row):
+                continue
+            total_summary_rows += 1
+            id_info = split_id_card(row_value(row, summary_columns, "身份证号码"))
+            base_id_card = id_info["base"]
+            if not base_id_card:
+                continue
+            summary_ids.add(base_id_card)
+            detail_bucket = detail_by_id.get(base_id_card)
+            if detail_bucket:
+                matched_summary_rows += 1
+            else:
+                append_sample(
+                    missing_samples,
+                    {
+                        "row": row_number,
+                        "缴款人": normalize_text(row_value(row, summary_columns, "缴款人")),
+                        "基础身份证号": mask_id_card(base_id_card),
+                        "缴款项目": normalize_text(row_value(row, summary_columns, "缴款项目")),
+                    },
+                    sample_limit,
+                )
+
+            total = money_value(row_value(row, summary_columns, "合计"))
+            classified = classify_business_note_tags(detect_business_note_tags(row))
+            if total == Decimal("0.00") and classified["refundTags"]:
+                zero_refund_rows += 1
+                sample = {
+                    "row": row_number,
+                    "缴款人": normalize_text(row_value(row, summary_columns, "缴款人")),
+                    "基础身份证号": mask_id_card(base_id_card),
+                    "缴款项目": normalize_text(row_value(row, summary_columns, "缴款项目")),
+                    "汇总合计": "0.00",
+                    "明细行数": detail_bucket["rows"] if detail_bucket else 0,
+                    "明细合计": serializable(detail_bucket["sum"] if detail_bucket else None),
+                    "明细正数行": detail_bucket["positiveRows"] if detail_bucket else 0,
+                    "明细负数行": detail_bucket["negativeRows"] if detail_bucket else 0,
+                    "refundTags": classified["refundTags"],
+                }
+                if detail_bucket and detail_bucket["positiveRows"] and detail_bucket["negativeRows"] and detail_bucket["sum"] == 0:
+                    append_sample(zero_refund_offset_samples, sample, sample_limit)
+                else:
+                    append_sample(zero_refund_without_offset_samples, sample, sample_limit)
+
+        matched_ids = summary_ids.intersection(detail_by_id.keys())
+        return {
+            "matchKey": "基础身份证号",
+            "summaryRows": total_summary_rows,
+            "summaryRowsMatchedByBaseIdCard": matched_summary_rows,
+            "summaryDistinctBaseIdCards": len(summary_ids),
+            "detailDistinctBaseIdCards": len(detail_by_id),
+            "matchedDistinctBaseIdCards": len(matched_ids),
+            "summaryOnlyBaseIdCardSamples": missing_samples,
+            "zeroRefundSummaryRows": zero_refund_rows,
+            "zeroRefundOffsetSamples": zero_refund_offset_samples,
+            "zeroRefundWithoutOffsetSamples": zero_refund_without_offset_samples,
+        }
+    finally:
+        workbook.close()
+
+
+def collect_summary_ledger_rows(path: Path) -> list[dict[str, Any]]:
+    """Collect normalized rows from the payment summary sheet for database matching."""
+    warnings.filterwarnings("ignore", message="Print area cannot be set")
+    warnings.filterwarnings("ignore", message="Cell .* is marked as a date")
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        worksheet = workbook["202401起收款汇总"]
+        columns = build_headers(next(worksheet.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True)))
+        rows: list[dict[str, Any]] = []
+        for row_number, row in enumerate(worksheet.iter_rows(min_row=3, max_col=80, values_only=True), start=3):
+            if not row_has_data(row):
+                continue
+            id_info = split_id_card(row_value(row, columns, "身份证号码"))
+            total = money_value(row_value(row, columns, "合计")) or Decimal("0.00")
+            classified = classify_business_note_tags(detect_business_note_tags(row))
+            row_text = " ".join(normalize_text(value) for value in row if value not in (None, ""))
+            rows.append(
+                {
+                    "row": row_number,
+                    "studentName": normalize_text(row_value(row, columns, "缴款人")),
+                    "rawIdCard": id_info["raw"],
+                    "baseIdCard": id_info["base"],
+                    "idCardSuffix": id_info["suffix"],
+                    "paymentProject": normalize_text(row_value(row, columns, "缴款项目")),
+                    "courseFeeAmount": money_value(row_value(row, columns, "培训费")) or Decimal("0.00"),
+                    "appraisalFeeAmount": money_value(row_value(row, columns, "鉴定费")) or Decimal("0.00"),
+                    "otherAmount": money_value(row_value(row, columns, "其他")) or Decimal("0.00"),
+                    "totalAmount": total,
+                    "refundTags": classified["refundTags"],
+                    "invoiceTags": classified["invoiceTags"],
+                    "rowText": row_text[:500],
+                }
+            )
+        return rows
+    finally:
+        workbook.close()
+
+
+def load_current_order_index() -> dict[str, Any]:
+    """Load current students, orders, and migrated costs aggregates for read-only matching."""
+    from app.db.session import engine
+
+    with engine.connect() as conn:
+        student_rows = conn.execute(
+            text(
+                """
+                SELECT id, student_name, id_card_no
+                FROM students
+                WHERE is_deleted = false
+                  AND id_card_no IS NOT NULL
+                  AND id_card_no <> ''
+                """
+            )
+        ).mappings().all()
+        order_rows = conn.execute(
+            text(
+                """
+                WITH fee AS (
+                    SELECT
+                        order_id,
+                        SUM(amount) AS fee_amount_sum,
+                        SUM(paid_amount) AS fee_paid_sum,
+                        SUM(amount) FILTER (WHERE component_code LIKE 'LEGACYCOST%') AS legacy_fee_amount_sum,
+                        SUM(paid_amount) FILTER (WHERE component_code LIKE 'LEGACYCOST%') AS legacy_fee_paid_sum,
+                        COUNT(*) FILTER (WHERE component_code LIKE 'LEGACYCOST%') AS legacy_fee_count
+                    FROM c_order_fee_items
+                    WHERE is_deleted = false
+                    GROUP BY order_id
+                )
+                SELECT
+                    o.id,
+                    o.order_no,
+                    o.student_id,
+                    o.customer_name,
+                    o.product_name,
+                    o.amount,
+                    o.paid_amount,
+                    o.payment_status,
+                    o.status,
+                    o.source_type,
+                    o.legacy_student_id,
+                    o.legacy_student_num,
+                    o.order_effect_status,
+                    s.student_name,
+                    s.id_card_no,
+                    COALESCE(fee.fee_amount_sum, 0) AS fee_amount_sum,
+                    COALESCE(fee.fee_paid_sum, 0) AS fee_paid_sum,
+                    COALESCE(fee.legacy_fee_amount_sum, 0) AS legacy_fee_amount_sum,
+                    COALESCE(fee.legacy_fee_paid_sum, 0) AS legacy_fee_paid_sum,
+                    COALESCE(fee.legacy_fee_count, 0) AS legacy_fee_count
+                FROM c_orders o
+                LEFT JOIN students s ON s.id = o.student_id
+                LEFT JOIN fee ON fee.order_id = o.id
+                WHERE o.is_deleted = false
+                """
+            )
+        ).mappings().all()
+
+    students_by_id_card: dict[str, list[dict[str, Any]]] = {}
+    for row in student_rows:
+        id_info = split_id_card(row["id_card_no"])
+        base_id_card = id_info["base"]
+        if not base_id_card:
+            continue
+        students_by_id_card.setdefault(base_id_card, []).append(dict(row))
+
+    orders_by_id_card: dict[str, list[dict[str, Any]]] = {}
+    for row in order_rows:
+        id_info = split_id_card(row["id_card_no"])
+        base_id_card = id_info["base"]
+        if not base_id_card:
+            continue
+        item = dict(row)
+        for key in ["amount", "paid_amount", "fee_amount_sum", "fee_paid_sum", "legacy_fee_amount_sum", "legacy_fee_paid_sum"]:
+            item[key] = Decimal(str(item.get(key) or "0.00")).quantize(Decimal("0.01"))
+        orders_by_id_card.setdefault(base_id_card, []).append(item)
+    return {"studentsByIdCard": students_by_id_card, "ordersByIdCard": orders_by_id_card}
+
+
+def order_amount_matches(ledger_amount: Decimal, order: dict[str, Any]) -> bool:
+    """Return whether one ledger amount matches current order or migrated costs amount."""
+    amount_candidates = [
+        order["amount"],
+        order["paid_amount"],
+        order["fee_amount_sum"],
+        order["fee_paid_sum"],
+        order["legacy_fee_amount_sum"],
+        order["legacy_fee_paid_sum"],
+    ]
+    return any(abs(ledger_amount - amount) <= Decimal("1.00") for amount in amount_candidates)
+
+
+def best_order_match(ledger_row: dict[str, Any], orders: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Find the best current order candidate for one ledger summary row."""
+    best: dict[str, Any] | None = None
+    for order in orders:
+        product_score = product_match_score(ledger_row["paymentProject"], order.get("product_name") or "")
+        amount_match = order_amount_matches(ledger_row["totalAmount"], order)
+        score = product_score + (50 if amount_match else 0)
+        candidate = {"order": order, "productScore": product_score, "amountMatch": amount_match, "score": score}
+        if best is None or candidate["score"] > best["score"]:
+            best = candidate
+    return best
+
+
+def analyze_current_database_match(path: Path, sample_limit: int) -> dict[str, Any]:
+    """Compare ledger summary rows with current database students and orders."""
+    ledger_rows = collect_summary_ledger_rows(path)
+    base_totals: dict[str, Decimal] = {}
+    for row in ledger_rows:
+        if row["baseIdCard"]:
+            base_totals[row["baseIdCard"]] = base_totals.get(row["baseIdCard"], Decimal("0.00")) + row["totalAmount"]
+
+    index = load_current_order_index()
+    students_by_id = index["studentsByIdCard"]
+    orders_by_id = index["ordersByIdCard"]
+    status_counter: Counter[str] = Counter()
+    samples: dict[str, list[dict[str, Any]]] = {
+        "strongMatchSamples": [],
+        "amountOnlyMatchSamples": [],
+        "productOnlyMatchSamples": [],
+        "idOnlyNeedsReviewSamples": [],
+        "noOrderSamples": [],
+        "noStudentSamples": [],
+        "skippedNoIdSamples": [],
+        "skippedZeroNetSamples": [],
+        "skippedZeroRefundSamples": [],
+        "refundOrderCorrectionSamples": [],
+        "freeServiceOrderCorrectionSamples": [],
+        "zeroAmountReviewSamples": [],
+        "zeroAmountNoOrderSamples": [],
+    }
+    candidate_rows = 0
+    skipped_rows = 0
+    matched_rows = 0
+    ledger_id_cards: set[str] = set()
+    matched_order_ids: set[int] = set()
+
+    for row in ledger_rows:
+        base_id_card = row["baseIdCard"]
+        if not base_id_card:
+            skipped_rows += 1
+            status_counter["SKIP_NO_ID"] += 1
+            append_sample(samples["skippedNoIdSamples"], row, sample_limit)
+            continue
+        ledger_id_cards.add(base_id_card)
+        is_zero_refund = row["totalAmount"] == Decimal("0.00") and row["refundTags"]
+        is_zero_net = base_totals.get(base_id_card) == Decimal("0.00")
+        is_appraisal = is_appraisal_project(row["paymentProject"])
+        if (is_zero_refund or is_zero_net) and is_appraisal:
+            skipped_rows += 1
+            if is_zero_refund:
+                status_counter["SKIP_APPRAISAL_ZERO_REFUND"] += 1
+                append_sample(samples["skippedZeroRefundSamples"], row, sample_limit)
+            else:
+                status_counter["SKIP_APPRAISAL_ZERO_NET_ID"] += 1
+                append_sample(samples["skippedZeroNetSamples"], row, sample_limit)
+            continue
+
+        candidate_rows += 1
+        orders = orders_by_id.get(base_id_card) or []
+        if not orders:
+            if students_by_id.get(base_id_card):
+                status_counter["NO_ORDER"] += 1
+                append_sample(samples["noOrderSamples"], row, sample_limit)
+            else:
+                status_counter["NO_STUDENT"] += 1
+                append_sample(samples["noStudentSamples"], row, sample_limit)
+            continue
+
+        best = best_order_match(row, orders)
+        if best is None:
+            status_counter["NO_ORDER"] += 1
+            append_sample(samples["noOrderSamples"], row, sample_limit)
+            continue
+        order = best["order"]
+        matched_order_ids.add(order["id"])
+        product_matched = best["productScore"] >= 2 or best["productScore"] >= 80
+        sample = {
+            **row,
+            "orderId": order["id"],
+            "orderNo": order["order_no"],
+            "orderProductName": order["product_name"],
+            "orderAmount": order["amount"],
+            "orderPaidAmount": order["paid_amount"],
+            "legacyCostAmount": order["legacy_fee_amount_sum"],
+            "legacyCostPaidAmount": order["legacy_fee_paid_sum"],
+            "orderPaymentStatus": order["payment_status"],
+            "orderStatus": order["status"],
+            "productScore": best["productScore"],
+            "amountMatch": best["amountMatch"],
+        }
+        if is_zero_refund or is_zero_net or row["totalAmount"] == Decimal("0.00"):
+            action = zero_amount_action(row)
+            sample["proposedAction"] = action
+            if action == "MARK_REFUNDED_ORDER":
+                matched_rows += 1
+                status_counter["ZERO_MARK_REFUNDED_ORDER"] += 1
+                append_sample(samples["refundOrderCorrectionSamples"], sample, sample_limit)
+            elif action == "MARK_FREE_SERVICE_ORDER":
+                matched_rows += 1
+                status_counter["ZERO_MARK_FREE_SERVICE_ORDER"] += 1
+                append_sample(samples["freeServiceOrderCorrectionSamples"], sample, sample_limit)
+            else:
+                status_counter["ZERO_AMOUNT_REVIEW"] += 1
+                append_sample(samples["zeroAmountReviewSamples"], sample, sample_limit)
+            continue
+        if best["amountMatch"] and product_matched:
+            matched_rows += 1
+            status_counter["STRONG_MATCH"] += 1
+            append_sample(samples["strongMatchSamples"], sample, sample_limit)
+        elif best["amountMatch"]:
+            matched_rows += 1
+            status_counter["AMOUNT_ONLY_MATCH"] += 1
+            append_sample(samples["amountOnlyMatchSamples"], sample, sample_limit)
+        elif product_matched:
+            status_counter["PRODUCT_ONLY_MATCH"] += 1
+            append_sample(samples["productOnlyMatchSamples"], sample, sample_limit)
+        else:
+            status_counter["ID_ONLY_NEEDS_REVIEW"] += 1
+            append_sample(samples["idOnlyNeedsReviewSamples"], sample, sample_limit)
+
+    database_order_base_ids = set(orders_by_id.keys())
+    return {
+        "standard": "202401起收款汇总",
+        "matchKeys": ["基础身份证号", "缴款项目/产品名", "合计金额"],
+        "ledgerRows": len(ledger_rows),
+        "candidateRows": candidate_rows,
+        "skippedRows": skipped_rows,
+        "matchedRows": matched_rows,
+        "statusCounts": dict(status_counter),
+        "ledgerDistinctBaseIdCards": len(ledger_id_cards),
+        "databaseDistinctOrderBaseIdCards": len(database_order_base_ids),
+        "databaseOrderBaseIdsNotInLedger": len(database_order_base_ids - ledger_id_cards),
+        "matchedOrderCount": len(matched_order_ids),
+        **samples,
+    }
+
+
+def main() -> None:
+    """Run the read-only legacy payment ledger analyzer."""
+    parser = argparse.ArgumentParser(description="Analyze legacy payment ledger workbook without database writes")
+    parser.add_argument("--file", default=DEFAULT_FILE, help="XLSX file path")
+    parser.add_argument("--output", help="Optional JSON output path")
+    parser.add_argument("--sample-limit", type=int, default=20, help="Max sample rows per anomaly bucket")
+    args = parser.parse_args()
+    result = analyze_workbook(Path(args.file), max(args.sample_limit, 0))
+    output = json.dumps(result, ensure_ascii=False, indent=2)
+    if args.output:
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(output + "\n", encoding="utf-8")
+    print(output)
+
+
+if __name__ == "__main__":
+    main()

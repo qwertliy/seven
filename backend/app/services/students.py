@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 import re
 
 from sqlalchemy import String, case, cast, func, or_
@@ -50,6 +50,20 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def _parse_date_boundary(value: str | None, *, end: bool = False) -> datetime | None:
+    """Parse an ISO date or datetime into a query boundary."""
+    if not value:
+        return None
+    normalized = value.strip()
+    try:
+        if len(normalized) <= 10:
+            parsed_date = datetime.fromisoformat(normalized).date()
+            return datetime.combine(parsed_date, time.max if end else time.min)
+        return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AppError("STUDENT-QUERY-DATE-INVALID", "注册时间格式不正确", 400) from exc
 
 
 def _normalize_text(value: str | None) -> str | None:
@@ -689,12 +703,14 @@ def list_students(
     if student_status:
         query = query.filter(Student.student_status == student_status)
         summary_query = summary_query.filter(Student.student_status == student_status)
-    if enrolled_start:
-        query = query.filter(Student.first_enrolled_at >= enrolled_start)
-        summary_query = summary_query.filter(Student.first_enrolled_at >= enrolled_start)
-    if enrolled_end:
-        query = query.filter(Student.first_enrolled_at <= enrolled_end)
-        summary_query = summary_query.filter(Student.first_enrolled_at <= enrolled_end)
+    enrolled_start_dt = _parse_date_boundary(enrolled_start)
+    enrolled_end_dt = _parse_date_boundary(enrolled_end, end=True)
+    if enrolled_start_dt:
+        query = query.filter(Student.first_enrolled_at >= enrolled_start_dt)
+        summary_query = summary_query.filter(Student.first_enrolled_at >= enrolled_start_dt)
+    if enrolled_end_dt:
+        query = query.filter(Student.first_enrolled_at <= enrolled_end_dt)
+        summary_query = summary_query.filter(Student.first_enrolled_at <= enrolled_end_dt)
     if product_id or certificate_id or work_type_id or work_level_id or work_direction_id:
         order_filter = db.query(COrder.student_id).filter(COrder.is_deleted.is_(False))
         if product_id:
