@@ -18,6 +18,13 @@ type DownloadPhotoPayload = {
   url: string;
 };
 
+type ScopedFileInjectionPayload = {
+  dataUrl: string;
+  mimeType: string;
+  fileName: string;
+  labels: string[];
+};
+
 async function downloadPhotoAsDataUrl(payload: DownloadPhotoPayload) {
   if (!payload.url) {
     return { ok: false, reason: "照片地址为空" };
@@ -288,6 +295,69 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return { ok: true };
         },
         args: [dataUrl, mimeType, fileName],
+      })
+      .then((results) => sendResponse(results[0]?.result || { ok: false, reason: "主世界脚本无返回" }))
+      .catch((error) => sendResponse({ ok: false, reason: error instanceof Error ? error.message : "注入失败" }));
+    return true;
+  }
+
+  if (message?.type === "INJECT_FILE_TO_SCOPED_INPUT") {
+    const tabId = sender.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false, reason: "缺少当前标签页" });
+      return false;
+    }
+    const payload = message.payload as ScopedFileInjectionPayload;
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: (payloadArg: ScopedFileInjectionPayload) => {
+          function visible(element: Element) {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          }
+          function cleanText(value?: string | null) {
+            return (value || "").replace(/\s+/g, "").trim();
+          }
+          function visibleElements<T extends Element>(selector: string) {
+            return Array.from(document.querySelectorAll<T>(selector)).filter(visible);
+          }
+          function findFormItemByLabels(labels: string[]) {
+            const cleanLabels = labels.map(cleanText).filter(Boolean);
+            return visibleElements<HTMLElement>(".el-form-item")
+              .find((item) => {
+                const label = cleanText(item.querySelector(".el-form-item__label")?.textContent);
+                const text = cleanText(item.textContent);
+                return cleanLabels.some((candidate) => label.includes(candidate) || text.includes(candidate));
+              }) || null;
+          }
+          const formItem = findFormItemByLabels(payloadArg.labels);
+          if (!formItem) return { ok: false, reason: "未找到对应上传字段" };
+          const input = formItem.querySelector<HTMLInputElement>('input[type="file"]');
+          if (!input) return { ok: false, reason: "未找到文件输入框" };
+
+          const [, base64 = ""] = payloadArg.dataUrl.split(",");
+          const binary = atob(base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          const file = new File([bytes], payloadArg.fileName, { type: payloadArg.mimeType });
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          Object.defineProperty(input, "files", { value: dt.files, writable: true, configurable: true });
+          input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+
+          let current: HTMLElement | null = input;
+          while (current) {
+            const vue = (current as { __vue__?: { $emit?: (event: string, value: unknown) => void } }).__vue__;
+            vue?.$emit?.("change", dt.files);
+            vue?.$emit?.("input", dt.files);
+            current = current.parentElement;
+          }
+          return { ok: true };
+        },
+        args: [payload],
       })
       .then((results) => sendResponse(results[0]?.result || { ok: false, reason: "主世界脚本无返回" }))
       .catch((error) => sendResponse({ ok: false, reason: error instanceof Error ? error.message : "注入失败" }));

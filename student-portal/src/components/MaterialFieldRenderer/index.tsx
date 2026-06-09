@@ -1,8 +1,9 @@
-import { DatePicker, Input, Picker, Selector, Switch, TextArea } from "antd-mobile";
+import { Cascader, DatePicker, Input, Picker, Selector, Switch, TextArea } from "antd-mobile";
 import type { PickerColumn, PickerValue } from "antd-mobile/es/components/picker-view";
 import { ChevronRight } from "lucide-react";
 import MaterialUploadField from "@/components/MaterialUploadField";
 import { formatDate } from "@/utils/date";
+import { buildRegionPayload, formatRegion, normalizeRegionCodes, regionOptions } from "@/utils/region";
 import type { FileAsset, MaterialField, MaterialValue } from "@/types/material";
 
 type MaterialFieldRendererProps = {
@@ -57,13 +58,7 @@ function optionText(options: FieldOption[], value: MaterialValue) {
 }
 
 function addressText(value: MaterialValue) {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const data = value as Record<string, unknown>;
-    const namedParts = [data.province, data.city, data.district].filter(Boolean).map(String);
-    if (namedParts.length) return namedParts.join(" / ");
-    if (typeof data.detail === "string") return data.detail;
-  }
-  return stringValue(value);
+  return formatRegion(value) || stringValue(value);
 }
 
 function toPickerColumns(options: FieldOption[]): PickerColumn[] {
@@ -171,13 +166,19 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
 
   if (field.fieldType === "ADDRESS") {
     return (
-      <Input
-        value={addressText(value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        clearable={!disabled}
-        onChange={(nextValue) => onChange({ codes: [], province: nextValue, city: "", district: "", detail: nextValue })}
-      />
+      <Cascader
+        options={regionOptions}
+        value={normalizeRegionCodes(value)}
+        title={fieldLabel(field)}
+        onConfirm={(nextValue) => onChange(buildRegionPayload(nextValue.map(String)))}
+      >
+        {(_, actions) => (
+          <button className="material-picker-trigger" type="button" disabled={disabled} onClick={actions.open}>
+            <span className={addressText(value) ? "" : "placeholder"}>{addressText(value) || placeholder}</span>
+            <ChevronRight size={16} />
+          </button>
+        )}
+      </Cascader>
     );
   }
 

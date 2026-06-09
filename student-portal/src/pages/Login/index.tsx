@@ -67,14 +67,18 @@ function LoginPage() {
 
   return (
     <div className="login-page">
-      <main className="phone-frame" style={{ background: "#fff" }}>
-        <div className="page-pad" style={{ paddingBottom: 0 }}>
+      <main className="phone-frame login-frame">
+        <header className="mobile-nav login-nav">
           <button className="icon-button" type="button" aria-label="返回">
-            <ChevronLeft size={30} strokeWidth={2.2} />
+            <ChevronLeft size={24} strokeWidth={2.2} />
           </button>
-        </div>
+          <span />
+          <span />
+        </header>
         <section className="login-panel">
+          <div className="login-eyebrow">学员端</div>
           <h1 className="login-title">验证码登录</h1>
+          <p className="login-subtitle">使用报名预留手机号登录，继续完善资料和学习任务。</p>
           <div className="line-input-row">
             <Input
               value={phone}
@@ -100,7 +104,7 @@ function LoginPage() {
           </div>
           <div className="login-actions">
             <Button block loading={loading} className="primary-button" type="button" disabled={loading} onClick={() => void handleLogin()}>
-              登录
+              手机号登录
             </Button>
           </div>
         </section>

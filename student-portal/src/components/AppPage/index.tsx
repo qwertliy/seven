@@ -5,19 +5,22 @@ type AppPageProps = {
   children: React.ReactNode;
   className?: string;
   showBack?: boolean;
+  title?: string;
 };
 
-function AppPage({ children, className = "", showBack = true }: AppPageProps) {
+function AppPage({ children, className = "", showBack = true, title }: AppPageProps) {
   const navigate = useNavigate();
   return (
     <div className={`app-shell ${className}`}>
       <main className="phone-frame">
         {showBack ? (
-          <div className="page-pad" style={{ paddingBottom: 0 }}>
+          <header className="mobile-nav">
             <button className="icon-button" type="button" onClick={() => navigate(-1)} aria-label="返回">
-              <ChevronLeft size={30} strokeWidth={2.2} />
+              <ChevronLeft size={24} strokeWidth={2.2} />
             </button>
-          </div>
+            {title ? <strong>{title}</strong> : null}
+            <span aria-hidden="true" />
+          </header>
         ) : null}
         {children}
       </main>

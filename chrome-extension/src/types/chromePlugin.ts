@@ -59,6 +59,13 @@ export type RegionValue = {
   codes?: string[];
 } | null;
 
+export type SignupFileAsset = {
+  name?: string;
+  key?: string;
+  url?: string;
+  visibility?: string;
+};
+
 export type FireSignupProfile = {
   studentId: number;
   orderId: number;
@@ -76,6 +83,18 @@ export type FireSignupProfile = {
   politicalStatus?: string;
   politicalStatusText?: string;
   idCardAddress?: string;
+  idCardFrontFile?: {
+    name?: string;
+    key?: string;
+    url?: string;
+    visibility?: string;
+  } | null;
+  idCardBackFile?: {
+    name?: string;
+    key?: string;
+    url?: string;
+    visibility?: string;
+  } | null;
   candidateIdentity?: string;
   candidateIdentityText?: string;
   workUnit?: string;
@@ -92,6 +111,11 @@ export type FireSignupProfile = {
   graduationDate?: string;
   contactRegion?: RegionValue;
   contactAddress?: string;
+  qualification?: string;
+  qualificationText?: string;
+  educationCertificateFiles?: SignupFileAsset[];
+  candidateCommitmentFiles?: SignupFileAsset[];
+  otherAttachmentFiles?: SignupFileAsset[];
   photo?: {
     name?: string;
     key?: string;

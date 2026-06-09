@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.schemas.education_lifecycle import MaterialSubmissionItemRequest
+from app.schemas.students import FileAssetRequest
 
 
 class StudentSmsCodeRequest(BaseModel):
@@ -28,6 +29,32 @@ class StudentMaterialSaveRequest(BaseModel):
     """Validate one student material save request."""
 
     items: list[MaterialSubmissionItemRequest] = Field(default_factory=list)
+
+
+class StudentBasicProfileRequest(BaseModel):
+    """Validate current student basic identity profile save request."""
+
+    nation: str | None = Field(default=None, max_length=32)
+    household_region: dict | None = Field(default=None, alias="householdRegion")
+    id_card_address: str | None = Field(default=None, alias="idCardAddress", max_length=255)
+    id_card_front_file: FileAssetRequest | None = Field(default=None, alias="idCardFrontFile")
+    id_card_back_file: FileAssetRequest | None = Field(default=None, alias="idCardBackFile")
+    school_name: str | None = Field(default=None, alias="schoolName", max_length=128)
+    graduation_date: str | None = Field(default=None, alias="graduationDate", max_length=32)
+    education_certificate_file: FileAssetRequest | None = Field(default=None, alias="educationCertificateFile")
+
+
+class StudentIdCardOcrRequest(BaseModel):
+    """Validate current student ID-card OCR request."""
+
+    front_file: FileAssetRequest | None = Field(default=None, alias="frontFile")
+    back_file: FileAssetRequest | None = Field(default=None, alias="backFile")
+
+
+class StudentEducationCertificateOcrRequest(BaseModel):
+    """Validate current student education-certificate OCR request."""
+
+    file: FileAssetRequest | None = Field(default=None)
 
 
 class StudentUploadCredentialRequest(BaseModel):

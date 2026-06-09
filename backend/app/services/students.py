@@ -60,6 +60,26 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _normalize_json(value: object | None) -> object | None:
+    """Return JSON-compatible payloads while converting empty values to None."""
+    if value in (None, "", [], {}):
+        return None
+    return value
+
+
+def _file_asset_payload(value: object | None) -> dict | None:
+    """Convert a validated file asset model or dict into JSON payload."""
+    if value in (None, "", {}, []):
+        return None
+    if hasattr(value, "model_dump"):
+        data = value.model_dump(by_alias=True, exclude_none=True)
+    elif isinstance(value, dict):
+        data = {key: item for key, item in value.items() if item is not None}
+    else:
+        return None
+    return data if data.get("key") else None
+
+
 def _normalize_phone(value: str) -> str:
     """Normalize phone for uniqueness checks."""
     digits = "".join(ch for ch in value if ch.isdigit())
@@ -124,6 +144,14 @@ def _student_change_diff(before: dict[str, object | None], after: dict[str, obje
         ("wechat", "微信", None),
         ("education_level", "学历", None),
         ("region", "地区", None),
+        ("nation", "民族", None),
+        ("household_region", "户口所在地", None),
+        ("id_card_address", "身份证地址", None),
+        ("id_card_front_file", "身份证正面", None),
+        ("id_card_back_file", "身份证反面", None),
+        ("school_name", "所在学校", None),
+        ("graduation_date", "毕业时间", None),
+        ("education_certificate_file", "学历证明附件", None),
         ("is_employed", "是否在职", None),
         ("company_name", "公司名称", None),
         ("company_post", "岗位", None),
@@ -158,6 +186,14 @@ def _student_snapshot(item: Student) -> dict[str, object | None]:
         "wechat": item.wechat,
         "education_level": item.education_level,
         "region": item.region,
+        "nation": item.nation,
+        "household_region": item.household_region,
+        "id_card_address": item.id_card_address,
+        "id_card_front_file": item.id_card_front_file,
+        "id_card_back_file": item.id_card_back_file,
+        "school_name": item.school_name,
+        "graduation_date": item.graduation_date,
+        "education_certificate_file": item.education_certificate_file,
         "is_employed": item.is_employed,
         "company_name": item.company_name,
         "company_post": item.company_post,
@@ -569,6 +605,20 @@ def serialize_student_detail(
         "wechat": item.wechat,
         "educationLevel": item.education_level,
         "region": item.region,
+        "nation": item.nation,
+        "householdRegion": item.household_region,
+        "idCardAddress": item.id_card_address,
+        "idCardFrontFile": item.id_card_front_file,
+        "idCardBackFile": item.id_card_back_file,
+        "idCardOcrStatus": item.id_card_ocr_status,
+        "idCardOcrRaw": item.id_card_ocr_raw,
+        "idCardOcrAt": _serialize_timestamp(item.id_card_ocr_at),
+        "schoolName": item.school_name,
+        "graduationDate": item.graduation_date,
+        "educationCertificateFile": item.education_certificate_file,
+        "educationCertificateOcrStatus": item.education_certificate_ocr_status,
+        "educationCertificateOcrRaw": item.education_certificate_ocr_raw,
+        "educationCertificateOcrAt": _serialize_timestamp(item.education_certificate_ocr_at),
         "isEmployed": item.is_employed,
         "companyName": item.company_name,
         "companyPost": item.company_post,
@@ -622,6 +672,16 @@ def serialize_student_list_item(
         "age": item.age,
         "wechat": item.wechat,
         "region": item.region,
+        "nation": item.nation,
+        "householdRegion": item.household_region,
+        "idCardAddress": item.id_card_address,
+        "idCardFrontFile": item.id_card_front_file,
+        "idCardBackFile": item.id_card_back_file,
+        "idCardOcrStatus": item.id_card_ocr_status,
+        "schoolName": item.school_name,
+        "graduationDate": item.graduation_date,
+        "educationCertificateFile": item.education_certificate_file,
+        "educationCertificateOcrStatus": item.education_certificate_ocr_status,
         "isEmployed": item.is_employed,
         "studentStatus": item.student_status,
         "orderCount": order_count,
@@ -797,6 +857,14 @@ def create_student(db: Session, current_user: UnifiedUser, payload: StudentSaveR
         wechat=_normalize_text(payload.wechat),
         education_level=_normalize_text(payload.education_level),
         region=_normalize_text(payload.region),
+        nation=_normalize_text(payload.nation),
+        household_region=_normalize_json(payload.household_region),
+        id_card_address=_normalize_text(payload.id_card_address),
+        id_card_front_file=_file_asset_payload(payload.id_card_front_file),
+        id_card_back_file=_file_asset_payload(payload.id_card_back_file),
+        school_name=_normalize_text(payload.school_name),
+        graduation_date=_normalize_text(payload.graduation_date),
+        education_certificate_file=_file_asset_payload(payload.education_certificate_file),
         is_employed=payload.is_employed,
         company_name=_normalize_text(payload.company_name),
         company_post=_normalize_text(payload.company_post),
@@ -841,6 +909,14 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
     item.wechat = _normalize_text(payload.wechat)
     item.education_level = _normalize_text(payload.education_level)
     item.region = _normalize_text(payload.region)
+    item.nation = _normalize_text(payload.nation)
+    item.household_region = _normalize_json(payload.household_region)
+    item.id_card_address = _normalize_text(payload.id_card_address)
+    item.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
+    item.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
+    item.school_name = _normalize_text(payload.school_name)
+    item.graduation_date = _normalize_text(payload.graduation_date)
+    item.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
     item.is_employed = payload.is_employed
     item.company_name = _normalize_text(payload.company_name)
     item.company_post = _normalize_text(payload.company_post)

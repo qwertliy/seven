@@ -1,8 +1,8 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, ImageUploader, Toast } from "antd-mobile";
 import type { ImageUploadItem } from "antd-mobile";
 import { FileText, Trash2, Upload } from "lucide-react";
-import { uploadFileToQiniu } from "@/api/storage";
+import { fetchFileAccessUrl, uploadFileToQiniu } from "@/api/storage";
 import type { FileAsset, MaterialField } from "@/types/material";
 
 type MaterialUploadFieldProps = {
@@ -17,10 +17,10 @@ function maxUploadCount(field: MaterialField) {
   return field.fieldType === "IMAGE" ? 5 : 10;
 }
 
-function toImageUploadItem(file: FileAsset): ImageUploadItem {
+function toImageUploadItem(file: FileAsset, previewUrl?: string): ImageUploadItem {
   return {
     key: file.key,
-    url: file.url || "",
+    url: file.url || previewUrl || "",
     extra: file,
   };
 }
@@ -38,7 +38,25 @@ function readableFileSize(size?: number) {
 /** Render mobile material upload control backed by Qiniu credentials. */
 function MaterialUploadField({ field, value, disabled = false, onChange, onBusyChange }: MaterialUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const limit = maxUploadCount(field);
+
+  useEffect(() => {
+    let canceled = false;
+    value.forEach((file) => {
+      if (!file.key || file.url || previewUrls[file.key]) return;
+      fetchFileAccessUrl({ key: file.key, fieldCode: field.fieldCode, expiresSeconds: 600 })
+        .then((result) => {
+          if (!canceled) {
+            setPreviewUrls((previous) => ({ ...previous, [file.key]: result.url }));
+          }
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      canceled = true;
+    };
+  }, [field.fieldCode, previewUrls, value]);
 
   async function uploadOne(file: File) {
     onBusyChange?.(true);
@@ -74,7 +92,7 @@ function MaterialUploadField({ field, value, disabled = false, onChange, onBusyC
   if (field.fieldType === "IMAGE") {
     return (
       <ImageUploader
-        value={value.map(toImageUploadItem)}
+        value={value.map((file) => toImageUploadItem(file, previewUrls[file.key]))}
         maxCount={limit}
         multiple
         accept="image/*"
@@ -84,9 +102,11 @@ function MaterialUploadField({ field, value, disabled = false, onChange, onBusyC
         columns={3}
         upload={async (file) => {
           const uploaded = await uploadOne(file);
+          const previewUrl = uploaded.url || URL.createObjectURL(file);
+          setPreviewUrls((previous) => ({ ...previous, [uploaded.key]: previewUrl }));
           return {
             key: uploaded.key,
-            url: uploaded.url || URL.createObjectURL(file),
+            url: previewUrl,
             extra: uploaded,
           };
         }}

@@ -16,15 +16,31 @@ from app.core.security import create_token
 from app.models.business import COrder, Student
 from app.models.education_lifecycle import StudentMaterialField, StudentMaterialSubmission
 from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
-from app.schemas.student_portal import StudentMaterialSaveRequest
+from app.schemas.student_portal import (
+    StudentBasicProfileRequest,
+    StudentEducationCertificateOcrRequest,
+    StudentIdCardOcrRequest,
+    StudentMaterialSaveRequest,
+)
 from app.services.education_lifecycle import get_material_submissions, save_material_submissions
 from app.services.storage import create_private_access_url, create_upload_credential
+from app.services.students import _file_asset_payload, _normalize_json, _normalize_text
+from app.services.vision_recognition import recognize_education_certificate, recognize_id_card
 
 
 STUDENT_TOKEN_VERSION = 0
 SMS_CODE_EXPIRES_SECONDS = 300
 SMS_CODE_RESEND_SECONDS = 60
 STUDENT_MATERIAL_BIZ_TYPE = "student/material"
+STUDENT_ID_CARD_BIZ_TYPE = "student/id-card"
+STUDENT_EDUCATION_CERTIFICATE_BIZ_TYPE = "student/education-certificate"
+STUDENT_BASIC_PROFILE_FILE_FIELD_CODES = {"id_card_front", "id_card_back", "education_certificate"}
+MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES = {
+    "fire_signup_school_name",
+    "fire_signup_major_name",
+    "fire_signup_graduation_date",
+    "fire_signup_education_certificate",
+}
 _CODE_RANDOM = SystemRandom()
 _SMS_CODES: dict[str, dict[str, Any]] = {}
 
@@ -51,6 +67,37 @@ def serialize_student(student: Student) -> dict[str, Any]:
         "studentNo": student.student_no,
         "studentName": student.student_name,
         "phone": student.phone,
+        "idCardNo": student.id_card_no,
+        "gender": student.gender,
+        "age": student.age,
+        "nation": student.nation,
+        "householdRegion": student.household_region,
+        "idCardAddress": student.id_card_address,
+        "idCardFrontFile": student.id_card_front_file,
+        "idCardBackFile": student.id_card_back_file,
+        "idCardOcrStatus": student.id_card_ocr_status,
+        "idCardOcrAt": student.id_card_ocr_at.isoformat() if student.id_card_ocr_at else None,
+        "schoolName": student.school_name,
+        "graduationDate": student.graduation_date,
+        "educationCertificateFile": student.education_certificate_file,
+        "educationCertificateOcrStatus": student.education_certificate_ocr_status,
+        "educationCertificateOcrAt": student.education_certificate_ocr_at.isoformat() if student.education_certificate_ocr_at else None,
+    }
+
+
+def serialize_student_basic_profile(student: Student) -> dict[str, Any]:
+    """Serialize current student's basic identity profile."""
+    return {
+        **serialize_student(student),
+        "wechat": student.wechat,
+        "educationLevel": student.education_level,
+        "region": student.region,
+        "isEmployed": student.is_employed,
+        "companyName": student.company_name,
+        "companyPost": student.company_post,
+        "contactAddress": student.contact_address,
+        "idCardOcrRaw": student.id_card_ocr_raw,
+        "educationCertificateOcrRaw": student.education_certificate_ocr_raw,
     }
 
 
@@ -168,6 +215,217 @@ def current_student_payload(db: Session, student: Student) -> dict[str, Any]:
     return payload
 
 
+def _student_file_has_key(file_item: Any, key: str) -> bool:
+    """Return whether one file payload owns a key."""
+    return isinstance(file_item, dict) and file_item.get("key") == key
+
+
+def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
+    """Return whether one key belongs to current student's ID-card files."""
+    return _student_file_has_key(student.id_card_front_file, key) or _student_file_has_key(student.id_card_back_file, key)
+
+
+def save_student_basic_profile(db: Session, student: Student, payload: StudentBasicProfileRequest) -> dict[str, Any]:
+    """Save current student's basic identity profile."""
+    before = serialize_student_basic_profile(student)
+    student.nation = _normalize_text(payload.nation)
+    student.household_region = _normalize_json(payload.household_region)
+    student.id_card_address = _normalize_text(payload.id_card_address)
+    student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
+    student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
+    student.school_name = _normalize_text(payload.school_name)
+    student.graduation_date = _normalize_text(payload.graduation_date)
+    student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+    student.updated_by = student.id
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    after = serialize_student_basic_profile(student)
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】保存基础身份信息")
+    set_audit_diff(
+        {
+            "before": {
+                "nation": before.get("nation"),
+                "householdRegion": before.get("householdRegion"),
+                "idCardAddress": before.get("idCardAddress"),
+                "schoolName": before.get("schoolName"),
+                "graduationDate": before.get("graduationDate"),
+            },
+            "after": {
+                "nation": after.get("nation"),
+                "householdRegion": after.get("householdRegion"),
+                "idCardAddress": after.get("idCardAddress"),
+                "schoolName": after.get("schoolName"),
+                "graduationDate": after.get("graduationDate"),
+            },
+        }
+    )
+    return after
+
+
+def _gender_code_from_text(value: str | None) -> str | None:
+    """Convert OCR gender text into student gender code."""
+    if value in {"男", "1"}:
+        return "1"
+    if value in {"女", "2"}:
+        return "2"
+    return None
+
+
+def _birth_age(value: str | None) -> int | None:
+    """Calculate age from OCR birth date text."""
+    if not value:
+        return None
+    try:
+        birth = datetime.fromisoformat(value[:10]).date()
+    except ValueError:
+        return None
+    today = datetime.now(UTC).date()
+    return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+
+
+def _household_region_from_address(value: str | None) -> dict[str, Any] | None:
+    """Build a conservative region payload from an ID-card address."""
+    address = _normalize_text(value)
+    if not address:
+        return None
+    municipalities = ("北京市", "天津市", "上海市", "重庆市")
+    for municipality in municipalities:
+        short_name = municipality[:2]
+        if address.startswith(municipality) or address.startswith(short_name):
+            district = ""
+            remaining = address[len(municipality) :] if address.startswith(municipality) else address[len(short_name) :]
+            for marker in ("区", "县"):
+                if marker in remaining:
+                    district = remaining.split(marker, 1)[0] + marker
+                    break
+            return {
+                "codes": [],
+                "province": municipality,
+                "city": municipality,
+                "district": district,
+                "detail": address,
+            }
+
+    province = ""
+    city = ""
+    district = ""
+    for marker in ("省", "自治区"):
+        if marker in address:
+            province = address.split(marker, 1)[0] + marker
+            break
+    remaining = address[len(province) :] if province else address
+    if "市" in remaining:
+        city = remaining.split("市", 1)[0] + "市"
+        remaining = remaining[len(city) :]
+    for marker in ("区", "县", "旗"):
+        if marker in remaining:
+            district = remaining.split(marker, 1)[0] + marker
+            break
+    return {
+        "codes": [],
+        "province": province,
+        "city": city,
+        "district": district,
+        "detail": address,
+    }
+
+
+def _temporary_url_for_file(file_item: dict | None) -> str | None:
+    """Build short-lived URL for OCR input."""
+    if not isinstance(file_item, dict) or not file_item.get("key"):
+        return None
+    return create_private_access_url(key=str(file_item["key"]), visibility=file_item.get("visibility") or "PRIVATE", expires_seconds=600)["url"]
+
+
+def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCardOcrRequest) -> dict[str, Any]:
+    """Run current student's ID-card OCR and persist recognized fields."""
+    front_file = _file_asset_payload(payload.front_file) or student.id_card_front_file
+    back_file = _file_asset_payload(payload.back_file) or student.id_card_back_file
+    if not front_file and not back_file:
+        raise AppError("STUDENT-PORTAL-ID-CARD-FILE-MISSING", "请先上传身份证正反面", 400)
+    if front_file:
+        student.id_card_front_file = front_file
+    if back_file:
+        student.id_card_back_file = back_file
+    try:
+        recognized = recognize_id_card(_temporary_url_for_file(front_file), _temporary_url_for_file(back_file))
+    except AppError as exc:
+        student.id_card_ocr_status = "NOT_CONFIGURED" if exc.code in {
+            "ID-CARD-OCR-NOT-CONFIGURED",
+        } else "FAILED"
+        student.id_card_ocr_raw = {"code": exc.code, "message": exc.message}
+        student.id_card_ocr_at = datetime.now(UTC)
+        db.add(student)
+        db.commit()
+        set_audit_target("student", student.id, student.student_name)
+        set_audit_content(f"学员【{student.student_name}】触发身份证 OCR，结果：{exc.message}")
+        set_audit_diff({"status": student.id_card_ocr_status, "message": exc.message})
+        return {"status": student.id_card_ocr_status, "message": exc.message, "profile": serialize_student_basic_profile(student)}
+
+    id_card_no = _normalize_text(recognized.get("idCardNo"))
+    if id_card_no and student.id_card_no and id_card_no.upper() != student.id_card_no.upper():
+        raise AppError("STUDENT-PORTAL-ID-CARD-CONFLICT", "OCR识别身份证号与当前学员身份证号不一致，请联系老师处理", 400)
+    student.student_name = _normalize_text(recognized.get("name")) or student.student_name
+    student.id_card_no = id_card_no or student.id_card_no
+    student.gender = _gender_code_from_text(_normalize_text(recognized.get("gender"))) or student.gender
+    student.age = student.age or _birth_age(_normalize_text(recognized.get("birthDate")))
+    student.nation = _normalize_text(recognized.get("nation")) or student.nation
+    student.id_card_address = _normalize_text(recognized.get("idCardAddress")) or student.id_card_address
+    if not student.household_region:
+        student.household_region = _normalize_json(recognized.get("householdRegion")) or _household_region_from_address(student.id_card_address)
+    student.id_card_ocr_status = "SUCCESS"
+    student.id_card_ocr_raw = recognized
+    student.id_card_ocr_at = datetime.now(UTC)
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】完成身份证 OCR 并回填基础信息")
+    set_audit_diff({"status": "SUCCESS", "recognized": recognized})
+    return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
+
+
+def run_student_education_certificate_ocr(
+    db: Session,
+    student: Student,
+    payload: StudentEducationCertificateOcrRequest,
+) -> dict[str, Any]:
+    """Run current student's education-certificate OCR and persist recognized fields."""
+    certificate_file = _file_asset_payload(payload.file) or student.education_certificate_file
+    if not certificate_file:
+        raise AppError("STUDENT-PORTAL-EDUCATION-CERTIFICATE-FILE-MISSING", "请先上传学历证明附件", 400)
+    student.education_certificate_file = certificate_file
+    try:
+        recognized = recognize_education_certificate(_temporary_url_for_file(certificate_file))
+    except AppError as exc:
+        student.education_certificate_ocr_status = "NOT_CONFIGURED" if exc.code in {
+            "EDUCATION-CERTIFICATE-OCR-NOT-CONFIGURED",
+        } else "FAILED"
+        student.education_certificate_ocr_raw = {"code": exc.code, "message": exc.message}
+        student.education_certificate_ocr_at = datetime.now(UTC)
+        db.add(student)
+        db.commit()
+        set_audit_target("student", student.id, student.student_name)
+        set_audit_content(f"学员【{student.student_name}】触发学历证明 OCR，结果：{exc.message}")
+        set_audit_diff({"status": student.education_certificate_ocr_status, "message": exc.message})
+        return {"status": student.education_certificate_ocr_status, "message": exc.message, "profile": serialize_student_basic_profile(student)}
+
+    student.school_name = _normalize_text(recognized.get("schoolName")) or student.school_name
+    student.graduation_date = _normalize_text(recognized.get("graduationDate")) or student.graduation_date
+    student.education_certificate_ocr_status = "SUCCESS"
+    student.education_certificate_ocr_raw = recognized
+    student.education_certificate_ocr_at = datetime.now(UTC)
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】完成学历证明 OCR 并回填基础信息")
+    set_audit_diff({"status": "SUCCESS", "recognized": recognized})
+    return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
+
+
 def _student_order_for_materials(db: Session, student: Student) -> COrder | None:
     """Return the latest material order for one student."""
     query = db.query(COrder).filter(
@@ -190,9 +448,22 @@ def _student_actor(student: Student) -> StudentActor:
 def _completion_for_materials(data: dict[str, Any]) -> dict[str, Any]:
     """Calculate required material completion from template and submissions."""
     fields = ((data.get("template") or {}).get("fields") or []) if isinstance(data.get("template"), dict) else []
-    required_fields = [field for field in fields if field.get("isRequired") and field.get("allowStudentFill", True)]
     submissions = data.get("items") if isinstance(data.get("items"), list) else []
     submission_map = {item.get("fieldId"): item for item in submissions if isinstance(item, dict)}
+    field_by_code = {field.get("fieldCode"): field for field in fields if isinstance(field, dict)}
+    required_fields = [field for field in fields if field.get("isRequired") and field.get("allowStudentFill", True)]
+    required_field_ids = {field.get("fieldId") for field in required_fields}
+    identity_field = field_by_code.get("fire_signup_candidate_identity")
+    identity_item = submission_map.get(identity_field.get("fieldId")) if identity_field else None
+    identity_value = None
+    if isinstance(identity_item, dict):
+        identity_value = identity_item.get("valueText") or identity_item.get("valueJson")
+    if _candidate_identity_requires_work(identity_value):
+        for field_code in ("fire_signup_work_unit", "fire_signup_work_start_date"):
+            field = field_by_code.get(field_code)
+            if field and field.get("allowStudentFill", True) and field.get("fieldId") not in required_field_ids:
+                required_fields.append(field)
+                required_field_ids.add(field.get("fieldId"))
     missing: list[str] = []
     for field in required_fields:
         item = submission_map.get(field.get("fieldId")) or {}
@@ -206,6 +477,18 @@ def _completion_for_materials(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _filter_migrated_material_fields(data: dict[str, Any]) -> dict[str, Any]:
+    """Remove fields that have migrated from material template into student profile."""
+    template = data.get("template")
+    if not isinstance(template, dict):
+        return data
+    fields = [field for field in template.get("fields") or [] if field.get("fieldCode") not in MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES]
+    removed_field_ids = {field.get("fieldId") for field in template.get("fields") or [] if field.get("fieldCode") in MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES}
+    data["template"] = {**template, "fields": fields}
+    data["items"] = [item for item in data.get("items") or [] if item.get("fieldId") not in removed_field_ids]
+    return data
+
+
 def _has_material_value(value_text: Any, value_json: Any, file_items: Any) -> bool:
     """Return whether one material submission has a meaningful value."""
     if isinstance(value_text, str) and value_text.strip():
@@ -217,7 +500,7 @@ def _has_material_value(value_text: Any, value_json: Any, file_items: Any) -> bo
 
 def _student_material_status(db: Session, student: Student, order_id: int) -> str:
     """Return simplified student material status for one order."""
-    data = get_material_submissions(db, _student_actor(student), order_id)  # type: ignore[arg-type]
+    data = _filter_migrated_material_fields(get_material_submissions(db, _student_actor(student), order_id))  # type: ignore[arg-type]
     completion = _completion_for_materials(data)
     if completion["requiredTotal"] == 0 and not data.get("items"):
         return "NOT_STARTED"
@@ -229,7 +512,7 @@ def get_student_materials(db: Session, student: Student) -> dict[str, Any]:
     order = _student_order_for_materials(db, student)
     if order is None:
         raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到需要填写资料的报名订单，请联系老师处理", 404)
-    data = get_material_submissions(db, _student_actor(student), order.id)  # type: ignore[arg-type]
+    data = _filter_migrated_material_fields(get_material_submissions(db, _student_actor(student), order.id))  # type: ignore[arg-type]
     data["student"] = serialize_student(student)
     data["order"] = {
         "id": order.id,
@@ -242,12 +525,47 @@ def get_student_materials(db: Session, student: Student) -> dict[str, Any]:
     return data
 
 
+def _submission_has_value(item: MaterialSubmissionSaveRequest | Any) -> bool:
+    """Return whether one submitted material item contains a value."""
+    return _has_material_value(item.value_text, item.value_json, item.file_items)
+
+
+def _candidate_identity_requires_work(value: Any) -> bool:
+    """Return whether candidate identity requires work information."""
+    identity = _normalize_text(value)
+    if identity in {"", "FRESH_GRADUATE", "应届毕业生"}:
+        return False
+    return True
+
+
+def _validate_student_material_business_rules(field_map: dict[int, dict[str, Any]], payload: StudentMaterialSaveRequest) -> None:
+    """Validate material cross-field rules that are not expressible in static template config."""
+    item_by_field_code = {
+        field_map[item.field_id].get("fieldCode"): item
+        for item in payload.items
+        if item.field_id in field_map
+    }
+    identity_item = item_by_field_code.get("fire_signup_candidate_identity")
+    identity_value = identity_item.value_text if identity_item else None
+    if not identity_value and identity_item is not None and isinstance(identity_item.value_json, str):
+        identity_value = identity_item.value_json
+    if _candidate_identity_requires_work(identity_value):
+        for field_code, field_name in (
+            ("fire_signup_work_unit", "工作单位"),
+            ("fire_signup_work_start_date", "参加工作时间"),
+        ):
+            item = item_by_field_code.get(field_code)
+            if item is None or not _submission_has_value(item):
+                raise AppError("STUDENT-PORTAL-MATERIAL-WORK-INFO-REQUIRED", f"报考身份非应届毕业生时，请填写{field_name}", 400)
+
+
 def save_student_materials(db: Session, student: Student, payload: StudentMaterialSaveRequest) -> dict[str, Any]:
     """Save material submissions for the current student."""
     order = _student_order_for_materials(db, student)
     if order is None:
         raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到需要填写资料的报名订单，请联系老师处理", 404)
     material_context = get_material_submissions(db, _student_actor(student), order.id)  # type: ignore[arg-type]
+    material_context = _filter_migrated_material_fields(material_context)
     field_map = {
         field.get("fieldId"): field
         for field in ((material_context.get("template") or {}).get("fields") or [])
@@ -259,6 +577,7 @@ def save_student_materials(db: Session, student: Student, payload: StudentMateri
             raise AppError("STUDENT-PORTAL-MATERIAL-FIELD-NOT-FOUND", "提交的资料字段不属于当前模板", 400)
         if not field.get("allowStudentFill", True):
             raise AppError("STUDENT-PORTAL-MATERIAL-FIELD-NOT-ALLOW", "该资料字段不允许学员填写", 400)
+    _validate_student_material_business_rules(field_map, payload)
     material_payload = MaterialSubmissionSaveRequest(items=payload.items)
     data = save_material_submissions(db, _student_actor(student), order.id, material_payload)  # type: ignore[arg-type]
     data["studentId"] = student.id
@@ -273,7 +592,18 @@ def save_student_materials(db: Session, student: Student, payload: StudentMateri
 
 def create_student_upload_credential(db: Session, student: Student, filename: str, field_code: str | None = None) -> dict[str, Any]:
     """Create one private upload credential for student material."""
+    if field_code in {"id_card_front", "id_card_back"}:
+        biz_type = STUDENT_ID_CARD_BIZ_TYPE
+    elif field_code == "education_certificate":
+        biz_type = STUDENT_EDUCATION_CERTIFICATE_BIZ_TYPE
+    else:
+        biz_type = STUDENT_MATERIAL_BIZ_TYPE
     if field_code:
+        if field_code in STUDENT_BASIC_PROFILE_FILE_FIELD_CODES:
+            set_audit_target("student", student.id, student.student_name)
+            file_name = "学历证明附件" if field_code == "education_certificate" else "身份证附件"
+            set_audit_content(f"学员【{student.student_name}】获取{file_name}上传凭证")
+            return create_upload_credential(filename=filename, biz_type=biz_type, visibility="PRIVATE")
         exists = (
             db.query(StudentMaterialField.id)
             .filter(StudentMaterialField.field_code == field_code, StudentMaterialField.is_deleted.is_(False))
@@ -283,7 +613,7 @@ def create_student_upload_credential(db: Session, student: Student, filename: st
             raise AppError("STUDENT-PORTAL-MATERIAL-FIELD-NOT-FOUND", "资料字段不存在", 404)
     set_audit_target("student", student.id, student.student_name)
     set_audit_content(f"学员【{student.student_name}】获取报名资料上传凭证")
-    return create_upload_credential(filename=filename, biz_type=STUDENT_MATERIAL_BIZ_TYPE, visibility="PRIVATE")
+    return create_upload_credential(filename=filename, biz_type=biz_type, visibility="PRIVATE")
 
 
 def _file_items_contain_key(file_items: Any, key: str) -> bool:
@@ -293,8 +623,20 @@ def _file_items_contain_key(file_items: Any, key: str) -> bool:
     return any(isinstance(item, dict) and item.get("key") == key for item in file_items)
 
 
+def _file_asset_has_key(file_asset: Any, key: str) -> bool:
+    """Return whether one serialized file asset matches a storage key."""
+    return isinstance(file_asset, dict) and file_asset.get("key") == key
+
+
 def assert_student_material_file_access(db: Session, student: Student, key: str, field_code: str | None = None) -> None:
     """Ensure a student can access one material file key."""
+    if _assert_student_id_card_file_access(student, key):
+        return
+    if (
+        (field_code in (None, "education_certificate"))
+        and _file_asset_has_key(student.education_certificate_file, key)
+    ):
+        return
     query = (
         db.query(StudentMaterialSubmission)
         .join(COrder, StudentMaterialSubmission.order_id == COrder.id)

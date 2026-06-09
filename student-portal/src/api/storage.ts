@@ -17,6 +17,11 @@ export async function fetchUploadCredential(payload: { filename: string; fieldCo
   return response.data.data;
 }
 
+export async function fetchFileAccessUrl(payload: { key: string; fieldCode?: string; expiresSeconds?: number }) {
+  const response = await apiClient.post<ApiEnvelope<{ url: string; expiresIn: number }>>("/api/student/storage/access-url", payload);
+  return response.data.data;
+}
+
 export async function uploadFileToQiniu(file: File, fieldCode?: string) {
   const credential = await fetchUploadCredential({ filename: file.name, fieldCode });
   const formData = new FormData();

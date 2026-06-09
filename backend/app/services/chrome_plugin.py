@@ -44,6 +44,10 @@ MATERIAL_FIELD_ALIASES = {
     "contact_region": {"fire_signup_contact_region", "contact_region", "contactRegion", "联系省市区", "现居住省市区"},
     "contact_address": {"fire_signup_contact_address", "contact_address", "contactAddress", "详细地址", "联系地址"},
     "photo": {"fire_signup_photo", "photo", "photoUrl", "photoFile", "考生照片", "证件照"},
+    "qualification": {"fire_signup_qualification", "qualification", "申报资格"},
+    "education_certificate": {"fire_signup_education_certificate", "educationCertificate", "学历证明"},
+    "candidate_commitment": {"fire_signup_candidate_commitment", "candidateCommitment", "考生承诺书"},
+    "other_attachments": {"fire_signup_other_attachments", "otherAttachments", "其他报名附件"},
 }
 
 
@@ -275,6 +279,25 @@ def _material_region(values: dict[str, Any], key: str) -> dict[str, str] | None:
     return None
 
 
+def _student_region(value: Any) -> dict[str, str] | None:
+    """Return a province/city/district object from student master profile."""
+    if isinstance(value, dict):
+        return {
+            "province": _clean_text(value.get("province")) or "",
+            "city": _clean_text(value.get("city")) or "",
+            "district": _clean_text(value.get("district")) or "",
+        }
+    if isinstance(value, str):
+        parts = [item.strip() for item in re.split(r"[\s/,，-]+", value) if item.strip()]
+        if parts:
+            return {
+                "province": parts[0] if len(parts) > 0 else "",
+                "city": parts[1] if len(parts) > 1 else "",
+                "district": parts[2] if len(parts) > 2 else "",
+            }
+    return None
+
+
 def _photo_payload(values: dict[str, Any]) -> dict[str, Any] | None:
     """Build a photo payload from material file values."""
     value = values.get("photo")
@@ -298,6 +321,49 @@ def _photo_payload(values: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _material_file_payloads(values: dict[str, Any], key: str, default_name: str) -> list[dict[str, Any]]:
+    """Build private file payloads from material file values."""
+    value = values.get(key)
+    raw_items = value if isinstance(value, list) else [value] if isinstance(value, dict) else []
+    files: list[dict[str, Any]] = []
+    for index, item in enumerate(raw_items):
+        if not isinstance(item, dict):
+            continue
+        file_key = _clean_text(item.get("key"))
+        if not file_key:
+            continue
+        visibility = _clean_text(item.get("visibility")) or "PRIVATE"
+        url = _clean_text(item.get("url")) or create_private_access_url(key=file_key, visibility=visibility, expires_seconds=3600)["url"]
+        files.append(
+            {
+                "name": item.get("name") or item.get("filename") or f"{default_name}{index + 1}",
+                "key": file_key,
+                "url": url,
+                "visibility": visibility,
+            }
+        )
+    return files
+
+
+def _student_file_payload(file_item: Any, default_name: str) -> dict[str, Any] | None:
+    """Build a private file payload from student master file JSON."""
+    if not isinstance(file_item, dict):
+        return None
+    key = _clean_text(file_item.get("key"))
+    if not key:
+        return None
+    visibility = _clean_text(file_item.get("visibility")) or "PRIVATE"
+    url = _clean_text(file_item.get("url"))
+    if not url:
+        url = create_private_access_url(key=key, visibility=visibility, expires_seconds=3600)["url"]
+    return {
+        "name": file_item.get("name") or file_item.get("filename") or default_name,
+        "key": key,
+        "url": url,
+        "visibility": visibility,
+    }
+
+
 def _missing_fields(profile: dict[str, Any]) -> list[str]:
     """Return readable missing fields for signup profile."""
     required = [
@@ -309,10 +375,11 @@ def _missing_fields(profile: dict[str, Any]) -> list[str]:
         ("contactAddress", "详细地址"),
     ]
     identity = profile.get("candidateIdentity")
-    if identity == "EMPLOYED":
+    if identity and identity != "FRESH_GRADUATE":
         required.extend([("workUnit", "工作单位"), ("workStartDate", "参加工作时间")])
     if identity == "FRESH_GRADUATE":
         required.extend([("schoolName", "所在学校"), ("graduationDate", "毕业时间")])
+    required.append(("educationCertificateFiles", "学历证明"))
     return [label for key, label in required if not profile.get(key)]
 
 
@@ -377,6 +444,7 @@ def _build_signup_profile(order: COrder, student: Student, values: dict[str, Any
     """Build one fire signup profile from student, order and material values."""
     birth_date = _birth_date_from_id_card(student.id_card_no)
     candidate_identity = _material_text(values, "candidate_identity") or _candidate_identity(student)
+    education_certificate_file = _student_file_payload(student.education_certificate_file, "学历证明")
     if candidate_identity in CANDIDATE_IDENTITY_TEXT.values():
         candidate_identity_text = candidate_identity
         reverse_map = {value: key for key, value in CANDIDATE_IDENTITY_TEXT.items()}
@@ -394,30 +462,37 @@ def _build_signup_profile(order: COrder, student: Student, values: dict[str, Any
         "mobileMasked": _mask_mobile(student.phone),
         "birthDate": birth_date,
         "age": student.age or _age_from_birth_date(birth_date),
-        "nation": _material_text(values, "nation"),
+        "nation": student.nation or _material_text(values, "nation"),
         "personType": _material_text(values, "person_type"),
         "personTypeText": _material_text(values, "person_type"),
-        "idCardRegion": _material_region(values, "id_card_region"),
+        "idCardRegion": _student_region(student.household_region) or _material_region(values, "id_card_region"),
         "politicalStatus": _material_text(values, "political_status"),
         "politicalStatusText": _material_text(values, "political_status"),
-        "idCardAddress": _material_text(values, "id_card_address") or student.contact_address,
+        "idCardAddress": student.id_card_address or _material_text(values, "id_card_address") or student.contact_address,
+        "idCardFrontFile": _student_file_payload(student.id_card_front_file, "身份证正面"),
+        "idCardBackFile": _student_file_payload(student.id_card_back_file, "身份证反面"),
         "candidateIdentity": candidate_identity,
         "candidateIdentityText": candidate_identity_text,
         "workUnit": _material_text(values, "work_unit") or student.company_name,
         "workStartDate": _material_text(values, "work_start_date"),
         "occupation": "其他行业",
         "occupationText": "其他行业",
-        "schoolName": _material_text(values, "school_name"),
+        "schoolName": student.school_name or _material_text(values, "school_name"),
         "educationLevel": None,
         "educationLevelText": None,
-        "majorName": _material_text(values, "major_name"),
-        "majorNameText": _material_text(values, "major_name"),
+        "majorName": None,
+        "majorNameText": None,
         "schoolType": "其他",
         "schoolTypeText": "其他",
-        "graduationDate": _material_text(values, "graduation_date"),
+        "graduationDate": student.graduation_date or _material_text(values, "graduation_date"),
         "contactRegion": _material_region(values, "contact_region"),
         "contactAddress": _material_text(values, "contact_address") or student.contact_address,
         "photo": _photo_payload(values),
+        "qualification": _material_text(values, "qualification"),
+        "qualificationText": _material_text(values, "qualification"),
+        "educationCertificateFiles": [education_certificate_file] if education_certificate_file else _material_file_payloads(values, "education_certificate", "学历证明"),
+        "candidateCommitmentFiles": _material_file_payloads(values, "candidate_commitment", "考生承诺书"),
+        "otherAttachmentFiles": _material_file_payloads(values, "other_attachments", "其他报名附件"),
     }
 
 
