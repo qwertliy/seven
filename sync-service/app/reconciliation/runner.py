@@ -20,6 +20,7 @@ from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
 from app.reconciliation.question_bank_migrator import clear_question_bank_data, sync_question_bank_data
+from app.reconciliation.question_bank_sql_exporter import export_question_bank_sql
 from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
 
 
@@ -254,6 +255,30 @@ def run_question_bank_sync(sample_limit: int | None = None, dry_run: bool = Fals
     print(f"- skipped chapters: {result.skipped_chapters}")
     print(f"- skipped questions: {result.skipped_questions}")
     print(f"- error count: {len(result.errors)}")
+
+
+def run_question_bank_sql_export(output_path: str | None = None, sample_limit: int | None = None) -> None:
+    """Export question-bank migration SQL for manual import."""
+    output, result = export_question_bank_sql(output_path=output_path, sample_limit=sample_limit)
+    print("Question bank SQL exported.")
+    print(f"- output: {output}")
+    print(f"- students total: {result.students_total}")
+    print(f"- students matched: {result.students_matched}")
+    print(f"- students unmatched: {result.students_unmatched}")
+    print(f"- bank rows: {result.bank_upserted}")
+    print(f"- subject rows: {result.subjects_upserted}")
+    print(f"- chapter rows: {result.chapters_upserted}")
+    print(f"- question rows: {result.questions_upserted}")
+    print(f"- option rows: {result.options_upserted}")
+    print(f"- rule rows: {result.rules_upserted}")
+    print(f"- paper rows: {result.papers_upserted}")
+    print(f"- paper question rows: {result.paper_questions_upserted}")
+    print(f"- session rows: {result.sessions_upserted}")
+    print(f"- answer rows: {result.answers_upserted}")
+    print(f"- progress rows: {result.progress_stats_upserted}")
+    print(f"- wrong question rows: {result.wrong_questions_upserted}")
+    print(f"- skipped chapters: {result.skipped_chapters}")
+    print(f"- skipped questions: {result.skipped_questions}")
 
 
 def run_legacy_exam_sync(min_legacy_exam_id: int | None = None) -> None:

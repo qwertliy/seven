@@ -1334,6 +1334,18 @@ def seed_initial_data(db: Session) -> None:
         ("education:question-bank:question:delete", "删除题目", "BUTTON", None, None, "education:question-bank:menu", 12),
         ("education:question-bank:question:import", "批量导入题目", "BUTTON", None, None, "education:question-bank:menu", 13),
         ("education:question-bank:question:export", "导出题目", "BUTTON", None, None, "education:question-bank:menu", 14),
+        (
+            "education:question-bank:exam-rule:menu",
+            "随机组卷规则",
+            "MENU",
+            "/education/exam-paper-rules",
+            "ExamPaperRuleList",
+            "education:question-bank:menu",
+            15,
+        ),
+        ("education:question-bank:exam-rule:create", "新增随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 1),
+        ("education:question-bank:exam-rule:update", "编辑随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 2),
+        ("education:question-bank:exam-rule:delete", "删除随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 3),
         ("education:exam-paper:publish", "发布试卷", "BUTTON", None, None, "education:exam-paper:menu", 4),
         # ── C-end CRM button children ────────────────────────────────
         ("crm:c-lead:create", "新建线索", "BUTTON", None, None, "crm:c-lead:list", 1),

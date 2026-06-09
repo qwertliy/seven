@@ -147,6 +147,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "章节管理", path: "/education/question-bank-chapters" },
           { label: "批量导入", disabled: true },
           { label: "试卷管理", path: "/education/exam-papers" },
+          { label: "随机组卷规则", path: "/education/exam-paper-rules" },
         ],
       },
       {
