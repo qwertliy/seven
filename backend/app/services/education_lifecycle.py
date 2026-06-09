@@ -27,6 +27,7 @@ from app.models.education_lifecycle import (
 from app.schemas.education_lifecycle import (
     CertificateReceiveRequest,
     ExamArrangementUpdateRequest,
+    ExamRuleSubjectRequest,
     ExamRuleSaveRequest,
     ExamRuleSubjectRequest,
     ExamScoreSaveRequest,

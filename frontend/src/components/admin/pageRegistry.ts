@@ -174,6 +174,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/finance/payables/supplier-expenses": {
     title: "供应商支出",
   },
+  "/education/courses": {
+    title: "课程列表",
+  },
+  "/education/course-system": {
+    title: "课程体系",
+  },
+  "/education/course-categories": {
+    title: "课程分类",
+  },
   "/education/certificates": {
     title: "证书管理",
   },

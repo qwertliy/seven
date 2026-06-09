@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, text
+﻿from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -1068,6 +1068,38 @@ def seed_initial_data(db: Session) -> None:
         ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (
+            "education:course-system:menu",
+            "课程体系",
+            "MENU",
+            "/education/course-system",
+            "EducationCourseSystem",
+            "product:menu",
+            39,
+        ),
+        ("education:course-system:subject:create", "新增科目", "BUTTON", None, None, "education:course-system:menu", 1),
+        ("education:course-system:subject:update", "编辑科目", "BUTTON", None, None, "education:course-system:menu", 2),
+        ("education:course-system:chapter:create", "新增章节", "BUTTON", None, None, "education:course-system:menu", 3),
+        ("education:course-system:chapter:update", "编辑章节", "BUTTON", None, None, "education:course-system:menu", 4),
+        ("education:course-system:course-bind", "关联课程", "BUTTON", None, None, "education:course-system:menu", 5),
+        (
+            "education:course:menu",
+            "课程列表",
+            "MENU",
+            "/education/courses",
+            "EducationCourseList",
+            "product:menu",
+            40,
+        ),
+        (
+            "education:course-category:menu",
+            "课程分类",
+            "MENU",
+            "/education/course-categories",
+            "EducationCourseCategory",
+            "product:menu",
+            41,
+        ),
+        (
             "certificate:menu",
             "证书管理",
             "MENU",
@@ -1500,6 +1532,18 @@ def seed_initial_data(db: Session) -> None:
         ("product:package:copy", "复制产品", "BUTTON", None, None, "product:package:menu", 5),
         ("product:package:export", "导出产品", "BUTTON", None, None, "product:package:menu", 6),
         ("product:package:preview", "交付预览", "BUTTON", None, None, "product:package:menu", 7),
+        ("education:course:create", "新增课程", "BUTTON", None, None, "education:course:menu", 1),
+        ("education:course:update", "编辑课程", "BUTTON", None, None, "education:course:menu", 2),
+        ("education:course:on-shelf", "上架课程", "BUTTON", None, None, "education:course:menu", 3),
+        ("education:course:off-shelf", "下架课程", "BUTTON", None, None, "education:course:menu", 4),
+        ("education:course:export", "导出课程", "BUTTON", None, None, "education:course:menu", 5),
+        ("education:course:chapter:create", "新增课程章节", "BUTTON", None, None, "education:course:menu", 6),
+        ("education:course:chapter:update", "编辑课程章节", "BUTTON", None, None, "education:course:menu", 7),
+        ("education:course:lesson:create", "新增课程课时", "BUTTON", None, None, "education:course:menu", 8),
+        ("education:course:lesson:update", "编辑课程课时", "BUTTON", None, None, "education:course:menu", 9),
+        ("education:course-category:create", "新增分类", "BUTTON", None, None, "education:course-category:menu", 1),
+        ("education:course-category:update", "编辑分类", "BUTTON", None, None, "education:course-category:menu", 2),
+        ("education:course-category:delete", "删除分类", "BUTTON", None, None, "education:course-category:menu", 3),
         ("education:student:create", "新增学员", "BUTTON", None, None, "education:student:menu", 1),
         ("education:student:update", "编辑学员", "BUTTON", None, None, "education:student:menu", 2),
         ("education:student:detail", "学员详情", "BUTTON", None, None, "education:student:menu", 3),

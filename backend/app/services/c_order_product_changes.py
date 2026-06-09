@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from time import perf_counter
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -55,6 +55,8 @@ ACTIVE_CHANGE_STATUSES = {
     "FINANCE_PENDING",
     "READY_TO_APPLY",
 }
+
+NORMAL_REFUND_STATUSES = {"REFUND_SUCCESS", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -1295,6 +1297,17 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
     order.amount = net_target_total
     order.receivable_amount = net_target_total
     order.paid_amount = max(_to_decimal(order.paid_amount) + _to_decimal(item.extra_payment_amount) - _to_decimal(item.actual_refundable_amount), Decimal("0.00"))
+    normal_refunded_amount = _to_decimal(
+        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            or_(COrderRefundApplication.refund_biz_type.is_(None), COrderRefundApplication.refund_biz_type != "PRODUCT_CHANGE"),
+            COrderRefundApplication.refund_status.in_(NORMAL_REFUND_STATUSES),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    order.refunded_amount = min(normal_refunded_amount, order.paid_amount)
     order.unpaid_amount = 0
     order.revenue_amount = _to_decimal(order.revenue_amount) + _to_decimal(item.revenue_diff_amount)
     order.commission_base_amount = _to_decimal(order.commission_base_amount) + _to_decimal(item.commission_diff_amount)

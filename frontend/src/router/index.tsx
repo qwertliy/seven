@@ -94,6 +94,18 @@ const CourseProductDetailPage = lazy(
 const CourseProductPage = lazy(
   () => import("@/pages/education/CourseProductPage")
 );
+const EducationCourseListPage = lazy(
+  () => import("@/pages/education/EducationCourseListPage")
+);
+const EducationCourseDetailPage = lazy(
+  () => import("@/pages/education/EducationCourseDetailPage")
+);
+const CourseSystemPage = lazy(
+  () => import("@/pages/education/CourseSystemPage")
+);
+const EducationCourseCategoryPage = lazy(
+  () => import("@/pages/education/EducationCourseCategoryPage")
+);
 const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
 const QuestionBankSubjectPage = lazy(
   () => import("@/pages/education/QuestionBankSubjectPage")
@@ -491,6 +503,22 @@ function AppRouter() {
             {
               path: "education/product-skus",
               element: renderPage(<ProductSkuPage />),
+            },
+            {
+              path: "education/courses",
+              element: renderPage(<EducationCourseListPage />),
+            },
+            {
+              path: "education/courses/:id",
+              element: renderPage(<EducationCourseDetailPage />),
+            },
+            {
+              path: "education/course-system",
+              element: renderPage(<CourseSystemPage />),
+            },
+            {
+              path: "education/course-categories",
+              element: renderPage(<EducationCourseCategoryPage />),
             },
             {
               path: "education/course-products",

@@ -133,9 +133,9 @@ export const navigationSections: NavigationSection[] = [
         label: "课程中心",
         icon: "bi-play-circle",
         children: [
-          { label: "课程体系", disabled: true },
-          { label: "课程列表", disabled: true },
-          { label: "课程分类", disabled: true },
+          { label: "课程体系", path: "/education/course-system" },
+          { label: "课程列表", path: "/education/courses" },
+          { label: "课程分类", path: "/education/course-categories" },
         ],
       },
       {
