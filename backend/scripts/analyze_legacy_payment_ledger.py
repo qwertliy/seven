@@ -14,8 +14,18 @@ from openpyxl import load_workbook
 from sqlalchemy import text
 
 
-DEFAULT_FILE = "/Users/mazhaolin/Downloads/2024-2026瀚联缴费明细表.xlsx"
-TARGET_SHEETS = ("收款明细", "202401起收款汇总")
+DEFAULT_FILES = [
+    "/Users/mazhaolin/Downloads/2021-2023瀚联缴费明细表.xlsx",
+    "/Users/mazhaolin/Downloads/2024-2026瀚联缴费明细表.xlsx",
+]
+DETAIL_SHEET_NAME = "收款明细"
+SUMMARY_SHEET_CANDIDATES = ("202401起收款汇总", "2021.10-2023.12合作")
+TARGET_SHEETS = ("收款明细", "收款汇总")
+HEADER_ALIASES = {
+    "鉴定费（代收费）": "鉴定费",
+    "鉴定费代收费": "鉴定费",
+    "鉴定费申请日期": "鉴定费请款日期",
+}
 EXCEL_ERROR_VALUES = {"#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NAME?", "#NULL!", "#NUM!"}
 REFUND_KEYWORDS = ("退学", "退费", "退款", "退班")
 INVOICE_NOTE_KEYWORDS = ("作废", "红冲", "重开", "重开发票", "发票作废")
@@ -91,6 +101,29 @@ def append_sample(bucket: list[dict[str, Any]], sample: dict[str, Any], limit: i
         bucket.append(sample)
 
 
+def append_samples(bucket: list[dict[str, Any]], samples: list[dict[str, Any]], limit: int) -> None:
+    """Append multiple sample items while respecting the configured sample limit."""
+    for sample in samples:
+        append_sample(bucket, sample, limit)
+
+
+def source_label(path: Path) -> str:
+    """Return a compact source name for report samples."""
+    return path.name
+
+
+def annotate_sample_sources(payload: dict[str, Any], file_label: str, sheet_label: str = "") -> None:
+    """Add source file and sheet names to every sample list inside a report payload."""
+    for key, value in payload.items():
+        if not key.endswith("Samples") or not isinstance(value, list):
+            continue
+        for item in value:
+            if isinstance(item, dict):
+                item.setdefault("来源文件", file_label)
+                if sheet_label:
+                    item.setdefault("来源工作表", sheet_label)
+
+
 def build_headers(row: tuple[Any, ...]) -> dict[str, int]:
     """Build a normalized header-to-column map from one worksheet row."""
     headers: dict[str, int] = {}
@@ -98,6 +131,9 @@ def build_headers(row: tuple[Any, ...]) -> dict[str, int]:
         header = normalize_header(value)
         if header:
             headers[header] = index
+            canonical_header = HEADER_ALIASES.get(header)
+            if canonical_header and canonical_header not in headers:
+                headers[canonical_header] = index
     return headers
 
 
@@ -563,6 +599,110 @@ def analyze_payment_summary_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
     }
 
 
+def find_summary_sheet_name(workbook: Any) -> str | None:
+    """Find the business payment summary sheet in a legacy ledger workbook."""
+    for sheet_name in SUMMARY_SHEET_CANDIDATES:
+        if sheet_name in workbook.sheetnames:
+            return sheet_name
+    return None
+
+
+def merge_counter_dicts(*items: dict[str, int]) -> dict[str, int]:
+    """Merge multiple counter-like dictionaries."""
+    counter: Counter[str] = Counter()
+    for item in items:
+        counter.update({key: int(value) for key, value in (item or {}).items()})
+    return dict(counter)
+
+
+def merge_money_totals(*items: dict[str, Any]) -> dict[str, Decimal]:
+    """Merge multiple money total dictionaries."""
+    totals: dict[str, Decimal] = {}
+    for item in items:
+        for key, value in (item or {}).items():
+            totals[key] = totals.get(key, Decimal("0.00")) + Decimal(str(value or "0.00"))
+    return totals
+
+
+def summarize_top_rows(*rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge top distribution rows from multiple workbook reports."""
+    counter: Counter[str] = Counter()
+    for group in rows:
+        for item in group or []:
+            counter[normalize_text(item.get("value"))] += int(item.get("count") or 0)
+    return summarize_counter(counter)
+
+
+def merge_sheet_reports(sheet_name: str, reports: list[dict[str, Any]], sample_limit: int) -> dict[str, Any]:
+    """Merge the same logical sheet report from multiple source workbooks."""
+    merged: dict[str, Any] = {
+        "sheetName": sheet_name,
+        "sourceCount": len(reports),
+        "sourceSheets": [
+            {"来源文件": report.get("sourceFile", ""), "来源工作表": report.get("actualSheetName", report.get("sheetName", ""))}
+            for report in reports
+        ],
+        "headers": sorted({header for report in reports for header in report.get("headers", [])}),
+        "analyzedRows": sum(int(report.get("analyzedRows") or 0) for report in reports),
+        "blankRowsAfterHeader": sum(int(report.get("blankRowsAfterHeader") or 0) for report in reports),
+        "distinctBaseIdCards": sum(int(report.get("distinctBaseIdCards") or 0) for report in reports),
+        "unrecognizedIdCardRows": sum(int(report.get("unrecognizedIdCardRows") or 0) for report in reports),
+        "moneyTotals": merge_money_totals(*(report.get("moneyTotals", {}) for report in reports)),
+        "invalidMoneyCellCounts": merge_counter_dicts(*(report.get("invalidMoneyCellCounts", {}) for report in reports)),
+        "idCardSuffixCounts": merge_counter_dicts(*(report.get("idCardSuffixCounts", {}) for report in reports)),
+        "zeroTotalRows": sum(int(report.get("zeroTotalRows") or 0) for report in reports),
+        "blankValueRows": sum(int(report.get("blankValueRows") or 0) for report in reports),
+        "refundNoteRows": sum(int(report.get("refundNoteRows") or 0) for report in reports),
+        "refundKeywordCounts": merge_counter_dicts(*(report.get("refundKeywordCounts", {}) for report in reports)),
+        "invoiceNoteRows": sum(int(report.get("invoiceNoteRows") or 0) for report in reports),
+        "invoiceKeywordCounts": merge_counter_dicts(*(report.get("invoiceKeywordCounts", {}) for report in reports)),
+    }
+    for sample_key in [
+        "duplicateBaseIdCardSamples",
+        "idCardSuffixStats",
+        "unrecognizedIdCardSamples",
+        "zeroTotalSamples",
+        "blankValueSamples",
+        "refundNoteSamples",
+        "invoiceNoteSamples",
+        "cleanedBusinessNoteSamples",
+    ]:
+        merged[sample_key] = []
+        for report in reports:
+            append_samples(merged[sample_key], report.get(sample_key, []), sample_limit)
+
+    if sheet_name == "收款明细":
+        merged["topReceiptAccounts"] = summarize_top_rows(*(report.get("topReceiptAccounts", []) for report in reports))
+        merged["topClassTypes"] = summarize_top_rows(*(report.get("topClassTypes", []) for report in reports))
+        merged["topSalespersons"] = summarize_top_rows(*(report.get("topSalespersons", []) for report in reports))
+    else:
+        merged["topPaymentProjects"] = summarize_top_rows(*(report.get("topPaymentProjects", []) for report in reports))
+        merged["topPerformanceOwners"] = summarize_top_rows(*(report.get("topPerformanceOwners", []) for report in reports))
+        merged["topReceiptAccounts"] = summarize_top_rows(*(report.get("topReceiptAccounts", []) for report in reports))
+    return merged
+
+
+def merge_cross_sheet_reports(reports: list[dict[str, Any]], sample_limit: int) -> dict[str, Any]:
+    """Merge cross-sheet matching reports from multiple workbooks."""
+    merged: dict[str, Any] = {
+        "matchKey": "基础身份证号",
+        "summaryRows": sum(int(report.get("summaryRows") or 0) for report in reports),
+        "summaryRowsMatchedByBaseIdCard": sum(int(report.get("summaryRowsMatchedByBaseIdCard") or 0) for report in reports),
+        "summaryDistinctBaseIdCards": sum(int(report.get("summaryDistinctBaseIdCards") or 0) for report in reports),
+        "detailDistinctBaseIdCards": sum(int(report.get("detailDistinctBaseIdCards") or 0) for report in reports),
+        "matchedDistinctBaseIdCards": sum(int(report.get("matchedDistinctBaseIdCards") or 0) for report in reports),
+        "zeroRefundSummaryRows": sum(int(report.get("zeroRefundSummaryRows") or 0) for report in reports),
+        "summaryOnlyBaseIdCardSamples": [],
+        "zeroRefundOffsetSamples": [],
+        "zeroRefundWithoutOffsetSamples": [],
+    }
+    for report in reports:
+        append_samples(merged["summaryOnlyBaseIdCardSamples"], report.get("summaryOnlyBaseIdCardSamples", []), sample_limit)
+        append_samples(merged["zeroRefundOffsetSamples"], report.get("zeroRefundOffsetSamples", []), sample_limit)
+        append_samples(merged["zeroRefundWithoutOffsetSamples"], report.get("zeroRefundWithoutOffsetSamples", []), sample_limit)
+    return merged
+
+
 def analyze_workbook(path: Path, sample_limit: int) -> dict[str, Any]:
     """Analyze the first useful payment ledger sheets without mutating business data."""
     if not path.exists():
@@ -573,38 +713,88 @@ def analyze_workbook(path: Path, sample_limit: int) -> dict[str, Any]:
     try:
         result: dict[str, Any] = {
             "file": str(path),
+            "sourceFile": source_label(path),
             "availableSheets": workbook.sheetnames,
             "targetSheets": list(TARGET_SHEETS),
             "sheets": {},
         }
-        for sheet_name in TARGET_SHEETS:
-            if sheet_name not in workbook.sheetnames:
-                result["sheets"][sheet_name] = {"missing": True}
-                continue
-            worksheet = workbook[sheet_name]
-            if sheet_name == "收款明细":
-                result["sheets"][sheet_name] = analyze_payment_detail_sheet(worksheet, sample_limit)
-            else:
-                result["sheets"][sheet_name] = analyze_payment_summary_sheet(worksheet, sample_limit)
-        if all(sheet_name in workbook.sheetnames for sheet_name in TARGET_SHEETS):
-            result["crossSheetMatch"] = collect_sheet_identity_rows(path, sample_limit)
-            try:
-                result["databaseMatch"] = analyze_current_database_match(path, sample_limit)
-            except Exception as exc:  # noqa: BLE001 - report DB matching failure without blocking ledger analysis.
-                result["databaseMatch"] = {"error": str(exc)}
+        if DETAIL_SHEET_NAME in workbook.sheetnames:
+            detail_report = analyze_payment_detail_sheet(workbook[DETAIL_SHEET_NAME], sample_limit)
+            detail_report["sourceFile"] = source_label(path)
+            detail_report["actualSheetName"] = DETAIL_SHEET_NAME
+            annotate_sample_sources(detail_report, source_label(path), DETAIL_SHEET_NAME)
+            result["sheets"]["收款明细"] = detail_report
+        else:
+            result["sheets"]["收款明细"] = {"missing": True, "sourceFile": source_label(path)}
+
+        summary_sheet_name = find_summary_sheet_name(workbook)
+        result["summarySheetName"] = summary_sheet_name
+        if summary_sheet_name:
+            summary_report = analyze_payment_summary_sheet(workbook[summary_sheet_name], sample_limit)
+            summary_report["sourceFile"] = source_label(path)
+            summary_report["actualSheetName"] = summary_sheet_name
+            annotate_sample_sources(summary_report, source_label(path), summary_sheet_name)
+            result["sheets"]["收款汇总"] = summary_report
+        else:
+            result["sheets"]["收款汇总"] = {"missing": True, "sourceFile": source_label(path)}
+
+        if DETAIL_SHEET_NAME in workbook.sheetnames and summary_sheet_name:
+            result["crossSheetMatch"] = collect_sheet_identity_rows(path, summary_sheet_name, sample_limit)
+            annotate_sample_sources(result["crossSheetMatch"], source_label(path))
         return serializable(result)
     finally:
         workbook.close()
 
 
-def collect_sheet_identity_rows(path: Path, sample_limit: int) -> dict[str, Any]:
+def analyze_workbooks(paths: list[Path], sample_limit: int) -> dict[str, Any]:
+    """Analyze multiple legacy ledger workbooks and produce one merged read-only report."""
+    workbook_reports = [analyze_workbook(path, sample_limit) for path in paths]
+    detail_reports = [
+        report["sheets"]["收款明细"]
+        for report in workbook_reports
+        if not report["sheets"].get("收款明细", {}).get("missing")
+    ]
+    summary_reports = [
+        report["sheets"]["收款汇总"]
+        for report in workbook_reports
+        if not report["sheets"].get("收款汇总", {}).get("missing")
+    ]
+    cross_reports = [report["crossSheetMatch"] for report in workbook_reports if report.get("crossSheetMatch")]
+    summary_ledger_rows: list[dict[str, Any]] = []
+    for path, workbook_report in zip(paths, workbook_reports, strict=True):
+        summary_ledger_rows.extend(collect_summary_ledger_rows(path, workbook_report.get("summarySheetName")))
+
+    result: dict[str, Any] = {
+        "file": "、".join(str(path) for path in paths),
+        "files": [str(path) for path in paths],
+        "sourceFiles": [source_label(path) for path in paths],
+        "availableSheetsByFile": [
+            {"来源文件": report.get("sourceFile", ""), "工作表": report.get("availableSheets", [])}
+            for report in workbook_reports
+        ],
+        "targetSheets": list(TARGET_SHEETS),
+        "workbooks": workbook_reports,
+        "sheets": {
+            "收款明细": merge_sheet_reports("收款明细", detail_reports, sample_limit) if detail_reports else {"missing": True},
+            "收款汇总": merge_sheet_reports("收款汇总", summary_reports, sample_limit) if summary_reports else {"missing": True},
+        },
+        "crossSheetMatch": merge_cross_sheet_reports(cross_reports, sample_limit) if cross_reports else {},
+    }
+    try:
+        result["databaseMatch"] = analyze_current_database_match(summary_ledger_rows, sample_limit)
+    except Exception as exc:  # noqa: BLE001 - report DB matching failure without blocking ledger analysis.
+        result["databaseMatch"] = {"error": str(exc)}
+    return serializable(result)
+
+
+def collect_sheet_identity_rows(path: Path, summary_sheet_name: str, sample_limit: int) -> dict[str, Any]:
     """Collect bounded cross-sheet identity matching statistics by base ID card."""
     warnings.filterwarnings("ignore", message="Print area cannot be set")
     warnings.filterwarnings("ignore", message="Cell .* is marked as a date")
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         detail_ws = workbook["收款明细"]
-        summary_ws = workbook["202401起收款汇总"]
+        summary_ws = workbook[summary_sheet_name]
         detail_columns = build_headers(next(detail_ws.iter_rows(min_row=1, max_row=1, values_only=True)))
         summary_columns = build_headers(next(summary_ws.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True)))
         detail_by_id: dict[str, dict[str, Any]] = {}
@@ -696,13 +886,16 @@ def collect_sheet_identity_rows(path: Path, sample_limit: int) -> dict[str, Any]
         workbook.close()
 
 
-def collect_summary_ledger_rows(path: Path) -> list[dict[str, Any]]:
+def collect_summary_ledger_rows(path: Path, summary_sheet_name: str | None = None) -> list[dict[str, Any]]:
     """Collect normalized rows from the payment summary sheet for database matching."""
     warnings.filterwarnings("ignore", message="Print area cannot be set")
     warnings.filterwarnings("ignore", message="Cell .* is marked as a date")
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
-        worksheet = workbook["202401起收款汇总"]
+        actual_summary_sheet_name = summary_sheet_name or find_summary_sheet_name(workbook)
+        if not actual_summary_sheet_name:
+            return []
+        worksheet = workbook[actual_summary_sheet_name]
         columns = build_headers(next(worksheet.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True)))
         rows: list[dict[str, Any]] = []
         for row_number, row in enumerate(worksheet.iter_rows(min_row=3, max_col=80, values_only=True), start=3):
@@ -715,6 +908,8 @@ def collect_summary_ledger_rows(path: Path) -> list[dict[str, Any]]:
             rows.append(
                 {
                     "row": row_number,
+                    "sourceFile": source_label(path),
+                    "sourceSheet": actual_summary_sheet_name,
                     "studentName": normalize_text(row_value(row, columns, "缴款人")),
                     "rawIdCard": id_info["raw"],
                     "baseIdCard": id_info["base"],
@@ -841,9 +1036,8 @@ def best_order_match(ledger_row: dict[str, Any], orders: list[dict[str, Any]]) -
     return best
 
 
-def analyze_current_database_match(path: Path, sample_limit: int) -> dict[str, Any]:
+def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_limit: int) -> dict[str, Any]:
     """Compare ledger summary rows with current database students and orders."""
-    ledger_rows = collect_summary_ledger_rows(path)
     base_totals: dict[str, Decimal] = {}
     for row in ledger_rows:
         if row["baseIdCard"]:
@@ -960,7 +1154,7 @@ def analyze_current_database_match(path: Path, sample_limit: int) -> dict[str, A
 
     database_order_base_ids = set(orders_by_id.keys())
     return {
-        "standard": "202401起收款汇总",
+        "standard": "2021-2026收款汇总",
         "matchKeys": ["基础身份证号", "缴款项目/产品名", "合计金额"],
         "ledgerRows": len(ledger_rows),
         "candidateRows": candidate_rows,
@@ -978,11 +1172,17 @@ def analyze_current_database_match(path: Path, sample_limit: int) -> dict[str, A
 def main() -> None:
     """Run the read-only legacy payment ledger analyzer."""
     parser = argparse.ArgumentParser(description="Analyze legacy payment ledger workbook without database writes")
-    parser.add_argument("--file", default=DEFAULT_FILE, help="XLSX file path")
+    parser.add_argument(
+        "--file",
+        action="append",
+        dest="files",
+        help="XLSX file path; can be provided multiple times. Defaults to 2021-2023 and 2024-2026 ledgers.",
+    )
     parser.add_argument("--output", help="Optional JSON output path")
     parser.add_argument("--sample-limit", type=int, default=20, help="Max sample rows per anomaly bucket")
     args = parser.parse_args()
-    result = analyze_workbook(Path(args.file), max(args.sample_limit, 0))
+    input_files = [Path(file_path) for file_path in (args.files or DEFAULT_FILES)]
+    result = analyze_workbooks(input_files, max(args.sample_limit, 0))
     output = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
         output_path = Path(args.output)
