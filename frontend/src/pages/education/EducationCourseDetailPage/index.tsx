@@ -18,6 +18,7 @@ import {
   updateEducationCourseChapter,
   updateEducationCourseLesson,
 } from "@/api/educationCourses";
+import { fetchCertificateOptions, type CertificateOptionItem } from "@/api/certificates";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -28,12 +29,11 @@ import "./index.css";
 type CourseFormValues = {
   courseName: string;
   categoryId: number;
+  certificateId: number;
   courseType: EducationCourseType;
   price?: number;
   courseIntro?: string;
   validityDays?: number;
-  lessonCount: number;
-  studentCount: number;
   teacherName?: string;
   status: EducationCourseStatus;
   isTrial: boolean;
@@ -88,12 +88,11 @@ function toCoursePayload(values: CourseFormValues): EducationCoursePayload {
   return {
     courseName: values.courseName.trim(),
     categoryId: values.categoryId,
+    certificateId: values.certificateId,
     courseType: values.courseType,
     price: values.price,
     courseIntro: values.courseIntro?.trim(),
     validityDays: values.validityDays,
-    lessonCount: values.lessonCount,
-    studentCount: values.studentCount,
     teacherName: values.teacherName?.trim(),
     status: values.status,
     isTrial: values.isTrial,
@@ -110,6 +109,7 @@ function EducationCourseDetailPage() {
   const [saving, setSaving] = useState(false);
   const [courseOpen, setCourseOpen] = useState(false);
   const [categories, setCategories] = useState<EducationCourseCategoryOption[]>([]);
+  const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [chapterOpen, setChapterOpen] = useState(false);
   const [lessonOpen, setLessonOpen] = useState(false);
   const [editingChapter, setEditingChapter] = useState<EducationCourseChapterItem | null>(null);
@@ -122,6 +122,10 @@ function EducationCourseDetailPage() {
   const categoryOptions = useMemo(
     () => categories.map((item) => ({ label: item.categoryName, value: item.id })),
     [categories],
+  );
+  const certificateOptions = useMemo(
+    () => certificates.map((item) => ({ label: item.certificateName, value: item.id })),
+    [certificates],
   );
   const chapterCount = course?.chapters.length ?? 0;
   const lessonCount = useMemo(
@@ -149,6 +153,14 @@ function EducationCourseDetailPage() {
     }
   }
 
+  async function loadCertificates() {
+    try {
+      setCertificates(await fetchCertificateOptions());
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载证书选项失败");
+    }
+  }
+
   useEffect(() => {
     void loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,15 +171,17 @@ function EducationCourseDetailPage() {
     if (!categories.length) {
       void loadCategories();
     }
+    if (!certificates.length) {
+      void loadCertificates();
+    }
     courseForm.setFieldsValue({
       courseName: course.courseName,
       categoryId: course.categoryId,
+      certificateId: course.certificateId,
       courseType: course.courseType,
       price: course.price === undefined ? undefined : Number(course.price),
       courseIntro: course.courseIntro,
       validityDays: course.validityDays,
-      lessonCount: course.stats.lessonCount ?? course.lessonCount ?? 0,
-      studentCount: course.stats.studentCount ?? course.studentCount ?? 0,
       teacherName: course.teacherName,
       status: course.status,
       isTrial: course.isTrial,
@@ -412,7 +426,7 @@ function EducationCourseDetailPage() {
             {course.certificates.length ? (
               <div className="education-course-certificates">
                 {course.certificates.map((certificate) => (
-                  <Tag color="blue" key={certificate.id}>{certificate.certificateShortName || certificate.certificateName}</Tag>
+                  <Tag color="blue" key={certificate.id}>{certificate.certificateName}</Tag>
                 ))}
               </div>
             ) : (
@@ -431,7 +445,7 @@ function EducationCourseDetailPage() {
         destroyOnClose
         width={680}
       >
-        <Form form={courseForm} layout="vertical" initialValues={{ courseType: "RECORDED", status: "DRAFT", lessonCount: 0, studentCount: 0, isTrial: false }}>
+        <Form form={courseForm} layout="vertical" initialValues={{ courseType: "RECORDED", status: "DRAFT", isTrial: false }}>
           <Form.Item
             name="courseName"
             label="课程名称"
@@ -450,6 +464,14 @@ function EducationCourseDetailPage() {
               placeholder="请选择课程分类"
             />
           </Form.Item>
+          <Form.Item name="certificateId" label="绑定证书" rules={[{ required: true, message: "请选择绑定证书" }]}>
+            <Select
+              showSearch
+              allowClear
+              options={certificateOptions}
+              placeholder="请选择课程对应证书"
+            />
+          </Form.Item>
           <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
             <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
               <Select options={courseTypeOptions} />
@@ -462,12 +484,6 @@ function EducationCourseDetailPage() {
             </Form.Item>
             <Form.Item name="validityDays" label="有效期天数" rules={[{ type: "number", min: 1, message: "有效期天数不能小于1" }]}>
               <InputNumber className="w-full" min={1} precision={0} addonAfter="天" placeholder="365" />
-            </Form.Item>
-            <Form.Item name="lessonCount" label="课时数" rules={[{ required: true, message: "请输入课时数" }]}>
-              <InputNumber className="w-full" min={0} precision={0} addonAfter="课时" />
-            </Form.Item>
-            <Form.Item name="studentCount" label="学员数" rules={[{ required: true, message: "请输入学员数" }]}>
-              <InputNumber className="w-full" min={0} precision={0} />
             </Form.Item>
             <Form.Item name="teacherName" label="讲师" rules={[{ max: 64, message: "讲师姓名不能超过64个字" }]}>
               <Input placeholder="张老师" />

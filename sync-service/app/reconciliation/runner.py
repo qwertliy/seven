@@ -18,6 +18,12 @@ from app.reconciliation.c_crm_migrator import (
 )
 from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
+from app.reconciliation.course_learning_migrator import (
+    get_legacy_course_learning_source_counts,
+    sync_legacy_course_learning_data,
+    verify_legacy_course_learning_migration,
+)
+from app.reconciliation.course_sku_migrator import sync_course_skus_from_courses, verify_course_sku_sync
 from app.reconciliation.migrator import get_source_counts, run_auth_migration
 from app.reconciliation.question_bank_migrator import clear_question_bank_data, sync_question_bank_data
 from app.reconciliation.question_bank_sql_exporter import export_question_bank_sql
@@ -224,6 +230,88 @@ def print_legacy_cost_summary() -> None:
     print(f"- source pay amount: {counts.source_pay_amount}")
     print(f"- source refund amount: {counts.source_refund_amount}")
     print(f"- source payout amount: {counts.source_payout_amount}")
+
+
+def print_legacy_course_learning_summary() -> None:
+    """Print legacy course learning source counts."""
+    counts = get_legacy_course_learning_source_counts()
+    print("Legacy course learning source summary:")
+    print(f"- courses: {counts.source_courses}")
+    print(f"- chapters: {counts.source_chapters}")
+    print(f"- lessons: {counts.source_lessons}")
+    print(f"- study records: {counts.source_study_records}")
+
+
+def run_course_sku_sync() -> None:
+    """Create certificate online-course SKUs from existing course bindings."""
+    result = sync_course_skus_from_courses()
+    print("Course SKU sync completed.")
+    print(f"- certificate groups: {result.certificate_groups}")
+    print(f"- skus created: {result.skus_created}")
+    print(f"- skus updated: {result.skus_updated}")
+    print(f"- sku certificates replaced: {result.sku_certificates_replaced}")
+    print(f"- courses bound: {result.courses_bound}")
+    print(f"- course stats refreshed: {result.course_stats_refreshed}")
+
+
+def print_course_sku_verify() -> None:
+    """Print verification counts for generated course SKUs."""
+    result = verify_course_sku_sync()
+    print("Course SKU sync verification:")
+    print(f"- certificate course groups: {result['certificateCourseGroups']}")
+    print(f"- generated SKUs: {result['generatedSkus']}")
+    print(f"- generated SKU resources: {result['generatedSkuResources']}")
+    print(f"- courses with lessons: {result['coursesWithLessons']}")
+    print(f"- courses with students: {result['coursesWithStudents']}")
+
+
+def run_legacy_course_learning_sync(
+    *,
+    dry_run: bool = False,
+    sample_limit: int | None = None,
+    sync_resources_only: bool = False,
+    sync_study_only: bool = False,
+) -> None:
+    """Sync legacy course resources and study records."""
+    result = sync_legacy_course_learning_data(
+        dry_run=dry_run,
+        sample_limit=sample_limit,
+        sync_resources_only=sync_resources_only,
+        sync_study_only=sync_study_only,
+    )
+    print("Legacy course learning migration completed.")
+    print(f"- dry run: {dry_run}")
+    print(f"- source courses: {result.source_courses}")
+    print(f"- source chapters: {result.source_chapters}")
+    print(f"- source lessons: {result.source_lessons}")
+    print(f"- source study records: {result.source_study_records}")
+    print(f"- courses upserted: {result.courses_upserted}")
+    print(f"- chapters upserted: {result.chapters_upserted}")
+    print(f"- lessons upserted: {result.lessons_upserted}")
+    print(f"- study records upserted: {result.study_records_upserted}")
+    print(f"- courses linked certificates: {result.courses_linked_certificates}")
+    print(f"- courses unmatched certificates: {result.courses_unmatched_certificates}")
+    print(f"- unmatched students: {result.unmatched_students}")
+    print(f"- orphan lessons: {result.orphan_lessons}")
+    print(f"- orphan study records: {result.orphan_study_records}")
+    print(f"- error count: {len(result.errors)}")
+
+
+def print_legacy_course_learning_verify() -> None:
+    """Print legacy course learning migration verification counts."""
+    result = verify_legacy_course_learning_migration()
+    print("Legacy course learning migration verification:")
+    print(f"- source courses: {result['source']['courses']}")
+    print(f"- target courses: {result['target']['courses']}")
+    print(f"- target courses with certificate: {result['target']['coursesWithCertificate']}")
+    print(f"- target courses without certificate: {result['target']['coursesWithoutCertificate']}")
+    print(f"- source chapters: {result['source']['chapters']}")
+    print(f"- target chapters: {result['target']['chapters']}")
+    print(f"- source lessons: {result['source']['lessons']}")
+    print(f"- target lessons: {result['target']['lessons']}")
+    print(f"- source study records: {result['source']['studyRecords']}")
+    print(f"- target study records: {result['target']['studyRecords']}")
+    print(f"- unmatched students: {result['target']['unmatchedStudents']}")
 
 
 def run_question_bank_clear() -> None:

@@ -141,6 +141,7 @@ from app.models.product import (
     EducationCourseChapter,
     EducationCourseChapterBinding,
     EducationCourseLesson,
+    EducationCourseStudyRecord,
 )
 from app.models.question_bank import (
     ExamPaper,
@@ -217,6 +218,7 @@ __all__ = [
     "EducationCourseChapter",
     "EducationCourseChapterBinding",
     "EducationCourseLesson",
+    "EducationCourseStudyRecord",
     "CourseProductFeeComponent",
     "ExamPaper",
     "ExamPaperQuestion",

@@ -46,6 +46,7 @@ import {
   updateEducationCourseChapter,
   updateEducationCourseLesson,
 } from "@/api/educationCourses";
+import { fetchCertificateOptions, type CertificateOptionItem } from "@/api/certificates";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -56,6 +57,7 @@ import "./index.css";
 type FilterValues = {
   keyword?: string;
   categoryId?: number;
+  certificateId?: number;
   courseType?: EducationCourseType;
   status?: EducationCourseStatus;
 };
@@ -63,12 +65,11 @@ type FilterValues = {
 type CourseFormValues = {
   courseName: string;
   categoryId: number;
+  certificateId: number;
   courseType: EducationCourseType;
   price?: number;
   courseIntro?: string;
   validityDays?: number;
-  lessonCount: number;
-  studentCount: number;
   teacherName?: string;
   status: EducationCourseStatus;
   isTrial: boolean;
@@ -155,12 +156,11 @@ function toPayload(values: CourseFormValues): EducationCoursePayload {
   return {
     courseName: values.courseName.trim(),
     categoryId: values.categoryId,
+    certificateId: values.certificateId,
     courseType: values.courseType,
     price: values.price,
     courseIntro: values.courseIntro?.trim(),
     validityDays: values.validityDays,
-    lessonCount: values.lessonCount,
-    studentCount: values.studentCount,
     teacherName: values.teacherName?.trim(),
     status: values.status,
     isTrial: values.isTrial,
@@ -170,11 +170,13 @@ function toPayload(values: CourseFormValues): EducationCoursePayload {
 
 function CourseEditDrawer({
   categories,
+  certificates,
   course,
   onClose,
   onSaved,
 }: {
   categories: EducationCourseCategoryOption[];
+  certificates: CertificateOptionItem[];
   course?: EducationCourseItem | null;
   onClose: () => void;
   onSaved: () => void;
@@ -182,6 +184,7 @@ function CourseEditDrawer({
   const [form] = Form.useForm<CourseFormValues>();
   const [saving, setSaving] = useState(false);
   const categoryOptions = categories.map((item) => ({ label: item.categoryName, value: item.id }));
+  const certificateOptions = certificates.map((item) => ({ label: item.certificateName, value: item.id }));
 
   useEffect(() => {
     form.setFieldsValue(
@@ -189,12 +192,11 @@ function CourseEditDrawer({
         ? {
             courseName: course.courseName,
             categoryId: course.categoryId,
+            certificateId: course.certificateId,
             courseType: course.courseType,
             price: course.price === undefined ? undefined : Number(course.price),
             courseIntro: course.courseIntro,
             validityDays: course.validityDays,
-            lessonCount: course.lessonCount,
-            studentCount: course.studentCount,
             teacherName: course.teacherName,
             status: course.status,
             isTrial: course.isTrial,
@@ -203,8 +205,6 @@ function CourseEditDrawer({
         : {
             courseType: "RECORDED",
             status: "DRAFT",
-            lessonCount: 0,
-            studentCount: 0,
             isTrial: false,
           },
     );
@@ -270,6 +270,18 @@ function CourseEditDrawer({
             placeholder="消防设施操作员"
           />
         </Form.Item>
+        <Form.Item
+          name="certificateId"
+          label="绑定证书"
+          rules={[{ required: true, message: "请选择绑定证书" }]}
+        >
+          <Select
+            showSearch
+            allowClear
+            options={certificateOptions}
+            placeholder="请选择课程对应证书"
+          />
+        </Form.Item>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
           <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
             <Select options={courseTypeOptions} />
@@ -282,12 +294,6 @@ function CourseEditDrawer({
           </Form.Item>
           <Form.Item name="validityDays" label="有效期天数" rules={[{ type: "number", min: 1, message: "有效期天数不能小于1" }]}>
             <InputNumber className="w-full" min={1} precision={0} addonAfter="天" placeholder="365" />
-          </Form.Item>
-          <Form.Item name="lessonCount" label="课时数" rules={[{ required: true, message: "请输入课时数" }]}>
-            <InputNumber className="w-full" min={0} precision={0} addonAfter="课时" />
-          </Form.Item>
-          <Form.Item name="studentCount" label="学员数" rules={[{ required: true, message: "请输入学员数" }]}>
-            <InputNumber className="w-full" min={0} precision={0} />
           </Form.Item>
           <Form.Item name="teacherName" label="讲师" rules={[{ max: 64, message: "讲师姓名不能超过64个字" }]}>
             <Input placeholder="张老师" />
@@ -556,6 +562,7 @@ function EducationCourseListPage() {
   const [records, setRecords] = useState<EducationCourseItem[]>([]);
   const [stats, setStats] = useState(defaultStats);
   const [categories, setCategories] = useState<EducationCourseCategoryOption[]>([]);
+  const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -570,6 +577,14 @@ function EducationCourseListPage() {
   const categoryFilterOptions = useMemo(
     () => [{ label: "全部分类", value: "" }, ...categoryOptions],
     [categoryOptions],
+  );
+  const certificateOptions = useMemo(
+    () => certificates.map((item) => ({ label: item.certificateName, value: item.id })),
+    [certificates],
+  );
+  const certificateFilterOptions = useMemo(
+    () => [{ label: "全部证书", value: "" }, ...certificateOptions],
+    [certificateOptions],
   );
 
   async function loadData(nextPage = page, nextPageSize = pageSize, nextFilters = filters) {
@@ -604,8 +619,18 @@ function EducationCourseListPage() {
     }
   }
 
+  async function refreshCertificates() {
+    try {
+      setCertificates(await fetchCertificateOptions());
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载证书选项失败");
+      setCertificates([]);
+    }
+  }
+
   useEffect(() => {
     refreshCategories();
+    refreshCertificates();
   }, []);
 
   useEffect(() => {
@@ -678,6 +703,7 @@ function EducationCourseListPage() {
       ),
     },
     { title: "课程分类", dataIndex: "categoryName", width: 150, fixed: "left" },
+    { title: "绑定证书", dataIndex: "certificateName", width: 220, render: (value?: string) => value || "-" },
     { title: "课程类型", dataIndex: "courseType", width: 110, render: courseTypeTag },
     {
       title: "价格",
@@ -772,17 +798,21 @@ function EducationCourseListPage() {
             setFilters({
               ...values,
               categoryId: values.categoryId || undefined,
+              certificateId: values.certificateId || undefined,
               status: values.status || undefined,
               courseType: values.courseType || undefined,
             });
           }}
         >
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
             <Form.Item name="keyword" label="关键词">
               <Input allowClear placeholder="课程名称" />
             </Form.Item>
             <Form.Item name="categoryId" label="课程分类">
               <Select allowClear showSearch placeholder="全部分类" options={categoryFilterOptions} />
+            </Form.Item>
+            <Form.Item name="certificateId" label="绑定证书">
+              <Select allowClear showSearch placeholder="全部证书" options={certificateFilterOptions} />
             </Form.Item>
             <Form.Item name="status" label="课程状态">
               <Select allowClear placeholder="全部状态" options={courseStatusFilterOptions} />
@@ -815,7 +845,7 @@ function EducationCourseListPage() {
           rowClassName={(record) => (record.isTrial ? "education-course-trial-row" : "")}
           columns={columns}
           dataSource={records}
-          scroll={{ x: 1280 }}
+          scroll={{ x: 1500 }}
           pagination={{
             current: page,
             pageSize,
@@ -829,6 +859,7 @@ function EducationCourseListPage() {
       {editingCourse !== undefined ? (
         <CourseEditDrawer
           categories={categories}
+          certificates={certificates}
           course={editingCourse}
           onClose={() => setEditingCourse(undefined)}
           onSaved={() => {
@@ -849,4 +880,3 @@ function EducationCourseListPage() {
 }
 
 export default EducationCourseListPage;
-

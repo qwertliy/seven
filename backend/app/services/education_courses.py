@@ -61,6 +61,20 @@ def get_active_category_or_404(db: Session, category_id: int) -> EducationCourse
     return item
 
 
+def get_active_certificate_or_404(db: Session, certificate_id: int) -> Certificate:
+    """Fetch one active non-deleted certificate or raise a 404 error."""
+    item = (
+        db.query(Certificate)
+        .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("EDUCATION-COURSE-CERTIFICATE-NOT-FOUND", "证书不存在", 404)
+    if item.status != "ACTIVE":
+        raise AppError("EDUCATION-COURSE-CERTIFICATE-DISABLED", "证书已停用，不能绑定课程", 400)
+    return item
+
+
 def validate_category_payload(
     db: Session,
     payload: EducationCourseCategoryCreateRequest | EducationCourseCategoryUpdateRequest,
@@ -96,12 +110,12 @@ def _course_snapshot(item: EducationCourse) -> dict[str, object | None]:
         "course_code": item.course_code,
         "course_name": item.course_name,
         "category_name": item.category_name,
+        "certificate_id": item.certificate_id,
+        "certificate_name": _course_certificate_name(item),
         "course_type": item.course_type,
         "price": money_to_str(item.price),
         "course_intro": item.course_intro,
         "validity_days": item.validity_days,
-        "lesson_count": item.lesson_count,
-        "student_count": item.student_count,
         "teacher_id": item.teacher_id,
         "teacher_name": item.teacher_name,
         "status": item.status,
@@ -130,10 +144,9 @@ def _course_change_diff(before: dict[str, object | None], after: dict[str, objec
         ("validity_days", "有效期天数", None),
         ("course_name", "课程名称", None),
         ("category_name", "课程分类", None),
+        ("certificate_name", "证书", None),
         ("course_type", "课程类型", COURSE_TYPE_LABELS),
         ("price", "价格", None),
-        ("lesson_count", "课时数", None),
-        ("student_count", "学员数", None),
         ("teacher_name", "讲师", None),
         ("status", "状态", COURSE_STATUS_LABELS),
         ("is_trial", "是否引流课", None),
@@ -495,6 +508,14 @@ def _course_category_name(item: EducationCourse) -> str:
     return item.category_name
 
 
+def _course_certificate_name(item: EducationCourse) -> str | None:
+    """Return the current certificate name for one course."""
+    certificate = getattr(item, "certificate", None)
+    if certificate is not None and not certificate.is_deleted:
+        return certificate.certificate_name
+    return None
+
+
 def serialize_course(item: EducationCourse) -> dict:
     """Serialize one course list item."""
     return {
@@ -503,10 +524,19 @@ def serialize_course(item: EducationCourse) -> dict:
         "courseName": item.course_name,
         "categoryId": item.category_id,
         "categoryName": _course_category_name(item),
+        "certificateId": item.certificate_id,
+        "certificateName": _course_certificate_name(item),
         "courseType": item.course_type,
         "price": money_to_str(item.price),
         "courseIntro": item.course_intro,
         "validityDays": item.validity_days,
+        "legacyProductCourseId": item.legacy_product_course_id,
+        "legacyWordClassId": item.legacy_word_class_id,
+        "legacyCardLevelClassId": item.legacy_card_level_class_id,
+        "legacyWordDirectionClassId": item.legacy_word_direction_class_id,
+        "legacyCourseKind": item.legacy_course_kind,
+        "coverUrl": item.cover_url,
+        "sourceType": item.source_type,
         "lessonCount": item.lesson_count,
         "studentCount": item.student_count,
         "teacherId": item.teacher_id,
@@ -526,6 +556,16 @@ def _lesson_snapshot(item: EducationCourseLesson) -> dict:
         "courseId": item.course_id,
         "chapterId": item.chapter_id,
         "lessonTitle": item.lesson_title,
+        "legacyVideoArticleId": item.legacy_video_article_id,
+        "coverUrl": item.cover_url,
+        "content": item.content,
+        "durationSeconds": item.duration_seconds,
+        "videoInfo": item.video_info,
+        "attachments": item.attachments,
+        "readNumber": item.read_number,
+        "playNumber": item.play_number,
+        "legacyWatchCount": item.legacy_watch_count,
+        "sourceType": item.source_type,
         "durationMinutes": item.duration_minutes,
         "sort": item.sort,
         "status": item.status,
@@ -545,6 +585,9 @@ def _course_chapter_snapshot(item: EducationCourseChapter, lessons: list[Educati
         "id": item.id,
         "courseId": item.course_id,
         "chapterName": item.chapter_name,
+        "legacyVideoChapterId": item.legacy_video_chapter_id,
+        "description": item.description,
+        "sourceType": item.source_type,
         "sort": item.sort,
         "status": item.status,
         "remark": item.remark,
@@ -641,6 +684,21 @@ def validate_course_lesson_payload(
     return lesson_title
 
 
+def refresh_course_lesson_count(db: Session, course_id: int) -> int:
+    """Refresh a course lesson counter from active lesson rows."""
+    lesson_count = (
+        db.query(func.count(EducationCourseLesson.id))
+        .filter(EducationCourseLesson.course_id == course_id, EducationCourseLesson.is_deleted.is_(False))
+        .scalar()
+        or 0
+    )
+    db.query(EducationCourse).filter(EducationCourse.id == course_id).update(
+        {EducationCourse.lesson_count: int(lesson_count)},
+        synchronize_session=False,
+    )
+    return int(lesson_count)
+
+
 def create_course_chapter(
     db: Session,
     course_id: int,
@@ -727,6 +785,7 @@ def create_course_lesson(
     set_audit_target("education_course_lesson", item.id, item.lesson_title)
     set_audit_content(f"新增课程章节【{chapter.chapter_name}】课时【{item.lesson_title}】")
     set_audit_diff({"courseId": course_id, "chapterId": chapter.id, "lessonTitle": item.lesson_title})
+    refresh_course_lesson_count(db, course_id)
     db.commit()
     db.refresh(item)
     return _lesson_snapshot(item)
@@ -791,73 +850,19 @@ def _certificate_items(rows) -> list[dict]:
     ]
 
 
-def _course_certificates(db: Session, course: EducationCourse) -> list[dict]:
-    """Return certificates related to a course through course-system chapter bindings."""
-    rows = (
-        db.query(
-            Certificate.id,
-            Certificate.certificate_name,
-            Certificate.certificate_code,
-            Certificate.certificate_short_name,
-        )
-        .join(QuestionBank, QuestionBank.certificate_id == Certificate.id)
-        .join(QuestionBankSubject, QuestionBankSubject.bank_id == QuestionBank.id)
-        .join(EducationCourseChapterBinding, EducationCourseChapterBinding.subject_id == QuestionBankSubject.id)
-        .filter(
-            EducationCourseChapterBinding.course_id == course.id,
-            EducationCourseChapterBinding.is_deleted.is_(False),
-            EducationCourseChapterBinding.status == "ACTIVE",
-            QuestionBankSubject.is_deleted.is_(False),
-            QuestionBank.is_deleted.is_(False),
-            Certificate.is_deleted.is_(False),
-            Certificate.status == "ACTIVE",
-        )
-        .distinct()
-        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
-        .all()
-    )
-    if rows:
-        return _certificate_items(rows)
-
-    exact_rows = (
-        db.query(
-            Certificate.id,
-            Certificate.certificate_name,
-            Certificate.certificate_code,
-            Certificate.certificate_short_name,
-        )
-        .filter(
-            Certificate.is_deleted.is_(False),
-            Certificate.status == "ACTIVE",
-            or_(
-                Certificate.certificate_name == course.category_name,
-                Certificate.certificate_short_name == course.category_name,
-            ),
-        )
-        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
-        .all()
-    )
-    if exact_rows:
-        return _certificate_items(exact_rows)
-
-    keyword = f"{course.course_name or ''} {course.category_name or ''}"
-    candidate_rows = (
-        db.query(
-            Certificate.id,
-            Certificate.certificate_name,
-            Certificate.certificate_code,
-            Certificate.certificate_short_name,
-        )
-        .filter(Certificate.is_deleted.is_(False), Certificate.status == "ACTIVE")
-        .order_by(Certificate.certificate_name.asc(), Certificate.id.asc())
-        .all()
-    )
-    matched_rows = [
-        row
-        for row in candidate_rows
-        if row.certificate_name in keyword or (row.certificate_short_name and row.certificate_short_name in keyword)
+def _course_certificates(course: EducationCourse) -> list[dict]:
+    """Return the certificate bound directly on one course."""
+    certificate = getattr(course, "certificate", None)
+    if certificate is None or certificate.is_deleted:
+        return []
+    return [
+        {
+            "id": certificate.id,
+            "certificateName": certificate.certificate_name,
+            "certificateCode": certificate.certificate_code,
+            "certificateShortName": certificate.certificate_short_name,
+        }
     ]
-    return _certificate_items(matched_rows)
 
 
 def get_course_detail(db: Session, course_id: int) -> dict:
@@ -865,7 +870,7 @@ def get_course_detail(db: Session, course_id: int) -> dict:
     course = get_course_or_404(db, course_id)
     chapters = list_course_chapters(db, course_id)
     lesson_count = sum(chapter["lessonCount"] for chapter in chapters)
-    certificates = _course_certificates(db, course)
+    certificates = _course_certificates(course)
     detail = serialize_course(course)
     detail.update(
         {
@@ -906,13 +911,18 @@ def list_courses(
     keyword: str | None = None,
     category_id: int | None = None,
     category_name: str | None = None,
+    certificate_id: int | None = None,
     course_type: str | None = None,
     status: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationCourse], int]:
     """List courses with backend filters and pagination."""
-    query = db.query(EducationCourse).options(joinedload(EducationCourse.category)).filter(EducationCourse.is_deleted.is_(False))
+    query = (
+        db.query(EducationCourse)
+        .options(joinedload(EducationCourse.category), joinedload(EducationCourse.certificate))
+        .filter(EducationCourse.is_deleted.is_(False))
+    )
     if keyword:
         normalized = keyword.strip()
         query = query.filter(
@@ -926,6 +936,8 @@ def list_courses(
         query = query.filter(EducationCourse.category_id == category_id)
     elif category_name:
         query = query.filter(EducationCourse.category_name == category_name)
+    if certificate_id:
+        query = query.filter(EducationCourse.certificate_id == certificate_id)
     if course_type:
         query = query.filter(EducationCourse.course_type == course_type)
     if status:
@@ -1120,7 +1132,7 @@ def get_course_or_404(db: Session, course_id: int) -> EducationCourse:
     """Fetch one non-deleted course or raise a 404 error."""
     item = (
         db.query(EducationCourse)
-        .options(joinedload(EducationCourse.category))
+        .options(joinedload(EducationCourse.category), joinedload(EducationCourse.certificate))
         .filter(EducationCourse.id == course_id, EducationCourse.is_deleted.is_(False))
         .first()
     )
@@ -1133,17 +1145,20 @@ def create_course(db: Session, payload: EducationCourseCreateRequest, operator_i
     """Create a course list item."""
     validate_course_payload(payload)
     category = get_active_category_or_404(db, payload.category_id)
+    certificate = get_active_certificate_or_404(db, payload.certificate_id)
     item = EducationCourse(
         course_code=pending_code("KC"),
         course_name=payload.course_name.strip(),
         category_id=category.id,
         category_name=category.category_name,
+        certificate_id=certificate.id,
+        certificate=certificate,
         course_type=payload.course_type,
         price=payload.price,
         course_intro=normalize_text(payload.course_intro),
         validity_days=payload.validity_days,
-        lesson_count=payload.lesson_count,
-        student_count=payload.student_count,
+        lesson_count=0,
+        student_count=0,
         teacher_id=payload.teacher_id,
         teacher_name=normalize_text(payload.teacher_name),
         status=payload.status,
@@ -1170,17 +1185,18 @@ def update_course(
     """Update one course list item."""
     validate_course_payload(payload)
     category = get_active_category_or_404(db, payload.category_id)
+    certificate = get_active_certificate_or_404(db, payload.certificate_id)
     item = get_course_or_404(db, course_id)
     before = _course_snapshot(item)
     item.course_name = payload.course_name.strip()
     item.category_id = category.id
     item.category_name = category.category_name
+    item.certificate_id = certificate.id
+    item.certificate = certificate
     item.course_type = payload.course_type
     item.price = payload.price
     item.course_intro = normalize_text(payload.course_intro)
     item.validity_days = payload.validity_days
-    item.lesson_count = payload.lesson_count
-    item.student_count = payload.student_count
     item.teacher_id = payload.teacher_id
     item.teacher_name = normalize_text(payload.teacher_name)
     item.status = payload.status

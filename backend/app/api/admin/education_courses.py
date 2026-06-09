@@ -196,6 +196,7 @@ def list_courses(
     keyword: str | None = Query(default=None),
     category_id: int | None = Query(default=None, alias="categoryId"),
     category_name: str | None = Query(default=None, alias="categoryName"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
     course_type: str | None = Query(default=None, alias="courseType"),
     status: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
@@ -209,6 +210,7 @@ def list_courses(
         keyword=keyword,
         category_id=category_id,
         category_name=category_name,
+        certificate_id=certificate_id,
         course_type=course_type,
         status=status,
         page=page,
@@ -320,6 +322,7 @@ def export_courses_route(
     keyword: str | None = Query(default=None),
     category_id: int | None = Query(default=None, alias="categoryId"),
     category_name: str | None = Query(default=None, alias="categoryName"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
     course_type: str | None = Query(default=None, alias="courseType"),
     status: str | None = Query(default=None),
     db: Session = Depends(db_dependency),
@@ -331,6 +334,7 @@ def export_courses_route(
         keyword=keyword,
         category_id=category_id,
         category_name=category_name,
+        certificate_id=certificate_id,
         course_type=course_type,
         status=status,
         page=1,
@@ -338,13 +342,14 @@ def export_courses_route(
     )
     set_audit_target("education_course", "export", "课程列表导出")
     set_audit_content(f"导出课程列表，共{total}条")
-    header = ["课程名称", "课程分类", "课程类型", "价格", "课时数", "学员数", "讲师", "状态", "创建时间"]
+    header = ["课程名称", "课程分类", "绑定证书", "课程类型", "价格", "课时数", "学员数", "讲师", "状态", "创建时间"]
     lines = [",".join(header)]
     for item in rows:
         course_data = serialize_course(item)
         values = [
             item.course_name,
             course_data["categoryName"],
+            course_data.get("certificateName") or "",
             COURSE_TYPE_LABELS.get(item.course_type, item.course_type),
             str(item.price or 0),
             str(item.lesson_count),

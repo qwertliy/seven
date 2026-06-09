@@ -576,6 +576,7 @@ button {
 
 .material-field-card .adm-selector {
   --border-radius: var(--radius-sm);
+  --border: 1px solid transparent;
   --checked-color: var(--color-primary-soft);
   --checked-border: 1px solid var(--color-primary);
   --checked-text-color: var(--color-primary);
@@ -584,6 +585,20 @@ button {
 .material-field-card .adm-selector-item {
   min-height: 36px;
   font-size: 13px;
+}
+
+.material-field-card .material-selector-single-column .adm-selector-item {
+  min-height: 44px;
+  padding: 0 36px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.material-field-card .material-selector-single-column .adm-selector-item-active {
+  min-height: 44px;
 }
 
 .material-field-card .adm-switch {

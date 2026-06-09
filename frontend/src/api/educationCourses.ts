@@ -17,6 +17,8 @@ export type EducationCourseItem = {
   courseName: string;
   categoryId?: number;
   categoryName: string;
+  certificateId?: number;
+  certificateName?: string;
   courseType: EducationCourseType;
   price?: string;
   courseIntro?: string;
@@ -102,6 +104,7 @@ export type EducationCourseCategoryOption = {
 export type EducationCourseQuery = {
   keyword?: string;
   categoryId?: number;
+  certificateId?: number;
   courseType?: EducationCourseType;
   status?: EducationCourseStatus;
   page?: number;
@@ -111,12 +114,11 @@ export type EducationCourseQuery = {
 export type EducationCoursePayload = {
   courseName: string;
   categoryId: number;
+  certificateId: number;
   courseType: EducationCourseType;
   price?: number;
   courseIntro?: string;
   validityDays?: number;
-  lessonCount: number;
-  studentCount: number;
   teacherName?: string;
   status: EducationCourseStatus;
   isTrial: boolean;
