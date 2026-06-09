@@ -198,6 +198,7 @@ export type COrderItem = {
   customerName: string;
   studentName?: string;
   phone?: string;
+  idCardNo?: string;
   productId?: number;
   productName: string;
   channelId?: number;
@@ -335,6 +336,7 @@ export type CContractItem = {
   orderId: number;
   orderNo?: string;
   customerId: number;
+  studentId?: number;
   customerName?: string;
   phone?: string;
   leadId?: number;
@@ -2509,11 +2511,14 @@ export async function fetchCDeals(params?: {
   paymentStatus?: string;
   companyId?: number;
   siteId?: number;
+  productId?: number;
   ownerId?: number;
   createdAtStart?: string;
   createdAtEnd?: string;
   paidAtStart?: string;
   paidAtEnd?: string;
+  sortField?: "createdAt";
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 }) {
@@ -2723,7 +2728,10 @@ export async function fetchCContracts(params?: {
   keyword?: string;
   status?: string;
   signStatus?: string;
+  productId?: number;
   ownerId?: number;
+  sortField?: string;
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 }) {

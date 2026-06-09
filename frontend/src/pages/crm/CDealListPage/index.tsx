@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType } from "antd";
+import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
 import type { Dayjs } from "dayjs";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
+  fetchCDealProductOptions,
   fetchCDeals,
+  type CDealProductOption,
   type FieldOptionGroups,
   type COrderItem,
   type OptionItem,
@@ -46,6 +48,7 @@ import {
 } from "../cCrmShared";
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
+const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 type DealListLocationState = {
@@ -64,6 +67,7 @@ function CDealListPage() {
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
+  const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [stats, setStats] = useState({
@@ -78,8 +82,10 @@ function CDealListPage() {
   const [status, setStatus] = useState<string>();
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
+  const [productId, setProductId] = useState<number>();
   const [ownerId, setOwnerId] = useState<number>();
   const [siteId, setSiteId] = useState<number>();
+  const [createdAtSortOrder, setCreatedAtSortOrder] = useState<"ascend" | "descend" | undefined>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -98,6 +104,10 @@ function CDealListPage() {
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
+  const orderStatusFilterOptions = useMemo(
+    () => cOrderStatusOptions().filter((option) => !HIDDEN_DEAL_STATUS_FILTERS.has(String(option.value))),
+    [],
+  );
 
   const remainingRefundAmount = (record: COrderItem) =>
     Math.max(0, Number(record.paidAmount || 0) - Number(record.refundedAmount || 0));
@@ -134,16 +144,28 @@ function CDealListPage() {
 
   const loadMeta = async () => {
     try {
-      const [meta, options, sites] = await Promise.all([fetchCCrmMetaOptions(), fetchCFieldOptions(), fetchOrganizationSiteOptions()]);
+      const [meta, options, sites, products] = await Promise.all([
+        fetchCCrmMetaOptions(),
+        fetchCFieldOptions(),
+        fetchOrganizationSiteOptions(),
+        fetchCDealProductOptions({ limit: 100 }),
+      ]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
       setSiteOptions(sites);
+      setProductOptions(products);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
       );
     }
+  };
+
+  const searchProducts = (nextKeyword: string) => {
+    fetchCDealProductOptions({ keyword: nextKeyword || undefined, limit: 100 })
+      .then(setProductOptions)
+      .catch(() => setProductOptions([]));
   };
 
   const loadData = async () => {
@@ -153,11 +175,14 @@ function CDealListPage() {
         keyword: keyword || undefined,
         status,
         siteId,
+        productId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
         createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
         paidAtStart: paidAtRange?.[0]?.startOf("day").toISOString(),
         paidAtEnd: paidAtRange?.[1]?.endOf("day").toISOString(),
+        sortField: createdAtSortOrder ? "createdAt" : undefined,
+        sortOrder: createdAtSortOrder,
         page,
         pageSize,
       });
@@ -181,7 +206,7 @@ function CDealListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
 
   useEffect(() => {
     const state = location.state as DealListLocationState | null;
@@ -210,6 +235,7 @@ function CDealListPage() {
       {
         title: "客户姓名",
         dataIndex: "customerName",
+        fixed: "left",
         width: 130,
         render: (_, record) => (
           <StudentProfilePopover
@@ -222,6 +248,7 @@ function CDealListPage() {
       {
         title: "报名项目",
         dataIndex: "productName",
+        fixed: "left",
         width: 240,
         ellipsis: { showTitle: false },
         render: (value?: string) => (
@@ -230,6 +257,7 @@ function CDealListPage() {
           </Tooltip>
         ),
       },
+      { title: "身份证号", dataIndex: "idCardNo", fixed: "left", width: 190, render: textOrDash },
       {
         title: "成交金额",
         dataIndex: "amount",
@@ -320,6 +348,8 @@ function CDealListPage() {
         title: "创建时间",
         dataIndex: "createdAt",
         width: 180,
+        sorter: true,
+        sortOrder: createdAtSortOrder,
         render: dateTimeOrDash,
       },
       {
@@ -383,7 +413,7 @@ function CDealListPage() {
         },
       },
     ];
-  }, [user]);
+  }, [createdAtSortOrder, user]);
 
   const search = () => {
     setPage(1);
@@ -394,11 +424,20 @@ function CDealListPage() {
     setKeyword("");
     setStatus(undefined);
     setSiteId(undefined);
+    setProductId(undefined);
     setCreatedAtRange(null);
     setPaidAtRange(null);
     setOwnerId(undefined);
+    setCreatedAtSortOrder(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
+  };
+
+  const handleTableChange: TableProps<COrderItem>["onChange"] = (pagination, _filters, sorter) => {
+    const nextSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+    setPage(pagination.current || 1);
+    setPageSize(pagination.pageSize || 10);
+    setCreatedAtSortOrder(nextSorter?.field === "createdAt" ? nextSorter.order ?? undefined : undefined);
   };
 
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
@@ -476,7 +515,7 @@ function CDealListPage() {
               placeholder="全部状态"
               value={status}
               onChange={setStatus}
-              options={cOrderStatusOptions()}
+              options={orderStatusFilterOptions}
             />
           </div>
           <div className="c-deal-filter-site">
@@ -488,6 +527,21 @@ function CDealListPage() {
               value={siteId}
               onChange={setSiteId}
               options={siteOptions.map((item) => ({ value: item.id, label: item.siteName }))}
+            />
+          </div>
+          <div className="c-deal-filter-product">
+            <label className="prototype-filter-label">报名项目</label>
+            <Select
+              allowClear
+              searchMode="remote"
+              placeholder="全部报名项目"
+              value={productId}
+              onChange={setProductId}
+              onSearch={searchProducts}
+              options={productOptions.map((item) => ({
+                value: item.id,
+                label: `${item.productName}（${item.productCode}）`,
+              }))}
             />
           </div>
           <div className="c-deal-filter-date">
@@ -575,11 +629,8 @@ function CDealListPage() {
               disabled: !canSelectForBatch(record),
             }),
           }}
-          scroll={{ x: 1990 }}
-          onChange={(pagination) => {
-            setPage(pagination.current || 1);
-            setPageSize(pagination.pageSize || 10);
-          }}
+          scroll={{ x: 2180 }}
+          onChange={handleTableChange}
         />
       </div>
       <COrderDetailDrawer

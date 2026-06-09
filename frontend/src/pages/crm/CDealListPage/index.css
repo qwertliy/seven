@@ -1,6 +1,6 @@
 .c-deal-filter-grid {
   display: grid;
-  grid-template-columns: minmax(180px, 1.1fr) minmax(145px, 0.75fr) minmax(150px, 0.75fr) repeat(2, minmax(220px, 1.1fr)) auto;
+  grid-template-columns: minmax(180px, 1.1fr) minmax(145px, 0.75fr) minmax(150px, 0.75fr) minmax(210px, 1fr) repeat(2, minmax(220px, 1.1fr)) auto;
   align-items: end;
   gap: 12px;
 }
@@ -8,6 +8,7 @@
 .c-deal-filter-keyword,
 .c-deal-filter-status,
 .c-deal-filter-site,
+.c-deal-filter-product,
 .c-deal-filter-date,
 .c-deal-filter-owner {
   min-width: 0;
@@ -21,7 +22,7 @@
 
 @media (min-width: 768px) {
   .c-deal-filter-grid:has(.c-deal-filter-owner) {
-    grid-template-columns: minmax(170px, 1fr) minmax(145px, 0.72fr) minmax(150px, 0.72fr) repeat(2, minmax(210px, 1fr)) minmax(150px, 0.8fr) auto;
+    grid-template-columns: minmax(170px, 1fr) minmax(145px, 0.72fr) minmax(150px, 0.72fr) minmax(210px, 1fr) repeat(2, minmax(210px, 1fr)) minmax(150px, 0.8fr) auto;
   }
 }
 
