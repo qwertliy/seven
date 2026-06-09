@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.certificate import Certificate
-from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate, EducationCourse
 from app.schemas.product import CourseSkuCreateRequest, CourseSkuUpdateRequest
 
 
@@ -164,7 +164,7 @@ def ensure_certificates_exist(db: Session, certificate_ids: list[int]) -> list[C
     return rows
 
 
-def validate_sku_payload(payload: CourseSkuCreateRequest | CourseSkuUpdateRequest) -> None:
+def validate_sku_payload(db: Session, payload: CourseSkuCreateRequest | CourseSkuUpdateRequest) -> None:
     """Validate SKU enum fields and dynamic delivery rule config."""
     if payload.category not in SKU_CATEGORIES:
         raise AppError("PRODUCT-SKU-CATEGORY-001", "SKU品类不正确", 400)
@@ -178,6 +178,7 @@ def validate_sku_payload(payload: CourseSkuCreateRequest | CourseSkuUpdateReques
         raise AppError("PRODUCT-SKU-DELIVERY-002", "启用状态下必须配置交付模板", 400)
     _validate_rule_config(payload.delivery_template, payload.activation_rule_config or {})
     _validate_resource_refs(payload.resource_refs or [])
+    _validate_online_course_resource_refs(db, payload.category, payload.resource_refs or [])
 
 
 def _validate_rule_config(delivery_template: str, config: dict[str, Any]) -> None:
@@ -215,6 +216,29 @@ def _validate_resource_refs(resource_refs: list[dict[str, Any]]) -> None:
             raise AppError("PRODUCT-SKU-RESOURCE-001", "资源类型不正确", 400)
         if resource_id is not None and not isinstance(resource_id, int):
             raise AppError("PRODUCT-SKU-RESOURCE-002", "资源ID必须为数字", 400)
+
+
+def _validate_online_course_resource_refs(db: Session, category: str, resource_refs: list[dict[str, Any]]) -> None:
+    """Validate that online-course SKU resource references point to existing courses."""
+    if category != "ONLINE_COURSE":
+        return
+    course_ids = sorted(
+        {
+            int(item["resourceId"])
+            for item in resource_refs
+            if item.get("resourceType") == "ONLINE_COURSE" and isinstance(item.get("resourceId"), int)
+        }
+    )
+    if not course_ids:
+        raise AppError("PRODUCT-SKU-ONLINE-COURSE-RESOURCE-REQUIRED", "线上课程SKU至少需要绑定一个课程资源", 400)
+    existing_ids = {
+        row.id
+        for row in db.query(EducationCourse.id)
+        .filter(EducationCourse.id.in_(course_ids), EducationCourse.is_deleted.is_(False))
+        .all()
+    }
+    if len(existing_ids) != len(course_ids):
+        raise AppError("PRODUCT-SKU-ONLINE-COURSE-RESOURCE-NOT-FOUND", "绑定的课程资源不存在或已删除", 400)
 
 
 def serialize_certificate(certificate: Certificate) -> dict:
@@ -372,7 +396,7 @@ def get_sku_or_404(db: Session, sku_id: int) -> CourseSku:
 
 def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | None = None) -> CourseSku:
     """Create a SKU and its certificate associations."""
-    validate_sku_payload(payload)
+    validate_sku_payload(db, payload)
     certificates = ensure_certificates_exist(db, payload.certificate_ids)
     sku_code = normalize_code(payload.sku_code)
     exists = db.query(CourseSku.id).filter(CourseSku.sku_code == sku_code, CourseSku.is_deleted.is_(False)).first()
@@ -409,7 +433,7 @@ def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | 
 
 def update_sku(db: Session, sku_id: int, payload: CourseSkuUpdateRequest, operator_id: int | None = None) -> CourseSku:
     """Update a SKU and replace its certificate associations with protection checks."""
-    validate_sku_payload(payload)
+    validate_sku_payload(db, payload)
     certificates = ensure_certificates_exist(db, payload.certificate_ids)
     item = get_sku_or_404(db, sku_id)
     before = _sku_snapshot(item)

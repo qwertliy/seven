@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, time
 import re
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, case, cast, func, or_
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, Student
 from app.models.certificate import Certificate
+from app.models.product import EducationCourse, EducationCourseChapter, EducationCourseLesson, EducationCourseStudyRecord
 from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
@@ -26,6 +28,7 @@ GENDER_LABELS = {"0": "未知", "1": "男", "2": "女"}
 STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 EFFECTIVE_ORDER_STATUSES = {"PAID", "PARTIAL_PAID", "FREE_SERVICE", "EFFECTIVE_PENDING_PAYMENT"}
+LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 def _is_legacy_student_order_expr():
@@ -598,6 +601,215 @@ def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:
     return list(grouped.values())
 
 
+def _seconds_to_hours(seconds: int | None) -> float:
+    """Convert seconds to rounded hours for student learning stats."""
+    return round(float(seconds or 0) / 3600, 2)
+
+
+def _record_completed(record: EducationCourseStudyRecord) -> bool:
+    """Return whether one migrated video study record means the lesson is completed."""
+    return bool(record.is_complete_watch) or int(record.study_num or 0) >= 1
+
+
+def _learning_natural_day(value: datetime | None):
+    """Return the local natural day used for learning-day statistics."""
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.date()
+    return value.astimezone(LOCAL_TIMEZONE).date()
+
+
+def _learning_stats_payload(records: list[EducationCourseStudyRecord]) -> dict:
+    """Build learning stats from study records."""
+    learning_dates = {
+        learning_day
+        for record in records
+        if (learning_day := _learning_natural_day(record.last_studied_at)) is not None
+    }
+    lesson_ids = {record.lesson_id for record in records}
+    completed_lesson_ids = {record.lesson_id for record in records if _record_completed(record)}
+    study_time_seconds = sum(int(record.study_time_seconds or 0) for record in records)
+    return {
+        "learningDays": len(learning_dates),
+        "lessonHours": len(lesson_ids),
+        "learningDurationHours": _seconds_to_hours(study_time_seconds),
+        "averageScore": 0,
+        "studiedLessons": len(lesson_ids),
+        "completedLessons": len(completed_lesson_ids),
+        "reviewCount": sum(int(record.study_num or 0) for record in records),
+    }
+
+
+def _empty_learning_stats() -> dict:
+    """Return an empty learning stats payload."""
+    return {
+        "learningDays": 0,
+        "lessonHours": 0,
+        "learningDurationHours": 0,
+        "averageScore": 0,
+        "studiedLessons": 0,
+        "completedLessons": 0,
+        "reviewCount": 0,
+        "progressPercent": 0,
+    }
+
+
+def _certificate_learning_item(certificate_id: int | None, certificate_name: str | None) -> dict:
+    """Build one certificate learning tab payload shell."""
+    return {
+        "certificateId": certificate_id,
+        "certificateName": certificate_name or "未绑定证书",
+        "learningCourses": [],
+        "learningRecords": [],
+        "learningStats": _empty_learning_stats(),
+    }
+
+
+def _student_learning_payload(db: Session, student_id: int, certificate_summaries: list[dict] | None = None) -> dict:
+    """Build course learning summary and recent records for one student."""
+    records_filter = (
+        EducationCourseStudyRecord.student_id == student_id,
+        EducationCourseStudyRecord.is_deleted.is_(False),
+    )
+    rows = (
+        db.query(EducationCourseStudyRecord, EducationCourse, EducationCourseChapter, EducationCourseLesson, Certificate)
+        .join(EducationCourse, EducationCourse.id == EducationCourseStudyRecord.course_id)
+        .join(EducationCourseChapter, EducationCourseChapter.id == EducationCourseStudyRecord.chapter_id)
+        .join(EducationCourseLesson, EducationCourseLesson.id == EducationCourseStudyRecord.lesson_id)
+        .outerjoin(Certificate, Certificate.id == EducationCourse.certificate_id)
+        .filter(
+            *records_filter,
+            EducationCourse.is_deleted.is_(False),
+            EducationCourseChapter.is_deleted.is_(False),
+            EducationCourseLesson.is_deleted.is_(False),
+        )
+        .order_by(
+            Certificate.certificate_name.asc().nullslast(),
+            EducationCourse.course_name.asc(),
+            EducationCourseChapter.sort.asc(),
+            EducationCourseLesson.sort.asc(),
+            EducationCourseStudyRecord.id.desc(),
+        )
+        .all()
+    )
+    course_map: dict[int, dict] = {}
+    records_by_course: dict[int, list[EducationCourseStudyRecord]] = {}
+    lesson_counts: dict[int, int] = {}
+    records_payload: list[dict] = []
+    certificate_map: dict[str, dict] = {}
+
+    for certificate in certificate_summaries or []:
+        certificate_id = certificate.get("certificateId")
+        if certificate_id is None:
+            continue
+        certificate_map.setdefault(str(certificate_id), _certificate_learning_item(certificate_id, certificate.get("certificateName")))
+
+    for record, course, chapter, lesson, certificate in rows:
+        completed = _record_completed(record)
+        lesson_total_seconds = int(lesson.duration_seconds or (lesson.duration_minutes or 0) * 60 or 0)
+        certificate_key = str(certificate.id if certificate is not None else f"course-{course.id}")
+        certificate_item = certificate_map.setdefault(
+            certificate_key,
+            _certificate_learning_item(
+                certificate.id if certificate is not None else None,
+                certificate.certificate_name if certificate is not None else None,
+            ),
+        )
+        course_item = course_map.setdefault(
+            course.id,
+            {
+                "courseId": course.id,
+                "courseName": course.course_name,
+                "courseType": course.course_type,
+                "certificateId": course.certificate_id,
+                "certificateName": certificate.certificate_name if certificate is not None else None,
+                "totalLessons": int(course.lesson_count or 0),
+                "studiedLessons": 0,
+                "completedLessons": 0,
+                "studyTimeSeconds": 0,
+                "progressPercent": 0,
+                "lastStudiedAt": None,
+                "reviewCount": 0,
+            },
+        )
+        records_by_course.setdefault(course.id, []).append(record)
+        lesson_counts[course.id] = lesson_counts.get(course.id, 0) + 1
+        course_item["studyTimeSeconds"] += int(record.study_time_seconds or 0)
+        course_item["reviewCount"] += int(record.study_num or 0)
+        if record.last_studied_at and (
+            course_item["lastStudiedAt"] is None or str(record.last_studied_at) > str(course_item["lastStudiedAt"])
+        ):
+            course_item["lastStudiedAt"] = record.last_studied_at
+        display_max_progress_seconds = int(record.max_progress_seconds or 0)
+        if completed and lesson_total_seconds > 0:
+            display_max_progress_seconds = max(display_max_progress_seconds, lesson_total_seconds)
+        record_payload = {
+            "id": record.id,
+            "certificateId": course.certificate_id,
+            "certificateName": certificate.certificate_name if certificate is not None else None,
+            "courseId": course.id,
+            "courseName": course.course_name,
+            "chapterId": chapter.id,
+            "chapterName": chapter.chapter_name,
+            "lessonId": lesson.id,
+            "lessonTitle": lesson.lesson_title,
+            "lessonDurationSeconds": lesson_total_seconds,
+            "progressSeconds": record.progress_seconds,
+            "maxProgressSeconds": display_max_progress_seconds,
+            "studyTimeSeconds": record.study_time_seconds,
+            "studyNum": record.study_num,
+            "addStudyNum": record.add_study_num,
+            "watchCount": record.watch_count,
+            "allowNum": record.allow_num,
+            "isCompleteWatch": completed,
+            "rawIsCompleteWatch": record.is_complete_watch,
+            "lastStudiedAt": _serialize_timestamp(record.last_studied_at),
+        }
+        records_payload.append(record_payload)
+        certificate_item["learningRecords"].append(record_payload)
+
+    learning_courses: list[dict] = []
+    for course_id, course_item in course_map.items():
+        total_lessons = int(course_item["totalLessons"] or lesson_counts.get(course_id, 0))
+        studied_lessons = len({record.lesson_id for record in records_by_course.get(course_id, [])})
+        completed_lessons = len({record.lesson_id for record in records_by_course.get(course_id, []) if _record_completed(record)})
+        progress_base = total_lessons or studied_lessons
+        progress_percent = round(completed_lessons * 100 / progress_base, 2) if progress_base else 0
+        course_item["studiedLessons"] = studied_lessons
+        course_item["totalLessons"] = total_lessons
+        course_item["progressPercent"] = progress_percent
+        course_item["lastStudiedAt"] = _serialize_timestamp(course_item["lastStudiedAt"])
+        learning_courses.append(course_item)
+    learning_courses.sort(key=lambda item: (item.get("certificateName") or "", item["courseName"]))
+    records_payload.sort(key=lambda item: item.get("lastStudiedAt") or "", reverse=True)
+    course_items_by_certificate: dict[str, list[dict]] = {}
+    for course_item in learning_courses:
+        key = str(course_item["certificateId"] if course_item.get("certificateId") is not None else f"course-{course_item['courseId']}")
+        course_items_by_certificate.setdefault(key, []).append(course_item)
+    records_by_certificate: dict[str, list[EducationCourseStudyRecord]] = {}
+    for record, course, _chapter, _lesson, _certificate in rows:
+        key = str(course.certificate_id if course.certificate_id is not None else f"course-{course.id}")
+        records_by_certificate.setdefault(key, []).append(record)
+    for certificate_key, certificate_item in certificate_map.items():
+        certificate_item["learningCourses"] = course_items_by_certificate.get(certificate_key, [])
+        certificate_item["learningRecords"].sort(key=lambda item: item.get("lastStudiedAt") or "", reverse=True)
+        certificate_item["learningStats"] = _learning_stats_payload(records_by_certificate.get(certificate_key, []))
+        stats = certificate_item["learningStats"]
+        total_lessons = sum(int(course["totalLessons"] or course["studiedLessons"] or 0) for course in certificate_item["learningCourses"])
+        stats["progressPercent"] = round(int(stats["completedLessons"] or 0) * 100 / total_lessons, 2) if total_lessons else 0
+    all_records = [record for record, _course, _chapter, _lesson, _certificate in rows]
+    overall_stats = _learning_stats_payload(all_records)
+    total_lessons = sum(int(course["totalLessons"] or course["studiedLessons"] or 0) for course in learning_courses)
+    overall_stats["progressPercent"] = round(int(overall_stats["completedLessons"] or 0) * 100 / total_lessons, 2) if total_lessons else 0
+    return {
+        "learningCourses": learning_courses,
+        "learningRecords": records_payload,
+        "learningCertificates": sorted(certificate_map.values(), key=lambda item: item["certificateName"] or ""),
+        "learningStats": overall_stats,
+    }
+
+
 def serialize_student_detail(
     item: Student,
     orders: list[COrder],
@@ -605,9 +817,16 @@ def serialize_student_detail(
     source_owner_name: str | None,
     recruiter_name: str | None,
     user_name_map: dict[int, str] | None = None,
+    learning_payload: dict | None = None,
 ) -> dict:
     """Serialize one student detail page payload."""
     latest_order = orders[0] if orders else None
+    learning_data = learning_payload or {
+        "learningCourses": [],
+        "learningRecords": [],
+        "learningCertificates": [],
+        "learningStats": _empty_learning_stats(),
+    }
     return {
         "id": item.id,
         "studentNo": item.student_no,
@@ -656,14 +875,10 @@ def serialize_student_detail(
         "updatedAt": _serialize_timestamp(item.updated_at),
         "orders": [serialize_student_order_preview(order, user_name_map) for order in orders],
         "certificates": _certificate_summary_from_orders(orders),
-        "learningCourses": [],
-        "learningRecords": [],
-        "learningStats": {
-            "learningDays": 0,
-            "lessonHours": 0,
-            "learningDurationHours": 0,
-            "averageScore": 0,
-        },
+        "learningCourses": learning_data["learningCourses"],
+        "learningRecords": learning_data["learningRecords"],
+        "learningCertificates": learning_data.get("learningCertificates", []),
+        "learningStats": learning_data["learningStats"],
     }
 
 
@@ -840,12 +1055,15 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
         raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
     if not _can_access_student(item, visible_user_ids) and not _can_access_student_by_related_order(db, item.id, visible_user_ids):
         raise AppError("STUDENT-FORBIDDEN", "无权查看该学员", 403)
+    set_audit_target("student", item.id, item.student_name)
+    set_audit_content(f"查看学员【{item.student_name}】详情和学习记录")
     orders = (
         db.query(COrder)
         .filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
+    certificate_summaries = _certificate_summary_from_orders(orders)
     user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id} | {order.teacher_id for order in orders if order.teacher_id}
     owner_map = _get_user_profile_map(db, {user_id for user_id in user_ids if user_id})
     user_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
@@ -856,6 +1074,7 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
         owner_map.get(item.source_owner_id or -1, {}).get("name"),
         owner_map.get(item.recruiter_id or -1, {}).get("name"),
         user_name_map,
+        _student_learning_payload(db, student_id, certificate_summaries),
     )
 
 

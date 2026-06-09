@@ -79,6 +79,56 @@ export type StudentLearningStats = {
   lessonHours: number;
   learningDurationHours: number;
   averageScore: number;
+  studiedLessons?: number;
+  completedLessons?: number;
+  reviewCount?: number;
+  progressPercent?: number;
+};
+
+export type StudentLearningCourse = {
+  courseId: number;
+  courseName: string;
+  certificateId?: number;
+  certificateName?: string;
+  courseType?: string;
+  totalLessons: number;
+  studiedLessons: number;
+  completedLessons: number;
+  studyTimeSeconds: number;
+  progressPercent: number;
+  reviewCount?: number;
+  lastStudiedAt?: string;
+};
+
+export type StudentLearningRecord = {
+  id: number;
+  certificateId?: number;
+  certificateName?: string;
+  courseId: number;
+  courseName: string;
+  chapterId: number;
+  chapterName: string;
+  lessonId: number;
+  lessonTitle: string;
+  lessonDurationSeconds?: number;
+  progressSeconds: number;
+  maxProgressSeconds: number;
+  studyTimeSeconds: number;
+  studyNum: number;
+  addStudyNum: number;
+  watchCount: number;
+  allowNum?: number;
+  isCompleteWatch: boolean;
+  rawIsCompleteWatch?: boolean;
+  lastStudiedAt?: string;
+};
+
+export type StudentLearningCertificate = {
+  certificateId?: number;
+  certificateName?: string;
+  learningCourses: StudentLearningCourse[];
+  learningRecords: StudentLearningRecord[];
+  learningStats: StudentLearningStats;
 };
 
 export type StudentCertificateSummary = {
@@ -108,8 +158,9 @@ export type StudentDetail = StudentListItem & {
   sourceDetail?: string;
   orders: StudentOrderPreview[];
   certificates: StudentCertificateSummary[];
-  learningCourses: unknown[];
-  learningRecords: unknown[];
+  learningCourses: StudentLearningCourse[];
+  learningRecords: StudentLearningRecord[];
+  learningCertificates: StudentLearningCertificate[];
   learningStats: StudentLearningStats;
 };
 

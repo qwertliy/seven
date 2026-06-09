@@ -28,6 +28,10 @@ import {
   fetchCertificateOptions,
   type CertificateOptionItem,
 } from "@/api/certificates";
+import {
+  fetchEducationCourses,
+  type EducationCourseItem,
+} from "@/api/educationCourses";
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
@@ -68,6 +72,7 @@ type SkuFormValues = {
   bookingLimitCount?: number;
   materialItems?: string;
   slaHours?: number;
+  courseIds?: number[];
   resourceSummary?: string;
   remark?: string;
 };
@@ -124,7 +129,7 @@ function buildSkuCode(
   const categoryPrefix = SKU_CATEGORY_PREFIX[values.category] ?? "GEN";
   const templatePrefix =
     DELIVERY_TEMPLATE_PREFIX[values.deliveryTemplate] ?? "RULE";
-  return ["SKU", categoryPrefix, nameCode || "ITEM", templatePrefix].join("-");
+  return ["SKU", categoryPrefix, nameCode || "ITEM", templatePrefix].join("");
 }
 
 function statusTag(status: SkuStatus) {
@@ -186,6 +191,18 @@ function ruleText(record: ProductSkuItem) {
   return "支付成功立即开通";
 }
 
+async function fetchCourseOptionsByCertificate(certificateId: number) {
+  const pageSize = 100;
+  const firstPage = await fetchEducationCourses({ certificateId, page: 1, pageSize });
+  const items = [...firstPage.items];
+  const totalPages = Math.ceil(firstPage.total / pageSize);
+  for (let page = 2; page <= totalPages; page += 1) {
+    const pageData = await fetchEducationCourses({ certificateId, page, pageSize });
+    items.push(...pageData.items);
+  }
+  return items;
+}
+
 function SkuConfigModal({
   mode,
   record,
@@ -201,7 +218,16 @@ function SkuConfigModal({
 }) {
   const [form] = Form.useForm<SkuFormValues>();
   const [saving, setSaving] = useState(false);
+  const [courseOptions, setCourseOptions] = useState<EducationCourseItem[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(false);
+  const category = Form.useWatch("category", form);
   const deliveryTemplate = Form.useWatch("deliveryTemplate", form);
+  const certificateIds = Form.useWatch("certificateIds", form);
+
+  const courseSelectOptions = useMemo(
+    () => courseOptions.map((item) => ({ value: item.id, label: item.courseName })),
+    [courseOptions],
+  );
 
   function handleGenerateSkuCode() {
     const values = form.getFieldsValue([
@@ -235,6 +261,9 @@ function SkuConfigModal({
   useEffect(() => {
     if (!record) return;
     const config = record.activationRuleConfig ?? {};
+    const onlineCourseIds = (record.resourceRefs || [])
+      .filter((item) => item.resourceType === "ONLINE_COURSE" && typeof item.resourceId === "number")
+      .map((item) => Number(item.resourceId));
     form.setFieldsValue({
       skuName: record.skuName,
       skuCode: record.skuCode,
@@ -252,10 +281,76 @@ function SkuConfigModal({
         ? config.materialItems.join("，")
         : "",
       slaHours: Number(config.slaHours ?? 48),
+      courseIds: onlineCourseIds,
       resourceSummary: record.resourceRefs?.[0]?.summary as string | undefined,
       remark: record.remark,
     });
   }, [form, record]);
+
+  useEffect(() => {
+    if (category !== "ONLINE_COURSE") {
+      setCourseOptions([]);
+      return;
+    }
+    const selectedCertificateIds = Array.isArray(certificateIds) ? certificateIds : [];
+    if (!selectedCertificateIds.length) {
+      setCourseOptions([]);
+      return;
+    }
+    let cancelled = false;
+    setCoursesLoading(true);
+    Promise.all(
+      selectedCertificateIds.map((certificateId) =>
+        fetchCourseOptionsByCertificate(certificateId),
+      ),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const merged = new Map<number, EducationCourseItem>();
+        results.forEach((result) => {
+          result.forEach((item) => merged.set(item.id, item));
+        });
+        setCourseOptions(Array.from(merged.values()).sort((a, b) => a.courseName.localeCompare(b.courseName, "zh-CN")));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          message.error("加载课程资源失败");
+          setCourseOptions([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCoursesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [category, certificateIds]);
+
+  function buildResourceRefs(values: SkuFormValues) {
+    if (values.category === "ONLINE_COURSE") {
+      const courseMap = new Map(courseOptions.map((item) => [item.id, item.courseName]));
+      return (values.courseIds || []).map((courseId) => {
+        const courseName = courseMap.get(courseId) || `课程${courseId}`;
+        return {
+          resourceType: "ONLINE_COURSE",
+          resourceId: courseId,
+          resourceName: courseName,
+          summary: courseName,
+        };
+      });
+    }
+    if (!values.resourceSummary) {
+      return [];
+    }
+    const resourceType = values.category === "QUESTION_BANK" ? "QUESTION_BANK" : undefined;
+    return [
+      {
+        resourceType,
+        resourceName: values.resourceSummary,
+        summary: values.resourceSummary,
+      },
+    ].filter((item) => item.resourceType);
+  }
 
   async function handleSubmit() {
     const values = await form.validateFields();
@@ -269,18 +364,7 @@ function SkuConfigModal({
         deliveryTemplate: values.deliveryTemplate,
         activationRuleType: values.deliveryTemplate,
         activationRuleConfig: buildRuleConfig(values),
-        resourceRefs: values.resourceSummary
-          ? [
-              {
-                resourceType:
-                  values.category === "QUESTION_BANK"
-                    ? "QUESTION_BANK"
-                    : "ONLINE_COURSE",
-                resourceName: values.resourceSummary,
-                summary: values.resourceSummary,
-              },
-            ]
-          : [],
+        resourceRefs: buildResourceRefs(values),
         saleMode: values.saleMode,
         basePrice: values.basePrice,
         status: values.status,
@@ -356,7 +440,7 @@ function SkuConfigModal({
             }
             rules={[{ required: true, message: "请输入SKU编码" }, { max: 64 }]}
           >
-            <Input placeholder="例如：SKU-QB-SPRINT-001" />
+            <Input placeholder="例如：SKUQBXFZCCJNOW" />
           </Form.Item>
           <Form.Item
             name="category"
@@ -460,13 +544,30 @@ function SkuConfigModal({
               <InputNumber className="w-full" min={1} />
             </Form.Item>
           ) : null}
-          <Form.Item
-            className="md:col-span-2"
-            name="resourceSummary"
-            label="绑定资源摘要"
-          >
-            <Input placeholder="例如：消操冲刺题库2026版 / 86课时 / 重庆校区" />
-          </Form.Item>
+          {category === "ONLINE_COURSE" ? (
+            <Form.Item
+              className="md:col-span-2"
+              name="courseIds"
+              label="绑定课程资源"
+              rules={[{ required: true, message: "请选择课程资源" }]}
+            >
+              <Select
+                mode="multiple"
+                showSearch
+                loading={coursesLoading}
+                options={courseSelectOptions}
+                placeholder="请选择线上课程资源"
+              />
+            </Form.Item>
+          ) : (
+            <Form.Item
+              className="md:col-span-2"
+              name="resourceSummary"
+              label="绑定资源摘要"
+            >
+              <Input placeholder="例如：消操冲刺题库2026版 / 重庆校区" />
+            </Form.Item>
+          )}
           <Form.Item className="md:col-span-2" name="remark" label="备注">
             <Input.TextArea rows={3} maxLength={500} />
           </Form.Item>

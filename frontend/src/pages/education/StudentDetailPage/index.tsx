@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Empty, Progress, Select, Space, Statistic, message } from "antd";
+import { Button, Empty, Progress, Space, Statistic, message } from "antd";
 import {
   ArrowLeftOutlined,
   EditOutlined,
@@ -7,6 +7,7 @@ import {
 } from "@ant-design/icons";
 import { Link, useParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
+import StudentLearningTabs from "@/components/StudentLearningTabs";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import COrderStatusTag from "@/components/COrderStatusTag";
@@ -118,14 +119,6 @@ function DetailSection({
       </div>
       <div className="crm-detail-section-body">{children}</div>
     </section>
-  );
-}
-
-function LearningEmpty() {
-  return (
-    <div className="rounded-[8px] bg-slate-50 py-8">
-      <Empty description="学习模块待接入，暂无学习数据" />
-    </div>
   );
 }
 
@@ -262,15 +255,8 @@ function StudentDetailPage() {
             </div>
           </DetailSection>
 
-          <DetailSection title="学习课程">
-            <LearningEmpty />
-          </DetailSection>
-
-          <DetailSection
-            title="学习记录"
-            extra={<Select size="small" disabled value="ALL" options={[{ label: "全部课程", value: "ALL" }]} />}
-          >
-            <LearningEmpty />
+          <DetailSection title="学习情况">
+            <StudentLearningTabs certificates={detail?.learningCertificates ?? []} loading={loading} />
           </DetailSection>
 
           <DetailSection title="订单明细">
@@ -344,18 +330,18 @@ function StudentDetailPage() {
                 <Statistic title="学习天数" value={detail?.learningStats.learningDays ?? 0} />
               </div>
               <div className="rounded-[8px] bg-slate-50 p-3 text-center">
-                <Statistic title="学习课时" value={detail?.learningStats.lessonHours ?? 0} />
+                <Statistic title="学习课时" value={detail?.learningStats.lessonHours ?? detail?.learningStats.studiedLessons ?? 0} />
               </div>
               <div className="rounded-[8px] bg-slate-50 p-3 text-center">
                 <Statistic title="学习时长" value={detail?.learningStats.learningDurationHours ?? 0} suffix="h" />
               </div>
               <div className="rounded-[8px] bg-slate-50 p-3 text-center">
-                <Statistic title="测验平均分" value={detail?.learningStats.averageScore ?? 0} />
+                <Statistic title="复看次数" value={detail?.learningStats.reviewCount ?? 0} />
               </div>
             </div>
             <div className="mt-4 rounded-[8px] bg-slate-50 p-3">
               <div className="mb-2 text-xs text-slate-500">整体进度</div>
-              <Progress percent={0} size="small" />
+              <Progress percent={Math.min(100, detail?.learningStats.progressPercent ?? 0)} size="small" />
             </div>
           </DetailSection>
 

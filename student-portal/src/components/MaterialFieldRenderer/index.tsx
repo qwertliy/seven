@@ -142,10 +142,11 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
   if (field.fieldType === "RADIO") {
     return (
       <Selector
+        className={field.fieldCode === "fire_signup_qualification" ? "material-selector-single-column" : undefined}
         options={options}
         value={stringValue(value) ? [stringValue(value)] : []}
         disabled={disabled}
-        columns={2}
+        columns={field.fieldCode === "fire_signup_qualification" ? 1 : 2}
         onChange={(nextValue) => onChange(String(nextValue[0] || ""))}
       />
     );

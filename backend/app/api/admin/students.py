@@ -93,6 +93,14 @@ def list_student_orders_route(
 
 
 @router.get("/students/{student_id}")
+@audit_log(
+    module="education",
+    module_name="学员管理",
+    operation_type="VIEW",
+    action="education:course-study-record:menu",
+    default_content="查看学员详情和学习记录",
+    is_sensitive=True,
+)
 def get_student_detail_route(
     student_id: int,
     db: Session = Depends(db_dependency),
