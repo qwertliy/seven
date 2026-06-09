@@ -207,6 +207,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/exam-papers": {
     title: "试卷管理",
   },
+  "/education/exam-paper-rules": {
+    title: "随机组卷规则",
+  },
   "/education/students": {
     title: "学员列表",
   },

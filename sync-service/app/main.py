@@ -15,6 +15,7 @@ from app.reconciliation.runner import (
     print_legacy_course_learning_verify,
     print_course_sku_verify,
     run_question_bank_clear,
+    run_question_bank_sql_export,
     run_question_bank_sync,
     run_auth_sync,
     run_c_crm_clear,
@@ -123,6 +124,12 @@ if __name__ == "__main__":
         parser.add_argument("--dry-run", action="store_true")
         args = parser.parse_args(sys.argv[2:])
         run_question_bank_sync(sample_limit=args.sample_limit, dry_run=args.dry_run)
+    elif command == "export-question-bank-sql":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--output", type=str, default=None)
+        parser.add_argument("--sample-limit", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_question_bank_sql_export(output_path=args.output, sample_limit=args.sample_limit)
     elif command == "summary-c-crm":
         print_c_crm_summary()
     elif command == "clear-c-crm":

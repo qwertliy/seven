@@ -111,6 +111,10 @@ const pathPermissionRules: PathPermissionRule[] = [
     permission: "education:question-bank:menu",
   },
   { path: "/education/exam-papers", permission: "education:exam-paper:menu" },
+  {
+    path: "/education/exam-paper-rules",
+    permission: "education:question-bank:exam-rule:menu",
+  },
   { path: "/education/students", permission: "education:student:menu" },
   { path: "/education/student-orders", permission: "education:student-order:menu" },
   { path: "/education/student-learning-records", permission: "education:student-learning-record:menu" },
