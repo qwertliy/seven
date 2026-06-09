@@ -11,6 +11,18 @@ type ApiResponse<T> = {
 
 export type StudentStatus = "ACTIVE" | "PENDING" | "COMPLETED" | "REFUNDED";
 
+export type StudentFileAsset = {
+  name?: string;
+  key: string;
+  url?: string;
+  size?: number;
+  type?: string;
+  hash?: string;
+  provider?: string;
+  visibility?: "PUBLIC" | "PRIVATE";
+  uploadedAt?: string;
+};
+
 export type StudentListItem = {
   id: number;
   studentNo: string;
@@ -21,6 +33,16 @@ export type StudentListItem = {
   age?: number;
   wechat?: string;
   region?: string;
+  nation?: string;
+  householdRegion?: Record<string, unknown> | null;
+  idCardAddress?: string;
+  idCardFrontFile?: StudentFileAsset | null;
+  idCardBackFile?: StudentFileAsset | null;
+  idCardOcrStatus?: string;
+  schoolName?: string;
+  graduationDate?: string;
+  educationCertificateFile?: StudentFileAsset | null;
+  educationCertificateOcrStatus?: string;
   isEmployed?: boolean;
   studentStatus: StudentStatus;
   orderCount: number;
@@ -76,6 +98,10 @@ export type StudentDetail = StudentListItem & {
   companyName?: string;
   companyPost?: string;
   contactAddress?: string;
+  idCardOcrRaw?: Record<string, unknown> | null;
+  idCardOcrAt?: string;
+  educationCertificateOcrRaw?: Record<string, unknown> | null;
+  educationCertificateOcrAt?: string;
   recruiterId?: number;
   recruiterName?: string;
   sourceType?: string;
@@ -211,6 +237,14 @@ export type StudentUpdatePayload = {
   wechat?: string;
   educationLevel?: string;
   region?: string;
+  nation?: string;
+  householdRegion?: Record<string, unknown> | null;
+  idCardAddress?: string;
+  idCardFrontFile?: StudentFileAsset | null;
+  idCardBackFile?: StudentFileAsset | null;
+  schoolName?: string;
+  graduationDate?: string;
+  educationCertificateFile?: StudentFileAsset | null;
   isEmployed?: boolean;
   companyName?: string;
   companyPost?: string;

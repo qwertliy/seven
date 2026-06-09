@@ -1,4 +1,4 @@
-import { fillFireLogin, fillFireSignupProfile } from "./fireSignupForm";
+import { fillFireLogin, fillFireSignupMaterials, fillFireSignupProfile } from "./fireSignupForm";
 import type { FireLoginCredential, FireSignupProfile } from "../types/chromePlugin";
 
 const runtimeState = globalThis as typeof globalThis & { __jhEduFireContentScriptInstalled?: boolean };
@@ -22,6 +22,18 @@ if (!runtimeState.__jhEduFireContentScriptInstalled) {
           sendResponse({
             ok: false,
             message: error instanceof Error ? error.message : "填写报名资料失败",
+            results: [],
+          });
+        });
+      return true;
+    }
+    if (message?.type === "FILL_FIRE_SIGNUP_MATERIALS") {
+      fillFireSignupMaterials(message.payload as FireSignupProfile)
+        .then(sendResponse)
+        .catch((error) => {
+          sendResponse({
+            ok: false,
+            message: error instanceof Error ? error.message : "上传报名资料失败",
             results: [],
           });
         });

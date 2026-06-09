@@ -37,6 +37,21 @@ async function currentFireTab() {
   return tab;
 }
 
+function resolveSignupFillTarget(tabUrl?: string) {
+  if (tabUrl?.includes("/signup/baseInformation")) {
+    return {
+      messageType: "FILL_FIRE_SIGNUP_PROFILE",
+      targetUrl: "https://xfhyjd.119.gov.cn/#/signup/baseInformation",
+      actionName: "基础信息",
+    };
+  }
+  return {
+    messageType: "FILL_FIRE_SIGNUP_MATERIALS",
+    targetUrl: tabUrl || "https://xfhyjd.119.gov.cn/#/signup",
+    actionName: "报名资料上传",
+  };
+}
+
 function pingContentScript(tabId: number): Promise<boolean> {
   return new Promise((resolve) => {
     chrome.tabs.sendMessage(tabId, { type: "PING_CONTENT_SCRIPT" }, () => {
@@ -193,11 +208,14 @@ export default function App() {
   async function handleFillSignup(student: PendingStudent) {
     setActionLoading(student.studentId);
     try {
+      const tab = await currentFireTab();
       const profile = await getFireSignupProfile(student.studentId);
-      const result = (await sendToCurrentTab("FILL_FIRE_SIGNUP_PROFILE", profile)) as FillPageResponse;
+      const target = resolveSignupFillTarget(tab.url);
+      await ensureContentScript(tab.id!);
+      const result = (await sendTabMessage(tab.id!, { type: target.messageType, payload: profile })) as FillPageResponse;
       setLastResult(result);
       await recordFireSignupFillLog(student.studentId, {
-        targetUrl: "https://xfhyjd.119.gov.cn/#/signup/baseInformation",
+        targetUrl: target.targetUrl,
         successFields: result.results.filter((item) => item.status === "SUCCESS").map((item) => item.label),
         skippedFields: result.results.filter((item) => item.status === "SKIPPED").map((item) => item.label),
         failedFields: result.results
@@ -206,9 +224,9 @@ export default function App() {
         clientVersion: CLIENT_VERSION,
       });
       if (result.ok) {
-        message.success(result.message);
+        message.success(`${target.actionName}：${result.message}`);
       } else {
-        message.warning(result.message);
+        message.warning(`${target.actionName}：${result.message}`);
       }
     } catch (error) {
       message.error(error instanceof Error ? error.message : "填写报名资料失败");

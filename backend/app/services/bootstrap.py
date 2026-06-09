@@ -43,18 +43,6 @@ OBSOLETE_PERMISSION_CODES = {
 
 FIRE_SIGNUP_MATERIAL_FIELDS = [
     {
-        "code": "fire_signup_nation",
-        "name": "民族",
-        "type": "TEXT",
-        "source": "MATERIAL",
-        "placeholder": "请输入民族 如：汉族、蒙古族",
-        "group": "基础信息",
-        "sort": 60,
-        "required": True,
-        "sensitive": False,
-        "help": "消防报名基础信息页字段：民族。",
-    },
-    {
         "code": "fire_signup_person_type",
         "name": "人员类型",
         "type": "SELECT",
@@ -74,18 +62,6 @@ FIRE_SIGNUP_MATERIAL_FIELDS = [
         "help": "消防报名基础信息页字段：人员类型，按鉴定站下拉选项维护。",
     },
     {
-        "code": "fire_signup_id_card_region",
-        "name": "户口所在地",
-        "type": "ADDRESS",
-        "source": "MATERIAL",
-        "placeholder": "请选择省市区",
-        "group": "户籍信息",
-        "sort": 80,
-        "required": True,
-        "sensitive": True,
-        "help": "消防报名基础信息页字段：户口所在地省市区。",
-    },
-    {
         "code": "fire_signup_political_status",
         "name": "政治面貌",
         "type": "SELECT",
@@ -101,18 +77,6 @@ FIRE_SIGNUP_MATERIAL_FIELDS = [
             {"label": "群众", "value": "群众"},
         ],
         "help": "消防报名基础信息页字段：政治面貌。",
-    },
-    {
-        "code": "fire_signup_id_card_address",
-        "name": "身份证地址",
-        "type": "TEXTAREA",
-        "source": "MATERIAL",
-        "placeholder": "请输入身份证地址",
-        "group": "户籍信息",
-        "sort": 100,
-        "required": True,
-        "sensitive": True,
-        "help": "消防报名基础信息页字段：身份证地址。",
     },
     {
         "code": "fire_signup_candidate_identity",
@@ -197,7 +161,7 @@ FIRE_SIGNUP_MATERIAL_FIELDS = [
         "type": "ADDRESS",
         "source": "MATERIAL",
         "placeholder": "请选择省市区",
-        "group": "联系方式",
+        "group": "证书收件信息",
         "sort": 190,
         "required": True,
         "sensitive": True,
@@ -209,7 +173,7 @@ FIRE_SIGNUP_MATERIAL_FIELDS = [
         "type": "TEXTAREA",
         "source": "MATERIAL",
         "placeholder": "请输入详细地址",
-        "group": "联系方式",
+        "group": "证书收件信息",
         "sort": 200,
         "required": True,
         "sensitive": True,
@@ -228,6 +192,62 @@ FIRE_SIGNUP_MATERIAL_FIELDS = [
         "is_file": True,
         "help": "消防报名基础信息页字段：上传考生照片。",
     },
+    {
+        "code": "fire_signup_qualification",
+        "name": "申报资格",
+        "type": "RADIO",
+        "source": "MATERIAL",
+        "placeholder": "请选择申报资格",
+        "group": "报名资料",
+        "sort": 220,
+        "required": True,
+        "sensitive": False,
+        "options": [
+            {"label": "累计从事本职业或相关职业工作满5年", "value": "WORK_5_YEARS"},
+            {"label": "取得五级/初级工证书后累计工作满3年", "value": "CERT_AND_WORK_3_YEARS"},
+            {"label": "取得技工院校/中专及以上毕业证书", "value": "SCHOOL_CERTIFICATE"},
+        ],
+        "help": "消防报名资料上传页字段：申报资格，满足一项即可报名。",
+    },
+    {
+        "code": "fire_signup_education_certificate",
+        "name": "学历证明",
+        "type": "IMAGE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "报名资料",
+        "sort": 230,
+        "required": True,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名资料上传页字段：上传学历证明。",
+    },
+    {
+        "code": "fire_signup_candidate_commitment",
+        "name": "考生承诺书",
+        "type": "IMAGE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "报名资料",
+        "sort": 240,
+        "required": True,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名资料上传页字段：上传考生承诺书。",
+    },
+    {
+        "code": "fire_signup_other_attachments",
+        "name": "其他报名附件",
+        "type": "FILE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "报名资料",
+        "sort": 250,
+        "required": False,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名资料上传页字段：其他补充资料。",
+    },
 ]
 
 REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES = {
@@ -237,6 +257,15 @@ REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES = {
     "fire_signup_birth_date",
     "fire_signup_age",
     "fire_signup_mobile",
+    "fire_signup_nation",
+    "fire_signup_id_card_region",
+    "fire_signup_id_card_address",
+    "fire_signup_id_card_front",
+    "fire_signup_id_card_back",
+    "fire_signup_school_name",
+    "fire_signup_major_name",
+    "fire_signup_graduation_date",
+    "fire_signup_education_certificate",
     "fire_signup_occupation",
     "fire_signup_school_type",
     "fire_signup_education_level",
@@ -316,6 +345,8 @@ def seed_fire_signup_material_template(db: Session) -> None:
         .all()
     }
     for field_seed in FIRE_SIGNUP_MATERIAL_FIELDS:
+        if field_seed["code"] in REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES:
+            continue
         field = field_by_code.get(field_seed["code"])
         if field is None:
             field = StudentMaterialField(
@@ -406,6 +437,8 @@ def seed_fire_signup_material_template(db: Session) -> None:
             )
         )
     for field_seed in FIRE_SIGNUP_MATERIAL_FIELDS:
+        if field_seed["code"] in REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES:
+            continue
         field = field_by_code[field_seed["code"]]
         relation = existing_relations.get(field.id)
         if relation is None:
@@ -1475,6 +1508,10 @@ def seed_initial_data(db: Session) -> None:
         ("education:student:change-apply", "提交学员信息变更审批", "BUTTON", None, None, "education:student:menu", 6),
         ("education:student:replacement-apply", "提交学员换人审批", "BUTTON", None, None, "education:student:menu", 7),
         ("education:student:change-history", "查看学员变更记录", "BUTTON", None, None, "education:student:menu", 8),
+        ("education:student:id-card-view", "查看学员身份证附件", "BUTTON", None, None, "education:student:menu", 9),
+        ("education:student:id-card-ocr", "触发学员身份证OCR", "BUTTON", None, None, "education:student:menu", 10),
+        ("education:student:education-certificate-view", "查看学员学历证明附件", "BUTTON", None, None, "education:student:menu", 11),
+        ("education:student:education-certificate-ocr", "触发学员学历证明OCR", "BUTTON", None, None, "education:student:menu", 12),
         ("education:student-order:detail", "订单详情", "BUTTON", None, None, "education:student-order:menu", 1),
         ("education:student-order:export", "导出订单", "BUTTON", None, None, "education:student-order:menu", 2),
         ("education:schedule:create", "新增排课", "BUTTON", None, None, "education:schedule:menu", 1),

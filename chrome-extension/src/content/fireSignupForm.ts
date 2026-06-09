@@ -71,6 +71,9 @@ function cleanText(value?: string | null) {
 }
 
 function extensionFromMimeType(mimeType?: string) {
+  if (mimeType?.includes("pdf")) {
+    return "pdf";
+  }
   if (mimeType?.includes("png")) {
     return "png";
   }
@@ -103,6 +106,23 @@ async function downloadPhotoFile(photo: NonNullable<FireSignupProfile["photo"]>)
   const rawName = photo.name || `candidate-photo.${suffix}`;
   const fileName = /\.(jpe?g|png)$/i.test(rawName) ? rawName : `${rawName}.${suffix}`;
   return dataUrlToFile(response.dataUrl, fileName, response.mimeType);
+}
+
+async function downloadSignupAssetFile(asset: NonNullable<FireSignupProfile["educationCertificateFiles"]>[number], fallbackName: string) {
+  if (!asset.url) {
+    throw new Error(asset.key ? "文件缺少临时访问地址，请确认后端已重启并生成 url" : "文件地址为空");
+  }
+  const response = await sendRuntimeMessage<{ ok?: boolean; dataUrl?: string; mimeType?: string; reason?: string }>({
+    type: "DOWNLOAD_PHOTO_AS_DATA_URL",
+    payload: { url: asset.url },
+  });
+  if (!response?.ok || !response.dataUrl) {
+    throw new Error(response?.reason || "下载附件失败，请确认插件后台已加载");
+  }
+  const suffix = extensionFromMimeType(response.mimeType);
+  const rawName = asset.name || `${fallbackName}.${suffix}`;
+  const hasExtension = /\.[a-z0-9]{2,8}$/i.test(rawName);
+  return dataUrlToFile(response.dataUrl, hasExtension ? rawName : `${rawName}.${suffix}`, response.mimeType);
 }
 
 async function waitForPhotoDialog(timeoutMs = 6000) {
@@ -207,6 +227,138 @@ function setFileInputFiles(fileInput: HTMLInputElement, file: File) {
     vue?.$emit?.("input", dataTransfer.files);
     current = current.parentElement;
   }
+}
+
+function findFormItemByLabels(labels: string[]) {
+  const cleanLabels = labels.map(cleanText).filter(Boolean);
+  return visibleElements<HTMLElement>(".el-form-item")
+    .find((item) => {
+      const label = cleanText(item.querySelector(".el-form-item__label")?.textContent);
+      const text = cleanText(item.textContent);
+      return cleanLabels.some((candidate) => label.includes(candidate) || text.includes(candidate));
+    }) || null;
+}
+
+function formItemControls(formItem: HTMLElement) {
+  return Array.from(formItem.querySelectorAll<HTMLElement>(
+    "label.el-radio, .el-select, .el-input, button.el-button, .el-button, [role='button']",
+  )).filter(visible);
+}
+
+async function clickQualificationOption(field: string, label: string, value?: string | null) {
+  if (!value) {
+    return result(field, label, "SKIPPED", "系统资料为空");
+  }
+  const formItem = findFormItemByLabels(["申报资格", "报考资格", "报名条件"]);
+  if (!formItem) {
+    return result(field, label, "FAILED", "未找到申报资格字段");
+  }
+
+  const radio = Array.from(formItem.querySelectorAll<HTMLElement>("label.el-radio, .el-radio, [role='radio']"))
+    .filter(visible)
+    .find((item) => cleanText(item.textContent).includes(cleanText(value)));
+  if (radio) {
+    clickElement(radio);
+    return result(field, label, "SUCCESS");
+  }
+
+  const input = formItem.querySelector<HTMLInputElement>("input.el-input__inner, input");
+  if (!input) {
+    return result(field, label, "FAILED", `未找到选项：${value}`);
+  }
+  clickElement(input);
+  await sleep(160);
+  const startedAt = Date.now();
+  while (Date.now() - startedAt <= 2200) {
+    const option = visibleElements<HTMLElement>(".el-select-dropdown__item, .el-cascader-node")
+      .find((item) => cleanText(item.textContent).includes(cleanText(value)));
+    if (option) {
+      clickElement(option);
+      await sleep(180);
+      return result(field, label, "SUCCESS");
+    }
+    await sleep(100);
+  }
+  return result(field, label, "FAILED", `未找到选项：${value}`);
+}
+
+function fileToDataUrl(file: File) {
+  const reader = new FileReader();
+  return new Promise<string>((resolve, reject) => {
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new Error("读取附件文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function injectFileToMaterialInput(file: File, labels: string[]) {
+  const dataUrl = await fileToDataUrl(file);
+  return sendRuntimeMessage<{ ok?: boolean; reason?: string }>({
+    type: "INJECT_FILE_TO_SCOPED_INPUT",
+    payload: { dataUrl, mimeType: file.type, fileName: file.name, labels },
+  });
+}
+
+async function waitForUploadedFileName(formItem: HTMLElement, fileName: string, timeoutMs = 6000) {
+  const startedAt = Date.now();
+  const targetName = cleanText(fileName);
+  while (Date.now() - startedAt <= timeoutMs) {
+    const text = cleanText(formItem.textContent);
+    const hasUploadingMask = Boolean(
+      Array.from(formItem.querySelectorAll<HTMLElement>(".el-loading-mask, .is-loading"))
+        .find(visible),
+    );
+    if (text.includes(targetName) || (!hasUploadingMask && text.includes("上传成功"))) {
+      return true;
+    }
+    await sleep(180);
+  }
+  return false;
+}
+
+async function uploadMaterialFiles(
+  field: string,
+  label: string,
+  formLabels: string[],
+  files?: FireSignupProfile["educationCertificateFiles"],
+) {
+  if (!files?.length) {
+    return result(field, label, "SKIPPED", "系统资料未上传附件");
+  }
+  const formItem = findFormItemByLabels(formLabels);
+  if (!formItem) {
+    return result(field, label, "FAILED", `未找到${label}上传字段`);
+  }
+  const hasUploadControl = formItem.querySelector<HTMLInputElement>('input[type="file"]') || formItemControls(formItem).some((item) => cleanText(item.textContent).includes("上传"));
+  if (!hasUploadControl) {
+    return result(field, label, "FAILED", `未找到${label}文件选择控件`);
+  }
+
+  const failedReasons: string[] = [];
+  for (let index = 0; index < files.length; index += 1) {
+    const asset = files[index];
+    try {
+      const file = await downloadSignupAssetFile(asset, `${field}-${index + 1}`);
+      const injectResult = await injectFileToMaterialInput(file, formLabels);
+      if (!injectResult?.ok) {
+        failedReasons.push(`${file.name}：${injectResult?.reason || "文件注入失败"}`);
+        continue;
+      }
+      await waitForUploadedFileName(formItem, file.name);
+    } catch (error) {
+      failedReasons.push(`${asset.name || `第${index + 1}个文件`}：${error instanceof Error ? error.message : "上传失败"}`);
+    }
+  }
+  if (failedReasons.length) {
+    return result(field, label, "FAILED", failedReasons.join("；"));
+  }
+  return result(field, label, "SUCCESS");
+}
+
+/** Detect whether the current fire signup page is the material upload form. */
+export function pageHasMaterialUploadForm() {
+  const text = cleanText(document.body.textContent);
+  return text.includes("申报资格") || text.includes("学历证明") || text.includes("考生承诺书") || text.includes("报名资料上传");
 }
 
 async function uploadCandidatePhoto(photo?: FireSignupProfile["photo"]) {
@@ -325,6 +477,56 @@ export async function fillFireSignupProfile(profile: FireSignupProfile): Promise
   results.push(await runField(() => fillTextByPlaceholder("contactAddress", "详细地址", "请输入详细地址", profile.contactAddress), "contactAddress", "详细地址"));
 
   results.push(await runField(() => uploadCandidatePhoto(profile.photo), "photo", "考生照片"));
+
+  return summarize(results);
+}
+
+/** Fill and upload fire signup material fields from the aggregated student profile. */
+export async function fillFireSignupMaterials(profile: FireSignupProfile): Promise<FillPageResponse> {
+  if (!pageHasMaterialUploadForm()) {
+    return {
+      ok: false,
+      message: "当前页面未识别到报名资料上传表单",
+      results: [result("page", "页面", "FAILED", "请切换到报名资料上传页")],
+    };
+  }
+
+  const results: FillFieldResult[] = [];
+  results.push(await runField(
+    () => clickQualificationOption("qualification", "申报资格", profile.qualificationText || profile.qualification),
+    "qualification",
+    "申报资格",
+  ));
+  results.push(await runField(
+    () => uploadMaterialFiles(
+      "educationCertificateFiles",
+      "学历证明",
+      ["学历证明", "毕业证", "学历证书"],
+      profile.educationCertificateFiles,
+    ),
+    "educationCertificateFiles",
+    "学历证明",
+  ));
+  results.push(await runField(
+    () => uploadMaterialFiles(
+      "candidateCommitmentFiles",
+      "考生承诺书",
+      ["考生承诺书", "承诺书"],
+      profile.candidateCommitmentFiles,
+    ),
+    "candidateCommitmentFiles",
+    "考生承诺书",
+  ));
+  results.push(await runField(
+    () => uploadMaterialFiles(
+      "otherAttachmentFiles",
+      "其他报名附件",
+      ["其他报名附件", "其他附件", "补充材料"],
+      profile.otherAttachmentFiles,
+    ),
+    "otherAttachmentFiles",
+    "其他报名附件",
+  ));
 
   return summarize(results);
 }

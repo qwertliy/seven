@@ -473,11 +473,17 @@ function FireOperatorLifecyclePanel({
     if (isFireOperator && isExamTimeNode(activeNode)) {
       return [
         { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
+        { key: "to-select", label: "待选择考试时间", count: overview.cards.unselectedExamTime, active: activeSummaryKey === "to-select", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("to-select", undefined, "TO_SELECT") },
+        { key: "to-confirm", label: "已选择考试时间", count: overview.cards.examTimeSelected, active: activeSummaryKey === "to-confirm", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("to-confirm", undefined, "TO_CONFIRM") },
+        { key: "appraisal-pending", label: "待支出鉴定费", count: overview.cards.appraisalFeePending ?? 0, active: activeSummaryKey === "appraisal-pending", dotClassName: "bg-emerald-500", onClick: () => handleSummaryTabClick("appraisal-pending", undefined, undefined, "PENDING_PAYOUT") },
       ];
     }
     if (isFireOperator && isFailedNode(activeNode)) {
       return [
         { key: "all", label: "全部", count: activeNodeCount, active: activeSummaryKey === "all", dotClassName: "bg-slate-500", onClick: () => handleSummaryTabClick("all") },
+        { key: "makeup", label: "单科补考", count: overview.cards.makeupSingle, active: activeSummaryKey === "makeup", dotClassName: "bg-orange-500", onClick: () => handleSummaryTabClick("makeup", undefined, undefined, undefined, "MAKEUP") },
+        { key: "reapply", label: "重新缴费报名", count: overview.cards.makeupReapply, active: activeSummaryKey === "reapply", dotClassName: "bg-amber-500", onClick: () => handleSummaryTabClick("reapply", undefined, undefined, undefined, "REAPPLY") },
+        { key: "free-retake", label: "双科免费重考", count: overview.cards.makeupFreeRetake, active: activeSummaryKey === "free-retake", dotClassName: "bg-violet-500", onClick: () => handleSummaryTabClick("free-retake", undefined, undefined, undefined, "FREE_RETAKE") },
       ];
     }
     if (!isPassedNode(activeNode)) {

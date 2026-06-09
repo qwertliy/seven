@@ -27,6 +27,7 @@ import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/Supplie
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
 import { hasPermission } from "@/components/auth/permission";
@@ -49,6 +50,13 @@ import {
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
+const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
+  NONE: "info",
+  NOT_INVOICED: "info",
+  INVOICE_APPROVING: "warning",
+  PARTIAL_INVOICED: "warning",
+  INVOICED: "success",
+};
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 type DealListLocationState = {
@@ -275,6 +283,29 @@ function CDealListPage() {
         dataIndex: "paidAmount",
         width: 130,
         render: formatCurrency,
+      },
+      {
+        title: "开票状态",
+        dataIndex: "invoiceStatus",
+        width: 170,
+        render: (value: string | undefined, record) => {
+          const statusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
+          const approvingAmount = Number(record.approvingInvoiceAmount || 0);
+          const issuedAmount = Number(record.issuedInvoiceAmount || 0);
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <StatusTag
+                variant={approvingAmount > 0 && statusValue !== "INVOICED" ? "warning" : INVOICE_STATUS_VARIANT[statusValue] || "info"}
+                label={approvingAmount > 0 && statusValue === "NOT_INVOICED" ? "开票审批中" : enumLabel({}, "C_INVOICE_STATUS", statusValue)}
+              />
+              {issuedAmount > 0 || approvingAmount > 0 ? (
+                <span className="text-xs leading-4 text-slate-500">
+                  已开 {formatCurrency(issuedAmount)} / 审批中 {formatCurrency(approvingAmount)}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         title: "订单状态",
