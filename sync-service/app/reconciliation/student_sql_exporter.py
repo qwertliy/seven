@@ -19,6 +19,7 @@ from app.reconciliation.student_migrator import (
     STUDENT_ORDER_TYPE_MAP,
     StudentMigrationSummary,
     _certificate_status,
+    _clean_legacy_student_name,
     _clean_text,
     _customer_map,
     _dt_text,
@@ -28,9 +29,14 @@ from app.reconciliation.student_migrator import (
     _json_dumps,
     _legacy_material_files,
     _legacy_payload,
+    _legacy_student_groups,
+    _legacy_student_no,
     _legacy_student_order_no,
     _legacy_user_real_name_map,
     _material_snapshot,
+    _most_common_identity,
+    _most_common_phone,
+    _normalize_identity_no,
     _normalize_phone,
     _order_status,
     _product_map,
@@ -41,9 +47,9 @@ from app.reconciliation.student_migrator import (
     _student_order_payment_amounts,
     _student_source_url,
     _student_status,
+    _target_reserved_student_phones,
     _latest_row,
     _legacy_education_level,
-    _most_common_non_empty,
 )
 
 
@@ -551,7 +557,7 @@ LEFT JOIN (
     FROM customers
     WHERE phone IS NOT NULL AND phone <> '' AND is_deleted = FALSE
     GROUP BY phone
-) customer_scope ON customer_scope.phone = mo.student_phone;
+) customer_scope ON customer_scope.phone = mo.phone;
 
 UPDATE c_orders co
 SET order_no = r.order_no,
@@ -676,7 +682,7 @@ WITH updated AS (
       AND co.phone IS NOT NULL
       AND co.phone <> ''
       AND regexp_replace(co.phone, '\\D', '', 'g') = s.phone
-      AND (co.student_id IS DISTINCT FROM s.id)
+      AND co.student_id IS NULL
     RETURNING s.id AS student_id
 )
 INSERT INTO tmp_legacy_student_migration_affected_students (student_id)
@@ -755,10 +761,8 @@ def _export_student_order_sql(
             params,
         )
     summary.source_not_deleted = len(rows)
-    phone_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in rows:
-        phone_groups[_normalize_phone(row["phone_number"])].append(row)
-    summary.source_distinct_phones = len(phone_groups)
+    source_phones = {_normalize_phone(row.get("phone_number")) for row in rows if _normalize_phone(row.get("phone_number"))}
+    summary.source_distinct_phones = len(source_phones)
 
     with sync_stage("student mapping preload"):
         source_owner_map = _source_owner_map(source, target)
@@ -766,16 +770,20 @@ def _export_student_order_sql(
         standard_class_map = _standard_class_map(source)
         product_map = _product_map(target)
         customer_map = _customer_map(target)
+        student_groups = _legacy_student_groups(rows, reserved_phones=_target_reserved_student_phones(target))
 
     order_sample: list[dict[str, Any]] = []
     stage_rows: dict[str, list[dict[str, Any]]] = {table: [] for table in STAGE_COLUMNS}
-    progress = ProgressReporter("student/order SQL rows", len(phone_groups))
-    for phone, group_rows in sorted(phone_groups.items()):
+    progress = ProgressReporter("student/order SQL rows", len(student_groups))
+    for group in student_groups:
+        phone = group["phone"]
+        original_phone = group["original_phone"]
+        group_rows = group["rows"]
         if not phone:
             progress.advance()
             continue
-        latest = _latest_row(group_rows)
-        first = _first_row(group_rows)
+        latest = group["latest"]
+        first = group["first"]
         source_owner_id = source_owner_map.get(latest.get("source_user_id") or -1)
         latest_owner_id = real_name_user_map.get(latest.get("add_user_id") or -1)
 
@@ -784,9 +792,10 @@ def _export_student_order_sql(
         )
         summary.students_upserted += 1
 
-        if customer_map.get(phone) is None:
-            stage_rows["tmp_legacy_student_migration_customers"].append(_customer_stage_payload(phone, latest, latest_owner_id))
-            customer_map[phone] = -1
+        customer_phone = original_phone or phone
+        if customer_map.get(customer_phone) is None:
+            stage_rows["tmp_legacy_student_migration_customers"].append(_customer_stage_payload(customer_phone, latest, latest_owner_id))
+            customer_map[customer_phone] = -1
             summary.customers_upserted += 1
 
         order_ids: list[int] = []
@@ -857,11 +866,16 @@ def _student_stage_payload(
     standard_class_map: dict[int, str],
 ) -> dict[str, Any]:
     """Build one staging row for the normalized students table."""
+    original_phone = _most_common_phone(rows)
+    remark = _clean_text(latest.get("remark"))
+    if original_phone and original_phone != phone:
+        rewrite_remark = f"旧系统原手机号：{original_phone}；因同手机号不同身份证，迁移时自动改为特殊手机号。"
+        remark = f"{rewrite_remark} {remark}" if remark else rewrite_remark
     return {
-        "student_no": f"STU{phone}",
-        "student_name": _clean_text(latest.get("name")) or f"学员{phone}",
+        "student_no": _legacy_student_no(int(latest["id"])),
+        "student_name": _clean_legacy_student_name(latest.get("name")) or f"学员{phone}",
         "phone": phone,
-        "id_card_no": _most_common_non_empty(rows, "identity_num"),
+        "id_card_no": _normalize_identity_no(latest.get("identity_num")) or _most_common_identity(rows),
         "gender": _gender(latest.get("sex")),
         "age": latest.get("age"),
         "education_level": _legacy_education_level(latest, standard_class_map),
@@ -878,7 +892,7 @@ def _student_stage_payload(
         "source_detail": _clean_text(latest.get("source_details")),
         "legacy_primary_student_id": latest["id"],
         "legacy_student_ids": _json_dumps([int(row["id"]) for row in rows]),
-        "remark": _clean_text(latest.get("remark")),
+        "remark": remark,
         "created_at": first.get("created_at"),
         "updated_at": latest.get("updated_at") or latest.get("created_at"),
     }
@@ -887,7 +901,7 @@ def _student_stage_payload(
 def _customer_stage_payload(phone: str, row: dict[str, Any], owner_id: int | None) -> dict[str, Any]:
     """Build one staging row for a legacy-created customer placeholder."""
     return {
-        "customer_name": _clean_text(row.get("name")) or f"学员{phone}",
+        "customer_name": _clean_legacy_student_name(row.get("name")) or f"学员{phone}",
         "owner_id": owner_id,
         "phone": phone,
         "sex": _gender(row.get("sex")),
@@ -918,7 +932,7 @@ def _order_stage_payload(
     return {
         "student_phone": student_phone,
         "order_no": _legacy_student_order_no(row["id"]),
-        "customer_name": _clean_text(row.get("name")) or _clean_text(row.get("phone_number")) or f"学员{row['id']}",
+        "customer_name": _clean_legacy_student_name(row.get("name")) or _clean_text(row.get("phone_number")) or f"学员{row['id']}",
         "phone": _normalize_phone(row.get("phone_number")),
         "owner_id": owner_id,
         "source_owner_id": source_owner_id,
