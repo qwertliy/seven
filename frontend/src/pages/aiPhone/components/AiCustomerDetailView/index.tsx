@@ -416,8 +416,10 @@ function FollowRecordTimeline({
 
 export default function AiCustomerDetailView({
   detail,
+  syncAction,
 }: {
   detail: AiPhoneCustomerDetail;
+  syncAction?: ReactNode;
 }) {
   const [activeTab, setActiveTab] = useState<"profile" | "follows">("profile");
   const profile = detail.profile || {};
@@ -625,6 +627,7 @@ export default function AiCustomerDetailView({
               </div>
               <div>列表同步：{formatDateTime(customer.lastSyncedAt)}</div>
             </div>
+            {syncAction ? <div className="mt-3">{syncAction}</div> : null}
           </div>
         </aside>
       </div>

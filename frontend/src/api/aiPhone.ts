@@ -988,6 +988,23 @@ export async function fetchAiPhoneCustomerDetail(customerId: number) {
   return response.data.data;
 }
 
+export async function syncAiPhoneCustomerDetail(customerId: number) {
+  const response = await apiClient.post<
+    ApiResponse<{
+      customerId: number;
+      basicSynced: boolean;
+      basicFailed: boolean;
+      basicMessage?: string | null;
+      followSynced: boolean;
+      followFailed: boolean;
+      followMessage?: string | null;
+      followCreatedCount: number;
+      followUpdatedCount: number;
+    }>
+  >(`/api/admin/ai-phone/customer-leads/${customerId}/sync-detail`);
+  return response.data.data;
+}
+
 export async function fetchAiPhoneCustomerLeadMatchDetail(phone?: string | null) {
   const response = await apiClient.get<
     ApiResponse<{

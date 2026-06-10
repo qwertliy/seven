@@ -28,6 +28,7 @@ from app.services.ai_phone_customers import (
     list_ai_phone_customers,
     run_ai_phone_customer_detail_repair_with_log,
     run_ai_phone_customer_sync_with_log,
+    sync_one_ai_phone_customer_detail,
 )
 
 
@@ -490,6 +491,36 @@ def update_customer_lead_route(
     """Update one AI phone customer lead."""
     result = update_ai_phone_customer_lead(db, customer_id, payload, current_user)
     db.commit()
+    return success_response(result, get_request_id())
+
+
+@router.post("/{customer_id}/sync-detail")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="SYNC",
+    action="crm:ai-phone-customer-lead:sync-detail",
+    default_content="同步AI手机单个客户详情和跟进记录",
+    is_sensitive=True,
+)
+def sync_customer_lead_detail_route(
+    customer_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:sync-detail")),
+):
+    """Synchronize latest details and follow records for one AI phone customer."""
+    result = sync_one_ai_phone_customer_detail(customer_id)
+    if result.get("basicFailed") and result.get("followFailed"):
+        set_audit_content(f"同步AI手机客户详情失败：客户ID {customer_id}")
+    else:
+        set_audit_content(
+            f"同步AI手机客户详情：客户ID {customer_id}，"
+            f"基础资料{'成功' if result.get('basicSynced') else '失败'}，"
+            f"跟进记录{'成功' if result.get('followSynced') else '失败'}，"
+            f"新增跟进{result.get('followCreatedCount', 0)}条，更新跟进{result.get('followUpdatedCount', 0)}条"
+        )
+    set_audit_target("ai_phone_customer", customer_id, f"AI手机客户 {customer_id}")
+    set_audit_diff(result)
     return success_response(result, get_request_id())
 
 
