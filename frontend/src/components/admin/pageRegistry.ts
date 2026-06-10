@@ -174,6 +174,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/finance/payables/supplier-expenses": {
     title: "供应商支出",
   },
+  "/education/courses": {
+    title: "课程列表",
+  },
+  "/education/course-system": {
+    title: "课程体系",
+  },
+  "/education/course-categories": {
+    title: "课程分类",
+  },
   "/education/certificates": {
     title: "证书管理",
   },
@@ -198,11 +207,17 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/exam-papers": {
     title: "试卷管理",
   },
+  "/education/exam-paper-rules": {
+    title: "随机组卷规则",
+  },
   "/education/students": {
     title: "学员列表",
   },
   "/education/student-orders": {
     title: "订单管理",
+  },
+  "/education/student-learning-records": {
+    title: "学习记录",
   },
   "/education/students/:id": {
     title: "学员详情",

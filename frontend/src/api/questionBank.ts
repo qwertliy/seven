@@ -289,7 +289,7 @@ export type ExamPaperQuestionPayload = {
 
 export type ExamPaperPayload = {
   paperName: string;
-  paperType: "FIXED" | "RANDOM_SNAPSHOT";
+  paperType: "FIXED";
   ruleId?: number;
   bankId: number;
   totalScore?: number;
@@ -445,7 +445,7 @@ export async function fetchExamPapers(params?: {
   keyword?: string;
   bankId?: number;
   status?: "DRAFT" | "ACTIVE" | "DISABLED";
-  paperType?: "FIXED" | "RANDOM_SNAPSHOT";
+  paperType?: "FIXED";
   page?: number;
   pageSize?: number;
 }) {

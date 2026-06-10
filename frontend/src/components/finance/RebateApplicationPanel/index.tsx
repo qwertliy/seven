@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Drawer, Input, message, type TableColumnsType } from "antd";
+import { EyeOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
+import FileAssetList from "@/components/FileAssetList";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -38,28 +40,11 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
   const [detail, setDetail] = useState<FinanceRebateApplication | null>(null);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
+  const [previewFiles, setPreviewFiles] = useState<FileAsset[]>([]);
 
-  const renderFileLinks = (files?: FileAsset[]) => {
-    if (!files?.length) {
-      return "-";
-    }
-    return (
-      <div className="flex flex-wrap gap-x-2 gap-y-1">
-        {files.map((file, index) => {
-          const key = file.key || file.url || `${file.name}-${index}`;
-          return (
-            <button
-              key={key}
-              type="button"
-              className="border-0 bg-transparent p-0 text-sm text-blue-600 hover:text-blue-700"
-              onClick={() => setPreviewFile(file)}
-            >
-              查看{files.length > 1 ? index + 1 : ""}
-            </button>
-          );
-        })}
-      </div>
-    );
+  const openFilePreview = (file: FileAsset, files?: FileAsset[]) => {
+    setPreviewFiles(files?.length ? files : [file]);
+    setPreviewFile(file);
   };
 
   const loadList = async () => {
@@ -191,10 +176,32 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
             </div>
             <Info label="返费原因" value={detail.rebateReason} />
             <Info label="财务备注" value={detail.financeRemark} />
+            {detail.invoiceFiles?.length ? (
+              <div className="rounded-[8px] border border-slate-100 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                  <span className="text-sm font-semibold text-slate-900">发票凭证池</span>
+                  <span className="text-xs text-slate-400">{detail.invoiceFiles.length} 项</span>
+                </div>
+                <div className="flex flex-wrap gap-2 px-3 py-3">
+                  {detail.invoiceFiles.map((file, index) => (
+                    <Button
+                      key={file.key || file.url || `${file.name}-${index}`}
+                      size="small"
+                      type="link"
+                      icon={<EyeOutlined />}
+                      className="h-auto px-0"
+                      onClick={() => openFilePreview(file, detail.invoiceFiles)}
+                    >
+                      {file.name || `发票${index + 1}`}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <DataTable<FinanceRebateApplicationItem>
               rowKey="id"
               pagination={false}
-              scroll={{ x: 1180 }}
+              scroll={{ x: 1060 }}
               columns={[
                 { title: "订单号", dataIndex: "orderNo", width: 160 },
                 { title: "学员", dataIndex: "studentNameSnapshot", width: 160, render: (_value, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentNameSnapshot} phone={record.phoneSnapshot} /> },
@@ -202,8 +209,14 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
                 { title: "渠道", dataIndex: "channelName", width: 140, render: textOrDash },
                 { title: "订单金额", dataIndex: "orderAmount", width: 120, render: formatCurrency },
                 { title: "返费金额", dataIndex: "rebateAmount", width: 120, render: formatCurrency },
-                { title: "发票", dataIndex: "invoiceFiles", width: 120, render: renderFileLinks },
-                { title: "转账截图", dataIndex: "transferScreenshotFiles", width: 120, render: renderFileLinks },
+                {
+                  title: "转账截图",
+                  dataIndex: "transferScreenshotFiles",
+                  width: 180,
+                  render: (files) => files?.length ? (
+                    <FileAssetList files={files} bizType="finance_rebate" bizId={detail.id} size="small" showThumb={false} emptyText="-" />
+                  ) : "-",
+                },
               ]}
               dataSource={detail.items || []}
             />
@@ -215,9 +228,13 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
       <FilePreviewModal
         open={Boolean(previewFile)}
         file={previewFile}
+        files={previewFiles}
         bizType="finance_rebate"
         bizId={detail?.id}
-        onClose={() => setPreviewFile(null)}
+        onClose={() => {
+          setPreviewFile(null);
+          setPreviewFiles([]);
+        }}
       />
     </div>
   );

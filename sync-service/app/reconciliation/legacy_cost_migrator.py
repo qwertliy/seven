@@ -9,6 +9,7 @@ from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection
 
 from app.config import get_settings
+from app.reconciliation.progress import ProgressReporter, sync_stage
 from app.reconciliation.student_migrator import _student_source_url
 
 
@@ -224,27 +225,44 @@ def get_legacy_cost_source_counts() -> LegacyCostSyncSummary:
     return summary
 
 
-def sync_legacy_costs(*, dry_run: bool = False, sample_limit: int | None = None) -> LegacyCostSyncSummary:
+def sync_legacy_costs(
+    *,
+    dry_run: bool = False,
+    sample_limit: int | None = None,
+    min_legacy_cost_id: int | None = None,
+) -> LegacyCostSyncSummary:
     """Sync legacy student cost rows into fee items, payment records, refunds and ledgers."""
     settings = get_settings()
     source_engine = create_engine(_student_source_url(settings.source_mysql_url), future=True)
     target_engine = create_engine(settings.target_postgres_url, future=True)
     summary = LegacyCostSyncSummary()
     with source_engine.connect() as source, target_engine.begin() as target:
-        cost_rows = _legacy_cost_rows(source, sample_limit=sample_limit)
-        summary.source_total = _scalar(source, "SELECT COUNT(*) FROM costs")
+        with sync_stage("legacy cost source fetch"):
+            cost_rows = _legacy_cost_rows(
+                source,
+                sample_limit=sample_limit,
+                min_legacy_cost_id=min_legacy_cost_id,
+            )
+            summary.source_total = _scalar(
+                source,
+                "SELECT COUNT(*) FROM costs WHERE id >= :min_id" if min_legacy_cost_id is not None else "SELECT COUNT(*) FROM costs",
+                {"min_id": min_legacy_cost_id} if min_legacy_cost_id is not None else None,
+            )
         summary.source_active = len(cost_rows)
-        orders = _legacy_order_map(target)
-        if not dry_run:
-            summary.legacy_default_fee_items_deleted = _soft_delete_legacy_default_fee_items(target)
-        fee_item_ids = _legacy_fee_item_id_map(target)
-        receipt_accounts = _receipt_account_map(source, target, dry_run=dry_run, summary=summary)
+        with sync_stage("legacy cost mapping preload"):
+            orders = _legacy_order_map(target)
+            if not dry_run:
+                summary.legacy_default_fee_items_deleted = _soft_delete_legacy_default_fee_items(target)
+            fee_item_ids = _legacy_fee_item_id_map(target)
+            receipt_accounts = _receipt_account_map(source, target, dry_run=dry_run, summary=summary)
         affected_order_ids: set[int] = set()
 
+        progress = ProgressReporter("legacy costs", len(cost_rows))
         for row in cost_rows:
             order = orders.get(_safe_int(row.get("student_id")))
             if order is None:
                 summary.unmatched_orders += 1
+                progress.advance()
                 continue
             summary.matched_orders += 1
             affected_order_ids.add(int(order["id"]))
@@ -257,6 +275,7 @@ def sync_legacy_costs(*, dry_run: bool = False, sample_limit: int | None = None)
 
             if dry_run:
                 _count_dry_run_targets(row, summary)
+                progress.advance()
                 continue
 
             receipt_account_id = receipt_accounts.get(_safe_int(row.get("arrive_money_class_id")))
@@ -275,18 +294,29 @@ def sync_legacy_costs(*, dry_run: bool = False, sample_limit: int | None = None)
             if _safe_int(row.get("status")) == 1 and pay_amount > 0:
                 _upsert_payout_ledger(target, row, order)
                 summary.payout_ledgers_upserted += 1
+            progress.advance()
+        progress.finish()
 
         if not dry_run:
-            for order_id in sorted(affected_order_ids):
-                _recalculate_order(target, order_id)
-                summary.orders_recalculated += 1
+            with sync_stage("legacy cost order recalculation"):
+                summary.orders_recalculated = _recalculate_orders(target, affected_order_ids)
     return summary
 
 
-def _legacy_cost_rows(source: Connection, *, sample_limit: int | None) -> list[dict[str, Any]]:
+def _legacy_cost_rows(
+    source: Connection,
+    *,
+    sample_limit: int | None,
+    min_legacy_cost_id: int | None = None,
+) -> list[dict[str, Any]]:
     """Return active legacy cost rows with old account and student state."""
     limit_clause = " LIMIT :limit" if sample_limit else ""
-    params = {"limit": sample_limit} if sample_limit else {}
+    id_filter = "AND c.id >= :min_id" if min_legacy_cost_id is not None else ""
+    params = {}
+    if sample_limit:
+        params["limit"] = sample_limit
+    if min_legacy_cost_id is not None:
+        params["min_id"] = min_legacy_cost_id
     return _fetchall(
         source,
         f"""
@@ -298,6 +328,7 @@ def _legacy_cost_rows(source: Connection, *, sample_limit: int | None) -> list[d
         LEFT JOIN students s ON s.id = c.student_id
         LEFT JOIN arrive_money_class a ON a.id = c.arrive_money_class_id
         WHERE c.deleted_at IS NULL
+          {id_filter}
           AND s.id IS NOT NULL
           AND s.deleted_at IS NULL
         ORDER BY c.id
@@ -834,6 +865,99 @@ def _upsert_ledger(target: Connection, payload: dict[str, Any]) -> str:
         payload,
     )
     return str(payload["ledger_no"])
+
+
+def _recalculate_orders(target: Connection, order_ids: set[int]) -> int:
+    """Recalculate order amount snapshots for affected orders in one batched statement."""
+    if not order_ids:
+        return 0
+    result = target.execute(
+        _statement(
+            """
+            WITH fee_stats AS (
+                SELECT
+                    order_id,
+                    COALESCE(SUM(amount), 0) AS amount,
+                    COALESCE(SUM(paid_amount), 0) AS paid_amount,
+                    COALESCE(SUM(refunded_amount), 0) AS refunded_amount,
+                    MAX(last_paid_at) AS last_paid_at,
+                    COALESCE(SUM(CASE WHEN revenue_included THEN amount ELSE 0 END), 0) AS revenue_amount,
+                    COALESCE(SUM(CASE WHEN commission_included THEN amount ELSE 0 END), 0) AS commission_base_amount,
+                    COALESCE(SUM(CASE WHEN component_type = 'APPRAISAL_FEE' THEN amount ELSE 0 END), 0) AS appraisal_amount,
+                    COALESCE(SUM(CASE WHEN component_type <> 'APPRAISAL_FEE' THEN amount ELSE 0 END), 0) AS non_appraisal_amount
+                FROM c_order_fee_items
+                WHERE order_id IN :ids
+                  AND is_deleted = FALSE
+                  AND component_code LIKE 'LEGACYCOST%'
+                GROUP BY order_id
+            ),
+            normalized AS (
+                SELECT
+                    order_id,
+                    CASE
+                        WHEN paid_amount > 0
+                         AND paid_amount < amount
+                         AND appraisal_amount > 0
+                         AND paid_amount >= non_appraisal_amount THEN paid_amount
+                        ELSE amount
+                    END AS amount,
+                    paid_amount,
+                    refunded_amount,
+                    last_paid_at,
+                    revenue_amount,
+                    commission_base_amount
+                FROM fee_stats
+            ),
+            final_stats AS (
+                SELECT
+                    order_id,
+                    amount,
+                    paid_amount,
+                    refunded_amount,
+                    GREATEST(amount - paid_amount, 0) AS unpaid_amount,
+                    revenue_amount,
+                    commission_base_amount,
+                    last_paid_at,
+                    CASE
+                        WHEN amount <= 0 THEN 'FREE_SERVICE'
+                        WHEN paid_amount <= 0 THEN 'UNPAID'
+                        WHEN paid_amount >= amount THEN 'PAID'
+                        ELSE 'PARTIAL_PAID'
+                    END AS payment_status,
+                    CASE
+                        WHEN amount <= 0 THEN 'FREE_SERVICE'
+                        WHEN paid_amount <= 0 THEN 'PENDING_PAY'
+                        WHEN paid_amount >= amount THEN 'PAID'
+                        ELSE 'PARTIAL_PAID'
+                    END AS status,
+                    CASE
+                        WHEN refunded_amount >= paid_amount AND paid_amount > 0 THEN 'REFUNDED'
+                        WHEN refunded_amount > 0 THEN 'PARTIAL_REFUNDED'
+                        ELSE 'NONE'
+                    END AS refund_status
+                FROM normalized
+            )
+            UPDATE c_orders o
+            SET amount = fs.amount,
+                receivable_amount = fs.amount,
+                paid_amount = fs.paid_amount,
+                refunded_amount = fs.refunded_amount,
+                unpaid_amount = fs.unpaid_amount,
+                revenue_amount = fs.revenue_amount,
+                commission_base_amount = fs.commission_base_amount,
+                payment_status = fs.payment_status,
+                status = fs.status,
+                refund_status = fs.refund_status,
+                paid_at = fs.last_paid_at::TEXT,
+                updated_by = 1,
+                updated_at = NOW()
+            FROM final_stats fs
+            WHERE o.id = fs.order_id
+            """
+        ),
+        {"ids": sorted(order_ids)},
+    )
+    return int(result.rowcount or 0)
 
 
 def _recalculate_order(target: Connection, order_id: int) -> None:

@@ -11,6 +11,18 @@ type ApiResponse<T> = {
 
 export type StudentStatus = "ACTIVE" | "PENDING" | "COMPLETED" | "REFUNDED";
 
+export type StudentFileAsset = {
+  name?: string;
+  key: string;
+  url?: string;
+  size?: number;
+  type?: string;
+  hash?: string;
+  provider?: string;
+  visibility?: "PUBLIC" | "PRIVATE";
+  uploadedAt?: string;
+};
+
 export type StudentListItem = {
   id: number;
   studentNo: string;
@@ -21,6 +33,16 @@ export type StudentListItem = {
   age?: number;
   wechat?: string;
   region?: string;
+  nation?: string;
+  householdRegion?: Record<string, unknown> | null;
+  idCardAddress?: string;
+  idCardFrontFile?: StudentFileAsset | null;
+  idCardBackFile?: StudentFileAsset | null;
+  idCardOcrStatus?: string;
+  schoolName?: string;
+  graduationDate?: string;
+  educationCertificateFile?: StudentFileAsset | null;
+  educationCertificateOcrStatus?: string;
   isEmployed?: boolean;
   studentStatus: StudentStatus;
   orderCount: number;
@@ -57,6 +79,56 @@ export type StudentLearningStats = {
   lessonHours: number;
   learningDurationHours: number;
   averageScore: number;
+  studiedLessons?: number;
+  completedLessons?: number;
+  reviewCount?: number;
+  progressPercent?: number;
+};
+
+export type StudentLearningCourse = {
+  courseId: number;
+  courseName: string;
+  certificateId?: number;
+  certificateName?: string;
+  courseType?: string;
+  totalLessons: number;
+  studiedLessons: number;
+  completedLessons: number;
+  studyTimeSeconds: number;
+  progressPercent: number;
+  reviewCount?: number;
+  lastStudiedAt?: string;
+};
+
+export type StudentLearningRecord = {
+  id: number;
+  certificateId?: number;
+  certificateName?: string;
+  courseId: number;
+  courseName: string;
+  chapterId: number;
+  chapterName: string;
+  lessonId: number;
+  lessonTitle: string;
+  lessonDurationSeconds?: number;
+  progressSeconds: number;
+  maxProgressSeconds: number;
+  studyTimeSeconds: number;
+  studyNum: number;
+  addStudyNum: number;
+  watchCount: number;
+  allowNum?: number;
+  isCompleteWatch: boolean;
+  rawIsCompleteWatch?: boolean;
+  lastStudiedAt?: string;
+};
+
+export type StudentLearningCertificate = {
+  certificateId?: number;
+  certificateName?: string;
+  learningCourses: StudentLearningCourse[];
+  learningRecords: StudentLearningRecord[];
+  learningStats: StudentLearningStats;
 };
 
 export type StudentCertificateSummary = {
@@ -76,14 +148,19 @@ export type StudentDetail = StudentListItem & {
   companyName?: string;
   companyPost?: string;
   contactAddress?: string;
+  idCardOcrRaw?: Record<string, unknown> | null;
+  idCardOcrAt?: string;
+  educationCertificateOcrRaw?: Record<string, unknown> | null;
+  educationCertificateOcrAt?: string;
   recruiterId?: number;
   recruiterName?: string;
   sourceType?: string;
   sourceDetail?: string;
   orders: StudentOrderPreview[];
   certificates: StudentCertificateSummary[];
-  learningCourses: unknown[];
-  learningRecords: unknown[];
+  learningCourses: StudentLearningCourse[];
+  learningRecords: StudentLearningRecord[];
+  learningCertificates: StudentLearningCertificate[];
   learningStats: StudentLearningStats;
 };
 
@@ -211,6 +288,14 @@ export type StudentUpdatePayload = {
   wechat?: string;
   educationLevel?: string;
   region?: string;
+  nation?: string;
+  householdRegion?: Record<string, unknown> | null;
+  idCardAddress?: string;
+  idCardFrontFile?: StudentFileAsset | null;
+  idCardBackFile?: StudentFileAsset | null;
+  schoolName?: string;
+  graduationDate?: string;
+  educationCertificateFile?: StudentFileAsset | null;
   isEmployed?: boolean;
   companyName?: string;
   companyPost?: string;

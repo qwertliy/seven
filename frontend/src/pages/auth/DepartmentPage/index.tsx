@@ -17,16 +17,22 @@ import { useNavigate } from "react-router-dom";
 import {
   createCompany,
   createDepartment,
+  createOrganizationSite,
   deleteCompany,
   deleteDepartment,
+  deleteOrganizationSite,
   fetchCompanies,
   fetchDepartments,
+  fetchOrganizationSites,
   fetchUsers,
   updateCompany,
   updateDepartment,
+  updateOrganizationSite,
   type CompanyFormPayload,
   type CompanyItem,
   type DepartmentItem,
+  type OrganizationSiteItem,
+  type OrganizationSitePayload,
   type UserListItem,
 } from "@/api/auth";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -45,9 +51,15 @@ type CompanyModalState =
   | { type: "edit"; company: CompanyItem }
   | { type: "delete"; company: CompanyItem };
 
+type SiteModalState =
+  | { type: "none" }
+  | { type: "create"; companyId: number }
+  | { type: "edit"; site: OrganizationSiteItem }
+  | { type: "delete"; site: OrganizationSiteItem };
+
 type DepartmentModalState =
   | { type: "none" }
-  | { type: "create"; companyId: number; parentId?: number }
+  | { type: "create"; companyId: number; siteId: number; parentId?: number }
   | { type: "edit"; dept: DepartmentItem }
   | { type: "delete"; dept: DepartmentItem };
 
@@ -63,6 +75,10 @@ function buildTree(flat: DepartmentItem[]): DeptNode[] {
     }
   });
   return roots;
+}
+
+function getCompanyDisplayName(company?: CompanyItem): string {
+  return company?.shortName || company?.name || "未选择公司";
 }
 
 function CompanyFormModal({
@@ -85,7 +101,7 @@ function CompanyFormModal({
     try {
       const payload: CompanyFormPayload = {
         name: values.name.trim(),
-        shortName: values.shortName?.trim() || undefined,
+        shortName: values.shortName.trim(),
         creditCode: values.creditCode?.trim() || undefined,
         legalPerson: values.legalPerson?.trim() || undefined,
         contactPhone: values.contactPhone?.trim() || undefined,
@@ -103,7 +119,7 @@ function CompanyFormModal({
       if (err && typeof err === "object" && "errorFields" in err) return;
       form.setFields([
         {
-          name: "name",
+          name: "shortName",
           errors: [err instanceof Error ? err.message : "保存失败"],
         },
       ]);
@@ -145,16 +161,26 @@ function CompanyFormModal({
         <Row gutter={16}>
           <Col xs={24} md={12}>
             <Form.Item
-              name="name"
-              label="公司名称"
-              rules={[{ required: true, message: "公司名称不能为空" }]}
+              name="shortName"
+              label="公司简称"
+              rules={[
+                { required: true, message: "公司简称不能为空" },
+                { max: 64, message: "公司简称不能超过64个字符" },
+              ]}
             >
-              <Input placeholder="请输入公司名称" />
+              <Input placeholder="请输入公司简称" />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="shortName" label="公司简称">
-              <Input placeholder="请输入公司简称" />
+            <Form.Item
+              name="name"
+              label="公司全称"
+              rules={[
+                { required: true, message: "公司全称不能为空" },
+                { max: 128, message: "公司全称不能超过128个字符" },
+              ]}
+            >
+              <Input placeholder="请输入公司全称" />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -198,10 +224,152 @@ function CompanyFormModal({
   );
 }
 
+function SiteFormModal({
+  mode,
+  companyId,
+  site,
+  onClose,
+  onSaved,
+}: {
+  mode: "create" | "edit";
+  companyId: number;
+  site?: OrganizationSiteItem;
+  onClose: () => void;
+  onSaved: (saved: OrganizationSiteItem) => void;
+}) {
+  const [form] = Form.useForm();
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function handleSubmit() {
+    const values = await form.validateFields();
+    setIsSaving(true);
+    try {
+      const payload: OrganizationSitePayload = {
+        companyId,
+        siteCode: values.siteCode?.trim() || undefined,
+        siteName: values.siteName.trim(),
+        siteType: "BRANCH",
+        contactPerson: values.contactPerson?.trim() || undefined,
+        contactPhone: values.contactPhone?.trim() || undefined,
+        address: values.address?.trim() || undefined,
+        capacity: values.capacity,
+        sort: values.sort ?? 0,
+        status: values.status,
+        isDefault: Boolean(values.isDefault),
+        remark: values.remark?.trim() || undefined,
+      };
+      const saved =
+        mode === "create"
+          ? await createOrganizationSite(payload)
+          : await updateOrganizationSite(site!.id, payload);
+      onSaved(saved);
+    } catch (err) {
+      if (err && typeof err === "object" && "errorFields" in err) return;
+      form.setFields([{ name: "siteName", errors: [err instanceof Error ? err.message : "保存失败"] }]);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title={mode === "create" ? "新增站点" : "编辑站点"}
+      onCancel={onClose}
+      width={620}
+      footer={
+        <div className="d-flex gap-2 justify-content-end">
+          <Button onClick={onClose}>取消</Button>
+          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+            确认保存
+          </Button>
+        </div>
+      }
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{
+          siteCode: site?.siteCode ?? "",
+          siteName: site?.siteName ?? "",
+          contactPerson: site?.contactPerson ?? "",
+          contactPhone: site?.contactPhone ?? "",
+          address: site?.address ?? "",
+          capacity: site?.capacity,
+          sort: site?.sort ?? 0,
+          status: site?.status ?? "ACTIVE",
+          isDefault: site?.isDefault ?? false,
+          remark: site?.remark ?? "",
+        }}
+      >
+        <Row gutter={16}>
+          <Col xs={24} md={12}>
+            <Form.Item name="siteName" label="站点名称" rules={[{ required: true, message: "站点名称不能为空" }]}>
+              <Input placeholder="请输入站点名称" />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="siteCode" label="站点编码">
+              <Input placeholder="留空由系统生成" />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="contactPerson" label="联系人">
+              <Input placeholder="请输入联系人" />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="contactPhone" label="联系电话">
+              <Input placeholder="请输入联系电话" />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="capacity" label="容量">
+              <InputNumber style={{ width: "100%" }} min={0} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={6}>
+            <Form.Item name="sort" label="排序">
+              <InputNumber style={{ width: "100%" }} min={0} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={6}>
+            <Form.Item name="status" label="状态">
+              <Select
+                searchMode="off"
+                options={[
+                  { value: "ACTIVE", label: "启用" },
+                  { value: "DISABLED", label: "禁用" },
+                ]}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+        <Form.Item name="address" label="站点地址">
+          <Input placeholder="请输入站点地址" />
+        </Form.Item>
+        <Form.Item name="isDefault" label="默认站点">
+          <Select
+            searchMode="off"
+            options={[
+              { value: true, label: "是" },
+              { value: false, label: "否" },
+            ]}
+          />
+        </Form.Item>
+        <Form.Item name="remark" label="备注">
+          <Input.TextArea rows={2} placeholder="备注（选填）" />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
 function DepartmentFormModal({
   mode,
   dept,
   companyId,
+  siteId,
   departments,
   users,
   onClose,
@@ -210,6 +378,7 @@ function DepartmentFormModal({
   mode: "create" | "edit";
   dept?: DepartmentItem;
   companyId: number;
+  siteId: number;
   departments: DepartmentItem[];
   users: UserListItem[];
   onClose: () => void;
@@ -225,6 +394,7 @@ function DepartmentFormModal({
       const leaderUser = users.find((u) => u.id === Number(values.leaderId));
       const payload = {
         companyId,
+        siteId,
         name: values.name.trim(),
         parentId: values.parentId ? Number(values.parentId) : undefined,
         leader: leaderUser?.realName || values.leader?.trim() || undefined,
@@ -253,7 +423,7 @@ function DepartmentFormModal({
   }
 
   const parentOptions = departments
-    .filter((d) => d.companyId === companyId && d.id !== dept?.id)
+    .filter((d) => d.companyId === companyId && d.siteId === siteId && d.id !== dept?.id)
     .map((d) => ({ value: String(d.id), label: d.name }));
 
   const userOptions = users.map((u) => ({
@@ -350,16 +520,20 @@ function DepartmentPage() {
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [sites, setSites] = useState<OrganizationSiteItem[]>([]);
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<number>();
+  const [selectedSiteId, setSelectedSiteId] = useState<number>();
   const [companyKeyword, setCompanyKeyword] = useState("");
+  const [siteKeyword, setSiteKeyword] = useState("");
   const [deptKeyword, setDeptKeyword] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [companyModal, setCompanyModal] = useState<CompanyModalState>({
     type: "none",
   });
+  const [siteModal, setSiteModal] = useState<SiteModalState>({ type: "none" });
   const [departmentModal, setDepartmentModal] = useState<DepartmentModalState>({
     type: "none",
   });
@@ -372,11 +546,12 @@ function DepartmentPage() {
       setErrorMessage("");
       try {
         const [organizationData, userData] = await Promise.all([
-          Promise.all([fetchCompanies(), fetchDepartments()]),
+          Promise.all([fetchCompanies(), fetchOrganizationSites({ page: 1, pageSize: 100 }), fetchDepartments()]),
           fetchUsers(),
         ]);
         setCompanies(organizationData[0]);
-        setDepartments(organizationData[1]);
+        setSites(organizationData[1].items);
+        setDepartments(organizationData[2]);
         setUsers(userData.items);
         setSelectedCompanyId((current) => {
           if (
@@ -424,10 +599,40 @@ function DepartmentPage() {
     (item) => item.id === selectedCompanyId
   );
 
+  const companySites = useMemo(() => {
+    const keyword = siteKeyword.trim().toLowerCase();
+    return sites.filter((item) => {
+      if (selectedCompanyId == null || item.companyId !== selectedCompanyId) return false;
+      if (!keyword) return true;
+      return (
+        item.siteName.toLowerCase().includes(keyword) ||
+        item.siteCode.toLowerCase().includes(keyword) ||
+        (item.address ?? "").toLowerCase().includes(keyword)
+      );
+    });
+  }, [sites, selectedCompanyId, siteKeyword]);
+
+  useEffect(() => {
+    if (!selectedCompanyId) {
+      setSelectedSiteId(undefined);
+      return;
+    }
+    if (!selectedSiteId || !companySites.some((item) => item.id === selectedSiteId)) {
+      setSelectedSiteId(companySites[0]?.id);
+    }
+  }, [companySites, selectedCompanyId, selectedSiteId]);
+
+  const selectedSite = sites.find((item) => item.id === selectedSiteId);
+
   const companyDepartments = useMemo(() => {
     const keyword = deptKeyword.trim().toLowerCase();
     return departments.filter((item) => {
-      if (selectedCompanyId == null || item.companyId !== selectedCompanyId) {
+      if (
+        selectedCompanyId == null ||
+        selectedSiteId == null ||
+        item.companyId !== selectedCompanyId ||
+        item.siteId !== selectedSiteId
+      ) {
         return false;
       }
       if (!keyword) return true;
@@ -437,7 +642,7 @@ function DepartmentPage() {
         (item.leader ?? "").toLowerCase().includes(keyword)
       );
     });
-  }, [departments, deptKeyword, selectedCompanyId]);
+  }, [departments, deptKeyword, selectedCompanyId, selectedSiteId]);
 
   const tree = useMemo(
     () => buildTree(companyDepartments),
@@ -509,6 +714,7 @@ function DepartmentPage() {
                 setDepartmentModal({
                   type: "create",
                   companyId: node.companyId,
+                  siteId: node.siteId,
                   parentId: node.id,
                 })
               }
@@ -556,6 +762,21 @@ function DepartmentPage() {
     messageApi.success(
       companyModal.type === "create" ? "公司创建成功" : "公司保存成功"
     );
+  }
+
+  function handleSiteSaved(saved: OrganizationSiteItem) {
+    setSites((prev) => {
+      const index = prev.findIndex((item) => item.id === saved.id);
+      if (index >= 0) {
+        const next = [...prev];
+        next[index] = saved;
+        return next;
+      }
+      return [...prev, saved];
+    });
+    setSelectedSiteId(saved.id);
+    setSiteModal({ type: "none" });
+    messageApi.success(siteModal.type === "create" ? "站点创建成功" : "站点保存成功");
   }
 
   function handleDepartmentSaved(saved: DepartmentItem) {
@@ -610,6 +831,22 @@ function DepartmentPage() {
     }
   }
 
+  async function handleDeleteSite() {
+    if (siteModal.type !== "delete") return;
+    setIsDeleting(true);
+    try {
+      await deleteOrganizationSite(siteModal.site.id);
+      setSites((prev) => prev.filter((item) => item.id !== siteModal.site.id));
+      setSiteModal({ type: "none" });
+      messageApi.success("站点已删除");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "删除失败");
+      setSiteModal({ type: "none" });
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
   const createInitialDept =
     departmentModal.type === "create" && departmentModal.parentId
       ? departments.find((item) => item.id === departmentModal.parentId)
@@ -653,7 +890,7 @@ function DepartmentPage() {
             <div>
               <div className="organization-panel-title">公司列表</div>
               <div className="organization-panel-subtitle">
-                选择公司后查看并维护部门树
+                选择公司后查看并维护站点
               </div>
             </div>
             <PermissionControl permission="auth:department:create">
@@ -670,7 +907,7 @@ function DepartmentPage() {
 
           <div className="organization-panel-search">
             <Input
-              placeholder="搜索公司名称"
+              placeholder="搜索公司简称 / 全称"
               value={companyKeyword}
               onChange={(event) => setCompanyKeyword(event.target.value)}
               allowClear
@@ -692,9 +929,11 @@ function DepartmentPage() {
                 onClick={() => setSelectedCompanyId(item.id)}
               >
                 <div className="organization-company-main">
-                  <div className="organization-company-name">{item.name}</div>
+                  <div className="organization-company-name">
+                    {getCompanyDisplayName(item)}
+                  </div>
                   <div className="organization-company-meta">
-                    {item.shortName || item.code}
+                    {item.name}
                   </div>
                 </div>
                 <StatusTag
@@ -735,16 +974,88 @@ function DepartmentPage() {
           ) : null}
         </section>
 
+        <section className="organization-site-panel prototype-table-card">
+          <div className="organization-panel-header">
+            <div>
+              <div className="organization-panel-title">站点列表</div>
+              <div className="organization-panel-subtitle">
+                当前公司：{getCompanyDisplayName(selectedCompany)}
+              </div>
+            </div>
+            {selectedCompanyId ? (
+              <PermissionControl anyOf={["auth:site:create", "settings:site:create"]}>
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<i className="bi bi-plus-lg" />}
+                  onClick={() => setSiteModal({ type: "create", companyId: selectedCompanyId })}
+                >
+                  新增站点
+                </Button>
+              </PermissionControl>
+            ) : null}
+          </div>
+
+          <div className="organization-panel-search">
+            <Input
+              placeholder="搜索站点名称 / 编码 / 地址"
+              value={siteKeyword}
+              onChange={(event) => setSiteKeyword(event.target.value)}
+              allowClear
+              disabled={!selectedCompanyId}
+            />
+          </div>
+
+          <List
+            loading={isLoading}
+            className="organization-company-list"
+            dataSource={companySites}
+            locale={{ emptyText: selectedCompanyId ? "暂无站点数据" : "请先选择公司" }}
+            renderItem={(item) => (
+              <List.Item
+                className={item.id === selectedSiteId ? "organization-company-item active" : "organization-company-item"}
+                onClick={() => setSelectedSiteId(item.id)}
+              >
+                <div className="organization-company-main">
+                  <div className="organization-company-name">{item.siteName}</div>
+                  <div className="organization-company-meta">
+                    {item.siteCode}{item.address ? ` · ${item.address}` : ""}
+                  </div>
+                </div>
+                <StatusTag
+                  variant={item.status === "ACTIVE" ? "success" : "warning"}
+                  label={item.status === "ACTIVE" ? "启用" : "禁用"}
+                />
+              </List.Item>
+            )}
+          />
+
+          {selectedSite ? (
+            <div className="organization-company-actions">
+              <PermissionControl anyOf={["auth:site:update", "settings:site:update"]}>
+                <Button block onClick={() => setSiteModal({ type: "edit", site: selectedSite })}>
+                  编辑站点
+                </Button>
+              </PermissionControl>
+              <PermissionControl anyOf={["auth:site:delete", "settings:site:delete"]}>
+                <Button block danger onClick={() => setSiteModal({ type: "delete", site: selectedSite })}>
+                  删除站点
+                </Button>
+              </PermissionControl>
+            </div>
+          ) : null}
+        </section>
+
         <section className="organization-department-panel prototype-table-card">
           <div className="organization-panel-header organization-department-header">
             <div>
               <div className="organization-panel-title">部门树</div>
               <div className="organization-panel-subtitle">
-                当前公司：{selectedCompany?.name ?? "未选择公司"}
+                当前站点：{selectedSite?.siteName ?? "未选择站点"}
               </div>
             </div>
             <Space size={8} wrap>
-              {selectedCompanyId ? (
+              {selectedCompanyId && selectedSiteId ? (
                 <>
                   <Button
                     onClick={() =>
@@ -762,6 +1073,7 @@ function DepartmentPage() {
                         setDepartmentModal({
                           type: "create",
                           companyId: selectedCompanyId,
+                          siteId: selectedSiteId,
                         })
                       }
                     >
@@ -779,7 +1091,7 @@ function DepartmentPage() {
               value={deptKeyword}
               onChange={(event) => setDeptKeyword(event.target.value)}
               allowClear
-              disabled={!selectedCompanyId}
+              disabled={!selectedSiteId}
             />
           </div>
 
@@ -796,7 +1108,7 @@ function DepartmentPage() {
               onExpandedRowsChange: (keys) => setExpandedRowKeys([...keys]),
             }}
             locale={{
-              emptyText: selectedCompanyId ? "暂无部门数据" : "请先选择公司",
+              emptyText: selectedSiteId ? "暂无部门数据" : "请先选择站点",
             }}
           />
         </section>
@@ -835,10 +1147,25 @@ function DepartmentPage() {
               ? departmentModal.dept.companyId
               : departmentModal.companyId
           }
+          siteId={
+            departmentModal.type === "edit"
+              ? departmentModal.dept.siteId
+              : departmentModal.siteId
+          }
           departments={departments}
           users={users}
           onClose={() => setDepartmentModal({ type: "none" })}
           onSaved={handleDepartmentSaved}
+        />
+      ) : null}
+
+      {(siteModal.type === "create" || siteModal.type === "edit") && selectedCompanyId != null ? (
+        <SiteFormModal
+          mode={siteModal.type}
+          companyId={siteModal.type === "edit" ? siteModal.site.companyId : siteModal.companyId}
+          site={siteModal.type === "edit" ? siteModal.site : undefined}
+          onClose={() => setSiteModal({ type: "none" })}
+          onSaved={handleSiteSaved}
         />
       ) : null}
 
@@ -896,6 +1223,28 @@ function DepartmentPage() {
           <div style={{ fontSize: 14, color: "#374151" }}>
             确认删除部门 <strong>「{departmentModal.dept.name}」</strong>
             ？请确保该部门下无子部门及用户。
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={siteModal.type === "delete"}
+        title="删除站点"
+        onCancel={() => setSiteModal({ type: "none" })}
+        width={420}
+        footer={
+          <div className="d-flex gap-2 justify-content-end">
+            <Button onClick={() => setSiteModal({ type: "none" })}>取消</Button>
+            <Button danger type="primary" loading={isDeleting} onClick={handleDeleteSite}>
+              确认删除
+            </Button>
+          </div>
+        }
+      >
+        {siteModal.type === "delete" ? (
+          <div style={{ fontSize: 14, color: "#374151" }}>
+            确认删除站点 <strong>「{siteModal.site.siteName}」</strong>
+            ？请确保该站点下无部门、排课及成交订单。
           </div>
         ) : null}
       </Modal>

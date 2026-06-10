@@ -157,6 +157,8 @@ export type DepartmentItem = {
   code: string;
   name: string;
   companyId: number;
+  siteId: number;
+  siteName?: string;
   parentId?: number;
   leader?: string;
   leaderId?: number;
@@ -169,6 +171,7 @@ export type DepartmentItem = {
 export type DepartmentFormPayload = {
   name: string;
   companyId: number;
+  siteId: number;
   parentId?: number;
   leader?: string;
   leaderId?: number;
@@ -202,7 +205,7 @@ export type CompanyItem = {
 
 export type CompanyFormPayload = {
   name: string;
-  shortName?: string;
+  shortName: string;
   creditCode?: string;
   legalPerson?: string;
   contactPhone?: string;
@@ -210,6 +213,56 @@ export type CompanyFormPayload = {
   logoUrl?: string;
   status: string;
   remark?: string;
+};
+
+export type OrganizationSiteItem = {
+  id: number;
+  companyId: number;
+  companyName?: string;
+  siteCode: string;
+  siteName: string;
+  siteType?: string;
+  contactPerson?: string;
+  contactPhone?: string;
+  address?: string;
+  capacity?: number;
+  sort: number;
+  status: string;
+  isDefault?: boolean;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type OrganizationSitePayload = {
+  companyId: number;
+  siteCode?: string;
+  siteName: string;
+  siteType?: string;
+  contactPerson?: string;
+  contactPhone?: string;
+  address?: string;
+  capacity?: number;
+  sort: number;
+  status: string;
+  isDefault?: boolean;
+  remark?: string;
+};
+
+export type OrganizationSiteListResponse = {
+  items: OrganizationSiteItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type CurrentOrganizationContext = {
+  companyId?: number;
+  companyName?: string;
+  siteId?: number;
+  siteName?: string;
+  departmentId?: number;
+  departmentName?: string;
 };
 
 export type PostItem = {
@@ -476,6 +529,58 @@ export async function updateCompany(id: number, payload: CompanyFormPayload) {
 export async function deleteCompany(id: number) {
   const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
     `/api/admin/companies/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchOrganizationSites(params?: {
+  companyId?: number;
+  keyword?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<OrganizationSiteListResponse>>(
+    "/api/admin/auth/sites",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchOrganizationSiteOptions(params?: { companyId?: number; keyword?: string }) {
+  const response = await apiClient.get<ApiResponse<OrganizationSiteItem[]>>(
+    "/api/admin/auth/sites/options",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createOrganizationSite(payload: OrganizationSitePayload) {
+  const response = await apiClient.post<ApiResponse<OrganizationSiteItem>>(
+    "/api/admin/auth/sites",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateOrganizationSite(id: number, payload: OrganizationSitePayload) {
+  const response = await apiClient.put<ApiResponse<OrganizationSiteItem>>(
+    `/api/admin/auth/sites/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function deleteOrganizationSite(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/auth/sites/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCurrentOrganization() {
+  const response = await apiClient.get<ApiResponse<CurrentOrganizationContext>>(
+    "/api/admin/auth/current-organization",
   );
   return response.data.data;
 }

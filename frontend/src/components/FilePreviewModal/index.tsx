@@ -1,5 +1,6 @@
 import { Button, Empty, Modal, Spin, message } from "antd";
-import { useEffect, useState } from "react";
+import { LeftOutlined, RightOutlined } from "@ant-design/icons";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchFileAccessUrl,
   fetchFilePreviewHtml,
@@ -9,11 +10,18 @@ import {
 type FilePreviewModalProps = {
   open: boolean;
   file?: FileAsset | null;
+  files?: FileAsset[];
+  initialFile?: FileAsset | null;
   bizType?: string;
   bizId?: number;
   onClose: () => void;
 };
 
+const EMPTY_FILES: FileAsset[] = [];
+type PreviewCacheItem = {
+  accessUrl: string;
+  previewHtml: string;
+};
 const imageExtensions = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp"]);
 const officeExtensions = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx"]);
 const officeMimeTypes = new Map([
@@ -77,9 +85,25 @@ function isOfficePreview(file?: FileAsset | null) {
   return getPreviewType(file) === "office";
 }
 
+function fileIdentity(file?: FileAsset | null) {
+  return file?.key || file?.url || file?.name || "";
+}
+
+function previewCacheKey(file: FileAsset, bizType?: string, bizId?: number) {
+  return [
+    bizType || "",
+    bizId || "",
+    file.key,
+    file.visibility || "PRIVATE",
+    file.url || "",
+  ].join("|");
+}
+
 function FilePreviewModal({
   open,
   file,
+  files = EMPTY_FILES,
+  initialFile,
   bizType,
   bizId,
   onClose,
@@ -88,15 +112,52 @@ function FilePreviewModal({
   const [accessUrl, setAccessUrl] = useState("");
   const [previewHtml, setPreviewHtml] = useState("");
   const [loading, setLoading] = useState(false);
-  const previewType = getPreviewType(file);
+  const previewCacheRef = useRef<Map<string, PreviewCacheItem>>(new Map());
+  const previewFiles = useMemo(() => {
+    const sourceFiles = files.length ? files : file ? [file] : [];
+    const seenKeys = new Set<string>();
+    return sourceFiles.filter((item) => {
+      const key = fileIdentity(item);
+      if (!key || seenKeys.has(key)) {
+        return false;
+      }
+      seenKeys.add(key);
+      return true;
+    });
+  }, [file, files]);
+  const initialKey = fileIdentity(initialFile || file);
+  const initialIndex = Math.max(0, previewFiles.findIndex((item) => fileIdentity(item) === initialKey));
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const currentFile = previewFiles[currentIndex] || file || null;
+  const previewType = getPreviewType(currentFile);
+  const canSwitch = previewFiles.length > 1;
+
+  useEffect(() => {
+    if (!open) {
+      setCurrentIndex(0);
+      return;
+    }
+    setCurrentIndex(initialIndex);
+  }, [initialIndex, open]);
+
+  const showPrevious = () => {
+    if (!previewFiles.length) return;
+    setCurrentIndex((value) => (value - 1 + previewFiles.length) % previewFiles.length);
+  };
+
+  const showNext = () => {
+    if (!previewFiles.length) return;
+    setCurrentIndex((value) => (value + 1) % previewFiles.length);
+  };
 
   useEffect(() => {
     if (!open) {
       setAccessUrl("");
       setPreviewHtml("");
+      previewCacheRef.current.clear();
       return;
     }
-    if (!open || !file?.key) {
+    if (!open || !currentFile?.key) {
       setAccessUrl("");
       setPreviewHtml("");
       return;
@@ -104,43 +165,58 @@ function FilePreviewModal({
     const loadAccessUrl = async () => {
       setLoading(true);
       try {
-        if (isOfficePreview(file)) {
+        const cacheKey = previewCacheKey(currentFile, bizType, bizId);
+        const cached = previewCacheRef.current.get(cacheKey);
+        if (cached) {
+          setAccessUrl(cached.accessUrl);
+          setPreviewHtml(cached.previewHtml);
+          setLoading(false);
+          return;
+        }
+        let nextAccessUrl = "";
+        let nextPreviewHtml = "";
+        if (isOfficePreview(currentFile)) {
           const html = await fetchFilePreviewHtml({
-            key: file.key,
-            filename: file.name,
-            visibility: file.visibility || "PRIVATE",
+            key: currentFile.key,
+            filename: currentFile.name,
+            visibility: currentFile.visibility || "PRIVATE",
             expiresSeconds: 600,
             bizType,
             bizId,
           });
-          setPreviewHtml(html);
-          if (file.url) {
-            setAccessUrl(file.url);
+          nextPreviewHtml = html;
+          if (currentFile.url) {
+            nextAccessUrl = currentFile.url;
           } else {
             const response = await fetchFileAccessUrl({
-              key: file.key,
-              visibility: file.visibility || "PRIVATE",
+              key: currentFile.key,
+              visibility: currentFile.visibility || "PRIVATE",
               expiresSeconds: 600,
               bizType,
               bizId,
             });
-            setAccessUrl(response.url);
+            nextAccessUrl = response.url;
           }
         } else {
-          if (file.url) {
-            setAccessUrl(file.url);
+          if (currentFile.url) {
+            nextAccessUrl = currentFile.url;
           } else {
             const response = await fetchFileAccessUrl({
-              key: file.key,
-              visibility: file.visibility || "PRIVATE",
+              key: currentFile.key,
+              visibility: currentFile.visibility || "PRIVATE",
               expiresSeconds: 600,
               bizType,
               bizId,
             });
-            setAccessUrl(response.url);
+            nextAccessUrl = response.url;
           }
-          setPreviewHtml("");
         }
+        previewCacheRef.current.set(cacheKey, {
+          accessUrl: nextAccessUrl,
+          previewHtml: nextPreviewHtml,
+        });
+        setAccessUrl(nextAccessUrl);
+        setPreviewHtml(nextPreviewHtml);
       } catch (error) {
         setAccessUrl("");
         setPreviewHtml("");
@@ -152,7 +228,7 @@ function FilePreviewModal({
       }
     };
     void loadAccessUrl();
-  }, [bizId, bizType, file?.key, file?.name, file?.type, file?.url, file?.visibility, messageApi, open, previewType]);
+  }, [bizId, bizType, currentFile?.key, currentFile?.name, currentFile?.type, currentFile?.url, currentFile?.visibility, messageApi, open, previewType]);
 
   const hasPreviewHtml = Boolean(previewHtml);
   const shouldShowFallback =
@@ -170,17 +246,30 @@ function FilePreviewModal({
       title={
         <div className="min-w-0">
           <div className="truncate text-base font-semibold text-slate-900">
-            {file?.name || "文件预览"}
+            {currentFile?.name || "文件预览"}
           </div>
           <div className="mt-1 text-xs font-normal text-slate-500">
-            {getFileExtension(file)?.toUpperCase() || "文件"} ·
-            私有文件短时效授权访问
+            {getFileExtension(currentFile)?.toUpperCase() || "文件"} ·
+            私有文件短时效授权访问{canSwitch ? ` · ${currentIndex + 1}/${previewFiles.length}` : ""}
           </div>
         </div>
       }
       width="min(1120px, calc(100vw - 32px))"
       footer={
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex justify-center gap-2 sm:justify-start">
+            {canSwitch ? (
+              <>
+                <Button icon={<LeftOutlined />} onClick={showPrevious}>
+                  上一个
+                </Button>
+                <Button icon={<RightOutlined />} onClick={showNext}>
+                  下一个
+                </Button>
+              </>
+            ) : null}
+          </div>
+          <div className="flex justify-end gap-2">
           {accessUrl ? (
             <Button href={accessUrl} target="_blank" rel="noreferrer">
               授权下载
@@ -189,6 +278,7 @@ function FilePreviewModal({
           <Button type="primary" onClick={onClose}>
             关闭
           </Button>
+          </div>
         </div>
       }
       onCancel={onClose}
@@ -204,21 +294,21 @@ function FilePreviewModal({
           <div className="flex h-full items-center justify-center overflow-auto bg-slate-950/5 p-4">
             <img
               src={accessUrl}
-              alt={file?.name}
+              alt={currentFile?.name}
               className="max-h-full max-w-full rounded-[8px] object-contain shadow-sm"
             />
           </div>
         ) : null}
         {!loading && hasPreviewHtml && previewType === "office" ? (
           <iframe
-            title={file?.name}
+            title={currentFile?.name}
             srcDoc={previewHtml}
             className="h-full w-full border-0 bg-white"
           />
         ) : null}
         {!loading && accessUrl && previewType === "pdf" ? (
           <iframe
-            title={file?.name}
+            title={currentFile?.name}
             src={accessUrl}
             className="h-full w-full border-0 bg-white"
           />

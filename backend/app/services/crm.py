@@ -866,17 +866,13 @@ def serialize_contract_entity(item: ContractEntity | None) -> dict | None:
         "personName": item.person_name,
         "personPhone": item.person_phone,
         "personIdType": item.person_id_type,
+        "personIdNo": item.person_id_no,
         "organizationName": item.organization_name,
         "organizationCreditCode": item.organization_credit_code,
         "contactName": item.contact_name,
         "contactPhone": item.contact_phone,
-        "invoiceTitle": item.invoice_title,
-        "invoiceTaxNo": item.invoice_tax_no,
-        "invoiceAddress": item.invoice_address,
-        "invoicePhone": item.invoice_phone,
-        "invoiceBankName": item.invoice_bank_name,
-        "invoiceBankAccount": item.invoice_bank_account,
         "sourceType": item.source_type,
+        "sourceId": item.source_id,
         "legacyChannelId": item.legacy_channel_id,
         "status": item.status,
         "ownerId": item.owner_id,
@@ -884,6 +880,41 @@ def serialize_contract_entity(item: ContractEntity | None) -> dict | None:
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
+
+
+def _contract_entity_channel_product_map(db: Session, entity_ids: list[int]) -> dict[int, dict[str, object]]:
+    """Return active channel product ids for contract signing entities."""
+    if not entity_ids:
+        return {}
+    channels = (
+        db.query(SystemOrderChannel)
+        .filter(
+            SystemOrderChannel.entity_id.in_(entity_ids),
+            SystemOrderChannel.is_deleted.is_(False),
+        )
+        .all()
+    )
+    channel_map = {channel.id: channel for channel in channels}
+    if not channel_map:
+        return {}
+    prices = (
+        db.query(SystemOrderChannelProductPrice)
+        .filter(
+            SystemOrderChannelProductPrice.channel_id.in_(list(channel_map)),
+            SystemOrderChannelProductPrice.is_deleted.is_(False),
+        )
+        .all()
+    )
+    result: dict[int, dict[str, object]] = {}
+    for channel in channels:
+        result[channel.entity_id] = {"channelId": channel.id, "channelProductIds": []}
+    for price in prices:
+        channel = channel_map.get(price.channel_id)
+        if channel is None or channel.entity_id is None:
+            continue
+        bucket = result.setdefault(channel.entity_id, {"channelId": channel.id, "channelProductIds": []})
+        bucket["channelProductIds"].append(price.product_id)
+    return result
 
 
 def _contract_entity_snapshot(item: ContractEntity) -> tuple[str, dict]:
@@ -1054,7 +1085,15 @@ def list_contract_entities(
         )
     total = query.count()
     rows = query.order_by(ContractEntity.updated_at.desc(), ContractEntity.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    return [serialize_contract_entity(row) for row in rows], total
+    channel_product_map = _contract_entity_channel_product_map(db, [row.id for row in rows])
+    items = []
+    for row in rows:
+        item = serialize_contract_entity(row) or {}
+        channel_info = channel_product_map.get(row.id, {})
+        item["channelId"] = channel_info.get("channelId")
+        item["channelProductIds"] = channel_info.get("channelProductIds", [])
+        items.append(item)
+    return items, total
 
 
 def create_contract_entity(db: Session, payload, current_user: UnifiedUser) -> dict:
@@ -1147,6 +1186,23 @@ def _sync_contract_products(db: Session, contract: Contract, payload_products: l
     """Replace one contract's product rows with validated payload rows."""
     if not payload_products:
         raise AppError("CRM-CONTRACT-PRODUCT-EMPTY-001", "请至少添加一个签约产品", 400)
+    existing_channel_prices: dict[int, SystemOrderChannelProductPrice] = {}
+    if contract.entity_id:
+        channel = (
+            db.query(SystemOrderChannel)
+            .filter(SystemOrderChannel.entity_id == contract.entity_id, SystemOrderChannel.is_deleted.is_(False))
+            .first()
+        )
+        if channel is not None:
+            existing_channel_prices = {
+                price.product_id: price
+                for price in db.query(SystemOrderChannelProductPrice)
+                .filter(
+                    SystemOrderChannelProductPrice.channel_id == channel.id,
+                    SystemOrderChannelProductPrice.is_deleted.is_(False),
+                )
+                .all()
+            }
     seen_product_ids: set[int] = set()
     normalized_rows: list[dict[str, object]] = []
     for index, payload in enumerate(payload_products):
@@ -1154,6 +1210,9 @@ def _sync_contract_products(db: Session, contract: Contract, payload_products: l
         if product_id in seen_product_ids:
             raise AppError("CRM-CONTRACT-PRODUCT-DUP-001", "同一合同产品不能重复添加", 409)
         seen_product_ids.add(product_id)
+        existing_channel_price = existing_channel_prices.get(product_id)
+        if existing_channel_price is not None and existing_channel_price.contract_id != contract.id:
+            raise AppError("CRM-CONTRACT-PRODUCT-CHANNEL-EXISTS-001", "该签约对象对应渠道已配置该产品底价，不可重复添加", 409)
         product = (
             db.query(CourseProduct)
             .filter(CourseProduct.id == product_id, CourseProduct.is_deleted.is_(False))
@@ -1290,6 +1349,7 @@ def _contract_related_orders(
     db: Session,
     channel: SystemOrderChannel | None,
     *,
+    product_ids: set[int] | None = None,
     page: int = 1,
     page_size: int = 5,
 ) -> tuple[list[dict], int]:
@@ -1297,6 +1357,8 @@ def _contract_related_orders(
     if channel is None:
         return [], 0
     query = db.query(COrder).filter(COrder.channel_id == channel.id, COrder.is_deleted.is_(False))
+    if product_ids:
+        query = query.filter(COrder.product_id.in_(list(product_ids)))
     total = query.count()
     rows = (
         query.order_by(COrder.created_at.desc(), COrder.id.desc())
@@ -1331,7 +1393,8 @@ def list_contract_related_orders(
         fallback_user_id=item.created_by,
     )
     b_channel, _ = get_contract_b_channel(db, item.id)
-    return _contract_related_orders(db, b_channel, page=page, page_size=page_size)
+    product_ids = {product.product_id for product in _get_contract_products(db, item.id)}
+    return _contract_related_orders(db, b_channel, product_ids=product_ids, page=page, page_size=page_size)
 
 
 def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | None) -> SystemOrderChannel:
@@ -1398,7 +1461,7 @@ def sync_b_contract_channel(db: Session, contract: Contract, operator_id: int | 
     }
     product_ids = {item.product_id for item in products}
     for product_id, price in existing_prices.items():
-        if product_id not in product_ids:
+        if price.contract_id == contract.id and product_id not in product_ids:
             price.is_deleted = True
             price.updated_by = operator_id
             db.add(price)
@@ -1890,7 +1953,7 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
     approval_summary = _get_contract_latest_approval_summary(db, [item.id]).get(item.id)
     contract_products = _get_contract_products(db, item.id)
     b_channel, b_channel_prices = get_contract_b_channel(db, item.id)
-    related_orders, related_order_total = _contract_related_orders(db, b_channel)
+    related_orders, related_order_total = _contract_related_orders(db, b_channel, product_ids={product.product_id for product in contract_products})
     approval_records = (
         db.query(ApprovalInstance)
         .filter(

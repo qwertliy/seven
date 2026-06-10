@@ -53,6 +53,8 @@ function ClassAssignmentPage() {
   const [activeRecord, setActiveRecord] = useState<EducationClassAssignmentRecord | null>(null);
   const [ignoreOpen, setIgnoreOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [retryingRecordId, setRetryingRecordId] = useState<number | null>(null);
+  const [ignoringRecordId, setIgnoringRecordId] = useState<number | null>(null);
 
   async function loadProducts(keyword?: string) {
     const data = await fetchCourseProductOptions({ keyword, page: 1, pageSize: 50 });
@@ -86,13 +88,13 @@ function ClassAssignmentPage() {
   }
 
   async function retryRecord(record: EducationClassAssignmentRecord) {
-    setSaving(true);
+    setRetryingRecordId(record.id);
     try {
       await retryEducationClassAssignment(record.id);
-      messageApi.success("已重试自动分班");
+      messageApi.success("已重试自动分班记录");
       await loadRecords(page, pageSize);
     } finally {
-      setSaving(false);
+      setRetryingRecordId(null);
     }
   }
 
@@ -134,14 +136,14 @@ function ClassAssignmentPage() {
       return;
     }
     const values = await ignoreForm.validateFields();
-    setSaving(true);
+    setIgnoringRecordId(activeRecord.id);
     try {
       await ignoreEducationClassAssignment(activeRecord.id, values.remark);
       messageApi.success("已忽略该自动分班记录");
       setIgnoreOpen(false);
       await loadRecords(page, pageSize);
     } finally {
-      setSaving(false);
+      setIgnoringRecordId(null);
     }
   }
 
@@ -158,7 +160,12 @@ function ClassAssignmentPage() {
       title: "学员",
       dataIndex: "studentName",
       width: 190,
-      render: (_, record) => record.studentId || record.studentName ? <StudentProfilePopover studentId={record.studentId} name={record.studentName || ""} phone={record.phone} /> : "",
+      render: (_, record) =>
+        record.studentId || record.studentName ? (
+          <StudentProfilePopover studentId={record.studentId} name={record.studentName || ""} phone={record.phone} />
+        ) : (
+          ""
+        ),
     },
     { title: "产品", dataIndex: "productName", width: 190, render: (value) => value || "" },
     { title: "证书", dataIndex: "certificateName", width: 170, render: (value) => value || "" },
@@ -168,7 +175,7 @@ function ClassAssignmentPage() {
       title: "班主任",
       dataIndex: "headTeacherName",
       width: 150,
-      render: (_, record) => record.headTeacherId ? <UserProfilePopover userId={record.headTeacherId} name={record.headTeacherName || ""} /> : "",
+      render: (_, record) => (record.headTeacherId ? <UserProfilePopover userId={record.headTeacherId} name={record.headTeacherName || ""} /> : ""),
     },
     { title: "失败原因", dataIndex: "failureReason", width: 260, ellipsis: true, render: (value) => value || "" },
     { title: "重试次数", dataIndex: "retryCount", width: 100, render: (value) => value || 0 },
@@ -183,12 +190,18 @@ function ClassAssignmentPage() {
           {record.status === "FAILED" ? (
             <>
               <PermissionControl permission="education:class-assignment:retry">
-                <Button size="small" color="default" variant="filled" loading={saving} onClick={() => retryRecord(record)}>
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  loading={retryingRecordId === record.id}
+                  onClick={() => void retryRecord(record)}
+                >
                   重试
                 </Button>
               </PermissionControl>
               <PermissionControl permission="education:class-assignment:ignore">
-                <Button size="small" color="danger" variant="filled" loading={saving} onClick={() => openIgnore(record)}>
+                <Button size="small" color="danger" variant="filled" loading={ignoringRecordId === record.id} onClick={() => openIgnore(record)}>
                   忽略
                 </Button>
               </PermissionControl>
@@ -229,10 +242,24 @@ function ClassAssignmentPage() {
             <Input allowClear placeholder="订单号 / 学员 / 手机号" />
           </Form.Item>
           <Form.Item name="productId" label="产品" className="mb-0">
-            <Select allowClear showSearch filterOption={false} options={productOptions.map((item) => ({ label: item.productName, value: item.id }))} placeholder="全部产品" onSearch={loadProducts} />
+            <Select
+              allowClear
+              showSearch
+              filterOption={false}
+              options={productOptions.map((item) => ({ label: item.productName, value: item.id }))}
+              placeholder="全部产品"
+              onSearch={loadProducts}
+            />
           </Form.Item>
           <Form.Item name="ruleId" label="分班规则" className="mb-0">
-            <Select allowClear showSearch filterOption={false} options={ruleOptions.map((item) => ({ label: item.ruleName, value: item.id }))} placeholder="全部规则" onSearch={loadRules} />
+            <Select
+              allowClear
+              showSearch
+              filterOption={false}
+              options={ruleOptions.map((item) => ({ label: item.ruleName, value: item.id }))}
+              placeholder="全部规则"
+              onSearch={loadRules}
+            />
           </Form.Item>
           <Form.Item name="status" label="状态" className="mb-0">
             <Select allowClear options={STATUS_OPTIONS} placeholder="全部状态" />
@@ -271,7 +298,14 @@ function ClassAssignmentPage() {
         />
       </div>
 
-      <Modal title="忽略自动分班记录" open={ignoreOpen} confirmLoading={saving} onOk={submitIgnore} onCancel={() => setIgnoreOpen(false)} destroyOnHidden>
+      <Modal
+        title="忽略自动分班记录"
+        open={ignoreOpen}
+        confirmLoading={activeRecord ? ignoringRecordId === activeRecord.id : false}
+        onOk={() => void submitIgnore()}
+        onCancel={() => setIgnoreOpen(false)}
+        destroyOnHidden
+      >
         <Form form={ignoreForm} layout="vertical" onKeyDown={submitOnEnter(submitIgnore)}>
           <Form.Item name="remark" label="处理备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
             <Input.TextArea rows={4} placeholder="请输入忽略原因，便于后续追踪" />

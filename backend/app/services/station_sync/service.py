@@ -252,11 +252,13 @@ class StationSyncService:
         return {
             "success": True,
             "message": "成绩查询成功",
-            "learnGrade": self._score_value(learn.get("examDate"), learn.get("examScore")) if learn else 0,
-            "learnPass": 1 if learn and float(learn.get("examScore") or 0) > 60 else 0,
+            "learnGrade": self._score_value(learn.get("examDate"), learn.get("examScore")) if learn else None,
+            "learnPass": self._score_pass(learn.get("examScore")) if learn else None,
+            "learnAbsent": learn.get("examLack") if learn else None,
             "learnTime": format_exam_time(learn.get("examDate")) if learn and learn.get("examDate") else None,
-            "theoryGrade": self._score_value(theory.get("examDate"), theory.get("examScore")) if theory else 0,
-            "theoryPass": 1 if theory and float(theory.get("examScore") or 0) > 60 else 0,
+            "theoryGrade": self._score_value(theory.get("examDate"), theory.get("examScore")) if theory else None,
+            "theoryPass": self._score_pass(theory.get("examScore")) if theory else None,
+            "theoryAbsent": theory.get("examLack") if theory else None,
             "theoryTime": format_exam_time(theory.get("examDate")) if theory and theory.get("examDate") else None,
         }
 
@@ -266,48 +268,31 @@ class StationSyncService:
             await trace.record_page_state(page, "standard-flow-started")
         await page.fill("input[placeholder='请输入手机号码或身份证号']", id_card)
         await page.fill("input[placeholder='请输入账号密码']", password)
-        query_current_task = asyncio.create_task(self._wait_for_response(page, "queryCurrPrepareSignUpInfo", trace_label="queryCurrPrepareSignUpInfo", trace=trace))
-        ticket_task = asyncio.create_task(self._wait_for_response(page, "queryExamUserAdmissionTicketLevel", trace_label="queryExamUserAdmissionTicketLevel", trace=trace))
         response = await self._login_with_captcha_retry(page, trace=trace)
         if trace is not None:
             trace.record("result", "login response received", payload=response)
             await trace.record_page_state(page, "after-login-click")
-        query_current = None
-        with suppress(AppError):
-            query_current = await query_current_task
+        query_current = await self._try_request_with_response(page, "queryCurrPrepareSignUpInfo", trace_label="queryCurrPrepareSignUpInfo", trace=trace)
         if trace is not None:
             trace.record("result", "current signup response received", payload=query_current)
-        show_list = self._response_list(query_current, "showList")
+        show_list = self._usable_signup_records(self._response_list(query_current, "showList"))
         if not show_list:
-            show_list = self._response_list(response, "prepareSignUpInfo")
-        auto_ticket_payload = await self._try_admission_payload_from_task(ticket_task, wait_seconds=0.5, trace=trace)
-        if not show_list:
-            if auto_ticket_payload:
-                return auto_ticket_payload
-            if trace is not None:
-                await trace.record_page_state(page, "fallback-to-makeup-flow")
-            return await self._check_sign_up_info(page, trace=trace)
+            show_list = self._usable_signup_records(self._response_list(response, "prepareSignUpInfo"))
+            if not show_list:
+                if trace is not None:
+                    await trace.record_page_state(page, "fallback-to-makeup-flow")
+                return await self._check_sign_up_info(page, trace=trace)
         last = show_list[-1]
         if len(show_list) > 1:
-            if last.get("shbz") and not auto_ticket_payload:
+            if last.get("shbz") and str(last.get("yspzt") or "").strip() != "2":
                 return self._build_audit_rejection_payload(last)
             await page.wait_for_selector(".dialog .more-history")
             await page.locator(".dialog .more-history").last.locator(".el-button").click()
-        if auto_ticket_payload:
-            auto_ticket_payload["stationSignupStatus"] = str(last.get("lczt") or "60")
-            auto_ticket_payload["stationAuditStatus"] = str(last.get("ybmlczt") or "60")
-            if last.get("examUserIndex"):
-                auto_ticket_payload["examUserIndex"] = str(last.get("examUserIndex") or "").strip() or None
-            return auto_ticket_payload
-        if last.get("shbz") and str(last.get("lczt") or "") == "10":
-            return self._build_audit_rejection_payload(last)
-        if last.get("lczt") == "10" and last.get("ybmlczt") == "10" and last.get("yspzt") == "2":
-            payload: dict[str, Any] = {
-                "success": True,
-                "message": f"报名成功, 预报名编号: {str(last.get('examUserIndex') or '').strip()}",
-                "stationSignupStatus": str(last.get("lczt") or ""),
-                "stationAuditStatus": str(last.get("ybmlczt") or ""),
-            }
+        signup_status = str(last.get("lczt") or "").strip()
+        audit_status = str(last.get("ybmlczt") or "").strip()
+        existing_exam_user_index = str(last.get("examUserIndex") or "").strip()
+        if signup_status == "10" and str(last.get("yspzt") or "").strip() == "2":
+            payload: dict[str, Any] = self._build_pre_registration_payload(last, existing_exam_user_index)
             index_info = await self._try_request_with_response(page, "queryCurrPrepareSignUpIndexInfo", trace_label="queryCurrPrepareSignUpIndexInfo", trace=trace)
             if index_info:
                 exam_user_index = str((self._response_object(index_info).get("examUserIndex") or "")).strip()
@@ -315,6 +300,10 @@ class StationSyncService:
                     payload["examUserIndex"] = exam_user_index
                     payload["message"] = f"报名成功, 预报名编号: {exam_user_index}"
             return payload
+        if signup_status == "10" and audit_status == "10" and existing_exam_user_index:
+            return self._build_pre_registration_payload(last, existing_exam_user_index)
+        if last.get("shbz") and signup_status == "10":
+            return self._build_audit_rejection_payload(last)
         if last.get("ybmlczt") == "50":
             theory_info = await self._try_request_with_response(page, "queryTheoryExamLevelPreselect", trace_label="queryTheoryExamLevelPreselect", trace=trace)
             if theory_info:
@@ -329,15 +318,7 @@ class StationSyncService:
                     }
             raise AppError("STATION-SYNC-SIGNUP-STATUS-INVALID", f"预报名状态: {str(last.get('ybmlczt') or '')}", 409)
         if last.get("ybmlczt") == "60" or last.get("lczt") == "60":
-            if auto_ticket_payload:
-                auto_ticket_payload["stationSignupStatus"] = str(last.get("lczt") or "")
-                auto_ticket_payload["stationAuditStatus"] = str(last.get("ybmlczt") or "")
-                if last.get("examUserIndex"):
-                    auto_ticket_payload["examUserIndex"] = str(last.get("examUserIndex") or "").strip() or None
-                return auto_ticket_payload
-            ticket_info = await self._try_task_result(ticket_task, trace_label="queryExamUserAdmissionTicketLevel", trace=trace)
-            if ticket_info is None:
-                ticket_info = await self._try_request_with_response(page, "queryExamUserAdmissionTicketLevel", trace_label="queryExamUserAdmissionTicketLevel", trace=trace)
+            ticket_info = await self._try_request_with_response(page, "queryExamUserAdmissionTicketLevel", trace_label="queryExamUserAdmissionTicketLevel", trace=trace)
             if ticket_info:
                 admission_payload = self._parse_admission_ticket_payload(ticket_info)
                 if admission_payload.get("admissionTicketNo") or admission_payload.get("theoryTime") or admission_payload.get("learnTime"):
@@ -445,6 +426,19 @@ class StationSyncService:
             "registrationStatus": "REJECTED",
             "auditRemark": remark or None,
         }
+
+    def _build_pre_registration_payload(self, record: dict[str, Any], exam_user_index: str | None = None) -> dict[str, Any]:
+        """Build a structured payload for accepted pre-registration results."""
+        pre_registration_no = (exam_user_index or str(record.get("examUserIndex") or "")).strip()
+        payload: dict[str, Any] = {
+            "success": True,
+            "message": f"报名成功, 预报名编号: {pre_registration_no}" if pre_registration_no else "报名成功",
+            "stationSignupStatus": str(record.get("lczt") or ""),
+            "stationAuditStatus": str(record.get("ybmlczt") or ""),
+        }
+        if pre_registration_no:
+            payload["examUserIndex"] = pre_registration_no
+        return payload
 
     async def _read_login_captcha(self, page, *, previous_src: str | None = None, trace: StationSyncTraceCollector | None = None) -> str:
         """Read and fill the login captcha."""
@@ -604,12 +598,21 @@ class StationSyncService:
                 )
 
         async def log_console_message(msg) -> None:
+            message_type = getattr(msg, "type", "log")
+            if callable(message_type):
+                message_type = message_type()
+            message_text = getattr(msg, "text", "")
+            if callable(message_text):
+                message_text = message_text()
+            message_location = getattr(msg, "location", {})
+            if callable(message_location):
+                message_location = message_location()
             if trace is not None:
                 trace.record(
                     "console",
-                    getattr(msg, "type", lambda: "log")(),
-                    text=_trim_text(getattr(msg, "text", lambda: "")(), 1000),
-                    location=_trace_value(getattr(msg, "location", lambda: {})()),
+                    str(message_type),
+                    text=_trim_text(str(message_text), 1000),
+                    location=_trace_value(message_location),
                 )
 
         async def log_page_error(exc) -> None:
@@ -710,6 +713,21 @@ class StationSyncService:
             return [candidate] if isinstance(candidate, dict) else []
         return []
 
+    def _usable_signup_records(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return signup records that include an actionable station status."""
+        usable: list[dict[str, Any]] = []
+        for record in records:
+            has_prepare_signup = str(record.get("hasPrepareSignUp") or "").strip()
+            has_status = any(
+                str(record.get(key) or "").strip()
+                for key in ("lczt", "ybmlczt", "shbz", "examUserIndex")
+            )
+            if has_prepare_signup == "2" and not has_status:
+                continue
+            if has_status or has_prepare_signup != "2":
+                usable.append(record)
+        return usable
+
     def _parse_theory_preselect_payload(self, response: dict[str, Any]) -> dict[str, Any]:
         """Parse theory preselect response into sync payload fields."""
         data = response.get("data") or []
@@ -770,15 +788,25 @@ class StationSyncService:
             payload["admissionTicketNo"] = str(data.get("subject")[0].get("admissionTicketNumber") or "").strip() or None
         return payload
 
-    def _score_value(self, exam_date: Any, exam_score: Any) -> float:
+    def _score_value(self, exam_date: Any, exam_score: Any) -> float | None:
         """Convert one score field into local numeric output."""
         if not exam_date:
-            return 0
+            return None
+        if exam_score in (None, ""):
+            return None
         try:
-            score = float(exam_score or 0)
+            return float(exam_score)
         except (TypeError, ValueError):
-            score = 0
-        return 1 if score == 0 else score
+            return None
+
+    def _score_pass(self, exam_score: Any) -> int | None:
+        """Convert one station score field into a pass flag."""
+        if exam_score in (None, ""):
+            return None
+        try:
+            return 1 if float(exam_score) > 60 else 0
+        except (TypeError, ValueError):
+            return None
 
 
 _SERVICE: StationSyncService | None = None

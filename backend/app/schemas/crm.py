@@ -192,6 +192,7 @@ class CConfirmDealRequest(BaseModel):
     education: str | None = Field(default=None, max_length=64)
     city: list[str] | None = None
     address: str | None = Field(default=None, max_length=500)
+    site_id: int | None = Field(default=None, alias="siteId")
     product_id: int = Field(alias="productId")
     channel_id: int | None = Field(default=None, alias="channelId")
     supplier_product_price_id: int | None = Field(default=None, alias="supplierProductPriceId")
@@ -316,6 +317,7 @@ class COrderProductChangePreviewRequest(BaseModel):
 class COrderProductChangeApplicationCreateRequest(BaseModel):
     target_product_id: int = Field(alias="targetProductId")
     internal_referrer_id: int | None = Field(default=None, alias="internalReferrerId")
+    deal_price: float | None = Field(default=None, alias="dealPrice", ge=0)
     discount_amount: float | None = Field(default=0, alias="discountAmount", ge=0)
     discount_reason: str | None = Field(default=None, alias="discountReason", max_length=500)
     change_reason: str = Field(alias="changeReason", min_length=1, max_length=500)

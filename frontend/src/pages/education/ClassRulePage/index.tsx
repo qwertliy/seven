@@ -183,7 +183,7 @@ function ClassRulePage() {
   }, []);
 
   const certificateOptions = certificates.map((item) => ({
-    label: item.label || item.certificateName,
+    label: item.certificateName,
     value: item.id,
   }));
   const productSelectOptions = productOptions.map((item) => ({

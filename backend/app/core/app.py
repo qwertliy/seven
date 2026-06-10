@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes_admin import router as admin_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_public import router as public_router
+from app.api.routes_student import router as student_router
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import OperationAuditMiddleware
@@ -21,7 +22,7 @@ from app.models import *  # noqa: F401,F403
 from app.services.bootstrap import seed_initial_data
 from app.services.reminder_scheduler import dispatch_due_reminder_schedules
 from app.services.scheduled_job_scheduler import dispatch_due_scheduled_jobs_with_new_session
-from app.services.station_sync.browser import get_station_browser_manager
+from app.services.station_sync.runner import stop_station_sync_async_runner
 
 
 async def _run_reminder_scheduler(app: FastAPI) -> None:
@@ -129,7 +130,7 @@ def create_app() -> FastAPI:
             with suppress(asyncio.CancelledError):
                 await task
         with suppress(Exception):
-            await get_station_browser_manager().stop()
+            stop_station_sync_async_runner()
 
     @app.get("/health")
     def health():
@@ -137,5 +138,6 @@ def create_app() -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(public_router)
+    app.include_router(student_router)
     app.include_router(admin_router)
     return app

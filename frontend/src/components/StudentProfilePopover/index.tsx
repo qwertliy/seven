@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Descriptions, Empty, Modal, Skeleton, Statistic, Tag, message } from "antd";
 import DataTable from "@/components/DataTable";
+import StudentLearningTabs from "@/components/StudentLearningTabs";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
 import {
@@ -152,7 +153,7 @@ function StudentProfilePopover({
       <Modal
         open={open}
         title="学员信息"
-        width={960}
+        width={1180}
         footer={null}
         destroyOnClose
         onCancel={() => setOpen(false)}
@@ -206,9 +207,14 @@ function StudentProfilePopover({
                 <Statistic title="学习课时" value={detail?.learningStats.lessonHours ?? 0} />
               </div>
               <div className="rounded-md bg-slate-50 p-3 text-center">
-                <Statistic title="平均分" value={detail?.learningStats.averageScore ?? 0} />
+                <Statistic title="学习时长" value={detail?.learningStats.learningDurationHours ?? 0} suffix="h" />
               </div>
             </div>
+
+            <section>
+              <div className="mb-2 font-semibold text-slate-900">学习情况</div>
+              <StudentLearningTabs certificates={detail?.learningCertificates ?? []} loading={loading} compact />
+            </section>
 
             <section>
               <div className="mb-2 font-semibold text-slate-900">证书信息</div>

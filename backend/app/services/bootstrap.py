@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, text
+﻿from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,12 @@ from app.models.auth import (
     UnifiedUserRole,
 )
 from app.models.business import FieldDefinition, FieldOption
+from app.models.certificate import WorkType
+from app.models.education_lifecycle import (
+    StudentMaterialField,
+    WorkMaterialTemplate,
+    WorkMaterialTemplateField,
+)
 from app.models.scheduled_job import ScheduledJob
 from app.models.business import SystemOrderChannel
 
@@ -33,6 +39,236 @@ LEGACY_PERMISSION_CODE_MAPPING = {
 
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
+}
+
+FIRE_SIGNUP_MATERIAL_FIELDS = [
+    {
+        "code": "fire_signup_person_type",
+        "name": "人员类型",
+        "type": "SELECT",
+        "source": "MATERIAL",
+        "placeholder": "请选择人员类型",
+        "group": "基础信息",
+        "sort": 70,
+        "required": True,
+        "sensitive": False,
+        "options": [
+            {"label": "社会人员", "value": "社会人员"},
+            {"label": "消防文员", "value": "消防文员"},
+            {"label": "专职消防人员", "value": "专职消防人员"},
+            {"label": "国家综合性消防救援队伍干部", "value": "国家综合性消防救援队伍干部"},
+            {"label": "国家综合性消防救援队伍消防员", "value": "国家综合性消防救援队伍消防员"},
+        ],
+        "help": "消防报名基础信息页字段：人员类型，按鉴定站下拉选项维护。",
+    },
+    {
+        "code": "fire_signup_political_status",
+        "name": "政治面貌",
+        "type": "SELECT",
+        "source": "MATERIAL",
+        "placeholder": "请选择政治面貌",
+        "group": "户籍信息",
+        "sort": 90,
+        "required": False,
+        "sensitive": False,
+        "options": [
+            {"label": "中国共产党党员", "value": "中国共产党党员"},
+            {"label": "民主党派人士", "value": "民主党派人士"},
+            {"label": "群众", "value": "群众"},
+        ],
+        "help": "消防报名基础信息页字段：政治面貌。",
+    },
+    {
+        "code": "fire_signup_candidate_identity",
+        "name": "报考身份",
+        "type": "RADIO",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "身份与工作",
+        "sort": 110,
+        "required": True,
+        "sensitive": False,
+        "options": [
+            {"label": "在职人员", "value": "EMPLOYED"},
+            {"label": "待业人员", "value": "UNEMPLOYED"},
+            {"label": "应届毕业生", "value": "FRESH_GRADUATE"},
+        ],
+        "help": "消防报名基础信息页单选项：在职人员、待业人员、应届毕业生。",
+    },
+    {
+        "code": "fire_signup_work_unit",
+        "name": "工作单位",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入工作单位",
+        "group": "身份与工作",
+        "sort": 120,
+        "required": False,
+        "sensitive": False,
+        "help": "在职人员填写。",
+    },
+    {
+        "code": "fire_signup_work_start_date",
+        "name": "参加工作时间",
+        "type": "DATE",
+        "source": "MATERIAL",
+        "placeholder": "请选择参加工作时间",
+        "group": "身份与工作",
+        "sort": 130,
+        "required": False,
+        "sensitive": False,
+        "help": "在职人员填写。",
+    },
+    {
+        "code": "fire_signup_school_name",
+        "name": "所在学校",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入所在学校",
+        "group": "学校信息",
+        "sort": 150,
+        "required": False,
+        "sensitive": False,
+        "help": "应届毕业生填写。",
+    },
+    {
+        "code": "fire_signup_major_name",
+        "name": "专业名称",
+        "type": "TEXT",
+        "source": "MATERIAL",
+        "placeholder": "请输入专业名称",
+        "group": "学校信息",
+        "sort": 168,
+        "required": False,
+        "sensitive": False,
+        "help": "学历选择后消防报名页展示专业名称下拉，本系统按文本维护专业名称，插件按文本匹配页面选项。",
+    },
+    {
+        "code": "fire_signup_graduation_date",
+        "name": "毕业时间",
+        "type": "DATE",
+        "source": "MATERIAL",
+        "placeholder": "请选择毕业时间",
+        "group": "学校信息",
+        "sort": 170,
+        "required": False,
+        "sensitive": False,
+        "help": "应届毕业生填写。",
+    },
+    {
+        "code": "fire_signup_contact_region",
+        "name": "联系省市区",
+        "type": "ADDRESS",
+        "source": "MATERIAL",
+        "placeholder": "请选择省市区",
+        "group": "证书收件信息",
+        "sort": 190,
+        "required": True,
+        "sensitive": True,
+        "help": "详细地址对应省市区级联字段。",
+    },
+    {
+        "code": "fire_signup_contact_address",
+        "name": "详细地址",
+        "type": "TEXTAREA",
+        "source": "MATERIAL",
+        "placeholder": "请输入详细地址",
+        "group": "证书收件信息",
+        "sort": 200,
+        "required": True,
+        "sensitive": True,
+        "help": "消防报名基础信息页字段：详细地址。",
+    },
+    {
+        "code": "fire_signup_photo",
+        "name": "考生照片",
+        "type": "IMAGE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "附件",
+        "sort": 210,
+        "required": True,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名基础信息页字段：上传考生照片。",
+    },
+    {
+        "code": "fire_signup_qualification",
+        "name": "申报资格",
+        "type": "RADIO",
+        "source": "MATERIAL",
+        "placeholder": "请选择申报资格",
+        "group": "报名资料",
+        "sort": 220,
+        "required": True,
+        "sensitive": False,
+        "options": [
+            {"label": "累计从事本职业或相关职业工作满5年", "value": "WORK_5_YEARS"},
+            {"label": "取得五级/初级工证书后累计工作满3年", "value": "CERT_AND_WORK_3_YEARS"},
+            {"label": "取得技工院校/中专及以上毕业证书", "value": "SCHOOL_CERTIFICATE"},
+        ],
+        "help": "消防报名资料上传页字段：申报资格，满足一项即可报名。",
+    },
+    {
+        "code": "fire_signup_education_certificate",
+        "name": "学历证明",
+        "type": "IMAGE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "报名资料",
+        "sort": 230,
+        "required": True,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名资料上传页字段：上传学历证明。",
+    },
+    {
+        "code": "fire_signup_candidate_commitment",
+        "name": "考生承诺书",
+        "type": "IMAGE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "报名资料",
+        "sort": 240,
+        "required": True,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名资料上传页字段：上传考生承诺书。",
+    },
+    {
+        "code": "fire_signup_other_attachments",
+        "name": "其他报名附件",
+        "type": "FILE",
+        "source": "MATERIAL",
+        "placeholder": None,
+        "group": "报名资料",
+        "sort": 250,
+        "required": False,
+        "sensitive": True,
+        "is_file": True,
+        "help": "消防报名资料上传页字段：其他补充资料。",
+    },
+]
+
+REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES = {
+    "fire_signup_name",
+    "fire_signup_gender",
+    "fire_signup_id_card_no",
+    "fire_signup_birth_date",
+    "fire_signup_age",
+    "fire_signup_mobile",
+    "fire_signup_nation",
+    "fire_signup_id_card_region",
+    "fire_signup_id_card_address",
+    "fire_signup_id_card_front",
+    "fire_signup_id_card_back",
+    "fire_signup_school_name",
+    "fire_signup_major_name",
+    "fire_signup_graduation_date",
+    "fire_signup_education_certificate",
+    "fire_signup_occupation",
+    "fire_signup_school_type",
+    "fire_signup_education_level",
 }
 
 
@@ -82,6 +318,146 @@ def align_postgres_sequences(db: Session) -> None:
                 text("SELECT setval(CAST(:sequence_name AS regclass), :next_value, true)"),
                 {"sequence_name": sequence_name, "next_value": max_id},
             )
+
+
+def seed_fire_signup_material_template(db: Session) -> None:
+    """Seed fire-operator signup material fields and bind them to the work template."""
+    work_type = (
+        db.query(WorkType)
+        .filter(
+            WorkType.is_deleted.is_(False),
+            WorkType.status == "ACTIVE",
+            WorkType.name.in_(["消防设施操作员", "消防设施操作员证", "消操"]),
+        )
+        .order_by(WorkType.id.asc())
+        .first()
+    )
+    if work_type is None:
+        return
+
+    field_by_code = {
+        item.field_code: item
+        for item in db.query(StudentMaterialField)
+        .filter(
+            StudentMaterialField.field_code.in_([field["code"] for field in FIRE_SIGNUP_MATERIAL_FIELDS]),
+            StudentMaterialField.is_deleted.is_(False),
+        )
+        .all()
+    }
+    for field_seed in FIRE_SIGNUP_MATERIAL_FIELDS:
+        if field_seed["code"] in REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES:
+            continue
+        field = field_by_code.get(field_seed["code"])
+        if field is None:
+            field = StudentMaterialField(
+                field_code=field_seed["code"],
+                field_name=field_seed["name"],
+                field_type=field_seed["type"],
+                value_source=field_seed["source"],
+                status="ACTIVE",
+                created_by=1,
+            )
+            db.add(field)
+            db.flush()
+            field_by_code[field.field_code] = field
+        field.field_name = field_seed["name"]
+        field.field_type = field_seed["type"]
+        field.value_source = field_seed["source"]
+        field.option_source = field_seed.get("option_source")
+        if not field_seed.get("preserve_options") or not field.options_json:
+            field.options_json = field_seed.get("options")
+        field.validation_rules = field_seed.get("validation_rules")
+        field.placeholder = field_seed.get("placeholder")
+        field.help_text = field_seed.get("help")
+        field.example_file_url = field_seed.get("example_file_url")
+        field.is_sensitive = bool(field_seed.get("sensitive", False))
+        field.is_file = bool(field_seed.get("is_file", False)) or field.field_type in {"FILE", "IMAGE"}
+        field.status = "ACTIVE"
+        field.is_deleted = False
+        field.updated_by = 1
+        field.remark = "系统内置消防设施操作员报名资料字段"
+        db.add(field)
+
+    template = (
+        db.query(WorkMaterialTemplate)
+        .filter(WorkMaterialTemplate.work_type_id == work_type.id, WorkMaterialTemplate.is_deleted.is_(False))
+        .first()
+    )
+    if template is None:
+        template = WorkMaterialTemplate(
+            work_type_id=work_type.id,
+            template_name="消防设施操作员报名资料模板",
+            status="ACTIVE",
+            description="根据消防职业技能鉴定考试网报名基础信息页生成的系统内置资料模板。",
+            created_by=1,
+            updated_by=1,
+            remark="系统内置消防设施操作员报名资料模板",
+        )
+        db.add(template)
+        db.flush()
+    else:
+        template.template_name = "消防设施操作员报名资料模板"
+        template.status = "ACTIVE"
+        template.description = template.description or "根据消防职业技能鉴定考试网报名基础信息页生成的系统内置资料模板。"
+        template.updated_by = 1
+        db.add(template)
+
+    existing_relations = {
+        item.field_id: item
+        for item in db.query(WorkMaterialTemplateField)
+        .filter(WorkMaterialTemplateField.template_id == template.id)
+        .all()
+    }
+    removed_field_ids = [
+        item.id
+        for item in db.query(StudentMaterialField.id)
+        .filter(StudentMaterialField.field_code.in_(REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES))
+        .all()
+    ]
+    if removed_field_ids:
+        (
+            db.query(WorkMaterialTemplateField)
+            .filter(
+                WorkMaterialTemplateField.template_id == template.id,
+                WorkMaterialTemplateField.field_id.in_(removed_field_ids),
+            )
+            .delete(synchronize_session=False)
+        )
+        (
+            db.query(StudentMaterialField)
+            .filter(StudentMaterialField.id.in_(removed_field_ids))
+            .update(
+                {
+                    StudentMaterialField.status: "DISABLED",
+                    StudentMaterialField.is_deleted: True,
+                    StudentMaterialField.updated_by: 1,
+                    StudentMaterialField.remark: "基础身份信息已改由学员主档维护，消防报名资料模板不再单独配置",
+                },
+                synchronize_session=False,
+            )
+        )
+    for field_seed in FIRE_SIGNUP_MATERIAL_FIELDS:
+        if field_seed["code"] in REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES:
+            continue
+        field = field_by_code[field_seed["code"]]
+        relation = existing_relations.get(field.id)
+        if relation is None:
+            relation = WorkMaterialTemplateField(template_id=template.id, field_id=field.id, created_by=1)
+            db.add(relation)
+        relation.group_name = field_seed["group"]
+        relation.sort = int(field_seed["sort"])
+        relation.is_required = bool(field_seed["required"])
+        relation.allow_student_fill = field.value_source == "MATERIAL"
+        relation.allow_admin_fill = True
+        relation.need_review = bool(field.is_sensitive or field.is_file)
+        relation.include_in_official_submit = True
+        relation.custom_label = field.field_name
+        relation.custom_placeholder = field.placeholder
+        relation.custom_help_text = field.help_text
+        relation.validation_override = field_seed.get("validation_rules")
+        relation.updated_by = 1
+        relation.remark = "系统内置消防报名模板字段绑定"
+        db.add(relation)
 
 
 def seed_initial_data(db: Session) -> None:
@@ -358,6 +734,7 @@ def seed_initial_data(db: Session) -> None:
         ("system:order-channel:price-approval", "提交底价审核", "BUTTON", None, None, "system:order-channel:menu", 6),
         ("system:order-channel:request-history", "查看渠道审核记录", "BUTTON", None, None, "system:order-channel:menu", 7),
         ("system:order-channel:orders", "查看渠道订单", "BUTTON", None, None, "system:order-channel:menu", 8),
+        ("system:order-channel:invoice-apply", "渠道统一开票", "BUTTON", None, None, "system:order-channel:menu", 9),
         ("system:supplier:menu", "供应商管理", "MENU", "/system/suppliers", "SystemSuppliers", None, 92),
         ("system:supplier:detail", "查看供应商详情", "BUTTON", None, None, "system:supplier:menu", 1),
         ("system:supplier:create", "新增供应商", "BUTTON", None, None, "system:supplier:menu", 2),
@@ -691,6 +1068,38 @@ def seed_initial_data(db: Session) -> None:
         ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
         ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
         (
+            "education:course-system:menu",
+            "课程体系",
+            "MENU",
+            "/education/course-system",
+            "EducationCourseSystem",
+            "product:menu",
+            39,
+        ),
+        ("education:course-system:subject:create", "新增科目", "BUTTON", None, None, "education:course-system:menu", 1),
+        ("education:course-system:subject:update", "编辑科目", "BUTTON", None, None, "education:course-system:menu", 2),
+        ("education:course-system:chapter:create", "新增章节", "BUTTON", None, None, "education:course-system:menu", 3),
+        ("education:course-system:chapter:update", "编辑章节", "BUTTON", None, None, "education:course-system:menu", 4),
+        ("education:course-system:course-bind", "关联课程", "BUTTON", None, None, "education:course-system:menu", 5),
+        (
+            "education:course:menu",
+            "课程列表",
+            "MENU",
+            "/education/courses",
+            "EducationCourseList",
+            "product:menu",
+            40,
+        ),
+        (
+            "education:course-category:menu",
+            "课程分类",
+            "MENU",
+            "/education/course-categories",
+            "EducationCourseCategory",
+            "product:menu",
+            41,
+        ),
+        (
             "certificate:menu",
             "证书管理",
             "MENU",
@@ -741,6 +1150,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
         ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
         ("education:menu", "教务管理", "MENU", None, None, None, 46),
+        ("edu:chrome_plugin", "Chrome插件", "BUTTON", None, None, "education:menu", 1),
         ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
         (
             "education:student:menu",
@@ -759,6 +1169,15 @@ def seed_initial_data(db: Session) -> None:
             "StudentOrderList",
             "education:student:group",
             2,
+        ),
+        (
+            "education:student-learning-record:menu",
+            "学习记录",
+            "MENU",
+            "/education/student-learning-records",
+            "StudentLearningRecord",
+            "education:student:group",
+            3,
         ),
         ("education:booking:group", "约课管理", "MENU", None, None, "education:menu", 15),
         ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
@@ -924,6 +1343,18 @@ def seed_initial_data(db: Session) -> None:
         ("education:question-bank:question:delete", "删除题目", "BUTTON", None, None, "education:question-bank:menu", 12),
         ("education:question-bank:question:import", "批量导入题目", "BUTTON", None, None, "education:question-bank:menu", 13),
         ("education:question-bank:question:export", "导出题目", "BUTTON", None, None, "education:question-bank:menu", 14),
+        (
+            "education:question-bank:exam-rule:menu",
+            "随机组卷规则",
+            "MENU",
+            "/education/exam-paper-rules",
+            "ExamPaperRuleList",
+            "education:question-bank:menu",
+            15,
+        ),
+        ("education:question-bank:exam-rule:create", "新增随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 1),
+        ("education:question-bank:exam-rule:update", "编辑随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 2),
+        ("education:question-bank:exam-rule:delete", "删除随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 3),
         ("education:exam-paper:publish", "发布试卷", "BUTTON", None, None, "education:exam-paper:menu", 4),
         # ── C-end CRM button children ────────────────────────────────
         ("crm:c-lead:create", "新建线索", "BUTTON", None, None, "crm:c-lead:list", 1),
@@ -1122,6 +1553,18 @@ def seed_initial_data(db: Session) -> None:
         ("product:package:copy", "复制产品", "BUTTON", None, None, "product:package:menu", 5),
         ("product:package:export", "导出产品", "BUTTON", None, None, "product:package:menu", 6),
         ("product:package:preview", "交付预览", "BUTTON", None, None, "product:package:menu", 7),
+        ("education:course:create", "新增课程", "BUTTON", None, None, "education:course:menu", 1),
+        ("education:course:update", "编辑课程", "BUTTON", None, None, "education:course:menu", 2),
+        ("education:course:on-shelf", "上架课程", "BUTTON", None, None, "education:course:menu", 3),
+        ("education:course:off-shelf", "下架课程", "BUTTON", None, None, "education:course:menu", 4),
+        ("education:course:export", "导出课程", "BUTTON", None, None, "education:course:menu", 5),
+        ("education:course:chapter:create", "新增课程章节", "BUTTON", None, None, "education:course:menu", 6),
+        ("education:course:chapter:update", "编辑课程章节", "BUTTON", None, None, "education:course:menu", 7),
+        ("education:course:lesson:create", "新增课程课时", "BUTTON", None, None, "education:course:menu", 8),
+        ("education:course:lesson:update", "编辑课程课时", "BUTTON", None, None, "education:course:menu", 9),
+        ("education:course-category:create", "新增分类", "BUTTON", None, None, "education:course-category:menu", 1),
+        ("education:course-category:update", "编辑分类", "BUTTON", None, None, "education:course-category:menu", 2),
+        ("education:course-category:delete", "删除分类", "BUTTON", None, None, "education:course-category:menu", 3),
         ("education:student:create", "新增学员", "BUTTON", None, None, "education:student:menu", 1),
         ("education:student:update", "编辑学员", "BUTTON", None, None, "education:student:menu", 2),
         ("education:student:detail", "学员详情", "BUTTON", None, None, "education:student:menu", 3),
@@ -1130,8 +1573,16 @@ def seed_initial_data(db: Session) -> None:
         ("education:student:change-apply", "提交学员信息变更审批", "BUTTON", None, None, "education:student:menu", 6),
         ("education:student:replacement-apply", "提交学员换人审批", "BUTTON", None, None, "education:student:menu", 7),
         ("education:student:change-history", "查看学员变更记录", "BUTTON", None, None, "education:student:menu", 8),
+        ("education:student:id-card-view", "查看学员身份证附件", "BUTTON", None, None, "education:student:menu", 9),
+        ("education:student:id-card-ocr", "触发学员身份证OCR", "BUTTON", None, None, "education:student:menu", 10),
+        ("education:student:education-certificate-view", "查看学员学历证明附件", "BUTTON", None, None, "education:student:menu", 11),
+        ("education:student:education-certificate-ocr", "触发学员学历证明OCR", "BUTTON", None, None, "education:student:menu", 12),
         ("education:student-order:detail", "订单详情", "BUTTON", None, None, "education:student-order:menu", 1),
         ("education:student-order:export", "导出订单", "BUTTON", None, None, "education:student-order:menu", 2),
+        ("education:student-learning-record:detail", "查看学习明细", "BUTTON", None, None, "education:student-learning-record:menu", 1),
+        ("education:student-learning-record:template", "下载导入模板", "BUTTON", None, None, "education:student-learning-record:menu", 2),
+        ("education:student-learning-record:import", "导入匹配学员", "BUTTON", None, None, "education:student-learning-record:menu", 3),
+        ("education:student-learning-record:export", "导出学习统计", "BUTTON", None, None, "education:student-learning-record:menu", 4),
         ("education:schedule:create", "新增排课", "BUTTON", None, None, "education:schedule:menu", 1),
         ("education:schedule:update", "编辑排课", "BUTTON", None, None, "education:schedule:menu", 2),
         ("education:schedule:delete", "删除排课", "BUTTON", None, None, "education:schedule:menu", 3),
@@ -1162,6 +1613,11 @@ def seed_initial_data(db: Session) -> None:
         ("education:exam-rule:detail", "查看考试规则", "BUTTON", None, None, "education:exam-rule:menu", 1),
         ("education:exam-rule:create", "新增考试规则", "BUTTON", None, None, "education:exam-rule:menu", 2),
         ("education:exam-rule:update", "编辑考试规则", "BUTTON", None, None, "education:exam-rule:menu", 3),
+        ("education:lifecycle:detail", "查看生命周期详情", "BUTTON", None, None, "education:lifecycle:menu", 1),
+        ("education:lifecycle:advance", "推进生命周期节点", "BUTTON", None, None, "education:lifecycle:menu", 2),
+        ("education:lifecycle:material:update", "编辑生命周期资料", "BUTTON", None, None, "education:lifecycle:menu", 3),
+        ("education:lifecycle:exam-time:update", "编辑考试时间", "BUTTON", None, None, "education:lifecycle:menu", 4),
+        ("education:lifecycle:score:view", "查看考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 5),
         ("education:lifecycle:fire-operator:detail", "查看详情", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 1),
         ("education:lifecycle:fire-operator:advance", "推进节点", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 2),
         ("education:lifecycle:fire-operator:material:update", "编辑资料", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 3),
@@ -1327,6 +1783,7 @@ def seed_initial_data(db: Session) -> None:
 
     seed_builtin_approval_definitions(db)
     seed_ai_phone_field_options(db)
+    seed_fire_signup_material_template(db)
 
     special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
     if special_channel is None:
@@ -1509,6 +1966,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["SUBMITTED_ONLY"],
@@ -1525,6 +1983,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["EXAM_TIME_SELECTED"],
@@ -1541,6 +2000,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["ADMISSION_TICKET"],
@@ -1557,6 +2017,7 @@ def seed_initial_data(db: Session) -> None:
             "interval_minutes": 1440,
             "lookback_minutes": 43200,
             "enabled": False,
+            "max_concurrency": 5,
             "settings": {
                 "workType": "FIRE_OPERATOR",
                 "syncTaskTypes": ["SCORE_DUE"],
@@ -1600,7 +2061,7 @@ def seed_initial_data(db: Session) -> None:
                 next_run_at=None,
                 last_run_summary={},
                 last_run_snapshot={},
-                max_concurrency=1,
+                max_concurrency=payload.get("max_concurrency", 1),
                 batch_size=20,
                 retry_count=3,
                 timeout_seconds=120,

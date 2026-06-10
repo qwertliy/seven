@@ -91,6 +91,9 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/approval/todo", permission: "approval:todo" },
   { path: "/approval/done", permission: "approval:done" },
   { path: "/approval/cc", permission: "approval:cc" },
+  { path: "/education/courses", permission: "education:course:menu" },
+  { path: "/education/course-system", permission: "education:course-system:menu" },
+  { path: "/education/course-categories", permission: "education:course-category:menu" },
   { path: "/education/certificates", permission: "certificate:menu" },
   {
     path: "/education/certificate-basic-config",
@@ -108,8 +111,13 @@ const pathPermissionRules: PathPermissionRule[] = [
     permission: "education:question-bank:menu",
   },
   { path: "/education/exam-papers", permission: "education:exam-paper:menu" },
+  {
+    path: "/education/exam-paper-rules",
+    permission: "education:question-bank:exam-rule:menu",
+  },
   { path: "/education/students", permission: "education:student:menu" },
   { path: "/education/student-orders", permission: "education:student-order:menu" },
+  { path: "/education/student-learning-records", permission: "education:student-learning-record:menu" },
   { path: "/education/schedules", permission: "education:schedule:menu" },
   { path: "/education/teaching-plans", permission: "education:teaching-plan:menu" },
   { path: "/education/checkins", permission: "education:checkin:menu" },

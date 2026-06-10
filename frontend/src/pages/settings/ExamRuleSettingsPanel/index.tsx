@@ -177,7 +177,13 @@ function ExamRuleSettingsPanel() {
       ...values,
       subjectMode: values.subjectMode,
       timeNodes: (values.timeNodes || []).map((item, index) => ({ ...item, sort: item.sort ?? index + 1, required: item.required !== false })),
-      subjects: (values.subjects || []).map((item, index) => ({ ...item, sort: item.sort ?? index + 1, required: item.required !== false })),
+      subjects: (values.subjects || []).map((item, index) => ({
+        ...item,
+        subjectCode: item.subjectCode?.trim() || (values.subjectMode === "SINGLE" ? "DEFAULT" : `SUBJECT_${index + 1}`),
+        subjectName: item.subjectName?.trim() || "考试科目",
+        sort: item.sort ?? index + 1,
+        required: item.required !== false,
+      })),
     };
     if (editing) {
       await updateExamRule(editing.id, payload);

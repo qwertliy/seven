@@ -191,8 +191,14 @@ export type COrderItem = {
   leadId?: number;
   ownerId?: number;
   ownerName?: string;
+  companyId?: number;
+  companyName?: string;
+  siteId?: number;
+  siteName?: string;
   customerName: string;
+  studentName?: string;
   phone?: string;
+  idCardNo?: string;
   productId?: number;
   productName: string;
   channelId?: number;
@@ -230,12 +236,16 @@ export type COrderItem = {
   feeItems?: COrderFeeItem[];
   amount: number;
   paidAmount: number;
+  availableInvoiceAmount?: number;
   revenueAmount?: number;
   commissionBaseAmount?: number;
   refundedAmount?: number;
   paymentStatus: string;
   status: string;
   refundStatus?: string;
+  invoiceStatus?: string;
+  issuedInvoiceAmount?: number;
+  approvingInvoiceAmount?: number;
   hasActiveProductChange?: boolean;
   latestProductChangeStatus?: string;
   latestProductChangeApprovalStatus?: string;
@@ -329,6 +339,7 @@ export type CContractItem = {
   orderId: number;
   orderNo?: string;
   customerId: number;
+  studentId?: number;
   customerName?: string;
   phone?: string;
   leadId?: number;
@@ -578,6 +589,8 @@ export type FinanceFundLedgerAllocationItem = {
   accountName?: string;
   accountNoMasked?: string;
   counterpartyName?: string;
+  payMethod?: string;
+  payMethodLabel?: string;
   transactionNo?: string;
   occurredAt?: string;
   sourceSnapshot?: Record<string, unknown>;
@@ -878,6 +891,7 @@ export type COrderProductChangePreview = {
   feeDiffItems: COrderProductChangeFeeItem[];
   sourceTotalAmount: number;
   targetTotalAmount: number;
+  dealPrice?: number;
   totalDiffAmount: number;
   extraPaymentBeforeDiscount: number;
   discountAmount?: number;
@@ -926,6 +940,7 @@ export type CConfirmDealPayload = {
   education?: string;
   city?: RegionCodePath;
   address?: string;
+  siteId?: number;
   productId: number;
   channelId?: number;
   supplierProductPriceId?: number;
@@ -1303,6 +1318,8 @@ export type ContractEntityItem = {
   entityCode: string;
   entityType: string;
   entityName: string;
+  channelId?: number;
+  channelProductIds?: number[];
   enterpriseId?: number;
   personName?: string;
   personPhone?: string;
@@ -2150,8 +2167,12 @@ export type PublicCContractSigning = {
   id: number;
   contractNo: string;
   contractName: string;
+  orderNo?: string;
   customerName?: string;
   phone?: string;
+  amount?: number;
+  unpaidAmount?: number;
+  payable?: boolean;
   content: string;
   contentHash: string;
   status: string;
@@ -2491,11 +2512,16 @@ export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
+  companyId?: number;
+  siteId?: number;
+  productId?: number;
   ownerId?: number;
   createdAtStart?: string;
   createdAtEnd?: string;
   paidAtStart?: string;
   paidAtEnd?: string;
+  sortField?: "createdAt";
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 }) {
@@ -2585,6 +2611,7 @@ export async function createCOrderProductChangeApplication(
   payload: {
     targetProductId: number;
     internalReferrerId?: number;
+    dealPrice?: number;
     discountAmount?: number;
     discountReason?: string;
     changeReason: string;
@@ -2704,7 +2731,10 @@ export async function fetchCContracts(params?: {
   keyword?: string;
   status?: string;
   signStatus?: string;
+  productId?: number;
   ownerId?: number;
+  sortField?: string;
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 }) {

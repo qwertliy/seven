@@ -12,6 +12,7 @@ from app.core.operation_audit import set_audit_operator
 from app.core.request_context import get_request_id
 from app.db.session import get_db
 from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
+from app.models.business import Student
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -56,6 +57,45 @@ def get_current_user(
 
     set_audit_operator(user)
     return user
+
+
+def get_current_student(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(db_dependency),
+) -> Student:
+    """Return the current logged-in student from a student portal token."""
+    if credentials is None:
+        raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
+
+    settings = get_settings()
+
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.jwt_secret_key,
+            algorithms=[settings.jwt_algorithm],
+            audience=settings.jwt_audience,
+            issuer=settings.jwt_issuer,
+        )
+    except JWTError as exc:
+        raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401) from exc
+
+    if payload.get("type") != "student_access":
+        raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
+
+    if int(payload.get("tokenVersion", -1)) != 0:
+        raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
+
+    try:
+        student_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401) from exc
+
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None or student.student_status != "ACTIVE":
+        raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
+
+    return student
 
 
 def _get_user_permission_codes(db: Session, user: UnifiedUser) -> set[str]:

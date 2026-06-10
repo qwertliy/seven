@@ -69,6 +69,7 @@ from app.services.course_products import (
     product_sku_map,
     serialize_product,
 )
+from app.services.booking import resolve_order_site
 from app.schemas.crm import (
     CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
@@ -144,6 +145,8 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
+C_ORDER_SORT_FIELDS = {"createdAt"}
+C_ORDER_SORT_ORDERS = {"ascend", "descend"}
 
 STUDENT_REGION_LABELS = {
     "MAIN_CITY": "主城",
@@ -1526,10 +1529,12 @@ def serialize_c_order(
     """Serialize one C-end deal order."""
     issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
+    invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
     available_invoice_amount = max(
         _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
         Decimal("0.00"),
     )
+    student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -1538,8 +1543,13 @@ def serialize_c_order(
         "studentId": item.student_id,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
+        "companyId": item.company_id,
+        "companyName": item.company_name_snapshot,
+        "siteId": item.site_id,
+        "siteName": item.site_name_snapshot,
         "customerName": item.customer_name,
         "phone": item.phone,
+        "idCardNo": _normalize_text(student_snapshot.get("idCardNo")),
         "productId": item.product_id,
         "productName": item.product_name,
         "channelId": item.channel_id,
@@ -1583,7 +1593,7 @@ def serialize_c_order(
         "serviceFirstApprovedAt": _serialize_timestamp(item.service_first_approved_at),
         "serviceFirstReason": item.service_first_reason,
         "refundStatus": item.refund_status,
-        "invoiceStatus": item.invoice_status,
+        "invoiceStatus": invoice_status,
         "issuedInvoiceAmount": _money(issued_invoice_amount),
         "approvingInvoiceAmount": _money(approving_invoice_amount),
         "availableInvoiceAmount": _money(available_invoice_amount),
@@ -1600,6 +1610,14 @@ def serialize_c_order(
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
+
+
+def _c_order_student_id_card_no(item: COrder, student_id_card_map: dict[int, str | None] | None = None) -> str | None:
+    """Return the C-end order student id-card number from snapshot or bound student."""
+    student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
+    if item.student_id is None:
+        return _normalize_text(student_snapshot.get("idCardNo"))
+    return _normalize_text(student_snapshot.get("idCardNo")) or (student_id_card_map or {}).get(item.student_id)
 
 
 def _advance_payment_orders_for_order(db: Session, order_id: int) -> list[FinanceAppraisalFeeAdvancePayment]:
@@ -1871,6 +1889,7 @@ def serialize_c_contract(
         "orderId": item.order_id,
         "orderNo": order.order_no if order else None,
         "customerId": item.customer_id,
+        "studentId": order.student_id if order else None,
         "customerName": customer.customer_name if customer else order.customer_name if order else None,
         "phone": customer.phone if customer else order.phone if order else None,
         "leadId": item.lead_id,
@@ -4640,12 +4659,14 @@ def _apply_lead_filters(
     elif assign_status:
         query = query.filter(Lead.assign_status == assign_status)
         summary_query = summary_query.filter(Lead.assign_status == assign_status)
-    if created_from:
-        query = query.filter(Lead.created_at >= created_from)
-        summary_query = summary_query.filter(Lead.created_at >= created_from)
-    if created_to:
-        query = query.filter(Lead.created_at <= created_to)
-        summary_query = summary_query.filter(Lead.created_at <= created_to)
+    created_start = _parse_datetime_text(created_from)
+    if created_start:
+        query = query.filter(Lead.created_at >= created_start)
+        summary_query = summary_query.filter(Lead.created_at >= created_start)
+    created_end = _parse_datetime_text(created_to)
+    if created_end:
+        query = query.filter(Lead.created_at <= created_end)
+        summary_query = summary_query.filter(Lead.created_at <= created_end)
     return query, summary_query
 
 
@@ -5610,6 +5631,31 @@ def _apply_c_order_scope(query, current_user: UnifiedUser, db: Session):
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 
+def _c_order_keyword_condition(db: Session, keyword: str):
+    """Build the keyword search condition for C-end deal orders."""
+    normalized = _normalize_text(keyword) or ""
+    like = f"%{normalized}%"
+    student_id_query = db.query(Student.id).filter(
+        Student.id_card_no.ilike(like),
+        Student.is_deleted.is_(False),
+    )
+    return or_(
+        COrder.order_no.ilike(like),
+        COrder.customer_name.ilike(like),
+        COrder.phone.ilike(like),
+        COrder.student_id.in_(student_id_query),
+    )
+
+
+def _normalize_c_order_sort(sort_field: str | None, sort_order: str | None) -> tuple[str | None, str | None]:
+    """Return one allowed C-end order sort pair."""
+    normalized_field = (sort_field or "").strip()
+    normalized_order = (sort_order or "").strip()
+    if normalized_field not in C_ORDER_SORT_FIELDS or normalized_order not in C_ORDER_SORT_ORDERS:
+        return None, None
+    return normalized_field, normalized_order
+
+
 def _apply_c_contract_scope(query, current_user: UnifiedUser, db: Session):
     """Apply C-end contract related-user data scope."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["contract"])
@@ -5804,6 +5850,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             created_by=source_customer.created_by,
         )
 
+    site = resolve_order_site(db, payload.site_id, current_user)
     deal_owner_id = lead.owner_id if lead and lead.owner_id else current_user.id
     customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
     if customer is None:
@@ -5859,6 +5906,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         lead_id=lead.id if lead else None,
         student_id=existing_student.id if existing_student else None,
         owner_id=owner_id,
+        company_id=site.company_id,
+        company_name_snapshot=site.company_name_snapshot,
+        site_id=site.id,
+        site_name_snapshot=site.site_name,
         customer_name=customer.customer_name,
         phone=customer.phone,
         product_id=product.id,
@@ -6038,11 +6089,15 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         "crm_c_deal",
         order.id,
         order.order_no,
-        f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】",
+        f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】，成交站点【{order.site_name_snapshot or '-'}】",
         {
             "orderNo": order.order_no,
             "contractNo": contract.contract_no,
             "amount": str(order.amount),
+            "companyId": order.company_id,
+            "companyName": order.company_name_snapshot,
+            "siteId": order.site_id,
+            "siteName": order.site_name_snapshot,
             "channelId": channel.id if channel else None,
             "dealPayMethod": deal_pay_method,
             "receiptAccountId": receipt_account.id if receipt_account else None,
@@ -6073,11 +6128,16 @@ def list_c_orders(
     keyword: str | None = None,
     status: str | None = None,
     payment_status: str | None = None,
+    company_id: int | None = None,
+    site_id: int | None = None,
+    product_id: int | None = None,
     owner_id: int | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
     paid_at_start: str | None = None,
     paid_at_end: str | None = None,
+    sort_field: str | None = None,
+    sort_order: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
@@ -6090,16 +6150,26 @@ def list_c_orders(
     summary_query = _c_order_query(db).filter(*base_conditions)
     query = _apply_c_order_scope(query, current_user, db)
     summary_query = _apply_c_order_scope(summary_query, current_user, db)
-    if keyword:
-        like = f"%{keyword}%"
-        query = query.filter(or_(COrder.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
-        summary_query = summary_query.filter(or_(COrder.order_no.ilike(like), COrder.customer_name.ilike(like), COrder.phone.ilike(like)))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
+        query = query.filter(keyword_condition)
+        summary_query = summary_query.filter(keyword_condition)
     if status:
         query = query.filter(COrder.status == status)
         summary_query = summary_query.filter(COrder.status == status)
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
+    if company_id:
+        query = query.filter(COrder.company_id == company_id)
+        summary_query = summary_query.filter(COrder.company_id == company_id)
+    if site_id:
+        query = query.filter(COrder.site_id == site_id)
+        summary_query = summary_query.filter(COrder.site_id == site_id)
+    if product_id:
+        query = query.filter(COrder.product_id == product_id)
+        summary_query = summary_query.filter(COrder.product_id == product_id)
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)
@@ -6120,7 +6190,12 @@ def list_c_orders(
         query = query.filter(COrder.paid_at <= paid_end)
         summary_query = summary_query.filter(COrder.paid_at <= paid_end)
     total = query.count()
-    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    normalized_sort_field, normalized_sort_order = _normalize_c_order_sort(sort_field, sort_order)
+    if normalized_sort_field == "createdAt" and normalized_sort_order == "ascend":
+        query = query.order_by(COrder.created_at.asc(), COrder.id.asc())
+    else:
+        query = query.order_by(COrder.created_at.desc(), COrder.id.desc())
+    rows = query.offset((page - 1) * page_size).limit(page_size).all()
     contract_map = {
         item.order_id: item
         for item in db.query(CContract).filter(CContract.order_id.in_([row.id for row in rows] or [-1]), CContract.is_deleted.is_(False)).all()
@@ -6138,6 +6213,12 @@ def list_c_orders(
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     product_change_summary_map = _c_order_product_change_summary_map(db, [row.id for row in rows])
+    student_id_card_map = {
+        row.id: row.id_card_no
+        for row in db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_([item.student_id for item in rows if item.student_id] or [-1]), Student.is_deleted.is_(False))
+        .all()
+    }
     stats = {
         "total": summary_query.count(),
         "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
@@ -6156,6 +6237,7 @@ def list_c_orders(
             db=db,
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
+            "idCardNo": _c_order_student_id_card_no(row, student_id_card_map),
             "latestApproval": approval_summary_map.get(row.id),
         } | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
@@ -6168,7 +6250,10 @@ def list_c_contracts(
     keyword: str | None = None,
     status: str | None = None,
     sign_status: str | None = None,
+    product_id: int | None = None,
     owner_id: int | None = None,
+    sort_field: str | None = None,
+    sort_order: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
@@ -6187,11 +6272,18 @@ def list_c_contracts(
     if sign_status:
         query = query.filter(CContract.sign_status == sign_status)
         summary_query = summary_query.filter(CContract.sign_status == sign_status)
+    if product_id:
+        query = query.filter(CContract.product_id == product_id)
+        summary_query = summary_query.filter(CContract.product_id == product_id)
     if owner_id:
         query = query.filter(CContract.owner_id == owner_id)
         summary_query = summary_query.filter(CContract.owner_id == owner_id)
     total = query.count()
-    rows = query.order_by(CContract.created_at.desc(), CContract.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    if sort_field == "createdAt" and sort_order == "ascend":
+        query = query.order_by(CContract.created_at.asc(), CContract.id.asc())
+    else:
+        query = query.order_by(CContract.created_at.desc(), CContract.id.desc())
+    rows = query.offset((page - 1) * page_size).limit(page_size).all()
     order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
     customer_map = {item.id: item for item in db.query(Customer).filter(Customer.id.in_([row.customer_id for row in rows] or [-1])).all()}
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})

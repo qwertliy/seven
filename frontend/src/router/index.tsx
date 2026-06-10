@@ -94,7 +94,22 @@ const CourseProductDetailPage = lazy(
 const CourseProductPage = lazy(
   () => import("@/pages/education/CourseProductPage")
 );
+const EducationCourseListPage = lazy(
+  () => import("@/pages/education/EducationCourseListPage")
+);
+const EducationCourseDetailPage = lazy(
+  () => import("@/pages/education/EducationCourseDetailPage")
+);
+const CourseSystemPage = lazy(
+  () => import("@/pages/education/CourseSystemPage")
+);
+const EducationCourseCategoryPage = lazy(
+  () => import("@/pages/education/EducationCourseCategoryPage")
+);
 const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
+const ExamPaperRulePage = lazy(
+  () => import("@/pages/education/ExamPaperRulePage")
+);
 const QuestionBankSubjectPage = lazy(
   () => import("@/pages/education/QuestionBankSubjectPage")
 );
@@ -126,6 +141,9 @@ const StudentDetailPage = lazy(
   () => import("@/pages/education/StudentDetailPage")
 );
 const StudentListPage = lazy(() => import("@/pages/education/StudentListPage"));
+const StudentLearningRecordPage = lazy(
+  () => import("@/pages/education/StudentLearningRecordPage")
+);
 const StudentOrderListPage = lazy(
   () => import("@/pages/education/StudentOrderListPage")
 );
@@ -164,6 +182,9 @@ const SystemSettingsPage = lazy(
 );
 const SystemOrderChannelPage = lazy(
   () => import("@/pages/system/SystemOrderChannelPage")
+);
+const SystemOrderChannelDetailPage = lazy(
+  () => import("@/pages/system/SystemOrderChannelDetailPage")
 );
 const SystemSupplierPage = lazy(
   () => import("@/pages/system/SystemSupplierPage")
@@ -434,6 +455,10 @@ function AppRouter() {
               element: renderPage(<SystemOrderChannelPage />),
             },
             {
+              path: "system/order-channels/:id",
+              element: renderPage(<SystemOrderChannelDetailPage />),
+            },
+            {
               path: "system/suppliers",
               element: renderPage(<SystemSupplierPage />),
             },
@@ -486,6 +511,22 @@ function AppRouter() {
               element: renderPage(<ProductSkuPage />),
             },
             {
+              path: "education/courses",
+              element: renderPage(<EducationCourseListPage />),
+            },
+            {
+              path: "education/courses/:id",
+              element: renderPage(<EducationCourseDetailPage />),
+            },
+            {
+              path: "education/course-system",
+              element: renderPage(<CourseSystemPage />),
+            },
+            {
+              path: "education/course-categories",
+              element: renderPage(<EducationCourseCategoryPage />),
+            },
+            {
               path: "education/course-products",
               element: renderPage(<CourseProductPage />),
             },
@@ -510,12 +551,20 @@ function AppRouter() {
               element: renderPage(<ExamPaperPage />),
             },
             {
+              path: "education/exam-paper-rules",
+              element: renderPage(<ExamPaperRulePage />),
+            },
+            {
               path: "education/students",
               element: renderPage(<StudentListPage />),
             },
             {
               path: "education/student-orders",
               element: renderPage(<StudentOrderListPage />),
+            },
+            {
+              path: "education/student-learning-records",
+              element: renderPage(<StudentLearningRecordPage />),
             },
             {
               path: "education/schedules",

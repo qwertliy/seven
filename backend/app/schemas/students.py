@@ -1,6 +1,20 @@
 from pydantic import BaseModel, Field
 
 
+class FileAssetRequest(BaseModel):
+    """Validate one stored file asset payload."""
+
+    name: str | None = Field(default=None, max_length=255)
+    key: str = Field(min_length=1, max_length=512)
+    url: str | None = Field(default=None, max_length=2000)
+    size: int | None = Field(default=None, ge=0)
+    type: str | None = Field(default=None, max_length=255)
+    hash: str | None = Field(default=None, max_length=255)
+    provider: str | None = Field(default=None, max_length=32)
+    visibility: str | None = Field(default="PRIVATE", max_length=32)
+    uploaded_at: str | None = Field(default=None, alias="uploadedAt", max_length=64)
+
+
 class StudentSaveRequest(BaseModel):
     student_name: str = Field(alias="studentName", min_length=1, max_length=64)
     phone: str = Field(min_length=1, max_length=32)
@@ -10,6 +24,14 @@ class StudentSaveRequest(BaseModel):
     wechat: str | None = Field(default=None, max_length=128)
     education_level: str | None = Field(default=None, alias="educationLevel", max_length=64)
     region: str | None = Field(default=None, max_length=255)
+    nation: str | None = Field(default=None, max_length=32)
+    household_region: dict | None = Field(default=None, alias="householdRegion")
+    id_card_address: str | None = Field(default=None, alias="idCardAddress", max_length=255)
+    id_card_front_file: FileAssetRequest | None = Field(default=None, alias="idCardFrontFile")
+    id_card_back_file: FileAssetRequest | None = Field(default=None, alias="idCardBackFile")
+    school_name: str | None = Field(default=None, alias="schoolName", max_length=128)
+    graduation_date: str | None = Field(default=None, alias="graduationDate", max_length=32)
+    education_certificate_file: FileAssetRequest | None = Field(default=None, alias="educationCertificateFile")
     is_employed: bool | None = Field(default=None, alias="isEmployed")
     company_name: str | None = Field(default=None, alias="companyName", max_length=128)
     company_post: str | None = Field(default=None, alias="companyPost", max_length=128)
