@@ -1447,6 +1447,7 @@ def _find_or_create_auto_class(
             EducationClass.rule_id == rule.id,
             EducationClass.product_id == order.product_id,
             EducationClass.generation_method == "SYSTEM",
+            EducationClass.head_teacher_id == teacher.teacher_id,
             EducationClass.auto_assign_enabled.is_(True),
             EducationClass.status == "ACTIVE",
             EducationClass.is_deleted.is_(False),
