@@ -861,6 +861,34 @@ class CPaymentNotification(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
+    """Store one Hanlian Academy paid-student synchronization attempt."""
+
+    __tablename__ = "hanlian_academy_student_sync_records"
+    __table_args__ = (
+        UniqueConstraint("order_id", "sync_scene", name="uq_hanlian_academy_student_sync_order_scene"),
+    )
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    student_name: Mapped[str | None] = mapped_column(String(128))
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    sync_scene: Mapped[str] = mapped_column(String(32), default="PAID_ORDER", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    endpoint_url: Mapped[str | None] = mapped_column(String(500))
+    request_payload: Mapped[dict | None] = mapped_column(JSON)
+    response_payload: Mapped[dict | None] = mapped_column(JSON)
+    response_code: Mapped[str | None] = mapped_column(String(64))
+    response_message: Mapped[str | None] = mapped_column(String(500))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class CPaymentRefund(AuditMixin, Base):
     __tablename__ = "c_payment_refunds"
     __table_args__ = (UniqueConstraint("refund_no", name="uq_c_payment_refunds_refund_no"),)
