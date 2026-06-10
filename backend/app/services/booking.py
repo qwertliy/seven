@@ -1137,6 +1137,19 @@ def _update_class_student_count(db: Session, class_id: int) -> int:
     return count
 
 
+def _class_student_count_map(db: Session, class_ids: list[int]) -> dict[int, int]:
+    """Return non-deleted student counts grouped by class ID."""
+    if not class_ids:
+        return {}
+    rows = (
+        db.query(EducationClassStudent.class_id, func.count(EducationClassStudent.id))
+        .filter(EducationClassStudent.class_id.in_(class_ids), EducationClassStudent.is_deleted.is_(False))
+        .group_by(EducationClassStudent.class_id)
+        .all()
+    )
+    return {class_id: count for class_id, count in rows}
+
+
 def _replace_class_rule_relations(
     db: Session,
     rule: EducationClassRule,
@@ -1421,8 +1434,15 @@ def _find_or_create_auto_class(
 ) -> tuple[EducationClass, bool]:
     """Find a not-full auto class or create a new one for the matched rule."""
     capacity = max(int(rule.default_capacity or 1), 1)
+    student_count_subquery = (
+        db.query(EducationClassStudent.class_id, func.count(EducationClassStudent.id).label("student_count"))
+        .filter(EducationClassStudent.is_deleted.is_(False))
+        .group_by(EducationClassStudent.class_id)
+        .subquery()
+    )
     target_class = (
         db.query(EducationClass)
+        .outerjoin(student_count_subquery, student_count_subquery.c.class_id == EducationClass.id)
         .filter(
             EducationClass.rule_id == rule.id,
             EducationClass.product_id == order.product_id,
@@ -1430,7 +1450,7 @@ def _find_or_create_auto_class(
             EducationClass.auto_assign_enabled.is_(True),
             EducationClass.status == "ACTIVE",
             EducationClass.is_deleted.is_(False),
-            EducationClass.student_count < func.coalesce(EducationClass.capacity, capacity),
+            func.coalesce(student_count_subquery.c.student_count, 0) < func.coalesce(EducationClass.capacity, capacity),
         )
         .order_by(EducationClass.created_at.asc(), EducationClass.id.asc())
         .first()
@@ -2086,6 +2106,9 @@ def list_classes(
         query = query.filter(EducationClass.status == status)
     total = query.count()
     rows = query.order_by(EducationClass.created_at.desc(), EducationClass.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    count_map = _class_student_count_map(db, [item.id for item in rows])
+    for item in rows:
+        set_committed_value(item, "student_count", count_map.get(item.id, 0))
     return rows, total
 
 
@@ -2171,7 +2194,9 @@ def get_class_detail(db: Session, class_id: int) -> dict[str, Any]:
     """Return one education class detail."""
     item = _get_class_or_404(db, class_id)
     students = _class_student_map(db, [class_id]).get(class_id, [])
-    return {**serialize_class(item), "students": [serialize_class_student(row) for row in students]}
+    class_data = serialize_class(item)
+    class_data["studentCount"] = len(students)
+    return {**class_data, "students": [serialize_class_student(row) for row in students]}
 
 
 def get_class_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:

@@ -4659,12 +4659,14 @@ def _apply_lead_filters(
     elif assign_status:
         query = query.filter(Lead.assign_status == assign_status)
         summary_query = summary_query.filter(Lead.assign_status == assign_status)
-    if created_from:
-        query = query.filter(Lead.created_at >= created_from)
-        summary_query = summary_query.filter(Lead.created_at >= created_from)
-    if created_to:
-        query = query.filter(Lead.created_at <= created_to)
-        summary_query = summary_query.filter(Lead.created_at <= created_to)
+    created_start = _parse_datetime_text(created_from)
+    if created_start:
+        query = query.filter(Lead.created_at >= created_start)
+        summary_query = summary_query.filter(Lead.created_at >= created_start)
+    created_end = _parse_datetime_text(created_to)
+    if created_end:
+        query = query.filter(Lead.created_at <= created_end)
+        summary_query = summary_query.filter(Lead.created_at <= created_end)
     return query, summary_query
 
 
