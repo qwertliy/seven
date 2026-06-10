@@ -71,8 +71,14 @@ if __name__ == "__main__":
     elif command == "sync-students":
         parser = argparse.ArgumentParser()
         parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        parser.add_argument("--direct", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        run_student_sync(min_legacy_student_id=args.min_legacy_student_id)
+        run_student_sync(
+            min_legacy_student_id=args.min_legacy_student_id,
+            output_path=args.output,
+            direct=args.direct,
+        )
     elif command == "summary-legacy-exams":
         print_legacy_exam_summary()
     elif command == "sync-legacy-exams":
