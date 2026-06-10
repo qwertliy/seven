@@ -63,9 +63,6 @@ def _student_gender_code(student: Student | None, order: COrder) -> int:
 
 def _legacy_class_id(db: Session, order: COrder) -> int | None:
     """Return the Hanlian Academy product class id for one paid order."""
-    configured_value = _configured_product_class_id(order.product_id)
-    if configured_value is not None:
-        return configured_value
     if order.legacy_class_id is not None:
         return int(order.legacy_class_id)
     legacy_payload = order.legacy_payload if isinstance(order.legacy_payload, dict) else {}
@@ -75,7 +72,14 @@ def _legacy_class_id(db: Session, order: COrder) -> int | None:
     if not order.product_id:
         return None
     product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
-    if product is None or not product.product_code:
+    if product is None:
+        return None
+    if product.legacy_class_id is not None:
+        return int(product.legacy_class_id)
+    configured_value = _configured_product_class_id(order.product_id)
+    if configured_value is not None:
+        return configured_value
+    if not product.product_code:
         return None
     prefix = "LEGACY_CLASS_"
     if product.product_code.startswith(prefix):

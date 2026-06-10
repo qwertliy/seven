@@ -105,6 +105,9 @@ def _product_legacy_id(
         return legacy_product_id
     if order.legacy_class_id is not None:
         return order.legacy_class_id
+    product_legacy_class_id = getattr(product, "legacy_class_id", None) if product else None
+    if product_legacy_class_id is not None:
+        return product_legacy_class_id
     if product and product.product_code:
         matched = LEGACY_PRODUCT_CODE_PATTERN.match(product.product_code)
         if matched:

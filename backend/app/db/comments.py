@@ -686,7 +686,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "lead_status": "线索状态",
     "leader": "负责人姓名",
     "leader_user_id": "负责人人用户ID",
-    "legacy_class_id": "旧系统班级ID",
+    "legacy_class_id": "旧系统class_class_id",
     "legacy_id": "旧系统ID",
     "legacy_payload": "旧系统原始数据",
     "legacy_exam_id": "旧系统考试记录ID",

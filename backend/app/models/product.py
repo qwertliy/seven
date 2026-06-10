@@ -200,6 +200,7 @@ class CourseProduct(AuditMixin, Base):
     product_type: Mapped[str] = mapped_column(String(32), nullable=False)
     class_tag: Mapped[str | None] = mapped_column(String(32))
     class_rule_id: Mapped[int | None] = mapped_column(Integer)
+    legacy_class_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="旧系统class_class_id")
     sales_channel: Mapped[str] = mapped_column(String(32), nullable=False)
     sale_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
     original_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
