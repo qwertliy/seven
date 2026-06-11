@@ -21,6 +21,7 @@ import {
   UserAddOutlined,
 } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -34,7 +35,6 @@ import {
   fetchEducationClass,
   fetchEducationClassOperationLogs,
   fetchEducationClasses,
-  fetchEducationHeadTeacherOptions,
   pullEducationClassStudents,
   removeEducationClassStudent,
   updateEducationClass,
@@ -45,7 +45,6 @@ import {
   type EducationClassStatus,
   type EducationClassStudent,
   type EligibleClassStudent,
-  type SystemUserOption,
 } from "@/api/educationClasses";
 import { fetchCourseProductOptions, type CourseProductOption } from "@/api/courseProduct";
 
@@ -102,10 +101,6 @@ function operationLogList(loading: boolean, records: OperationLogItem[]) {
   );
 }
 
-function userOptionLabel(user: SystemUserOption) {
-  return user.realName || user.username || `用户${user.id}`;
-}
-
 function ClassListPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [filterForm] = Form.useForm();
@@ -116,7 +111,6 @@ function ClassListPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
-  const [userOptions, setUserOptions] = useState<SystemUserOption[]>([]);
   const [productOptions, setProductOptions] = useState<CourseProductOption[]>([]);
   const [editingClass, setEditingClass] = useState<EducationClassItem | null>(null);
   const [classModalOpen, setClassModalOpen] = useState(false);
@@ -135,11 +129,6 @@ function ClassListPage() {
   const [operationLogOpen, setOperationLogOpen] = useState(false);
   const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
   const [operationLogLoading, setOperationLogLoading] = useState(false);
-
-  async function loadUsers(keyword?: string) {
-    const data = await fetchEducationHeadTeacherOptions({ keyword, page: 1, pageSize: 50 });
-    setUserOptions(data.items);
-  }
 
   async function loadProducts(keyword?: string) {
     const data = await fetchCourseProductOptions({ keyword, page: 1, pageSize: 50 });
@@ -290,15 +279,9 @@ function ClassListPage() {
   }
 
   useEffect(() => {
-    void loadUsers();
     void loadProducts();
     void loadClasses(1, 10);
   }, []);
-
-  const userSelectOptions = userOptions.map((item) => ({
-    label: userOptionLabel(item),
-    value: item.id,
-  }));
   const productSelectOptions = productOptions.map((item) => ({
     label: item.productName,
     value: item.id,
@@ -401,14 +384,7 @@ function ClassListPage() {
             <Input allowClear placeholder="班级名称 / 班级号" />
           </Form.Item>
           <Form.Item name="headTeacherId" label="班主任" className="mb-0">
-            <Select
-              allowClear
-              showSearch
-              filterOption={false}
-              options={userSelectOptions}
-              placeholder="全部班主任"
-              onSearch={(value) => loadUsers(value)}
-            />
+            <AcademicTeacherSelect allowClear placeholder="全部班主任" />
           </Form.Item>
           <Form.Item name="status" label="状态" className="mb-0">
             <Select allowClear options={STATUS_OPTIONS} placeholder="全部状态" />
@@ -457,13 +433,7 @@ function ClassListPage() {
             <Select options={GENERATION_METHOD_OPTIONS} />
           </Form.Item>
           <Form.Item name="headTeacherId" label="班主任" rules={[{ required: true, message: "请选择班主任" }]}>
-            <Select
-              showSearch
-              filterOption={false}
-              options={userSelectOptions}
-              placeholder="搜索选择系统用户"
-              onSearch={(value) => loadUsers(value)}
-            />
+            <AcademicTeacherSelect placeholder="请选择班主任" />
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
             <Select options={STATUS_OPTIONS} />
