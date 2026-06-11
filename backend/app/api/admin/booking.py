@@ -62,6 +62,7 @@ from app.services.booking import (
     list_classes,
     list_checkin_records,
     list_auto_schedule_rules,
+    get_head_teacher_wechat_qr_code_map,
     list_schedules,
     list_site_options,
     list_sites,
@@ -485,7 +486,8 @@ def list_classes_route(
 ):
     """List education classes with backend pagination."""
     rows, total = list_classes(db, keyword=keyword, head_teacher_id=head_teacher_id, status=status, page=page, page_size=page_size)
-    return success_response({"items": [serialize_class(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    qr_code_map = get_head_teacher_wechat_qr_code_map(db, [item.head_teacher_id for item in rows])
+    return success_response({"items": [serialize_class(item, qr_code_map.get(item.head_teacher_id)) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
 @router.get("/education/classes/{class_id}")

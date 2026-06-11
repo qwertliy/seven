@@ -5,6 +5,7 @@ import {
   Drawer,
   Empty,
   Form,
+  Image,
   Input,
   Modal,
   Popconfirm,
@@ -74,6 +75,20 @@ const GENERATION_METHOD_OPTIONS = [
 
 function statusTag(value: EducationClassStatus) {
   return <Tag color={value === "ACTIVE" ? "green" : "default"}>{STATUS_LABELS[value] || value}</Tag>;
+}
+
+function renderHeadTeacherWechatQrCode(value?: string) {
+  return value ? (
+    <Image
+      src={value}
+      alt="班主任微信二维码"
+      width={44}
+      height={44}
+      className="rounded-[8px] object-cover"
+    />
+  ) : (
+    <span className="text-slate-400">-</span>
+  );
 }
 
 function operationLogList(loading: boolean, records: OperationLogItem[]) {
@@ -318,6 +333,7 @@ function ClassListPage() {
     { title: "班级号", dataIndex: "classNo", width: 170 },
     { title: "生成方式", dataIndex: "generationMethod", width: 110, render: (value: EducationClassGenerationMethod) => GENERATION_METHOD_LABELS[value] || value },
     { title: "班主任", dataIndex: "headTeacherName", width: 150, render: (_, record) => <UserProfilePopover userId={record.headTeacherId} name={record.headTeacherName} /> },
+    { title: "微信二维码", dataIndex: "headTeacherWechatQrCodeUrl", width: 120, render: renderHeadTeacherWechatQrCode },
     { title: "学员总数", dataIndex: "studentCount", width: 100, render: (value) => `${value || 0}人` },
     { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value) },
     { title: "状态", dataIndex: "status", width: 90, render: (value: EducationClassStatus) => statusTag(value) },
@@ -555,6 +571,7 @@ function ClassListPage() {
               <Descriptions.Item label="班级号">{activeClass.classNo}</Descriptions.Item>
               <Descriptions.Item label="生成方式">{GENERATION_METHOD_LABELS[activeClass.generationMethod]}</Descriptions.Item>
               <Descriptions.Item label="班主任"><UserProfilePopover userId={activeClass.headTeacherId} name={activeClass.headTeacherName} /></Descriptions.Item>
+              <Descriptions.Item label="微信二维码">{renderHeadTeacherWechatQrCode(activeClass.headTeacherWechatQrCodeUrl)}</Descriptions.Item>
               <Descriptions.Item label="学员总数">{activeClass.studentCount || 0}人</Descriptions.Item>
               <Descriptions.Item label="创建时间">{formatDateTimeSecond(activeClass.createdAt)}</Descriptions.Item>
               <Descriptions.Item label="状态">{statusTag(activeClass.status)}</Descriptions.Item>

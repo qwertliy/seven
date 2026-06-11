@@ -23,6 +23,7 @@ export type EducationClassItem = {
   productId?: number;
   headTeacherId: number;
   headTeacherName: string;
+  headTeacherWechatQrCodeUrl?: string;
   studentCount: number;
   capacity?: number;
   autoAssignEnabled?: boolean;

@@ -10,7 +10,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.config import get_settings
-from app.models.auth import SystemLog, UnifiedCompany, UnifiedDepartment, UnifiedUser
+from app.models.auth import SystemLog, UnifiedCompany, UnifiedDepartment, UnifiedUser, UnifiedUserWechatProfile
 from app.models.booking import (
     EducationAutoScheduleExcludeDate,
     EducationAutoScheduleRule,
@@ -486,7 +486,7 @@ def serialize_auto_schedule_rule(
     }
 
 
-def serialize_class(item: EducationClass) -> dict[str, Any]:
+def serialize_class(item: EducationClass, head_teacher_wechat_qr_code_url: str | None = None) -> dict[str, Any]:
     """Serialize one education class row."""
     return {
         "id": item.id,
@@ -498,6 +498,7 @@ def serialize_class(item: EducationClass) -> dict[str, Any]:
         "productId": item.product_id,
         "headTeacherId": item.head_teacher_id,
         "headTeacherName": item.head_teacher_name,
+        "headTeacherWechatQrCodeUrl": head_teacher_wechat_qr_code_url,
         "studentCount": item.student_count,
         "capacity": item.capacity,
         "autoAssignEnabled": item.auto_assign_enabled,
@@ -1041,6 +1042,22 @@ def _class_student_map(db: Session, class_ids: list[int]) -> dict[int, list[Educ
     for row in rows:
         result.setdefault(row.class_id, []).append(row)
     return result
+
+
+def get_head_teacher_wechat_qr_code_map(db: Session, teacher_ids: list[int]) -> dict[int, str]:
+    """Return WeChat QR code URLs keyed by head teacher user id."""
+    normalized_ids = sorted({teacher_id for teacher_id in teacher_ids if teacher_id})
+    if not normalized_ids:
+        return {}
+    rows = (
+        db.query(UnifiedUserWechatProfile.user_id, UnifiedUserWechatProfile.wechat_qr_code_url)
+        .filter(
+            UnifiedUserWechatProfile.user_id.in_(normalized_ids),
+            UnifiedUserWechatProfile.wechat_qr_code_url.isnot(None),
+        )
+        .all()
+    )
+    return {user_id: qr_code_url for user_id, qr_code_url in rows if qr_code_url}
 
 
 def _class_rule_relation_maps(
@@ -2290,7 +2307,8 @@ def get_class_detail(db: Session, class_id: int) -> dict[str, Any]:
     """Return one education class detail."""
     item = _get_class_or_404(db, class_id)
     students = _class_student_map(db, [class_id]).get(class_id, [])
-    class_data = serialize_class(item)
+    qr_code_map = get_head_teacher_wechat_qr_code_map(db, [item.head_teacher_id])
+    class_data = serialize_class(item, qr_code_map.get(item.head_teacher_id))
     class_data["studentCount"] = len(students)
     return {**class_data, "students": [serialize_class_student(row) for row in students]}
 
