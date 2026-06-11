@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import FundLedgerDetailDrawer from "@/components/finance/FundLedgerDetailDrawer";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
@@ -11,11 +13,13 @@ import { dateTimeOrDash, enumLabel } from "@/pages/crm/cCrmShared";
 import { submitOnEnter } from "@/utils/form";
 import {
   confirmFinanceReceivableIncome,
+  fetchFinanceRefundApplicationDetail,
   fetchFinanceReceivableDetail,
   fetchFinanceReceivables,
   fetchReceivableMatchLedgers,
   type FinanceFundLedgerItem,
   type FinanceReceivableItem,
+  type FinanceRefundApplicationItem,
 } from "@/api/crm";
 import { confirmSupplierRefundReceivable } from "@/api/finance";
 
@@ -23,8 +27,96 @@ const receivableTypeOptions = [
   { label: "B端合同应收", value: "B_CONTRACT" },
   { label: "订单应收", value: "C_ORDER" },
   { label: "鉴定费预收", value: "APPRAISAL_ADVANCE" },
+  { label: "供应商退款应收", value: "SUPPLIER_REFUND" },
+  { label: "退费追回反费应收", value: "REBATE_RECOVERY" },
   { label: "其他应收", value: "OTHER" },
 ];
+
+const sourceSnapshotLabels: Record<string, string> = {
+  applicationNo: "退费申请单号",
+  orderNo: "订单号",
+  rebateApplicationNo: "返费申请单号",
+  rebateRecoveryReceivableNo: "追回应收单号",
+  rebateRecoveryReceivableStatus: "追回应收状态",
+  rebateAmount: "返费金额",
+  refundAmount: "退费金额",
+  reason: "说明",
+  sourceNo: "来源单号",
+  receivableNo: "应收单号",
+  supplierName: "供应商",
+  payerName: "付款方",
+  paymentMethod: "支付方式",
+};
+
+const sourceSnapshotDisplayKeys = [
+  "applicationNo",
+  "orderNo",
+  "rebateApplicationNo",
+  "rebateRecoveryReceivableNo",
+  "rebateRecoveryReceivableStatus",
+  "rebateAmount",
+  "refundAmount",
+  "reason",
+  "sourceNo",
+  "receivableNo",
+  "supplierName",
+  "payerName",
+  "paymentMethod",
+];
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function formatSnapshotValue(key: string, value: unknown) {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+  if (/Amount$/.test(key) && typeof value === "number") {
+    return formatCurrency(value);
+  }
+  if (/At$/.test(key) && typeof value === "string") {
+    return dateTimeOrDash(value);
+  }
+  if (typeof value === "boolean") {
+    return value ? "是" : "否";
+  }
+  if (typeof value === "number") {
+    return String(value);
+  }
+  if (typeof value === "string") {
+    if (key === "paymentMethod") {
+      return enumLabel({}, "DEAL_PAY_METHOD", value) || value;
+    }
+    if (/Status$/.test(key)) {
+      return enumLabel({}, "RECEIVABLE_STATUS", value) || enumLabel({}, "REFUND_STATUS", value) || value;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.length ? `${value.length} 项` : "-";
+  }
+  return "已记录";
+}
+
+function buildSourceSnapshotItems(snapshot?: Record<string, unknown>) {
+  if (!snapshot) {
+    return [];
+  }
+  const keys = [
+    ...sourceSnapshotDisplayKeys.filter((key) => key in snapshot),
+    ...Object.keys(snapshot).filter((key) => !sourceSnapshotDisplayKeys.includes(key) && !/Id$/.test(key) && !isPlainRecord(snapshot[key]) && !Array.isArray(snapshot[key])),
+  ];
+  return keys.map((key) => ({
+    key,
+    label: sourceSnapshotLabels[key] || key,
+    value: formatSnapshotValue(key, snapshot[key]),
+  }));
+}
+
+function refundMethodLabel(record: Pick<FinanceRefundApplicationItem, "refundBizType" | "refundMethod">) {
+  return record.refundBizType === "PRODUCT_CHANGE" && record.refundMethod === "PARTIAL" ? "产品变更" : enumLabel({}, "REFUND_METHOD", record.refundMethod);
+}
 
 function ReceivablePage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -44,6 +136,9 @@ function ReceivablePage() {
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerKeyword, setLedgerKeyword] = useState("");
   const [selectedLedger, setSelectedLedger] = useState<FinanceFundLedgerItem | null>(null);
+  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [ledgerDetailId, setLedgerDetailId] = useState<number>();
+  const [refundDetail, setRefundDetail] = useState<FinanceRefundApplicationItem | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [supplierRefundConfirming, setSupplierRefundConfirming] = useState(false);
   const [form] = Form.useForm<{ settledAmount?: number; remark?: string }>();
@@ -154,6 +249,22 @@ function ReceivablePage() {
     }
   };
 
+  const openReceivableDetailById = async (id: number) => {
+    try {
+      setDetail(await fetchFinanceReceivableDetail(id));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载应收账款详情失败");
+    }
+  };
+
+  const openSourceRefundDetail = async (sourceId: number) => {
+    try {
+      setRefundDetail(await fetchFinanceRefundApplicationDetail(sourceId));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载退费申请详情失败");
+    }
+  };
+
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey]);
@@ -207,6 +318,11 @@ function ReceivablePage() {
     setQueryKey((value) => value + 1);
   };
 
+  const sourceSnapshotItems = useMemo(
+    () => buildSourceSnapshotItems(detail?.sourceSnapshot),
+    [detail?.sourceSnapshot],
+  );
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -248,34 +364,95 @@ function ReceivablePage() {
       </div>
       <Drawer open={Boolean(detail)} width={640} title="应收账款详情" onClose={() => setDetail(null)}>
         {detail ? (
-          <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-4">
-              <Info label="应收单号" value={detail.receivableNo} />
-              <Info label="来源类型" value={enumLabel({}, "RECEIVABLE_TYPE", detail.receivableType)} />
-              <Info label="来源单号" value={detail.sourceNo} />
-              <Info label="付款方" value={detail.payerName} />
-              <Info label="供应商" value={detail.supplierNameSnapshot} />
-              <Info label="应收金额" value={formatCurrency(detail.totalAmount)} />
-              <Info label="已收金额" value={formatCurrency(detail.receivedAmount)} />
-              <Info label="未收金额" value={formatCurrency(detail.outstandingAmount)} />
-              <Info label="支付方式" value={detail.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", detail.paymentMethod)} />
-              <Info label="审批实例ID" value={detail.approvalInstanceId} />
-              <Info label="资金流水ID" value={detail.fundLedgerId} />
-              <Info label="供应商退款应收ID" value={detail.supplierRefundReceivableId} />
-              <Info label="供应商支出ID" value={detail.supplierExpenseId} />
-              <Info label="供应商退款确认时间" value={dateTimeOrDash(detail.supplierRefundConfirmedAt)} />
-              <Info label="供应商退款确认人ID" value={detail.supplierRefundProcessorId} />
-              <Info label="到期日" value={dateTimeOrDash(detail.dueDate)} />
-              <Info label="状态" value={enumLabel({}, "RECEIVABLE_STATUS", detail.status)} />
-              <Info label="最近收款时间" value={dateTimeOrDash(detail.lastReceivedAt)} />
-              <Info label="负责人" value={detail.ownerName} />
-              <Info label="来源表" value={detail.sourceTable} />
+          <div className="space-y-5 text-sm">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="font-medium text-slate-800">基础信息</span>
+                <StatusTag
+                  variant={detail.status === "SETTLED" ? "success" : detail.status === "OVERDUE" ? "danger" : "warning"}
+                  label={enumLabel({}, "RECEIVABLE_STATUS", detail.status)}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <Info label="应收单号" value={detail.receivableNo} />
+                <Info label="应收类型" value={detail.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", detail.receivableType)} />
+                <Info label="付款方" value={detail.payerName} />
+                <Info label="供应商" value={detail.supplierNameSnapshot} />
+                <Info label="应收金额" value={formatCurrency(detail.totalAmount)} />
+                <Info label="已收金额" value={formatCurrency(detail.receivedAmount)} />
+                <Info label="未收金额" value={formatCurrency(detail.outstandingAmount)} />
+                <Info label="支付方式" value={detail.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", detail.paymentMethod)} />
+                <Info label="到期日" value={dateTimeOrDash(detail.dueDate)} />
+                <Info label="最近收款时间" value={dateTimeOrDash(detail.lastReceivedAt)} />
+                <Info
+                  label="负责人"
+                  value={<UserProfilePopover userId={detail.ownerId} name={detail.ownerName} compact />}
+                />
+              </div>
             </div>
             <div>
-              <div className="mb-2 font-medium text-slate-700">来源快照</div>
-              <pre className="max-h-72 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                {JSON.stringify(detail.sourceSnapshot ?? {}, null, 2)}
-              </pre>
+              <div className="mb-3 font-medium text-slate-800">关联对象</div>
+              <div className="grid grid-cols-2 gap-4">
+                <Info label="来源业务" value={enumLabel({}, "FUND_SOURCE_TABLE", detail.sourceTable) || detail.sourceTable} />
+                <Info
+                  label="来源单号"
+                  value={detail.sourceNo}
+                  action={
+                    detail.sourceTable === "finance_refund_applications" && detail.sourceId ? (
+                      <Button type="link" size="small" className="h-auto px-0" onClick={() => void openSourceRefundDetail(detail.sourceId!)}>
+                        查看退费申请
+                      </Button>
+                    ) : null
+                  }
+                />
+                <Info
+                  label="审批流程"
+                  value={detail.approvalInstanceId ? "已关联审批" : "-"}
+                  action={
+                    detail.approvalInstanceId ? (
+                      <Button type="link" size="small" className="h-auto px-0" onClick={() => setApprovalInstanceId(detail.approvalInstanceId)}>
+                        查看审批
+                      </Button>
+                    ) : null
+                  }
+                />
+                <Info
+                  label="关联流水"
+                  value={detail.ledgerNo}
+                  action={
+                    detail.fundLedgerId ? (
+                      <Button type="link" size="small" className="h-auto px-0" onClick={() => setLedgerDetailId(detail.fundLedgerId)}>
+                        查看流水
+                      </Button>
+                    ) : null
+                  }
+                />
+                {detail.supplierRefundReceivableId ? (
+                  <Info
+                    label="供应商退款应收"
+                    value="已关联"
+                    action={
+                      <Button type="link" size="small" className="h-auto px-0" onClick={() => void openReceivableDetailById(detail.supplierRefundReceivableId!)}>
+                        查看应收
+                      </Button>
+                    }
+                  />
+                ) : null}
+                {detail.supplierExpenseId ? <Info label="供应商支出" value="已关联支出记录" /> : null}
+                {detail.supplierRefundConfirmedAt ? <Info label="供应商退款确认时间" value={dateTimeOrDash(detail.supplierRefundConfirmedAt)} /> : null}
+              </div>
+            </div>
+            <div>
+              <div className="mb-3 font-medium text-slate-800">来源说明</div>
+              {sourceSnapshotItems.length ? (
+                <div className="grid grid-cols-2 gap-4 rounded-[8px] border border-slate-100 bg-slate-50 p-3">
+                  {sourceSnapshotItems.map((item) => (
+                    <Info key={item.key} label={item.label} value={item.value} />
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-slate-500">暂无来源说明</div>
+              )}
             </div>
           </div>
         ) : null}
@@ -369,15 +546,49 @@ function ReceivablePage() {
           </Form.Item>
         </Form>
       </Modal>
+      <FundLedgerDetailDrawer
+        open={Boolean(ledgerDetailId)}
+        ledgerId={ledgerDetailId}
+        onClose={() => setLedgerDetailId(undefined)}
+      />
+      <Drawer open={Boolean(refundDetail)} width={620} title="退费申请详情" onClose={() => setRefundDetail(null)}>
+        {refundDetail ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid grid-cols-2 gap-4">
+              <Info label="申请单号" value={refundDetail.applicationNo} />
+              <Info label="订单号" value={refundDetail.orderNo} />
+              <Info label="学员" value={`${refundDetail.customerName || "-"}${refundDetail.phone ? ` / ${refundDetail.phone}` : ""}`} />
+              <Info label="产品" value={refundDetail.productName} />
+              <Info label="退费方式" value={refundMethodLabel(refundDetail)} />
+              <Info label="退费金额" value={formatCurrency(refundDetail.refundAmount)} />
+              <Info label="审批状态" value={enumLabel({}, "REFUND_APPROVAL_STATUS", refundDetail.approvalStatus)} />
+              <Info label="退费状态" value={enumLabel({}, "REFUND_STATUS", refundDetail.refundStatus)} />
+              <Info label="财务处理时间" value={dateTimeOrDash(refundDetail.financeProcessedAt)} />
+              <Info label="供应商" value={refundDetail.supplierNameSnapshot} />
+            </div>
+            <div>
+              <div className="mb-2 font-medium text-slate-700">退费原因</div>
+              <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-slate-700">{refundDetail.refundReason || "-"}</div>
+            </div>
+          </div>
+        ) : null}
+      </Drawer>
+      <ApprovalDetailDrawer
+        open={Boolean(approvalInstanceId)}
+        instanceId={approvalInstanceId}
+        onClose={() => setApprovalInstanceId(undefined)}
+      />
     </div>
   );
 }
 
-function Info({ label, value }: { label: string; value?: string | number | null }) {
+function Info({ label, value, action }: { label: string; value?: ReactNode; action?: ReactNode }) {
+  const displayValue = value === null || value === undefined || value === "" ? "-" : value;
   return (
     <div>
       <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-medium text-slate-800">{value || "-"}</div>
+      <div className="mt-1 font-medium text-slate-800">{displayValue}</div>
+      {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );
 }

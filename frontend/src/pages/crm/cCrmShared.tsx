@@ -477,6 +477,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     c_order_refund_applications: "C端订单退费",
     c_order_product_change_applications: "产品变更申请",
     finance_rebate_applications: "反费申请",
+    finance_refund_applications: "退费申请",
     finance_appraisal_fee_applications: "鉴定费申请",
     finance_appraisal_fee_advance_payments: "代缴鉴定费单据",
     finance_supplier_expenses: "供应商支出",
@@ -509,6 +510,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     C_ORDER: "订单应收",
     APPRAISAL_ADVANCE: "鉴定费预收",
     SUPPLIER_REFUND: "供应商退款应收",
+    REBATE_RECOVERY: "退费追回反费应收",
     OTHER: "其他应收",
   },
   RECEIVABLE_STATUS: {

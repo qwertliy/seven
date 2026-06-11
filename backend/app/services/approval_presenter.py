@@ -58,6 +58,24 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "refund_sku_items": "退费SKU",
     "refundReason": "退费原因",
     "refund_reason": "退费原因",
+    "unableRecoverRebate": "是否无法追回反费",
+    "unable_recover_rebate": "是否无法追回反费",
+    "unableRecoverRebateFiles": "特殊说明文件",
+    "unable_recover_rebate_files": "特殊说明文件",
+    "refundRebateApplicationNo": "反费申请单号",
+    "refund_rebate_application_no": "反费申请单号",
+    "rebateApprovalStatus": "反费审批状态",
+    "rebate_approval_status": "反费审批状态",
+    "rebatePaymentStatus": "反费付款状态",
+    "rebate_payment_status": "反费付款状态",
+    "rebatePayeeName": "反费收款对象",
+    "rebate_payee_name": "反费收款对象",
+    "rebateRecoveryReceivableNo": "追回应收单号",
+    "rebate_recovery_receivable_no": "追回应收单号",
+    "rebateRecoveryReceivableAmount": "追回应收金额",
+    "rebate_recovery_receivable_amount": "追回应收金额",
+    "rebateRecoveryReceivableStatus": "追回应收状态",
+    "rebate_recovery_receivable_status": "追回应收状态",
     "rebateApplicationNo": "返费申请单号",
     "rebate_application_no": "返费申请单号",
     "sourceNo": "来源单号",
@@ -311,6 +329,14 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
         "LEGACY_MANUAL": "财务手动退费",
         "MANUAL": "手动退费",
     },
+    "unableRecoverRebate": {
+        "true": "是",
+        "false": "否",
+    },
+    "unable_recover_rebate": {
+        "true": "是",
+        "false": "否",
+    },
     "rebateRate": {
         "0.1": "10%",
     },
@@ -324,6 +350,27 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     "refund_source_type": {
         "NEW_SYSTEM_PAYMENT": "系统原路退费",
         "LEGACY_SYNC": "财务手动退费",
+    },
+    "rebateApprovalStatus": {
+        "PENDING_APPROVAL": "待审批",
+        "APPROVING": "审批中",
+        "APPROVED": "审批通过",
+        "APPROVAL_REJECTED": "审批驳回",
+        "CANCELLED": "已取消",
+    },
+    "rebatePaymentStatus": {
+        "PENDING_PAYMENT": "待付款",
+        "PAYING": "付款中",
+        "PAID": "已付款",
+        "PAY_FAILED": "付款失败",
+        "CANCELLED": "已取消",
+    },
+    "rebateRecoveryReceivableStatus": {
+        "PENDING": "待收",
+        "PARTIAL_RECEIVED": "部分收款",
+        "OVERDUE": "已逾期",
+        "SETTLED": "已结清",
+        "CLOSED": "已关闭",
     },
     "requestType": {
         "CREATE_CHANNEL": "新增渠道",
@@ -583,7 +630,7 @@ def format_snapshot_value(key: Any, value: Any) -> str:
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )
-        if field_key == "attachments":
+        if field_key in {"attachments", "unableRecoverRebateFiles", "unable_recover_rebate_files"}:
             return "；".join(
                 _format_file_asset_item(item, index)
                 for index, item in enumerate(value)

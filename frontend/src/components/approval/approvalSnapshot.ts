@@ -18,6 +18,16 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "studentName",
     "refundMethod",
     "refundAmount",
+    "rebateApplicationNo",
+    "rebateAmount",
+    "rebateApprovalStatus",
+    "rebatePaymentStatus",
+    "rebatePayeeName",
+    "unableRecoverRebate",
+    "unableRecoverRebateFiles",
+    "rebateRecoveryReceivableNo",
+    "rebateRecoveryReceivableAmount",
+    "rebateRecoveryReceivableStatus",
     "supplierName",
     "supplierReceivableAmount",
     "supplierReceivableStatus",
@@ -449,6 +459,24 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   refund_sku_items: "退费SKU",
   refundReason: "退费原因",
   refund_reason: "退费原因",
+  unableRecoverRebate: "是否无法追回反费",
+  unable_recover_rebate: "是否无法追回反费",
+  unableRecoverRebateFiles: "特殊说明文件",
+  unable_recover_rebate_files: "特殊说明文件",
+  refundRebateApplicationNo: "反费申请单号",
+  refund_rebate_application_no: "反费申请单号",
+  rebateApprovalStatus: "反费审批状态",
+  rebate_approval_status: "反费审批状态",
+  rebatePaymentStatus: "反费付款状态",
+  rebate_payment_status: "反费付款状态",
+  rebatePayeeName: "反费收款对象",
+  rebate_payee_name: "反费收款对象",
+  rebateRecoveryReceivableNo: "追回应收单号",
+  rebate_recovery_receivable_no: "追回应收单号",
+  rebateRecoveryReceivableAmount: "追回应收金额",
+  rebate_recovery_receivable_amount: "追回应收金额",
+  rebateRecoveryReceivableStatus: "追回应收状态",
+  rebate_recovery_receivable_status: "追回应收状态",
   rebateApplicationNo: "返费申请单号",
   rebate_application_no: "返费申请单号",
   rebateReason: "返费原因",
@@ -1040,7 +1068,13 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "products") {
           return formatContractProductItem(item as Record<string, unknown>, index);
         }
-        if (fieldKey === "attachments" || fieldKey === "invoiceFiles" || fieldKey === "invoice_files") {
+        if (
+          fieldKey === "attachments" ||
+          fieldKey === "invoiceFiles" ||
+          fieldKey === "invoice_files" ||
+          fieldKey === "unableRecoverRebateFiles" ||
+          fieldKey === "unable_recover_rebate_files"
+        ) {
           return formatFileAssetItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {

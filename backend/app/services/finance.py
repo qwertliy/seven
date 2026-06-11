@@ -120,6 +120,7 @@ RECEIVABLE_TYPE_LABELS = {
     "C_ORDER": "订单应收",
     "APPRAISAL_ADVANCE": "鉴定费预收",
     "SUPPLIER_REFUND": "供应商退款应收",
+    "REBATE_RECOVERY": "退费追回反费应收",
     "OTHER": "其他应收",
 }
 
@@ -325,7 +326,7 @@ def _serialize_fund_ledger(db: Session, row: FinanceFundLedger, owner_name: str 
     }
 
 
-def _serialize_receivable(row: FinanceReceivable, owner_name: str | None) -> dict:
+def _serialize_receivable(row: FinanceReceivable, owner_name: str | None, ledger_no: str | None = None) -> dict:
     """Serialize one receivable row."""
     return {
         "id": row.id,
@@ -352,6 +353,7 @@ def _serialize_receivable(row: FinanceReceivable, owner_name: str | None) -> dic
         "paymentMethodLabel": DEAL_PAY_METHOD_LABELS.get(row.payment_method or "", row.payment_method),
         "approvalInstanceId": row.approval_instance_id,
         "fundLedgerId": row.fund_ledger_id,
+        "ledgerNo": ledger_no,
     }
 
 
@@ -4034,7 +4036,14 @@ def get_finance_receivable_detail(db: Session, receivable_id: int, current_user:
     if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
-    return _serialize_receivable(row, user_map.get(row.owner_id, {}).get("name"))
+    ledger_no = None
+    if row.fund_ledger_id:
+        ledger_no = (
+            db.query(FinanceFundLedger.ledger_no)
+            .filter(FinanceFundLedger.id == row.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False))
+            .scalar()
+        )
+    return _serialize_receivable(row, user_map.get(row.owner_id, {}).get("name"), ledger_no)
 
 
 def list_receivable_match_ledgers(
