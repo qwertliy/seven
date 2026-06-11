@@ -5800,8 +5800,6 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             )
             if receipt_account is None:
                 raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
-    if channel is None and payload.deal_pay_method:
-        raise AppError("CRM-C-DEAL-PAY-METHOD-002", "选择成交渠道后才能设置支付方式", 400)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -5832,11 +5830,11 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     if is_free_service and not _normalize_text(payload.remark):
         raise AppError("CRM-C-DEAL-FREE-SERVICE-REASON-001", "免费服务必须在备注中填写申请原因", 400)
     if service_first:
-        if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
-            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "先服务后收费仅支持在线支付或对公转账", 400)
+        if is_free_service:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and payload.fund_ledger_id is None:
+    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None:
         raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
         if deal_pay_method != "BANK_TRANSFER":
