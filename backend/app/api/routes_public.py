@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency
@@ -31,9 +31,10 @@ from app.services.feishu_approval_view import (
     decode_feishu_detail_token,
     decode_feishu_task_action_token,
 )
-from app.services.public_orders import list_public_latest_orders
+from app.services.public_orders import list_public_latest_orders, list_public_student_exam_scores
 
 router = APIRouter(prefix="/api/public", tags=["Public"])
+legacy_router = APIRouter(tags=["Public"])
 
 
 class FeishuPublicApprovalActionRequest(BaseModel):
@@ -63,6 +64,19 @@ class CContractPaymentRequest(BaseModel):
     token: str
 
 
+class StudentExamScoreQueryItemRequest(BaseModel):
+    """Validate one public student exam score query item."""
+
+    user_id: int | None = Field(default=None, alias="userId")
+    tel: str = Field(min_length=1, max_length=32)
+    real_name: str = Field(alias="realName", min_length=1, max_length=128)
+    id_card: str = Field(alias="idCard", min_length=1, max_length=32)
+    word_class_id: int = Field(alias="wordClassId")
+    card_level_class_id: int = Field(alias="cardLevelClassId")
+    word_direction_class_id: int = Field(alias="wordDirectionClassId")
+    class_class_id: int = Field(alias="classClassId")
+
+
 def _assert_latest_orders_token(token: str | None, authorization: str | None) -> None:
     """Validate the public latest-order API token."""
     configured_token = get_settings().public_latest_orders_token
@@ -75,6 +89,21 @@ def _assert_latest_orders_token(token: str | None, authorization: str | None) ->
     request_token = (token or header_token or "").strip()
     if request_token != configured_token:
         raise AppError("PUBLIC-LATEST-ORDERS-TOKEN-INVALID", "最新订单公共接口访问令牌无效", 403)
+
+
+def _assert_public_exam_scores_token(token: str | None, authorization: str | None) -> None:
+    """Validate the public student exam score API token."""
+    settings = get_settings()
+    configured_token = settings.public_exam_scores_token or settings.public_latest_orders_token
+    if not configured_token:
+        raise AppError("PUBLIC-EXAM-SCORES-TOKEN-NOT-CONFIGURED", "考试成绩提供接口未配置访问令牌", 503)
+    header_token = None
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        header_token = value.strip() if scheme.lower() == "bearer" else authorization.strip()
+    request_token = (token or header_token or "").strip()
+    if request_token != configured_token:
+        raise AppError("PUBLIC-EXAM-SCORES-TOKEN-INVALID", "考试成绩提供接口访问令牌无效", 403)
 
 
 @router.get("/orders/latest")
@@ -93,6 +122,35 @@ def list_public_latest_orders_route(
             status_code=exc.status_code,
             content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
         )
+
+
+@router.post("/student-exam-scores/latest")
+def list_public_student_exam_scores_route(
+    payload: list[StudentExamScoreQueryItemRequest],
+    token: str | None = Query(default=None, min_length=1),
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(db_dependency),
+):
+    """Return the latest exam scores for one batch of student keys."""
+    try:
+        _assert_public_exam_scores_token(token, authorization)
+        items = [item.model_dump(by_alias=True, exclude_none=True) for item in payload]
+        return success_response(list_public_student_exam_scores(db, items), get_request_id())
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
+
+
+@legacy_router.post("/api/get_student_exam_score", include_in_schema=False)
+def get_student_exam_score_legacy_route(
+    payload: list[StudentExamScoreQueryItemRequest],
+    db: Session = Depends(db_dependency),
+):
+    """Return latest exam scores with the legacy old-system response shape."""
+    items = [item.model_dump(by_alias=True, exclude_none=True) for item in payload]
+    return list_public_student_exam_scores(db, items)
 
 
 @router.get("/approval/feishu/detail")

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     contract_sign_base_url: str | None = Field(default=None, alias="CONTRACT_SIGN_BASE_URL")
     public_frontend_base_url: str = Field(default="http://localhost:5175", alias="PUBLIC_FRONTEND_BASE_URL")
     public_latest_orders_token: str | None = Field(default=None, alias="PUBLIC_LATEST_ORDERS_TOKEN")
+    public_exam_scores_token: str | None = Field(default=None, alias="PUBLIC_EXAM_SCORES_TOKEN")
     hanlian_academy_sync_enabled: bool = Field(default=False, alias="HANLIAN_ACADEMY_SYNC_ENABLED")
     hanlian_academy_base_url: str | None = Field(default=None, alias="HANLIAN_ACADEMY_BASE_URL")
     hanlian_academy_request_timeout_seconds: int = Field(default=10, alias="HANLIAN_ACADEMY_REQUEST_TIMEOUT_SECONDS")
