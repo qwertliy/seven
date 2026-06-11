@@ -28,6 +28,7 @@ from app.reconciliation.migrator import get_source_counts, run_auth_migration
 from app.reconciliation.question_bank_migrator import clear_question_bank_data, sync_question_bank_data
 from app.reconciliation.question_bank_sql_exporter import export_question_bank_sql
 from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
+from app.reconciliation.student_order_cleaner import StudentOrderClearOptions, clear_student_order_data
 from app.reconciliation.student_sql_exporter import export_student_order_sql
 
 
@@ -475,3 +476,57 @@ def run_student_sync(
     else:
         print("- existing legacy orders linked by phone: calculated when SQL is imported")
     print(f"- samples: {result.sample_mappings}")
+
+
+def run_student_order_clear(
+    *,
+    confirm: bool = False,
+    include_practice: bool = False,
+    include_course_study: bool = False,
+    min_legacy_student_id: int | None = None,
+    reset_sequence: bool = False,
+) -> None:
+    """Clear migrated legacy student/order data before a clean migration test run."""
+    result = clear_student_order_data(
+        StudentOrderClearOptions(
+            confirm=confirm,
+            include_practice=include_practice,
+            include_course_study=include_course_study,
+            min_legacy_student_id=min_legacy_student_id,
+            reset_sequence=reset_sequence,
+        )
+    )
+    print("Legacy student/order cleanup completed.")
+    print(f"- dry run: {result.dry_run}")
+    print(f"- include practice: {result.include_practice}")
+    print(f"- include course study: {result.include_course_study}")
+    print(f"- reset sequence: {result.reset_sequence}")
+    if result.min_legacy_student_id is not None:
+        print(f"- min legacy student id: {result.min_legacy_student_id}")
+    print("- planned rows:")
+    for table_name, row_count in result.counts.items():
+        print(f"  - {table_name}: {row_count}")
+    if result.updated:
+        print("- pre-delete updates:")
+        for table_name, row_count in result.updated.items():
+            print(f"  - {table_name}: {row_count}")
+    if result.deleted:
+        print("- deleted rows:")
+        for table_name, row_count in result.deleted.items():
+            print(f"  - {table_name}: {row_count}")
+    if result.skipped_tables:
+        print("- skipped tables:")
+        for table_name in result.skipped_tables:
+            print(f"  - {table_name}")
+    if result.protected_counts:
+        print("- protected optional rows:")
+        for table_name, row_count in result.protected_counts.items():
+            print(f"  - {table_name}: {row_count}")
+        print("  - add --include-course-study and/or --include-practice to clear these rows")
+    if result.blocked_reason:
+        print(f"- blocked: {result.blocked_reason}")
+    print("- remaining legacy rows:")
+    for table_name, row_count in result.remaining.items():
+        print(f"  - {table_name}: {row_count}")
+    if result.dry_run:
+        print("- no data changed; rerun with --confirm to execute cleanup")

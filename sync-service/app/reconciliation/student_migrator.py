@@ -674,11 +674,10 @@ def sync_students_and_orders(min_legacy_student_id: int | None = None) -> Studen
             affected_student_ids.add(student_id)
             summary.students_upserted += 1
 
-            customer_phone = original_phone or phone
-            customer_id = customer_map.get(customer_phone)
+            customer_id = customer_map.get(phone)
             if customer_id is None:
-                customer_id = _upsert_student_customer(target, customer_phone, latest, latest_owner_id)
-                customer_map[customer_phone] = customer_id
+                customer_id = _upsert_student_customer(target, phone, latest, latest_owner_id)
+                customer_map[phone] = customer_id
                 summary.customers_upserted += 1
 
             order_ids: list[int] = []
@@ -722,6 +721,7 @@ def sync_students_and_orders(min_legacy_student_id: int | None = None) -> Studen
                     row,
                     student_id,
                     customer_id,
+                    phone,
                     product,
                     owner_id,
                     source_owner_id,
@@ -1092,6 +1092,7 @@ def _upsert_student_order(
     row: dict[str, Any],
     student_id: int,
     customer_id: int,
+    migrated_phone: str,
     product: dict[str, Any] | None,
     owner_id: int | None,
     source_owner_id: int | None,
@@ -1112,7 +1113,7 @@ def _upsert_student_order(
         "owner_id": owner_id,
         "source_owner_id": source_owner_id,
         "customer_name": _clean_legacy_student_name(row.get("name")) or _clean_text(row.get("phone_number")) or f"学员{row['id']}",
-        "phone": _normalize_phone(row.get("phone_number")),
+        "phone": migrated_phone,
         "product_id": product.get("id") if product else None,
         "product_name": product.get("product_name") if product else f"旧班级{row.get('class_class_id') or '-'}",
         "course_name": product.get("product_name") if product else None,

@@ -21,7 +21,6 @@ from app.reconciliation.student_migrator import (
     _certificate_status,
     _clean_legacy_student_name,
     _clean_text,
-    _customer_map,
     _dt_text,
     _fetchall,
     _first_row,
@@ -538,7 +537,12 @@ INSERT INTO customers (
 SELECT
     mc.customer_name, mc.owner_id, mc.phone, mc.sex, mc.age, mc.company_name, 'ACTIVE',
     'legacy_student', FALSE, 1, 1, mc.remark, mc.created_at, mc.updated_at
-FROM tmp_legacy_student_migration_customers mc
+FROM (
+    SELECT DISTINCT ON (phone) *
+    FROM tmp_legacy_student_migration_customers
+    WHERE phone IS NOT NULL AND phone <> ''
+    ORDER BY phone, created_at NULLS LAST
+) mc
 WHERE NOT EXISTS (
     SELECT 1
     FROM customers c
@@ -557,7 +561,7 @@ LEFT JOIN (
     FROM customers
     WHERE phone IS NOT NULL AND phone <> '' AND is_deleted = FALSE
     GROUP BY phone
-) customer_scope ON customer_scope.phone = mo.phone;
+) customer_scope ON customer_scope.phone = mo.student_phone;
 
 UPDATE c_orders co
 SET order_no = r.order_no,
@@ -769,10 +773,10 @@ def _export_student_order_sql(
         real_name_user_map, legacy_user_names = _legacy_user_real_name_map(source, target)
         standard_class_map = _standard_class_map(source)
         product_map = _product_map(target)
-        customer_map = _customer_map(target)
         student_groups = _legacy_student_groups(rows, reserved_phones=_target_reserved_student_phones(target))
 
     order_sample: list[dict[str, Any]] = []
+    staged_customer_phones: set[str] = set()
     stage_rows: dict[str, list[dict[str, Any]]] = {table: [] for table in STAGE_COLUMNS}
     progress = ProgressReporter("student/order SQL rows", len(student_groups))
     for group in student_groups:
@@ -792,10 +796,9 @@ def _export_student_order_sql(
         )
         summary.students_upserted += 1
 
-        customer_phone = original_phone or phone
-        if customer_map.get(customer_phone) is None:
-            stage_rows["tmp_legacy_student_migration_customers"].append(_customer_stage_payload(customer_phone, latest, latest_owner_id))
-            customer_map[customer_phone] = -1
+        if phone and phone not in staged_customer_phones:
+            stage_rows["tmp_legacy_student_migration_customers"].append(_customer_stage_payload(phone, latest, latest_owner_id))
+            staged_customer_phones.add(phone)
             summary.customers_upserted += 1
 
         order_ids: list[int] = []
@@ -933,7 +936,7 @@ def _order_stage_payload(
         "student_phone": student_phone,
         "order_no": _legacy_student_order_no(row["id"]),
         "customer_name": _clean_legacy_student_name(row.get("name")) or _clean_text(row.get("phone_number")) or f"学员{row['id']}",
-        "phone": _normalize_phone(row.get("phone_number")),
+        "phone": student_phone,
         "owner_id": owner_id,
         "source_owner_id": source_owner_id,
         "product_id": product.get("id") if product else None,
