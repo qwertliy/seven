@@ -1,10 +1,5 @@
 import { useState, type ReactNode } from "react";
-import {
-  BarChart3,
-  CircleDot,
-  Phone,
-  UserRound,
-} from "lucide-react";
+import { BarChart3, CircleDot, Phone, UserRound } from "lucide-react";
 import { Tag } from "antd";
 import type { AiPhoneCustomerDetail, AiPhoneCustomerItem } from "@/api/aiPhone";
 import UserProfilePopover from "@/components/UserProfilePopover";

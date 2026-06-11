@@ -25,7 +25,6 @@ from app.models.ai_phone import (
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient
-from app.services.ai_phone_customer_crm_delivery import deliver_ai_phone_customers_to_crm
 
 AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS = 24
 AI_PHONE_CUSTOMER_TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -217,8 +216,6 @@ def sync_ai_phone_customers(
     detail_ttl_hours: int = 24,
     window_start: datetime | None = None,
     window_end: datetime | None = None,
-    deliver_to_crm: bool = True,
-    operator_id: int | None = None,
 ) -> dict[str, Any]:
     """Synchronize AI phone customers and complete details."""
     normalized_view = _normalize_customer_view(view)
@@ -298,21 +295,6 @@ def sync_ai_phone_customers(
     )
     basic_result = sync_customer_basic_details(basic_targets, detail_concurrency)
     follow_result = sync_customer_follow_details(follow_targets, follow_concurrency or detail_concurrency)
-    crm_delivery_result = (
-        deliver_ai_phone_customers_to_crm(db, customer_ids=upserted_ids, operator_id=operator_id)
-        if deliver_to_crm and upserted_ids
-        else {
-            "targetCount": 0,
-            "customerCreatedCount": 0,
-            "customerMatchedCount": 0,
-            "customerFilledCount": 0,
-            "customerFailedCount": 0,
-            "followCreatedCount": 0,
-            "followSkippedCount": 0,
-            "followFailedCount": 0,
-            "failedItems": [],
-        }
-    )
     local_total_after = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
     return {
         "mode": normalized_mode,
@@ -320,7 +302,7 @@ def sync_ai_phone_customers(
         "scannedCount": len(fetched_items),
         "queuedCount": len(queued_items),
         "successCount": len(queued_items) - len(failed_items),
-        "failedCount": len(failed_items) + len(page_fetch_failed_items) + basic_result["failedCount"] + follow_result["failedCount"] + crm_delivery_result["customerFailedCount"] + crm_delivery_result["followFailedCount"],
+        "failedCount": len(failed_items) + len(page_fetch_failed_items) + basic_result["failedCount"] + follow_result["failedCount"],
         "fetchedCount": len(fetched_items),
         "pageFetchSuccessCount": page_result["successPageCount"],
         "pageFetchFailedCount": len(page_fetch_failed_items),
@@ -340,14 +322,6 @@ def sync_ai_phone_customers(
         "followDetailTargetCount": len(follow_targets),
         "followDetailSyncedCount": follow_result["successCount"],
         "followDetailFailedCount": follow_result["failedCount"],
-        "crmDeliveryTargetCount": crm_delivery_result["targetCount"],
-        "crmCustomerCreatedCount": crm_delivery_result["customerCreatedCount"],
-        "crmCustomerMatchedCount": crm_delivery_result["customerMatchedCount"],
-        "crmCustomerFilledCount": crm_delivery_result["customerFilledCount"],
-        "crmCustomerFailedCount": crm_delivery_result["customerFailedCount"],
-        "crmFollowCreatedCount": crm_delivery_result["followCreatedCount"],
-        "crmFollowSkippedCount": crm_delivery_result["followSkippedCount"],
-        "crmFollowFailedCount": crm_delivery_result["followFailedCount"],
         "windowStart": _to_iso(window_start),
         "windowEnd": _to_iso(window_end),
         "snapshot": {
@@ -355,7 +329,6 @@ def sync_ai_phone_customers(
             "pageFetchFailedItems": page_fetch_failed_items[:20],
             "basicDetail": basic_result,
             "followDetail": follow_result,
-            "crmDelivery": crm_delivery_result,
         },
     }
 

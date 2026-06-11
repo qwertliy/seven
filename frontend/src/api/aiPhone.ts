@@ -502,18 +502,6 @@ export type AiPhoneCustomerDetail = {
   };
 };
 
-export type AiPhoneCustomerCrmSyncResult = {
-  targetCount: number;
-  customerCreatedCount: number;
-  customerMatchedCount: number;
-  customerFilledCount: number;
-  customerFailedCount: number;
-  followCreatedCount: number;
-  followSkippedCount: number;
-  followFailedCount: number;
-  failedItems?: Array<Record<string, unknown>>;
-};
-
 export type AiPhoneCallRecordItem = {
   id?: number;
   externalId?: string;

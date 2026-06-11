@@ -142,6 +142,19 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "internalReferrerName",
     "changeReason",
   ],
+  crm_c_order_student_replacement: [
+    "applicationNo",
+    "orderNo",
+    "sourceStudentName",
+    "sourcePhone",
+    "targetStudentName",
+    "targetPhone",
+    "targetIdCardNo",
+    "productName",
+    "channelName",
+    "replacementReason",
+    "applicantName",
+  ],
   education_student_basic_change: [
     "applicationNo",
     "applicationTypeLabel",
@@ -408,6 +421,20 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicantName: "提交人",
 };
 
+const C_ORDER_STUDENT_REPLACEMENT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  applicationNo: "申请单号",
+  orderNo: "原订单编号",
+  sourceStudentName: "原学员姓名",
+  sourcePhone: "原学员手机号",
+  targetStudentName: "新学员姓名",
+  targetPhone: "新学员手机号",
+  targetIdCardNo: "新学员身份证号",
+  productName: "产品名称",
+  channelName: "渠道名称",
+  replacementReason: "换人原因",
+  applicantName: "提交人",
+};
+
 const STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicationNo: "申请单号",
   applicationType: "申请类型编码",
@@ -633,6 +660,7 @@ const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
   crm_c_order_product_change: C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS,
+  crm_c_order_student_replacement: C_ORDER_STUDENT_REPLACEMENT_SNAPSHOT_FIELD_LABELS,
   education_student_basic_change: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
   education_student_replacement: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,

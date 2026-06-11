@@ -181,7 +181,6 @@ def _seed_permissions() -> None:
         ("ai-phone:customer:menu", "AI客户管理", "MENU", "/ai-phone/customers", "AiPhoneCustomers", "ai-phone:menu", 3),
         ("ai-phone:customer:list", "AI客户列表", "BUTTON", None, None, "ai-phone:customer:menu", 1),
         ("ai-phone:customer:detail", "查看AI客户详情", "BUTTON", None, None, "ai-phone:customer:menu", 2),
-        ("ai-phone:customer:sync-crm", "同步AI客户到CRM", "BUTTON", None, None, "ai-phone:customer:menu", 3),
     ]
     for code, name, permission_type, path, component, parent_code, sort in permissions:
         connection.execute(
