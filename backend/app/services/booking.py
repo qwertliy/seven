@@ -1443,7 +1443,7 @@ def _next_auto_class_name(db: Session, order: COrder, rule: EducationClassRule) 
     sequence = locked_rule.auto_class_sequence
     db.add(locked_rule)
     certificate_short_name = _resolve_auto_class_certificate_short_name(db, order, locked_rule)
-    return f"{certificate_short_name}{date.today().strftime('%Y%m')}-{sequence}班"
+    return f"{certificate_short_name}_{date.today().strftime('%Y%m')}_{sequence}班"
 
 def _find_or_create_auto_class(
     db: Session,
@@ -1466,8 +1466,8 @@ def _find_or_create_auto_class(
         .outerjoin(student_count_subquery, student_count_subquery.c.class_id == EducationClass.id)
         .filter(
             EducationClass.rule_id == rule.id,
-            EducationClass.product_id == order.product_id,
-            EducationClass.generation_method == "SYSTEM",
+            or_(EducationClass.product_id == order.product_id, EducationClass.product_id.is_(None)),
+            EducationClass.generation_method.in_(["RULE", "SYSTEM"]),
             EducationClass.head_teacher_id == teacher.teacher_id,
             EducationClass.auto_assign_enabled.is_(True),
             EducationClass.status == "ACTIVE",
@@ -1546,6 +1546,80 @@ def _assign_order_to_class(
     db.flush()
     db.refresh(target_class)
     return existing
+
+
+def _auto_pull_students_for_rule_class(
+    db: Session,
+    target_class: EducationClass,
+    rule: EducationClassRule,
+    *,
+    operator_id: int,
+) -> int:
+    """Pull unassigned effective students into a newly created rule class."""
+    capacity = max(int(target_class.capacity or rule.default_capacity or 1), 1)
+    current_count = (
+        db.query(EducationClassStudent)
+        .filter(
+            EducationClassStudent.class_id == target_class.id,
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+        )
+        .count()
+    )
+    remaining = capacity - current_count
+    if remaining <= 0:
+        return 0
+
+    rows = (
+        db.query(COrder, Student)
+        .join(Student, Student.id == COrder.student_id)
+        .join(EducationClassRuleProduct, EducationClassRuleProduct.product_id == COrder.product_id)
+        .filter(
+            EducationClassRuleProduct.rule_id == rule.id,
+            COrder.teaching_class_id.is_(None),
+            Student.is_deleted.is_(False),
+            _effective_order_filter(),
+        )
+        .order_by(COrder.updated_at.asc(), COrder.id.asc())
+        .limit(remaining)
+        .all()
+    )
+    pulled_count = 0
+    for order, student in rows:
+        class_student = _assign_order_to_class(db, order, student, target_class, operator_id=operator_id)
+        _create_assignment_success_record(
+            db,
+            order,
+            student,
+            rule,
+            target_class,
+            source="RULE_CLASS_CREATE",
+            operator_id=operator_id,
+        )
+        pulled_count += 1
+        _write_class_assignment_system_log(
+            db,
+            action="education:class-assignment:auto",
+            operation_type="ASSIGN",
+            content=f"规则生成班级自动拉取学员【{student.student_name}】到班级【{target_class.class_name}】",
+            target_type="education_class_student",
+            target_id=class_student.id,
+            target_name=student.student_name,
+            operator_id=operator_id,
+            diff_data={
+                "orderId": order.id,
+                "orderNo": order.order_no,
+                "studentId": student.id,
+                "studentName": student.student_name,
+                "classId": target_class.id,
+                "className": target_class.class_name,
+                "ruleId": rule.id,
+                "ruleName": rule.rule_name,
+            },
+        )
+    if pulled_count:
+        db.refresh(target_class)
+    return pulled_count
 
 
 def _write_class_assignment_system_log(
@@ -2576,11 +2650,30 @@ def create_class(db: Session, payload: EducationClassCreateRequest, operator_id:
     if payload.status not in CLASS_STATUSES:
         raise AppError("EDU-CLASS-STATUS-001", "班级状态不正确", 400)
     head_teacher = _get_user_or_404(db, payload.head_teacher_id)
+    rule: EducationClassRule | None = None
+    if payload.generation_method == "RULE":
+        if payload.rule_id is None:
+            raise AppError("EDU-CLASS-RULE-REQUIRED-001", "规则生成班级必须选择分班规则", 400)
+        rule = _get_class_rule_or_404(db, payload.rule_id)
+        if rule.status != "ACTIVE":
+            raise AppError("EDU-CLASS-RULE-INACTIVE-001", "请选择启用状态的分班规则", 400)
+        rule_teacher = (
+            db.query(EducationClassRuleTeacher)
+            .filter(EducationClassRuleTeacher.rule_id == rule.id, EducationClassRuleTeacher.teacher_id == head_teacher.id)
+            .first()
+        )
+        if rule_teacher is None:
+            raise AppError("EDU-CLASS-RULE-TEACHER-001", "班主任必须来自所选分班规则", 400)
+    elif payload.rule_id is not None:
+        raise AppError("EDU-CLASS-RULE-METHOD-001", "只有规则生成班级可以选择分班规则", 400)
     item = EducationClass(
         class_name=payload.class_name,
         class_no=_generate_class_no(db),
         generation_method=payload.generation_method,
-        auto_assign_enabled=False,
+        rule_id=rule.id if rule is not None else None,
+        certificate_id=rule.certificate_id if rule is not None else None,
+        capacity=rule.default_capacity if rule is not None else None,
+        auto_assign_enabled=rule is not None,
         head_teacher_id=head_teacher.id,
         head_teacher_name=head_teacher.real_name or head_teacher.username,
         student_count=0,
@@ -2590,11 +2683,20 @@ def create_class(db: Session, payload: EducationClassCreateRequest, operator_id:
         updated_by=operator_id,
     )
     db.add(item)
+    db.flush()
+    auto_pulled_count = 0
+    if rule is not None and item.status == "ACTIVE":
+        auto_pulled_count = _auto_pull_students_for_rule_class(db, item, rule, operator_id=operator_id)
     db.commit()
     db.refresh(item)
     set_audit_target("education_class", item.id, item.class_name)
     set_audit_content(f"新增班级【{item.class_name}】")
-    set_audit_diff(_class_diff(None, item))
+    audit_diff = _class_diff(None, item)
+    if rule is not None:
+        audit_diff["ruleId"] = rule.id
+        audit_diff["ruleName"] = rule.rule_name
+        audit_diff["autoPulledCount"] = auto_pulled_count
+    set_audit_diff(audit_diff)
     return item
 
 

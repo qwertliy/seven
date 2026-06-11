@@ -34,6 +34,7 @@ import {
   fetchClassEligibleStudents,
   fetchEducationClass,
   fetchEducationClassOperationLogs,
+  fetchEducationClassRules,
   fetchEducationClasses,
   pullEducationClassStudents,
   removeEducationClassStudent,
@@ -42,6 +43,7 @@ import {
   type EducationClassGenerationMethod,
   type EducationClassItem,
   type EducationClassPayload,
+  type EducationClassRuleItem,
   type EducationClassStatus,
   type EducationClassStudent,
   type EligibleClassStudent,
@@ -112,6 +114,7 @@ function ClassListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [productOptions, setProductOptions] = useState<CourseProductOption[]>([]);
+  const [classRuleOptions, setClassRuleOptions] = useState<EducationClassRuleItem[]>([]);
   const [editingClass, setEditingClass] = useState<EducationClassItem | null>(null);
   const [classModalOpen, setClassModalOpen] = useState(false);
   const [classSaving, setClassSaving] = useState(false);
@@ -133,6 +136,11 @@ function ClassListPage() {
   async function loadProducts(keyword?: string) {
     const data = await fetchCourseProductOptions({ keyword, page: 1, pageSize: 50 });
     setProductOptions(data.items);
+  }
+
+  async function loadClassRules(keyword?: string) {
+    const data = await fetchEducationClassRules({ keyword, status: "ACTIVE", page: 1, pageSize: 50 });
+    setClassRuleOptions(data.items);
   }
 
   async function loadClasses(nextPage = page, nextPageSize = pageSize) {
@@ -175,7 +183,9 @@ function ClassListPage() {
 
   function openCreateModal() {
     setEditingClass(null);
+    classForm.resetFields();
     classForm.setFieldsValue({ generationMethod: "MANUAL", status: "ACTIVE" } as EducationClassPayload);
+    void loadClassRules();
     setClassModalOpen(true);
   }
 
@@ -184,6 +194,7 @@ function ClassListPage() {
     classForm.setFieldsValue({
       className: record.className,
       generationMethod: record.generationMethod,
+      ruleId: record.ruleId,
       headTeacherId: record.headTeacherId,
       status: record.status,
       remark: record.remark,
@@ -280,11 +291,26 @@ function ClassListPage() {
 
   useEffect(() => {
     void loadProducts();
+    void loadClassRules();
     void loadClasses(1, 10);
   }, []);
   const productSelectOptions = productOptions.map((item) => ({
     label: item.productName,
     value: item.id,
+  }));
+  const classRuleSelectOptions = classRuleOptions.map((item) => ({
+    label: item.ruleName,
+    value: item.id,
+  }));
+  const watchedGenerationMethod = Form.useWatch("generationMethod", classForm);
+  const watchedRuleId = Form.useWatch("ruleId", classForm);
+  const selectedRule = useMemo(
+    () => classRuleOptions.find((item) => item.id === watchedRuleId),
+    [classRuleOptions, watchedRuleId],
+  );
+  const selectedRuleTeacherOptions = (selectedRule?.teachers || []).map((item) => ({
+    label: item.teacherName || `用户${item.teacherId}`,
+    value: item.teacherId,
   }));
 
   const columns: TableColumnsType<EducationClassItem> = [
@@ -426,14 +452,70 @@ function ClassListPage() {
         destroyOnHidden
       >
         <Form form={classForm} layout="vertical" onKeyDown={submitOnEnter(submitClass)}>
-          <Form.Item name="className" label="班级名称" rules={[{ required: true, message: "请输入班级名称" }, { max: 128, message: "班级名称不能超过128个字符" }]}>
-            <Input allowClear placeholder="请输入班级名称" />
+          <Form.Item
+            name="className"
+            label="班级名称"
+            extra="建议格式：证书简称_202602_1班，其中年月请填写 6 位数字"
+            rules={[{ required: true, message: "请输入班级名称" }, { max: 128, message: "班级名称不能超过128个字符" }]}
+          >
+            <Input allowClear placeholder="例如：消操初级_202602_1班" />
           </Form.Item>
-          <Form.Item name="generationMethod" label="生成方式" rules={[{ required: true, message: "请选择生成方式" }]}>
-            <Select options={GENERATION_METHOD_OPTIONS} />
+          <Form.Item
+            name="generationMethod"
+            label="生成方式"
+            extra={
+              <div className="mt-1 rounded-md border border-slate-100 bg-slate-50 p-3">
+                <div className="grid grid-cols-1 gap-2">
+                  <div className="flex items-start gap-3 rounded-md border border-amber-100 bg-amber-50 px-3 py-2">
+                    <span className="mt-0.5 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-medium text-white">手动</span>
+                    <div className="min-w-0 text-xs leading-5 text-amber-900">
+                      不会自动分配学员，创建后需要在班级详情中手动拉取学员。
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 rounded-md border border-blue-100 bg-blue-50 px-3 py-2">
+                    <span className="mt-0.5 rounded bg-blue-500 px-1.5 py-0.5 text-xs font-medium text-white">规则</span>
+                    <div className="min-w-0 text-xs leading-5 text-blue-900">
+                      可参与自动分班，系统会按分班规则将符合条件的学员分配到班级。
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
+            rules={[{ required: true, message: "请选择生成方式" }]}
+          >
+            <Select
+              options={GENERATION_METHOD_OPTIONS}
+              onChange={(value) => {
+                if (value === "RULE") {
+                  void loadClassRules();
+                }
+                classForm.setFieldsValue({ ruleId: undefined, headTeacherId: undefined } as Partial<EducationClassPayload>);
+              }}
+            />
           </Form.Item>
+          {!editingClass && watchedGenerationMethod === "RULE" ? (
+            <Form.Item name="ruleId" label="分班规则" rules={[{ required: true, message: "请选择分班规则" }]}>
+              <Select
+                allowClear
+                showSearch
+                filterOption={false}
+                options={classRuleSelectOptions}
+                placeholder="搜索并选择分班规则"
+                onSearch={(value) => loadClassRules(value)}
+                onChange={() => classForm.setFieldsValue({ headTeacherId: undefined } as Partial<EducationClassPayload>)}
+              />
+            </Form.Item>
+          ) : null}
           <Form.Item name="headTeacherId" label="班主任" rules={[{ required: true, message: "请选择班主任" }]}>
-            <AcademicTeacherSelect placeholder="请选择班主任" />
+            {!editingClass && watchedGenerationMethod === "RULE" ? (
+              <Select
+                disabled={!selectedRule}
+                options={selectedRuleTeacherOptions}
+                placeholder={selectedRule ? "请选择规则关联班主任" : "请先选择分班规则"}
+              />
+            ) : (
+              <AcademicTeacherSelect placeholder="请选择班主任" />
+            )}
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
             <Select options={STATUS_OPTIONS} />

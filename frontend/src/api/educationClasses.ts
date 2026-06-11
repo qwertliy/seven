@@ -59,6 +59,7 @@ export type EducationClassDetail = EducationClassItem & {
 
 export type EducationClassPayload = {
   className: string;
+  ruleId?: number;
   generationMethod: EducationClassGenerationMethod;
   headTeacherId: number;
   status: EducationClassStatus;

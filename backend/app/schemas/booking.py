@@ -186,7 +186,7 @@ class EducationClassBaseRequest(BaseModel):
 
 
 class EducationClassCreateRequest(EducationClassBaseRequest):
-    pass
+    rule_id: int | None = Field(default=None, alias="ruleId")
 
 
 class EducationClassUpdateRequest(EducationClassBaseRequest):
