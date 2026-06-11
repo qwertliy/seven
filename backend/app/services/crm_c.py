@@ -971,6 +971,31 @@ def _certificate_map(db: Session, certificate_ids: set[int | None]) -> dict[int,
     }
 
 
+def _course_product_ids_by_certificate_filters(
+    db: Session,
+    *,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+) -> set[int]:
+    """Return course product ids matching certificate hierarchy filters."""
+    product_query = (
+        db.query(CourseProduct.id)
+        .join(Certificate, CourseProduct.certificate_id == Certificate.id)
+        .filter(CourseProduct.is_deleted.is_(False), Certificate.is_deleted.is_(False))
+    )
+    if certificate_id:
+        product_query = product_query.filter(CourseProduct.certificate_id == certificate_id)
+    if work_type_id:
+        product_query = product_query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id:
+        product_query = product_query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id:
+        product_query = product_query.filter(Certificate.work_direction_id == work_direction_id)
+    return {int(row[0]) for row in product_query.all()}
+
+
 def _latest_follow_map(db: Session, lead_ids: list[int]) -> dict[int, FollowRecord]:
     """Return the latest follow record for each lead id."""
     if not lead_ids:
@@ -6131,6 +6156,10 @@ def list_c_orders(
     company_id: int | None = None,
     site_id: int | None = None,
     product_id: int | None = None,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
     owner_id: int | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -6170,6 +6199,16 @@ def list_c_orders(
     if product_id:
         query = query.filter(COrder.product_id == product_id)
         summary_query = summary_query.filter(COrder.product_id == product_id)
+    if certificate_id or work_type_id or work_level_id or work_direction_id:
+        hierarchy_product_ids = _course_product_ids_by_certificate_filters(
+            db,
+            certificate_id=certificate_id,
+            work_type_id=work_type_id,
+            work_level_id=work_level_id,
+            work_direction_id=work_direction_id,
+        )
+        query = query.filter(COrder.product_id.in_(sorted(hierarchy_product_ids) or [-1]))
+        summary_query = summary_query.filter(COrder.product_id.in_(sorted(hierarchy_product_ids) or [-1]))
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)

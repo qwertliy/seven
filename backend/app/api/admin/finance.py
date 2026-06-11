@@ -115,23 +115,27 @@ def list_finance_fund_ledgers_route(
     direction: str | None = Query(default=None),
     biz_type: str | None = Query(default=None, alias="bizType"),
     match_status: str | None = Query(default=None, alias="matchStatus"),
+    occurred_at_start: str | None = Query(default=None, alias="occurredAtStart"),
+    occurred_at_end: str | None = Query(default=None, alias="occurredAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
 ):
     """List finance fund ledger records."""
-    items, total = list_finance_fund_ledgers(
+    items, total, stats = list_finance_fund_ledgers(
         db,
         current_user,
         keyword=keyword,
         direction=direction,
         biz_type=biz_type,
         match_status=match_status,
+        occurred_at_start=occurred_at_start,
+        occurred_at_end=occurred_at_end,
         page=page,
         page_size=page_size,
     )
-    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
 @router.post("/finance/fund-ledgers/income")
