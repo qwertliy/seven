@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_permission
+from app.api.deps import db_dependency, require_any_permission, require_permission
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
@@ -304,7 +304,7 @@ def list_exam_paper_rules_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:menu")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:question-bank:exam-rule:menu", "education:exam-paper:menu")),
 ):
     """List exam paper rules with pagination."""
     items, total = list_exam_paper_rules(db, keyword=keyword, status=status, certificate_id=certificate_id, page=page, page_size=page_size)
@@ -312,34 +312,34 @@ def list_exam_paper_rules_route(
 
 
 @router.post("/exam-paper-rules")
-@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:exam-paper:rule:create", default_content="新增组卷规则")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:question-bank:exam-rule:create", default_content="新增随机组卷规则")
 def create_exam_paper_rule_route(
     payload: ExamPaperRuleSaveRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:rule:create")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:question-bank:exam-rule:create", "education:exam-paper:rule:create")),
 ):
     """Create one exam paper rule."""
     return success_response(create_exam_paper_rule(db, payload, operator_id=current_user.id), get_request_id(), status_code=201)
 
 
 @router.put("/exam-paper-rules/{rule_id}")
-@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:exam-paper:rule:update", default_content="修改组卷规则")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:question-bank:exam-rule:update", default_content="修改随机组卷规则")
 def update_exam_paper_rule_route(
     rule_id: int,
     payload: ExamPaperRuleSaveRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:rule:update")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:question-bank:exam-rule:update", "education:exam-paper:rule:update")),
 ):
     """Update one exam paper rule."""
     return success_response(update_exam_paper_rule(db, rule_id, payload, operator_id=current_user.id), get_request_id())
 
 
 @router.delete("/exam-paper-rules/{rule_id}")
-@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:exam-paper:rule:delete", default_content="删除组卷规则")
+@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:question-bank:exam-rule:delete", default_content="删除随机组卷规则")
 def delete_exam_paper_rule_route(
     rule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:rule:delete")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:question-bank:exam-rule:delete", "education:exam-paper:rule:delete")),
 ):
     """Soft delete one exam paper rule."""
     delete_exam_paper_rule(db, rule_id, operator_id=current_user.id)

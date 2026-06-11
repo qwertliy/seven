@@ -3,18 +3,23 @@ import DataTable from "@/components/DataTable";
 import {
   Button,
   Drawer,
+  Dropdown,
   Input,
   message,
+  type MenuProps,
   type TableColumnsType,
+  type TableProps,
 } from "antd";
 import { submitBizApproval } from "@/api/approval";
 import {
   fetchCCrmMetaOptions,
   fetchCContractDetail,
   fetchCContracts,
+  fetchCDealProductOptions,
   recordCContractDownload,
   signCContract,
   type CContractItem,
+  type CDealProductOption,
   type CContractSignInitiation,
   type OptionItem,
 } from "@/api/crm";
@@ -27,6 +32,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import { Download } from "lucide-react";
@@ -136,6 +142,7 @@ function CContractListPage() {
   );
   const [items, setItems] = useState<CContractItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
+  const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [stats, setStats] = useState({
     total: 0,
@@ -147,7 +154,11 @@ function CContractListPage() {
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
   const [signStatus, setSignStatus] = useState<string>();
+  const [productId, setProductId] = useState<number>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [createdAtSortOrder, setCreatedAtSortOrder] = useState<
+    "ascend" | "descend" | undefined
+  >();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -164,14 +175,24 @@ function CContractListPage() {
 
   const loadMeta = async () => {
     try {
-      const meta = await fetchCCrmMetaOptions();
+      const [meta, products] = await Promise.all([
+        fetchCCrmMetaOptions(),
+        fetchCDealProductOptions({ limit: 100 }),
+      ]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
+      setProductOptions(products);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
       );
     }
+  };
+
+  const searchProducts = (nextKeyword: string) => {
+    fetchCDealProductOptions({ keyword: nextKeyword || undefined, limit: 100 })
+      .then(setProductOptions)
+      .catch(() => setProductOptions([]));
   };
 
   const loadData = async () => {
@@ -181,7 +202,10 @@ function CContractListPage() {
         keyword: keyword || undefined,
         status,
         signStatus,
+        productId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        sortField: createdAtSortOrder ? "createdAt" : undefined,
+        sortOrder: createdAtSortOrder,
         page,
         pageSize,
       });
@@ -203,7 +227,7 @@ function CContractListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
 
   useEffect(() => {
     const contractId = signInitiation?.contract.id;
@@ -240,7 +264,28 @@ function CContractListPage() {
 
   const columns: TableColumnsType<CContractItem> = useMemo(
     () => [
-      { title: "合同编号", dataIndex: "contractNo", fixed: "left", width: 270 },
+      { title: "合同编号", dataIndex: "contractNo", fixed: "left", width: 180 },
+      {
+        title: "客户姓名",
+        dataIndex: "customerName",
+        fixed: "left",
+        width: 120,
+        render: (_, record) => (
+          <StudentProfilePopover
+            studentId={record.studentId}
+            name={record.customerName}
+            phone={record.phone}
+            className="[&_.text-xs]:hidden"
+          />
+        ),
+      },
+      {
+        title: "手机号",
+        dataIndex: "phone",
+        fixed: "left",
+        width: 140,
+        render: textOrDash,
+      },
       {
         title: "合同名称",
         dataIndex: "contractName",
@@ -253,13 +298,6 @@ function CContractListPage() {
         width: 240,
         render: textOrDash,
       },
-      {
-        title: "客户姓名",
-        dataIndex: "customerName",
-        width: 120,
-        render: textOrDash,
-      },
-      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
       {
         title: "合同金额",
         dataIndex: "amount",
@@ -324,87 +362,103 @@ function CContractListPage() {
         title: "创建时间",
         dataIndex: "createdAt",
         width: 180,
+        sorter: true,
+        sortOrder: createdAtSortOrder,
+        render: dateTimeOrDash,
+      },
+      {
+        title: "签署时间",
+        dataIndex: "signedAt",
+        width: 180,
         render: dateTimeOrDash,
       },
       {
         title: "操作",
         key: "actions",
-        width: 300,
+        width: 130,
         fixed: "right",
-        render: (_, record) => (
-          <div className="prototype-table-actions">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => setPreviewContract(record)}
-            >
-              预览
-            </Button>
-            {record.approvalSummary?.instance?.id ? (
+        render: (_, record) => {
+          const menuItems: MenuProps["items"] = [
+            ...(record.approvalSummary?.instance?.id ? [{ key: "approval", label: "审批详情" }] : []),
+            ...(
+              permissionCodes.includes("crm:c-contract:submit-approval") &&
+              record.approvalSummary?.canSubmit !== false &&
+              record.status !== "APPROVED" &&
+              record.status !== "ACTIVE"
+                ? [{ key: "submit-approval", label: "提交审批" }]
+                : []
+            ),
+            ...(
+              permissionCodes.includes("crm:c-contract:sign") &&
+              record.status === "APPROVED" &&
+              record.signStatus !== "SIGNED"
+                ? [{ key: "sign", label: "发起签署" }]
+                : []
+            ),
+          ];
+          const handleMenuClick: MenuProps["onClick"] = async ({ key }) => {
+            if (key === "approval" && record.approvalSummary?.instance?.id) {
+              setApprovalInstanceId(record.approvalSummary.instance.id);
+              setApprovalOpen(true);
+              return;
+            }
+            if (key === "submit-approval") {
+              try {
+                await submitBizApproval("crm_c_contract", record.id, {
+                  comment: "C端合同手动提交审批",
+                });
+                messageApi.success("合同已提交审批");
+                void loadData();
+              } catch (error) {
+                messageApi.error(
+                  error instanceof Error ? error.message : "提交审批失败",
+                );
+              }
+              return;
+            }
+            if (key === "sign") {
+              try {
+                const response = await signCContract(record.id);
+                setSignInitiation(response);
+                messageApi.success("签署链接已生成");
+                void loadData();
+              } catch (error) {
+                messageApi.error(
+                  error instanceof Error ? error.message : "签署失败",
+                );
+              }
+            }
+          };
+          return (
+            <div className="prototype-table-actions pr-2">
               <Button
                 size="small"
                 color="default"
                 variant="filled"
-                onClick={() => {
-                  setApprovalInstanceId(record.approvalSummary!.instance!.id);
-                  setApprovalOpen(true);
-                }}
+                onClick={() => setPreviewContract(record)}
               >
-                审批详情
+                预览
               </Button>
-            ) : null}
-            <PermissionControl permission="crm:c-contract:submit-approval">
-              {record.approvalSummary?.canSubmit !== false &&
-              record.status !== "APPROVED" &&
-              record.status !== "ACTIVE" ? (
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={async () => {
-                    try {
-                      await submitBizApproval("crm_c_contract", record.id, {
-                        comment: "C端合同手动提交审批",
-                      });
-                      messageApi.success("合同已提交审批");
-                      void loadData();
-                    } catch (error) {
-                      messageApi.error(
-                        error instanceof Error ? error.message : "提交审批失败",
-                      );
-                    }
-                  }}
-                >
-                  提交审批
-                </Button>
+              {menuItems.length ? (
+                <Dropdown menu={{ items: menuItems, onClick: handleMenuClick }} trigger={["hover"]}>
+                  <Button
+                    aria-label="更多操作"
+                    title="更多操作"
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    icon={<i className="bi bi-three-dots" />}
+                  >
+                    <span className="sr-only">更多操作</span>
+                  </Button>
+                </Dropdown>
               ) : null}
-            </PermissionControl>
-            <PermissionControl permission="crm:c-contract:sign">
-              {record.status === "APPROVED" && record.signStatus !== "SIGNED" ? (
-                <Button
-                  size="small"
-                  onClick={async () => {
-                    try {
-                      const response = await signCContract(record.id);
-                      setSignInitiation(response);
-                      messageApi.success("签署链接已生成");
-                      void loadData();
-                    } catch (error) {
-                      messageApi.error(
-                        error instanceof Error ? error.message : "签署失败",
-                      );
-                    }
-                  }}
-                >
-                  发起签署
-                </Button>
-              ) : null}
-            </PermissionControl>
-          </div>
-        ),
+            </div>
+          );
+        },
       },
     ],
-    [],
+    [createdAtSortOrder, permissionCodes],
   );
 
   const search = () => {
@@ -416,9 +470,24 @@ function CContractListPage() {
     setKeyword("");
     setStatus(undefined);
     setSignStatus(undefined);
+    setProductId(undefined);
     setOwnerId(undefined);
+    setCreatedAtSortOrder(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
+  };
+
+  const handleTableChange: TableProps<CContractItem>["onChange"] = (
+    pagination,
+    _filters,
+    sorter,
+  ) => {
+    const nextSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+    setPage(pagination.current || 1);
+    setPageSize(pagination.pageSize || 10);
+    setCreatedAtSortOrder(
+      nextSorter?.field === "createdAt" ? nextSorter.order ?? undefined : undefined,
+    );
   };
 
   const downloadPreviewPdf = async (contract: CContractItem) => {
@@ -496,6 +565,21 @@ function CContractListPage() {
             />
           </div>
           <div>
+            <label className="prototype-filter-label">合同产品</label>
+            <Select
+              allowClear
+              searchMode="remote"
+              placeholder="全部合同产品"
+              value={productId}
+              onChange={setProductId}
+              onSearch={searchProducts}
+              options={productOptions.map((item) => ({
+                value: item.id,
+                label: `${item.productName}（${item.productCode}）`,
+              }))}
+            />
+          </div>
+          <div>
             <label className="prototype-filter-label">签署状态</label>
             <Select
               allowClear
@@ -534,11 +618,8 @@ function CContractListPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1900 }}
-          onChange={(pagination) => {
-            setPage(pagination.current || 1);
-            setPageSize(pagination.pageSize || 10);
-          }}
+          scroll={{ x: 1960 }}
+          onChange={handleTableChange}
         />
       </div>
       <Drawer

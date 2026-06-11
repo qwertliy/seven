@@ -86,13 +86,6 @@ const PASS_STATUS_OPTIONS = [
   { label: "缺考", value: "ABSENT" },
 ];
 
-const PASS_STATUS_LABELS: Record<string, string> = {
-  UNKNOWN: "待考试/待出成绩",
-  PASSED: "通过",
-  FAILED: "未通过",
-  ABSENT: "缺考",
-};
-
 /** Return display label for one exam attempt type. */
 function getMakeupTypeLabel(record: Pick<ExamScoreDetailRecord, "makeupType" | "makeupTypeName">) {
   return record.makeupTypeName || MAKEUP_TYPE_LABELS[record.makeupType] || record.makeupType || "-";
@@ -114,9 +107,10 @@ function derivePassStatus(score?: number | null, passScore?: number | null) {
   return Number(score) >= Number(passScore) ? "PASSED" : "FAILED";
 }
 
-/** Return display label for a subject result. */
-function getPassStatusLabel(status?: string) {
-  return PASS_STATUS_LABELS[status || "UNKNOWN"] || status || "-";
+/** Return the status that should be submitted for one fixed exam subject. */
+function fixedSubjectPassStatus(subject: Pick<EditableSubject, "score" | "passScore" | "passStatus">) {
+  if (subject.passStatus === "ABSENT") return "ABSENT";
+  return derivePassStatus(subject.score, subject.passScore);
 }
 
 /** Compare two exam attempt keys in chronological order. */
@@ -142,7 +136,7 @@ function buildSubjectsFromOptions(
       subjectName: option.subjectName,
       passScore: option.passScore,
       score,
-      passStatus: derivePassStatus(score, option.passScore),
+      passStatus: previous?.passStatus === "ABSENT" ? "ABSENT" : derivePassStatus(score, option.passScore),
       examTime: previous?.examTime,
       examTimePeriod: previous?.examTimePeriod,
       remark: previous?.remark,
@@ -254,7 +248,7 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
           .sort((left, right) => compareAttempt(right, left))[0];
         const failedSubjectCodes = new Set(
           (previousAttempt?.subjects || [])
-            .filter((subject) => ["FAILED", "ABSENT"].includes(subject.passStatus) || ["FAILED", "ABSENT"].includes(derivePassStatus(subject.score, subject.passScore)))
+            .filter((subject) => ["FAILED", "ABSENT"].includes(fixedSubjectPassStatus(subject)))
             .map((subject) => subject.subjectType),
         );
         const makeupOptions = subjectOptions.filter((option) => failedSubjectCodes.has(option.subjectCode));
@@ -380,8 +374,8 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
           ruleSubjectId: subject.ruleSubjectId,
           subjectType: subject.subjectType,
           subjectName: subject.subjectName,
-          score: subject.score,
-          passStatus: isFixedSubjectAttempt(attempt) ? derivePassStatus(subject.score, subject.passScore) : subject.passStatus,
+          score: subject.passStatus === "ABSENT" ? null : subject.score,
+          passStatus: isFixedSubjectAttempt(attempt) ? fixedSubjectPassStatus(subject) : subject.passStatus,
           examTime: subject.examTime,
           examTimePeriod: subject.examTimePeriod,
           remark: subject.remark,
@@ -503,21 +497,25 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
                             max={1000}
                             precision={2}
                             placeholder="成绩"
+                            disabled={subject.passStatus === "ABSENT"}
                             value={subject.score}
                             onChange={(value) =>
                               updateSubject(attempt.key, subject.key, {
-	                                score: value,
-	                                passStatus: isFixedSubjectAttempt(attempt) ? derivePassStatus(value, subject.passScore) : subject.passStatus,
+                                score: value,
+                                passStatus: isFixedSubjectAttempt(attempt) ? derivePassStatus(value, subject.passScore) : subject.passStatus,
                               })
                             }
                           />
-                          {isFixedSubjectAttempt(attempt) ? (
-                            <Tag className="m-0 flex min-h-8 items-center justify-center" color={derivePassStatus(subject.score, subject.passScore) === "PASSED" ? "green" : derivePassStatus(subject.score, subject.passScore) === "FAILED" ? "red" : "default"}>
-                              {getPassStatusLabel(derivePassStatus(subject.score, subject.passScore))}
-                            </Tag>
-                          ) : (
-                            <Select options={PASS_STATUS_OPTIONS} value={subject.passStatus} onChange={(value) => updateSubject(attempt.key, subject.key, { passStatus: value })} />
-                          )}
+                          <Select
+                            options={PASS_STATUS_OPTIONS}
+                            value={isFixedSubjectAttempt(attempt) ? fixedSubjectPassStatus(subject) : subject.passStatus}
+                            onChange={(value) =>
+                              updateSubject(attempt.key, subject.key, {
+                                passStatus: value,
+                                score: value === "ABSENT" ? null : subject.score,
+                              })
+                            }
+                          />
                           {isFixedSubjectAttempt(attempt) ? null : <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>}
                         </div>
                       ))}
@@ -560,7 +558,7 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
                               { title: "科目", dataIndex: "subjectName", width: 120 },
                               { title: "考试时间", dataIndex: "examTime", width: 140, render: (value) => formatDate(value) },
                               { title: "时间段", dataIndex: "examTimePeriod", width: 100, render: (value) => value || "-" },
-                              { title: "成绩", dataIndex: "score", width: 100, render: (value) => value ?? "待考" },
+                              { title: "成绩", dataIndex: "score", width: 100, render: (value, subject) => subject.passStatus === "ABSENT" ? "缺考" : value ?? "待考" },
                               { title: "结果", dataIndex: "passStatusName", width: 120 },
                               { title: "同步时间", dataIndex: "syncedAt", width: 170, render: (value) => formatDateTime(value) },
                             ]}

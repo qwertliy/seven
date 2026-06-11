@@ -42,6 +42,13 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "AI客户线索",
+        icon: "bi-person-vcard",
+        children: [
+          { label: "AI客户线索", path: "/crm/ai-phone/customer-leads" },
+        ],
+      },
+      {
         label: "客户跟进",
         icon: "bi-people",
         children: [
@@ -126,9 +133,9 @@ export const navigationSections: NavigationSection[] = [
         label: "课程中心",
         icon: "bi-play-circle",
         children: [
-          { label: "课程体系", disabled: true },
-          { label: "课程列表", disabled: true },
-          { label: "课程分类", disabled: true },
+          { label: "课程体系", path: "/education/course-system" },
+          { label: "课程列表", path: "/education/courses" },
+          { label: "课程分类", path: "/education/course-categories" },
         ],
       },
       {
@@ -140,6 +147,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "章节管理", path: "/education/question-bank-chapters" },
           { label: "批量导入", disabled: true },
           { label: "试卷管理", path: "/education/exam-papers" },
+          { label: "随机组卷规则", path: "/education/exam-paper-rules" },
         ],
       },
       {
@@ -167,6 +175,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "学员列表", path: "/education/students" },
           { label: "订单管理", path: "/education/student-orders" },
+          { label: "学习记录", path: "/education/student-learning-records" },
         ],
       },
       {
@@ -241,7 +250,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "AI手机员工", path: "/ai-phone/employees", badge: "0" },
           { label: "手机管控", path: "/ai-phone/devices" },
-          { label: "AI客户管理", path: "/ai-phone/customers" },
+          { label: "AI客户参数配置", path: "/ai-phone/customer-fields" },
         ],
       },
       {

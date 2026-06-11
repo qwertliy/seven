@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from time import perf_counter
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -55,6 +55,8 @@ ACTIVE_CHANGE_STATUSES = {
     "FINANCE_PENDING",
     "READY_TO_APPLY",
 }
+
+NORMAL_REFUND_STATUSES = {"REFUND_SUCCESS", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -275,7 +277,21 @@ def _positive_diff_after_discount(diff: Decimal, discount: Decimal) -> Decimal:
     return max(diff - discount, Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _preview_payload(db: Session, order: COrder, target_product_id: int) -> dict[str, Any]:
+def _validate_product_change_deal_price(source_total: Decimal, target_total: Decimal, deal_price: object | None) -> Decimal:
+    """Return normalized product-change deal price."""
+    if target_total >= source_total:
+        if deal_price is not None:
+            raise AppError("C-ORDER-PRODUCT-CHANGE-DEAL-PRICE-001", "仅目标产品低于原产品价格时可以设置成交价格", 400)
+        return target_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if deal_price is None:
+        return target_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    normalized = _to_decimal(deal_price)
+    if normalized < target_total or normalized > source_total:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-DEAL-PRICE-002", "成交价格必须在目标产品价格和原订单金额之间", 400)
+    return normalized.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _preview_payload(db: Session, order: COrder, target_product_id: int, deal_price: object | None = None) -> dict[str, Any]:
     """Build product change preview payload."""
     if not target_product_id:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-001", "请选择目标产品", 400)
@@ -297,7 +313,8 @@ def _preview_payload(db: Session, order: COrder, target_product_id: int) -> dict
     target_training_fee = _course_fee_amount(target_items)
     source_refundable = _sum_fee(source_items, "refundable")
     target_refundable = _sum_fee(target_items, "refundable")
-    total_diff = target_total - source_total
+    final_deal_price = _validate_product_change_deal_price(source_total, target_total, deal_price)
+    total_diff = final_deal_price - source_total
     revenue_diff = target_revenue - source_revenue
     commission_diff = max(target_training_fee - source_training_fee, Decimal("0.00"))
     extra_payment_before_discount = max(total_diff, Decimal("0.00"))
@@ -320,6 +337,7 @@ def _preview_payload(db: Session, order: COrder, target_product_id: int) -> dict
         "feeDiffItems": diff_items,
         "sourceTotalAmount": _money(source_total),
         "targetTotalAmount": _money(target_total),
+        "dealPrice": _money(final_deal_price),
         "totalDiffAmount": _money(total_diff),
         "revenueDiffAmount": _money(revenue_diff),
         "commissionDiffAmount": _money(commission_diff),
@@ -555,6 +573,7 @@ def _build_change_snapshot(item: COrderProductChangeApplication, applicant: Unif
         "targetProductName": item.target_product_name,
         "sourceTotalAmount": _money(item.source_total_amount),
         "targetTotalAmount": _money(item.target_total_amount),
+        "dealPrice": _money(item.deal_price if item.deal_price is not None else item.target_total_amount),
         "totalDiffAmount": _money(item.total_diff_amount),
         "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
         "discountAmount": _money(item.discount_amount),
@@ -670,8 +689,10 @@ def create_c_order_product_change_application(
     _assert_c_order_access(db, current_user, order)
     _assert_order_change_allowed(db, order)
     timings["validateMs"] = int((perf_counter() - started_at) * 1000)
+    if payload.internal_referrer_id is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-REFERRER-001", "请选择内部推荐员工", 400)
     preview = _apply_product_change_discount(
-        _preview_payload(db, order, payload.target_product_id),
+        _preview_payload(db, order, payload.target_product_id, payload.deal_price),
         payload.discount_amount,
         payload.discount_reason,
     )
@@ -697,6 +718,7 @@ def create_c_order_product_change_application(
         fee_diff_items=preview["feeDiffItems"],
         source_total_amount=preview["sourceTotalAmount"],
         target_total_amount=preview["targetTotalAmount"],
+        deal_price=preview["dealPrice"],
         total_diff_amount=preview["totalDiffAmount"],
         revenue_diff_amount=preview["revenueDiffAmount"],
         commission_diff_amount=preview["commissionDiffAmount"],
@@ -750,6 +772,9 @@ def create_c_order_product_change_application(
             "applicationNo": item.application_no,
             "sourceProductName": order.product_name,
             "targetProductName": item.target_product_name,
+            "sourceTotalAmount": _money(item.source_total_amount),
+            "targetTotalAmount": _money(item.target_total_amount),
+            "dealPrice": _money(item.deal_price if item.deal_price is not None else item.target_total_amount),
             "totalDiffAmount": _money(item.total_diff_amount),
             "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
             "discountAmount": _money(item.discount_amount),
@@ -780,6 +805,7 @@ def serialize_product_change_application(item: COrderProductChangeApplication) -
         "feeDiffItems": item.fee_diff_items or [],
         "sourceTotalAmount": _money(item.source_total_amount),
         "targetTotalAmount": _money(item.target_total_amount),
+        "dealPrice": _money(item.deal_price if item.deal_price is not None else item.target_total_amount),
         "totalDiffAmount": _money(item.total_diff_amount),
         "extraPaymentBeforeDiscount": _money(item.extra_payment_before_discount),
         "discountAmount": _money(item.discount_amount),
@@ -1263,7 +1289,7 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
         row.is_deleted = True
         row.updated_by = operator_id
         db.add(row)
-    net_target_total = _to_decimal(item.target_total_amount) - _to_decimal(item.discount_amount)
+    net_target_total = _to_decimal(item.deal_price if item.deal_price is not None else item.target_total_amount) - _to_decimal(item.discount_amount)
     order.product_id = item.target_product_id
     order.product_name = item.target_product_name
     order.certificate_id = item.target_certificate_id
@@ -1271,6 +1297,17 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
     order.amount = net_target_total
     order.receivable_amount = net_target_total
     order.paid_amount = max(_to_decimal(order.paid_amount) + _to_decimal(item.extra_payment_amount) - _to_decimal(item.actual_refundable_amount), Decimal("0.00"))
+    normal_refunded_amount = _to_decimal(
+        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            or_(COrderRefundApplication.refund_biz_type.is_(None), COrderRefundApplication.refund_biz_type != "PRODUCT_CHANGE"),
+            COrderRefundApplication.refund_status.in_(NORMAL_REFUND_STATUSES),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    order.refunded_amount = min(normal_refunded_amount, order.paid_amount)
     order.unpaid_amount = 0
     order.revenue_amount = _to_decimal(order.revenue_amount) + _to_decimal(item.revenue_diff_amount)
     order.commission_base_amount = _to_decimal(order.commission_base_amount) + _to_decimal(item.commission_diff_amount)

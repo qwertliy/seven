@@ -73,6 +73,16 @@ def course_product_fee_component_code(item_id: int) -> str:
     return compact_code("FJ", sequence_segment(item_id))
 
 
+def education_course_code(item_id: int) -> str:
+    """Generate fixed-length education course code: KC + 6-digit id."""
+    return compact_code("KC", sequence_segment(item_id))
+
+
+def education_course_category_code(item_id: int) -> str:
+    """Generate fixed-length education course category code: FL + 6-digit id."""
+    return compact_code("FL", sequence_segment(item_id))
+
+
 def course_order_fee_item_code(item_id: int) -> str:
     """Generate fixed-length order fee item code: OF + 6-digit id."""
     return compact_code("OF", sequence_segment(item_id))

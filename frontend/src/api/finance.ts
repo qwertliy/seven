@@ -486,7 +486,9 @@ export type FinanceInvoiceOrderCandidate = {
 };
 
 export type FinanceInvoiceContractLedgerCandidate = {
-  allocationId: number;
+  sourceType?: "LEDGER_ALLOCATION" | "CHANNEL_LEDGER";
+  sourceKey: string;
+  allocationId?: number;
   fundLedgerId: number;
   ledgerNo?: string;
   occurredAt?: string;
@@ -649,6 +651,26 @@ export async function fetchFinanceInvoiceContractLedgerCandidates(
   return response.data.data;
 }
 
+export async function fetchFinanceInvoiceChannelLedgerCandidates(
+  channelId: number,
+  params?: {
+    keyword?: string;
+    onlyAvailable?: boolean;
+    page?: number;
+    pageSize?: number;
+  },
+) {
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceInvoiceContractLedgerCandidate[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }>>(`/api/admin/finance/invoice/candidates/channels/${channelId}/fund-ledgers`, {
+    params,
+  });
+  return response.data.data;
+}
+
 export type FinanceInvoiceOrderApprovalPayload = {
   applicationMode: "SINGLE" | "BATCH";
   batchInvoiceMode?: "INDEPENDENT" | "UNIFIED";
@@ -679,7 +701,7 @@ export type FinanceInvoiceContractApprovalPayload = Omit<
 > & {
   items: Array<{
     fundLedgerId: number;
-    allocationId: number;
+    allocationId?: number;
     orderId?: number;
     requestedAmount: number;
   }>;
@@ -701,6 +723,17 @@ export async function submitFinanceInvoiceContractApprovalRequest(
 ) {
   const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
     `/api/admin/crm/contracts/${contractId}/invoice-approval-requests`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function submitFinanceInvoiceChannelApprovalRequest(
+  channelId: number,
+  payload: FinanceInvoiceContractApprovalPayload,
+) {
+  const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
+    `/api/admin/system/order-channels/${channelId}/invoice-approval-requests`,
     payload,
   );
   return response.data.data;

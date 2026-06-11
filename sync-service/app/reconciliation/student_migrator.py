@@ -11,6 +11,7 @@ from sqlalchemy.engine import Connection
 
 from app.config import get_settings
 from app.reconciliation.class_product_migrator import legacy_class_product_map
+from app.reconciliation.progress import ProgressReporter, sync_stage
 
 
 ENROLLMENT_STATUS_MAP = {
@@ -442,65 +443,98 @@ def _customer_map(target: Connection) -> dict[str, int]:
     return {_normalize_phone(row["phone"]): int(row["id"]) for row in rows if _normalize_phone(row["phone"])}
 
 
-def get_student_source_counts() -> StudentMigrationSummary:
+def get_student_source_counts(min_legacy_student_id: int | None = None) -> StudentMigrationSummary:
     """Return source summary counters for the legacy student table."""
     settings = get_settings()
     source_engine = create_engine(_student_source_url(settings.source_mysql_url), future=True)
+    filter_sql = "WHERE id >= :min_id" if min_legacy_student_id is not None else ""
+    active_filter_sql = (
+        "WHERE deleted_at IS NULL AND id >= :min_id"
+        if min_legacy_student_id is not None
+        else "WHERE deleted_at IS NULL"
+    )
+    phone_filter_sql = (
+        "WHERE deleted_at IS NULL AND id >= :min_id AND phone_number IS NOT NULL AND phone_number <> ''"
+        if min_legacy_student_id is not None
+        else "WHERE deleted_at IS NULL AND phone_number IS NOT NULL AND phone_number <> ''"
+    )
+    params = {"min_id": min_legacy_student_id} if min_legacy_student_id is not None else None
     with source_engine.connect() as source:
         return StudentMigrationSummary(
-            source_total=_scalar(source, "SELECT COUNT(*) FROM students"),
-            source_not_deleted=_scalar(source, "SELECT COUNT(*) FROM students WHERE deleted_at IS NULL"),
+            source_total=_scalar(source, f"SELECT COUNT(*) FROM students {filter_sql}", params),
+            source_not_deleted=_scalar(source, f"SELECT COUNT(*) FROM students {active_filter_sql}", params),
             source_distinct_phones=_scalar(
                 source,
-                """
+                f"""
                 SELECT COUNT(DISTINCT phone_number)
                 FROM students
-                WHERE deleted_at IS NULL AND phone_number IS NOT NULL AND phone_number <> ''
+                {phone_filter_sql}
                 """,
+                params,
             ),
         )
 
 
-def sync_students_and_orders() -> StudentMigrationSummary:
+def sync_students_and_orders(min_legacy_student_id: int | None = None) -> StudentMigrationSummary:
     """Sync old student rows into normalized students and unified c_orders."""
     settings = get_settings()
     source_engine = create_engine(_student_source_url(settings.source_mysql_url), future=True)
     target_engine = create_engine(settings.target_postgres_url, future=True)
     summary = StudentMigrationSummary()
     with source_engine.connect() as source, target_engine.begin() as target:
-        _ensure_student_columns(target)
-        legacy_material_field_ids = _ensure_legacy_material_fields(target)
-        rows = _fetchall(
-            source,
-            """
-            SELECT *
-            FROM students
-            WHERE deleted_at IS NULL
-            ORDER BY id
-            """,
+        with sync_stage("student schema/material setup"):
+            _ensure_student_columns(target)
+            legacy_material_field_ids = _ensure_legacy_material_fields(target)
+        active_filter_sql = (
+            "WHERE deleted_at IS NULL AND id >= :min_id"
+            if min_legacy_student_id is not None
+            else "WHERE deleted_at IS NULL"
         )
-        summary.source_total = _scalar(source, "SELECT COUNT(*) FROM students")
+        params = {"min_id": min_legacy_student_id} if min_legacy_student_id is not None else None
+        with sync_stage("student source fetch"):
+            rows = _fetchall(
+                source,
+                f"""
+                SELECT *
+                FROM students
+                {active_filter_sql}
+                ORDER BY id
+                """,
+                params,
+            )
+            summary.source_total = _scalar(
+                source,
+                "SELECT COUNT(*) FROM students WHERE id >= :min_id"
+                if min_legacy_student_id is not None
+                else "SELECT COUNT(*) FROM students",
+                params,
+            )
         summary.source_not_deleted = len(rows)
         phone_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
             phone_groups[_normalize_phone(row["phone_number"])].append(row)
         summary.source_distinct_phones = len(phone_groups)
 
-        source_owner_map = _source_owner_map(source, target)
-        real_name_user_map, legacy_user_names = _legacy_user_real_name_map(source, target)
-        standard_class_map = _standard_class_map(source)
-        product_map = _product_map(target)
-        customer_map = _customer_map(target)
+        with sync_stage("student mapping preload"):
+            source_owner_map = _source_owner_map(source, target)
+            real_name_user_map, legacy_user_names = _legacy_user_real_name_map(source, target)
+            standard_class_map = _standard_class_map(source)
+            product_map = _product_map(target)
+            customer_map = _customer_map(target)
         order_sample: list[dict[str, Any]] = []
+        affected_student_ids: set[int] = set()
 
+        progress = ProgressReporter("students/orders", len(phone_groups))
         for phone, group_rows in sorted(phone_groups.items()):
             if not phone:
+                progress.advance()
                 continue
             latest = _latest_row(group_rows)
             first = _first_row(group_rows)
             source_owner_id = source_owner_map.get(latest.get("source_user_id") or -1)
             latest_owner_id = real_name_user_map.get(latest.get("add_user_id") or -1)
             student_id = _upsert_student(target, phone, group_rows, first, latest, source_owner_id, standard_class_map)
+            affected_student_ids.add(student_id)
             summary.students_upserted += 1
 
             customer_id = customer_map.get(phone)
@@ -570,9 +604,20 @@ def sync_students_and_orders() -> StudentMigrationSummary:
             _refresh_student_aggregate(target, student_id)
             if len(order_sample) < 10:
                 order_sample.append({"phone": phone, "studentId": student_id, "orderIds": order_ids[:5]})
+            progress.advance()
+        progress.finish()
 
-        summary.existing_orders_linked = _link_legacy_orders_to_students(target)
-        _refresh_all_student_aggregates(target)
+        with sync_stage("student legacy order link"):
+            linked_student_ids, summary.existing_orders_linked = _link_legacy_orders_to_students(
+                target,
+                min_legacy_student_id=min_legacy_student_id,
+            )
+            affected_student_ids.update(linked_student_ids)
+        with sync_stage("student aggregate refresh"):
+            if min_legacy_student_id is None:
+                _refresh_all_student_aggregates(target)
+            else:
+                _refresh_student_aggregates_for_ids(target, affected_student_ids)
         summary.sample_mappings = order_sample
 
     return summary
@@ -1118,11 +1163,22 @@ def _refresh_student_aggregate(target: Connection, student_id: int) -> None:
     )
 
 
-def _link_legacy_orders_to_students(target: Connection) -> int:
+def _link_legacy_orders_to_students(
+    target: Connection,
+    *,
+    min_legacy_student_id: int | None = None,
+) -> tuple[set[int], int]:
     """Bind migrated legacy orders from all old systems to students by normalized phone."""
+    legacy_filter = (
+        "AND co.legacy_student_id >= :min_legacy_student_id"
+        if min_legacy_student_id is not None
+        else ""
+    )
+    params = {"min_legacy_student_id": min_legacy_student_id} if min_legacy_student_id is not None else {}
     result = target.execute(
         text(
-            """
+            f"""
+            WITH updated AS (
             UPDATE c_orders co
             SET student_id = s.id,
                 updated_at = NOW()
@@ -1130,14 +1186,67 @@ def _link_legacy_orders_to_students(target: Connection) -> int:
             WHERE co.is_deleted = FALSE
               AND s.is_deleted = FALSE
               AND co.source_type = 'legacy_student'
+              {legacy_filter}
               AND co.phone IS NOT NULL
               AND co.phone <> ''
               AND regexp_replace(co.phone, '\\D', '', 'g') = s.phone
               AND (co.student_id IS DISTINCT FROM s.id)
+            RETURNING s.id AS student_id
+            )
+            SELECT student_id
+            FROM updated
             """
-        )
+        ),
+        params,
     )
-    return int(result.rowcount or 0)
+    rows = result.mappings().all()
+    student_ids = {int(row["student_id"]) for row in rows if row["student_id"] is not None}
+    return student_ids, len(rows)
+
+
+def _refresh_student_aggregates_for_ids(target: Connection, student_ids: set[int]) -> None:
+    """Refresh order aggregates only for affected students."""
+    if not student_ids:
+        return
+    target.execute(
+        _statement(
+            """
+            UPDATE students s
+            SET latest_order_id = latest.id,
+                order_count = COALESCE(counts.order_count, 0),
+                owner_id = latest.owner_id,
+                recruiter_id = latest.recruiter_id,
+                source_owner_id = latest.source_owner_id,
+                first_enrolled_at = counts.first_enrolled_at,
+                last_enrolled_at = counts.last_enrolled_at,
+                updated_at = NOW()
+            FROM (
+                SELECT DISTINCT ON (student_id)
+                    student_id,
+                    id,
+                    owner_id,
+                    recruiter_id,
+                    source_owner_id
+                FROM c_orders
+                WHERE student_id IN :ids AND is_deleted = FALSE
+                ORDER BY student_id, created_at DESC, id DESC
+            ) latest
+            JOIN (
+                SELECT
+                    student_id,
+                    COUNT(*) AS order_count,
+                    MIN(created_at) AS first_enrolled_at,
+                    MAX(created_at) AS last_enrolled_at
+                FROM c_orders
+                WHERE student_id IN :ids AND is_deleted = FALSE
+                GROUP BY student_id
+            ) counts ON counts.student_id = latest.student_id
+            WHERE s.id = latest.student_id
+              AND s.is_deleted = FALSE
+            """
+        ),
+        {"ids": sorted(student_ids)},
+    )
 
 
 def _refresh_all_student_aggregates(target: Connection) -> None:

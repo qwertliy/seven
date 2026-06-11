@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
-import { Button, Descriptions, Drawer, Form, Input, InputNumber, Switch, Tag, message } from "antd";
+import { Button, Checkbox, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Radio, Select, Switch, Tag, message } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
+import CityCascader from "@/components/CityCascader";
 import FileUploader from "@/components/FileUploader";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import { formatRegionParts, normalizeRegionCodes } from "@/utils/region";
 import {
   fetchWorkMaterialTemplates,
   fetchFireOperatorMaterials,
+  fetchLifecycleMaterials,
   saveFireOperatorMaterials,
+  saveLifecycleMaterials,
   type LifecycleStudent,
+  type LifecycleFlowType,
   type MaterialSubmissionItemPayload,
   type WorkMaterialTemplate,
 } from "@/api/educationLifecycle";
@@ -23,6 +29,7 @@ type StudentMaterialDrawerProps = {
   mode: DrawerMode;
   record: LifecycleStudent | StudentListItem | null;
   source?: "lifecycle" | "student";
+  flowType?: LifecycleFlowType;
   onClose: () => void;
 };
 
@@ -38,6 +45,15 @@ function fieldPlaceholder(field: WorkMaterialTemplate["fields"][number]) {
 
 function requiredRule(field: WorkMaterialTemplate["fields"][number]) {
   return field.isRequired ? [{ required: true, message: `请填写${fieldLabel(field)}` }] : [];
+}
+
+function fieldOptions(field: WorkMaterialTemplate["fields"][number]) {
+  return (field.options || [])
+    .map((item) => ({
+      label: String(item.label || "").trim(),
+      value: String(item.value || item.label || "").trim(),
+    }))
+    .filter((item) => item.label && item.value);
 }
 
 function materialRecordCertificateName(record: LifecycleStudent | StudentListItem | null) {
@@ -58,8 +74,23 @@ function renderFieldEditor(field: WorkMaterialTemplate["fields"][number], disabl
   if (field.fieldType === "NUMBER") {
     return <InputNumber className="w-full" placeholder={placeholder} disabled={disabled} />;
   }
+  if (field.fieldType === "DATE") {
+    return <DatePicker className="w-full" placeholder={placeholder} disabled={disabled} />;
+  }
   if (field.fieldType === "BOOLEAN") {
     return <Switch disabled={disabled} />;
+  }
+  if (field.fieldType === "SELECT") {
+    return <Select showSearch options={fieldOptions(field)} placeholder={placeholder} disabled={disabled} />;
+  }
+  if (field.fieldType === "RADIO") {
+    return <Radio.Group options={fieldOptions(field)} disabled={disabled} />;
+  }
+  if (field.fieldType === "CHECKBOX") {
+    return <Checkbox.Group options={fieldOptions(field)} disabled={disabled} />;
+  }
+  if (field.fieldType === "ADDRESS") {
+    return <CityCascader placeholder={placeholder} disabled={disabled} />;
   }
   if (field.fieldType === "FILE" || field.fieldType === "IMAGE") {
     return (
@@ -83,14 +114,49 @@ function normalizeSubmissionValue(fieldType: string, value: unknown) {
   if (fieldType === "FILE" || fieldType === "IMAGE") {
     return { fileItems: Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [] };
   }
+  if (fieldType === "CHECKBOX") {
+    return { valueJson: Array.isArray(value) ? value : [] };
+  }
+  if (fieldType === "ADDRESS") {
+    const codes = normalizeRegionCodes(value) ?? [];
+    const names = formatRegionParts(codes);
+    return {
+      valueJson: {
+        codes,
+        province: names[0] || "",
+        city: names[1] || "",
+        district: names[2] || "",
+      },
+    };
+  }
+  if (fieldType === "DATE") {
+    if (value && typeof (value as Dayjs).format === "function") {
+      return { valueText: (value as Dayjs).format("YYYY-MM-DD") };
+    }
+    return { valueText: typeof value === "string" ? value.slice(0, 10) : undefined };
+  }
   if (typeof value === "string") {
     return { valueText: value };
   }
   return { valueJson: value };
 }
 
+function normalizeInitialMaterialValue(fieldType: string | undefined, item: { valueText?: string | null; valueJson?: unknown; fileItems?: Array<Record<string, unknown>> }) {
+  if (fieldType === "FILE" || fieldType === "IMAGE") {
+    return item.fileItems ?? [];
+  }
+  if (fieldType === "ADDRESS") {
+    return normalizeRegionCodes(item.valueJson ?? item.valueText);
+  }
+  if (fieldType === "DATE") {
+    const rawValue = typeof item.valueText === "string" ? item.valueText : typeof item.valueJson === "string" ? item.valueJson : "";
+    return rawValue ? dayjs(rawValue.slice(0, 10)) : null;
+  }
+  return item.valueText ?? item.valueJson ?? item.fileItems ?? null;
+}
+
 /** Render the material filling/view drawer for a lifecycle student. */
-function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClose }: StudentMaterialDrawerProps) {
+function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", flowType = "FIRE_OPERATOR", onClose }: StudentMaterialDrawerProps) {
   const [form] = Form.useForm<MaterialValues>();
   const [template, setTemplate] = useState<WorkMaterialTemplate | null>(null);
 
@@ -152,13 +218,17 @@ function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClo
         const result =
           source === "student"
             ? await fetchStudentMaterials(record.id, "latestOrderId" in record ? record.latestOrderId : undefined)
-            : await fetchFireOperatorMaterials(record.id);
+            : flowType === "FIRE_OPERATOR"
+              ? await fetchFireOperatorMaterials(record.id)
+              : await fetchLifecycleMaterials(record.id);
         if (cancelled) {
           return;
         }
         const initialValues: Record<string, unknown> = {};
+        const fields = result.template?.fields || template?.fields || [];
+        const fieldTypeById = new Map(fields.map((field) => [field.fieldId, field.fieldType]));
         (result.items || []).forEach((item) => {
-          initialValues[String(item.fieldId)] = item.valueText ?? item.valueJson ?? item.fileItems ?? null;
+          initialValues[String(item.fieldId)] = normalizeInitialMaterialValue(fieldTypeById.get(item.fieldId), item);
         });
         form.setFieldValue("materialValues", initialValues);
         if (result.template) {
@@ -195,8 +265,10 @@ function StudentMaterialDrawer({ open, mode, record, source = "lifecycle", onClo
     });
     if (source === "student") {
       await saveStudentMaterials(record.id, { items }, "latestOrderId" in record ? record.latestOrderId : undefined);
-    } else {
+    } else if (flowType === "FIRE_OPERATOR") {
       await saveFireOperatorMaterials(record.id, { items });
+    } else {
+      await saveLifecycleMaterials(record.id, { items });
     }
     message.success("资料已保存");
     onClose();

@@ -1,0 +1,263 @@
+.education-course-detail-page {
+  min-width: 0;
+}
+
+.education-course-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.education-course-detail-header h1 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.education-course-detail-divider {
+  display: inline-block;
+  width: 1px;
+  height: 18px;
+  background: #cbd5e1;
+}
+
+.education-course-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: 16px;
+}
+
+.education-course-detail-main,
+.education-course-detail-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.education-course-detail-card {
+  border-radius: 8px;
+}
+
+.education-course-basic {
+  display: grid;
+  grid-template-columns: minmax(260px, 410px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.education-course-video {
+  display: flex;
+  min-height: 202px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #647dee 0%, #7f58af 100%);
+  color: #fff;
+  font-size: 52px;
+}
+
+.education-course-basic-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+
+.education-course-field,
+.education-course-description {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.education-course-field span,
+.education-course-description span,
+.education-course-setting-list span {
+  color: #475569;
+  font-size: 13px;
+}
+
+.education-course-field strong {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.education-course-price {
+  color: #16a34a !important;
+}
+
+.education-course-description {
+  margin-top: 24px;
+}
+
+.education-course-description p {
+  margin: 0;
+  color: #0f172a;
+  line-height: 1.7;
+}
+
+.education-course-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.education-course-subject {
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.education-course-subject-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.education-course-subject-head div,
+.education-course-chapter div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.education-course-subject-head strong,
+.education-course-chapter strong {
+  overflow: hidden;
+  color: #0f172a;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.education-course-subject-head span,
+.education-course-chapter span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.education-course-chapter-list {
+  background: #fff;
+}
+
+.education-course-chapter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-top: 1px solid #eef2f7;
+}
+
+.education-course-chapter > div {
+  flex: 1;
+}
+
+.education-course-empty-line {
+  padding: 18px 16px;
+  border-top: 1px solid #eef2f7;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.education-course-chapter-play {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.education-course-metrics {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #e2e8f0;
+}
+
+.education-course-metrics div {
+  display: flex;
+  min-height: 76px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #f8fafc;
+}
+
+.education-course-metrics strong {
+  color: #2563eb;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.education-course-metrics div:nth-child(2) strong {
+  color: #16a34a;
+}
+
+.education-course-metrics div:nth-child(3) strong {
+  color: #f59e0b;
+}
+
+.education-course-metrics div:nth-child(4) strong {
+  color: #8b5cf6;
+}
+
+.education-course-metrics span {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.education-course-setting-list {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px 12px;
+}
+
+.education-course-setting-list strong {
+  min-width: 0;
+  color: #0f172a;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.education-course-certificates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 1024px) {
+  .education-course-detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .education-course-detail-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .education-course-basic {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .education-course-basic-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

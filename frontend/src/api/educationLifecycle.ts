@@ -15,7 +15,22 @@ export type LifecycleNode =
   | "PRE_REGISTRATION"
   | "EXAM_TIME_CONFIRMING"
   | "MAKEUP_STUDENT"
-  | "PASSED_STUDENT";
+  | "PASSED_STUDENT"
+  | "SIMPLE_MATERIAL_REGISTRATION"
+  | "SIMPLE_EXAM_TIME_CONFIRMING"
+  | "SIMPLE_EXAM_FAILED"
+  | "SIMPLE_EXAM_PASSED";
+
+export type LifecycleFlowType = "FIRE_OPERATOR" | "SIMPLE_EXAM";
+
+export type LifecycleWorkType = {
+  id: number;
+  code: string;
+  name: string;
+  sort: number;
+  flowType: LifecycleFlowType;
+  nodes: Array<{ node: LifecycleNode; nodeName: string; nextAction?: string }>;
+};
 
 export type MaterialField = {
   id: number;
@@ -82,6 +97,7 @@ export type WorkMaterialTemplate = {
       fieldName: string;
       originalFieldName?: string;
       fieldType: string;
+      options: Array<Record<string, unknown>>;
     }
   >;
   remark?: string;
@@ -282,6 +298,7 @@ export type MaterialSubmissionItemPayload = {
 
 export type LifecycleOverview = {
   total: number;
+  flowType?: LifecycleFlowType;
   nodeCounts: Array<{ node: LifecycleNode; nodeName: string; count: number }>;
   cards: {
     materialUnfilled: number;
@@ -315,6 +332,7 @@ export type LifecycleStudent = {
   certificateName?: string;
   workTypeId?: number;
   workTypeName?: string;
+  flowType?: LifecycleFlowType;
   currentNode: LifecycleNode;
   currentNodeName: string;
   nodeStatus: string;
@@ -375,6 +393,7 @@ export type LifecycleStudent = {
   ownerId?: number;
   ownerName?: string;
   lastSyncedAt?: string;
+  latestSyncMessage?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -404,6 +423,13 @@ export type PagedResponse<T> = {
 };
 
 export type LifecycleListResponse = PagedResponse<LifecycleStudent>;
+
+export async function fetchLifecycleWorkTypes() {
+  const response = await apiClient.get<ApiResponse<LifecycleWorkType[]>>(
+    "/api/admin/education/lifecycle/work-types",
+  );
+  return response.data.data;
+}
 
 export async function fetchMaterialFields(params: {
   keyword?: string;
@@ -547,11 +573,35 @@ export async function fetchFireOperatorLifecycles(params: {
   materialStatus?: string;
   teacherId?: number;
   workTypeId?: number;
+  sortField?: "stayDays" | "lastSyncedAt";
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 }) {
   const response = await apiClient.get<ApiResponse<LifecycleListResponse>>(
     "/api/admin/education/lifecycle/fire-operator/students",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchLifecycles(params: {
+  keyword?: string;
+  currentNode?: string;
+  examTimeStage?: string;
+  appraisalFeeStatus?: string;
+  examNextAction?: string;
+  certificateStatus?: string;
+  nodeStatus?: string;
+  warningStatus?: string;
+  materialStatus?: string;
+  teacherId?: number;
+  workTypeId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<LifecycleListResponse>>(
+    "/api/admin/education/lifecycle/students",
     { params },
   );
   return response.data.data;
@@ -616,11 +666,57 @@ export async function updateFireOperatorExamArrangement(
   return response.data.data;
 }
 
+/** Update the latest lifecycle exam arrangement time information. */
+export async function updateLifecycleExamArrangement(
+  id: number,
+  payload: FireOperatorExamArrangementPayload,
+) {
+  const response = await apiClient.put<ApiResponse<{
+    id: number;
+    lifecycleId: number;
+    orderId: number;
+    roundNo: number;
+    paymentNo: number;
+    attemptNo: number;
+    preRegistrationNo?: string | null;
+    preselectedExamTime?: string | null;
+    admissionExamTime?: string | null;
+    examSite?: string | null;
+    examAddress?: string | null;
+    paymentMethod?: string | null;
+    timeMismatch: boolean;
+    admissionTicketNo?: string | null;
+    remark?: string | null;
+  }>>(`/api/admin/education/lifecycle/students/${id}/exam-arrangements`, payload);
+  return response.data.data;
+}
+
 export async function fetchFireOperatorLifecycleOverview(params?: { workTypeId?: number }) {
   const response = await apiClient.get<ApiResponse<LifecycleOverview>>(
     "/api/admin/education/lifecycle/fire-operator/overview",
     { params },
   );
+  return response.data.data;
+}
+
+export async function fetchLifecycleOverview(params?: { workTypeId?: number }) {
+  const response = await apiClient.get<ApiResponse<LifecycleOverview>>(
+    "/api/admin/education/lifecycle/overview",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function advanceLifecycle(
+  id: number,
+  payload: { toNode: LifecycleNode; reason?: string },
+) {
+  const response = await apiClient.post<ApiResponse<{
+    id: number;
+    currentNode: LifecycleNode;
+    currentNodeName: string;
+    arrangementId?: number;
+  }>>(`/api/admin/education/lifecycle/students/${id}/advance`, payload);
   return response.data.data;
 }
 
@@ -754,5 +850,40 @@ export async function fetchFireOperatorMaterials(id: number) {
       issueReason?: string;
     }>;
   }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/materials`);
+  return response.data.data;
+}
+
+export async function saveLifecycleMaterials(
+  id: number,
+  payload: { items: MaterialSubmissionItemPayload[] },
+) {
+  const response = await apiClient.post<ApiResponse<{
+    lifecycleId: number;
+    orderId: number;
+    studentId: number;
+    materialStatus: string;
+    currentNode: LifecycleNode;
+  }>>(`/api/admin/education/lifecycle/students/${id}/materials`, payload);
+  return response.data.data;
+}
+
+export async function fetchLifecycleMaterials(id: number) {
+  const response = await apiClient.get<ApiResponse<{
+    lifecycleId: number;
+    orderId: number;
+    studentId: number;
+    materialStatus: string;
+    currentNode: LifecycleNode;
+    template?: WorkMaterialTemplate | null;
+    items: Array<{
+      id: number;
+      fieldId: number;
+      fieldCode?: string;
+      fieldName?: string;
+      valueText?: string | null;
+      valueJson?: unknown;
+      fileItems?: Array<Record<string, unknown>>;
+    }>;
+  }>>(`/api/admin/education/lifecycle/students/${id}/materials`);
   return response.data.data;
 }

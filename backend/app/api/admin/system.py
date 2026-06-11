@@ -6,6 +6,7 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
+from app.services.finance import list_channel_fund_ledgers
 from app.schemas.admin_manage import (
     SystemOrderChannelCreateRequest,
     SystemOrderChannelPriceSaveRequest,
@@ -108,6 +109,16 @@ def list_system_order_channel_orders_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/system/order-channels/{channel_id}/fund-ledgers")
+def list_system_order_channel_fund_ledgers_route(
+    channel_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:menu")),
+):
+    """List income fund ledgers linked to one order channel."""
+    return success_response(list_channel_fund_ledgers(db, channel_id, current_user), get_request_id())
 
 
 @router.post("/system/order-channels")

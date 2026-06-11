@@ -35,12 +35,12 @@ type FilterValues = {
   keyword?: string;
   bankId?: number;
   status?: "DRAFT" | "ACTIVE" | "DISABLED";
-  paperType?: "FIXED" | "RANDOM_SNAPSHOT";
+  paperType?: "FIXED";
 };
 
 type ExamPaperFormValues = {
   paperName?: string;
-  paperType?: "FIXED" | "RANDOM_SNAPSHOT";
+  paperType?: "FIXED";
   bankId?: number;
   ruleId?: number;
   totalScore?: number;
@@ -113,7 +113,7 @@ function PaperFormModal({
     if (initialValue) {
       form.setFieldsValue({
         paperName: initialValue.paperName,
-        paperType: initialValue.paperType,
+        paperType: "FIXED",
         bankId: initialValue.bankId,
         ruleId: initialValue.ruleId,
         totalScore: initialValue.totalScore,
@@ -184,7 +184,6 @@ function PaperFormModal({
             <Select
               options={[
                 { label: "固定组卷", value: "FIXED" },
-                { label: "随机组卷", value: "RANDOM_SNAPSHOT" },
               ]}
               searchMode="off"
             />
@@ -295,7 +294,7 @@ function ExamPaperPage() {
         keyword: values.keyword?.trim(),
         bankId: values.bankId,
         status: values.status,
-        paperType: values.paperType,
+        paperType: "FIXED",
         page: nextPage,
         pageSize: nextPageSize,
       });
@@ -422,9 +421,8 @@ function ExamPaperPage() {
               <Select
                 options={[
                   { label: "固定组卷", value: "FIXED" },
-                  { label: "随机组卷", value: "RANDOM_SNAPSHOT" },
                 ]}
-                placeholder="全部类型"
+                placeholder="固定组卷"
                 searchMode="off"
                 allowClear
               />

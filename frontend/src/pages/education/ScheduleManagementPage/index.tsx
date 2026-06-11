@@ -234,7 +234,7 @@ function ScheduleManagementPage() {
   const certificateSelectOptions = useMemo(
     () => certificateOptions.map((item) => {
       const shortName = item.certificateShortName || item.certificateName;
-      return { label: `${shortName}（${item.certificateName}）`, value: shortName };
+      return { label: item.certificateName, value: shortName };
     }),
     [certificateOptions],
   );

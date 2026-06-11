@@ -369,7 +369,7 @@ def sync_feishu_users_to_local(db: Session, *, operator_id: int) -> dict[str, An
             if not _normalize_text(local_user.email) and remote_email:
                 local_user.email = remote_email
                 changed = True
-            if not _normalize_text(local_user.avatar) and remote_avatar:
+            if remote_avatar and _normalize_text(local_user.avatar) != remote_avatar:
                 local_user.avatar = remote_avatar
                 changed = True
             if changed:

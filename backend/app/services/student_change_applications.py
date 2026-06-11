@@ -20,7 +20,9 @@ from app.services.students import (
     _can_access_student,
     _can_access_student_by_related_order,
     _normalize_phone,
+    _normalize_json,
     _normalize_text,
+    _file_asset_payload,
     _student_change_diff,
     _student_snapshot,
     _validate_student_payload,
@@ -97,6 +99,14 @@ def _student_payload_snapshot(payload: StudentSaveRequest) -> dict[str, Any]:
         "wechat": _normalize_text(payload.wechat),
         "education_level": _normalize_text(payload.education_level),
         "region": _normalize_text(payload.region),
+        "nation": _normalize_text(payload.nation),
+        "household_region": _normalize_json(payload.household_region),
+        "id_card_address": _normalize_text(payload.id_card_address),
+        "id_card_front_file": _file_asset_payload(payload.id_card_front_file),
+        "id_card_back_file": _file_asset_payload(payload.id_card_back_file),
+        "school_name": _normalize_text(payload.school_name),
+        "graduation_date": _normalize_text(payload.graduation_date),
+        "education_certificate_file": _file_asset_payload(payload.education_certificate_file),
         "is_employed": payload.is_employed,
         "company_name": _normalize_text(payload.company_name),
         "company_post": _normalize_text(payload.company_post),
@@ -335,6 +345,14 @@ def update_student_via_change_application(
         wechat=payload.wechat,
         educationLevel=payload.education_level,
         region=payload.region,
+        nation=payload.nation,
+        householdRegion=payload.household_region,
+        idCardAddress=payload.id_card_address,
+        idCardFrontFile=payload.id_card_front_file,
+        idCardBackFile=payload.id_card_back_file,
+        schoolName=payload.school_name,
+        graduationDate=payload.graduation_date,
+        educationCertificateFile=payload.education_certificate_file,
         isEmployed=payload.is_employed,
         companyName=payload.company_name,
         companyPost=payload.company_post,
@@ -398,6 +416,14 @@ def _apply_snapshot_to_student(student: Student, after_snapshot: dict[str, Any],
     student.wechat = after_snapshot.get("wechat")
     student.education_level = after_snapshot.get("education_level")
     student.region = after_snapshot.get("region")
+    student.nation = after_snapshot.get("nation")
+    student.household_region = after_snapshot.get("household_region")
+    student.id_card_address = after_snapshot.get("id_card_address")
+    student.id_card_front_file = after_snapshot.get("id_card_front_file")
+    student.id_card_back_file = after_snapshot.get("id_card_back_file")
+    student.school_name = after_snapshot.get("school_name")
+    student.graduation_date = after_snapshot.get("graduation_date")
+    student.education_certificate_file = after_snapshot.get("education_certificate_file")
     student.is_employed = after_snapshot.get("is_employed")
     student.company_name = after_snapshot.get("company_name")
     student.company_post = after_snapshot.get("company_post")
@@ -439,6 +465,14 @@ def apply_student_change_application(db: Session, item: StudentChangeApplication
         wechat=item.after_snapshot.get("wechat"),
         educationLevel=item.after_snapshot.get("education_level"),
         region=item.after_snapshot.get("region"),
+        nation=item.after_snapshot.get("nation"),
+        householdRegion=item.after_snapshot.get("household_region"),
+        idCardAddress=item.after_snapshot.get("id_card_address"),
+        idCardFrontFile=item.after_snapshot.get("id_card_front_file"),
+        idCardBackFile=item.after_snapshot.get("id_card_back_file"),
+        schoolName=item.after_snapshot.get("school_name"),
+        graduationDate=item.after_snapshot.get("graduation_date"),
+        educationCertificateFile=item.after_snapshot.get("education_certificate_file"),
         isEmployed=item.after_snapshot.get("is_employed"),
         companyName=item.after_snapshot.get("company_name"),
         companyPost=item.after_snapshot.get("company_post"),

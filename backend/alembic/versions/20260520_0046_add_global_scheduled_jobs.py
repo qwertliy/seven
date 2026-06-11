@@ -596,6 +596,7 @@ def _seed_default_jobs(connection) -> None:
         ("fire_operator_score_sync", "鉴定站成绩同步", "EDUCATION", "fire_operator_station_sync", 1440, 43200, False, {"workType": "FIRE_OPERATOR", "syncTaskTypes": ["SCORE_DUE"], "examResultDelayDays": 1, "onlyMissingResult": True, "defaultStationPassword": "Gg123456*", "workerIntervalSeconds": 5, "saveFullSnapshot": True}),
     ]
     for job_code, job_name, category, handler_key, interval_minutes, lookback_minutes, enabled, settings in jobs:
+        max_concurrency = 5 if handler_key == "fire_operator_station_sync" else 1
         connection.execute(
             sa.text(
                 """
@@ -609,7 +610,7 @@ def _seed_default_jobs(connection) -> None:
                 VALUES (
                     :job_code, :job_name, :category, :handler_key, 'INTERVAL',
                     :interval_minutes, :lookback_minutes, :enabled, 'IDLE',
-                    '{}'::json, '{}'::json, 1, 20, 3, 120, CAST(:settings AS json), 'ACTIVE',
+                    '{}'::json, '{}'::json, :max_concurrency, 20, 3, 120, CAST(:settings AS json), 'ACTIVE',
                     1, 1
                 )
                 ON CONFLICT (job_code) DO NOTHING
@@ -623,6 +624,7 @@ def _seed_default_jobs(connection) -> None:
                 "interval_minutes": interval_minutes,
                 "lookback_minutes": lookback_minutes,
                 "enabled": enabled,
+                "max_concurrency": max_concurrency,
                 "settings": json.dumps(settings, ensure_ascii=False),
             },
         )

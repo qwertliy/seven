@@ -226,6 +226,7 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   targetProductName: "目标产品",
   sourceTotalAmount: "原费用合计",
   targetTotalAmount: "目标费用合计",
+  dealPrice: "成交价格",
   totalDiffAmount: "总差价",
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
@@ -399,6 +400,7 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   targetProductName: "目标产品",
   sourceTotalAmount: "原费用合计",
   targetTotalAmount: "目标费用合计",
+  dealPrice: "成交价格",
   totalDiffAmount: "总差价",
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
@@ -496,8 +498,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   period_month: "申请月份",
   rebateItems: "返费明细",
   rebate_items: "返费明细",
-  invoiceFiles: "发票凭证池",
-  invoice_files: "发票凭证池",
+  invoiceFiles: "发票凭证",
+  invoice_files: "发票凭证",
   invoiceCount: "发票数量",
   invoice_count: "发票数量",
   transferScreenshotFiles: "转账截图",
@@ -853,11 +855,13 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
     C_ORDER: "成交订单",
     C_ORDER_BATCH: "成交订单批量",
     CONTRACT_UNIFIED: "合同统一开票",
+    CHANNEL_UNIFIED: "渠道统一开票",
   },
   source_type: {
     C_ORDER: "成交订单",
     C_ORDER_BATCH: "成交订单批量",
     CONTRACT_UNIFIED: "合同统一开票",
+    CHANNEL_UNIFIED: "渠道统一开票",
   },
   titleType: {
     PERSONAL: "个人",
@@ -943,10 +947,8 @@ function formatRebateItem(value: Record<string, unknown>, index: number) {
   const orderAmount = typeof value.orderAmount === "number" ? formatCurrency(value.orderAmount) : value.orderAmount || "-";
   const baseAmount = typeof value.baseAmount === "number" ? formatCurrency(value.baseAmount) : value.baseAmount || "-";
   const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
-  const invoiceFiles = Array.isArray(value.invoiceFiles || value.invoice_files) ? (value.invoiceFiles || value.invoice_files) as unknown[] : [];
   const transferFiles = Array.isArray(value.transferScreenshotFiles || value.transfer_screenshot_files) ? (value.transferScreenshotFiles || value.transfer_screenshot_files) as unknown[] : [];
-  const invoiceText = invoiceFiles.length ? `，关联发票${invoiceFiles.length}项` : "，未关联发票";
-  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}${invoiceText}，转账截图${transferFiles.length}项`;
+  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，转账截图${transferFiles.length}项`;
 }
 
 function formatSupplierExpenseItem(value: Record<string, unknown>, index: number) {
@@ -985,8 +987,12 @@ function formatSupplierAccountGroup(value: Record<string, unknown>, index: numbe
 }
 
 function formatInvoiceItem(value: Record<string, unknown>, index: number) {
+  const itemType = value.itemType || value.item_type;
   const orderNo = value.orderNo || value.order_no || "-";
   const ledgerNo = value.ledgerNo || value.ledger_no || "-";
+  const channelName = value.channelName || value.channel_name || "-";
+  const counterpartyName = value.counterpartyName || value.counterparty_name || "-";
+  const ledgerAmount = typeof value.ledgerAmount === "number" ? formatCurrency(value.ledgerAmount) : value.ledgerAmount || "-";
   const studentName = value.studentName || value.student_name || value.customerName || value.customer_name || "-";
   const phone = value.phone || "-";
   const productName = value.productName || value.product_name || "-";
@@ -994,6 +1000,9 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
   const issuedAmount = typeof value.issuedAmount === "number" ? formatCurrency(value.issuedAmount) : value.issuedAmount || "-";
   const approvingAmount = typeof value.approvingAmount === "number" ? formatCurrency(value.approvingAmount) : value.approvingAmount || "-";
   const requestedAmount = typeof value.requestedAmount === "number" ? formatCurrency(value.requestedAmount) : value.requestedAmount || "-";
+  if (itemType === "CHANNEL_LEDGER" || orderNo === "-") {
+    return `${index + 1}. 流水：${ledgerNo}，渠道：${channelName}，交易对方：${counterpartyName}，流水金额：${ledgerAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
+  }
   return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
 }
 
@@ -1059,7 +1068,7 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "products") {
           return formatContractProductItem(item as Record<string, unknown>, index);
         }
-        if (fieldKey === "attachments") {
+        if (fieldKey === "attachments" || fieldKey === "invoiceFiles" || fieldKey === "invoice_files") {
           return formatFileAssetItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {

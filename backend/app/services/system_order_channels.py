@@ -12,6 +12,7 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.auth import UnifiedUser
 from app.models.business import (
     COrder,
+    Contract,
     ContractEntity,
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
@@ -50,6 +51,16 @@ CHANNEL_APPROVAL_STATUS_LABELS = {
     "CANCELLED": "已取消",
 }
 REQUEST_TYPE_LABELS = {"CREATE_CHANNEL": "新增渠道", "ADD_PRICES": "新增底价", "UPDATE_PRICES": "底价变更"}
+CONTRACT_STATUS_LABELS = {
+    "DRAFT": "草稿",
+    "PENDING_REVIEW": "待审批",
+    "APPROVED": "已审批",
+    "ACTIVE": "生效中",
+    "COMPLETED": "已完成",
+    "ARCHIVED": "已归档",
+    "TERMINATED": "已终止",
+    "VOID": "已作废",
+}
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -219,6 +230,46 @@ def _serialize_channel_entity(item: ContractEntity | None) -> dict[str, Any] | N
         "contactPhone": item.contact_phone,
         "status": item.status,
     }
+
+
+def _serialize_channel_contract(item: Contract, owner_name: str | None = None) -> dict[str, Any]:
+    """Serialize one contract related to an order channel."""
+    return {
+        "id": item.id,
+        "contractNo": item.contract_no,
+        "contractName": item.contract_name,
+        "contractType": item.contract_type,
+        "subjectType": item.contract_subject_type,
+        "entityId": item.entity_id,
+        "entityName": item.entity_name_snapshot,
+        "enterpriseId": item.enterprise_id,
+        "amount": _money(item.amount),
+        "paidAmount": _money(item.paid_amount),
+        "currency": item.currency,
+        "status": item.status,
+        "statusLabel": CONTRACT_STATUS_LABELS.get(item.status, item.status),
+        "signDate": item.sign_date,
+        "startDate": item.start_date,
+        "endDate": item.end_date,
+        "ownerId": item.owner_id,
+        "ownerName": owner_name,
+        "createdAt": item.created_at.isoformat() if item.created_at else None,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+def _channel_related_contracts(db: Session, channel: SystemOrderChannel) -> list[dict[str, Any]]:
+    """Return contracts related to one order channel's signing entity."""
+    query = db.query(Contract).filter(Contract.is_deleted.is_(False))
+    if channel.entity_id:
+        query = query.filter(Contract.entity_id == channel.entity_id)
+    elif channel.source_type == "B_CONTRACT" and channel.source_id:
+        query = query.filter(Contract.id == channel.source_id)
+    else:
+        return []
+    rows = query.order_by(Contract.created_at.desc(), Contract.id.desc()).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    return [_serialize_channel_contract(row, owner_map.get(row.owner_id or -1, {}).get("name")) for row in rows]
 
 
 def _channel_price_map(db: Session, channel_ids: list[int]) -> dict[int, list[SystemOrderChannelProductPrice]]:
@@ -476,7 +527,7 @@ def get_system_order_channel_detail(db: Session, channel_id: int, current_user: 
         | {price.created_by for price in prices if price.created_by},
     )
     name_map = {user_id: user.get("name") for user_id, user in user_map.items()}
-    return _serialize_channel(
+    result = _serialize_channel(
         channel,
         prices,
         latest_request,
@@ -484,6 +535,8 @@ def get_system_order_channel_detail(db: Session, channel_id: int, current_user: 
         name_map,
         name_map,
     )
+    result["relatedContracts"] = _channel_related_contracts(db, channel)
+    return result
 
 
 def _rebate_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, Any]]:

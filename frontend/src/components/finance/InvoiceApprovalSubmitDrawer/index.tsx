@@ -8,8 +8,10 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash } from "@/pages/crm/cCrmShared";
 import { type COrderItem } from "@/api/crm";
 import {
+  fetchFinanceInvoiceChannelLedgerCandidates,
   fetchFinanceInvoiceContractLedgerCandidates,
   fetchFinanceInvoiceOrderCandidates,
+  submitFinanceInvoiceChannelApprovalRequest,
   submitFinanceInvoiceContractApprovalRequest,
   submitFinanceInvoiceOrderApprovalRequest,
   type FinanceInvoiceContractLedgerCandidate,
@@ -18,10 +20,13 @@ import {
 
 type InvoiceApprovalSubmitDrawerProps = {
   open: boolean;
-  sourceMode: "orders" | "contract";
+  sourceMode: "orders" | "contract" | "channel";
   orders?: COrderItem[];
   contractId?: number;
   contractNo?: string;
+  channelId?: number;
+  channelNo?: string;
+  initialFundLedgerIds?: number[];
   onClose: () => void;
   onSubmitted?: () => void | Promise<void>;
 };
@@ -103,6 +108,9 @@ function InvoiceApprovalSubmitDrawer({
   orders = EMPTY_ORDERS,
   contractId,
   contractNo,
+  channelId,
+  channelNo,
+  initialFundLedgerIds,
   onClose,
   onSubmitted,
 }: InvoiceApprovalSubmitDrawerProps) {
@@ -110,7 +118,7 @@ function InvoiceApprovalSubmitDrawer({
   const [form] = Form.useForm<InvoiceApprovalFormValues>();
   const [orderCandidates, setOrderCandidates] = useState<FinanceInvoiceOrderCandidate[]>([]);
   const [ledgerCandidates, setLedgerCandidates] = useState<FinanceInvoiceContractLedgerCandidate[]>([]);
-  const [selectedLedgerIds, setSelectedLedgerIds] = useState<number[]>([]);
+  const [selectedLedgerKeys, setSelectedLedgerKeys] = useState<string[]>([]);
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [itemInvoiceInfo, setItemInvoiceInfo] = useState<Record<number, InvoiceInfoValues>>({});
   const [invoiceSubjects, setInvoiceSubjects] = useState<string[]>([]);
@@ -120,6 +128,7 @@ function InvoiceApprovalSubmitDrawer({
   const titleType = Form.useWatch("titleType", form);
 
   const isOrderMode = sourceMode === "orders";
+  const isChannelMode = sourceMode === "channel";
   const orderSelectionKey = orders
     .map((item) => `${item.id}:${item.paymentStatus || ""}:${item.amount || 0}:${item.paidAmount || 0}`)
     .join(",");
@@ -131,9 +140,11 @@ function InvoiceApprovalSubmitDrawer({
     ? selectedOrders.length > 1
       ? `批量开票审批（${selectedOrders.length} 单）`
       : "订单开票审批"
-    : `合同统一开票审批${contractNo ? `（${contractNo}）` : ""}`;
+    : isChannelMode
+      ? `渠道统一开票审批${channelNo ? `（${channelNo}）` : ""}`
+      : `合同统一开票审批${contractNo ? `（${contractNo}）` : ""}`;
   const selectedLedgerCandidates = ledgerCandidates.filter((item) =>
-    selectedLedgerIds.includes(item.allocationId),
+    selectedLedgerKeys.includes(item.sourceKey),
   );
   const activeOrderCandidates = isOrderMode ? orderCandidates : [];
   const activeLedgerCandidates = isOrderMode ? [] : selectedLedgerCandidates;
@@ -196,20 +207,50 @@ function InvoiceApprovalSubmitDrawer({
         return;
       }
 
+      if (isChannelMode) {
+        if (!channelId) {
+          return;
+        }
+        const response = await fetchFinanceInvoiceChannelLedgerCandidates(channelId, {
+          onlyAvailable: !(initialFundLedgerIds && initialFundLedgerIds.length),
+          page: 1,
+          pageSize: 100,
+        });
+        setLedgerCandidates(response.items);
+        const initialLedgerIdSet = new Set(initialFundLedgerIds || []);
+        const initialLedgers = initialLedgerIdSet.size
+          ? response.items.filter((item) => initialLedgerIdSet.has(item.fundLedgerId))
+          : [];
+        setSelectedLedgerKeys(initialLedgers.length ? initialLedgers.map((item) => item.sourceKey) : response.items.map((item) => item.sourceKey));
+        setAmounts(
+          Object.fromEntries(
+            response.items.map((item) => [
+              item.sourceKey,
+              Math.max(Number(item.availableAmount || 0), 0),
+            ]),
+          ),
+        );
+        return;
+      }
+
       if (!contractId) {
         return;
       }
       const response = await fetchFinanceInvoiceContractLedgerCandidates(contractId, {
-        onlyAvailable: true,
+        onlyAvailable: !(initialFundLedgerIds && initialFundLedgerIds.length),
         page: 1,
         pageSize: 100,
       });
       setLedgerCandidates(response.items);
-      setSelectedLedgerIds(response.items.map((item) => item.allocationId));
+      const initialLedgerIdSet = new Set(initialFundLedgerIds || []);
+      const initialLedgers = initialLedgerIdSet.size
+        ? response.items.filter((item) => initialLedgerIdSet.has(item.fundLedgerId))
+        : [];
+      setSelectedLedgerKeys(initialLedgers.length ? initialLedgers.map((item) => item.sourceKey) : response.items.map((item) => item.sourceKey));
       setAmounts(
         Object.fromEntries(
           response.items.map((item) => [
-            `ledger-${item.allocationId}`,
+            item.sourceKey,
             Math.max(Number(item.availableAmount || 0), 0),
           ]),
         ),
@@ -219,7 +260,7 @@ function InvoiceApprovalSubmitDrawer({
     } finally {
       setLoading(false);
     }
-  }, [contractId, form, isAdvanceInvoice, isOrderMode, selectedOrders]);
+  }, [channelId, contractId, form, initialFundLedgerIds, isAdvanceInvoice, isChannelMode, isOrderMode, selectedOrders]);
 
   const loadInvoiceSubjects = useCallback(async () => {
     try {
@@ -249,12 +290,12 @@ function InvoiceApprovalSubmitDrawer({
     });
     setOrderCandidates([]);
     setLedgerCandidates([]);
-    setSelectedLedgerIds([]);
+    setSelectedLedgerKeys([]);
     setAmounts({});
     setItemInvoiceInfo({});
     void loadInvoiceSubjects();
     void loadInitialData();
-  }, [form, isOrderMode, loadInitialData, loadInvoiceSubjects, open, selectedOrders.length, sourceMode, contractId]);
+  }, [form, isOrderMode, loadInitialData, loadInvoiceSubjects, open, selectedOrders.length, sourceMode, channelId, contractId, initialFundLedgerIds]);
 
   const setItemAmount = (key: string, value?: number | null) => {
     setAmounts((previous) => ({ ...previous, [key]: Number(value || 0) }));
@@ -369,14 +410,17 @@ function InvoiceApprovalSubmitDrawer({
 
   const ledgerColumns: TableColumnsType<FinanceInvoiceContractLedgerCandidate> = [
     { title: "流水号", dataIndex: "ledgerNo", width: 170, fixed: "left", render: (value?: string) => value || "-" },
-    { title: "关联订单", dataIndex: "orderNo", width: 170, render: (value?: string) => value || "-" },
     {
-      title: "学员",
-      dataIndex: "studentName",
-      width: 150,
-      render: (_, record) => (
-        <StudentProfilePopover name={record.studentName} phone={record.phone} />
-      ),
+      title: "来源",
+      dataIndex: "sourceType",
+      width: 110,
+      render: (value?: string) => (value === "CHANNEL_LEDGER" ? "渠道流水" : "订单分配"),
+    },
+    {
+      title: "关联订单",
+      dataIndex: "orderNo",
+      width: 170,
+      render: (value: string | undefined, record) => value || (record.sourceType === "CHANNEL_LEDGER" ? "渠道流水" : "-"),
     },
     { title: "流水金额", dataIndex: "ledgerAmount", width: 120, render: formatCurrency },
     { title: "已分配金额", dataIndex: "allocatedAmount", width: 120, render: formatCurrency },
@@ -394,8 +438,8 @@ function InvoiceApprovalSubmitDrawer({
           min={0.01}
           precision={2}
           className="w-full"
-          value={amounts[`ledger-${record.allocationId}`]}
-          onChange={(value) => setItemAmount(`ledger-${record.allocationId}`, value)}
+          value={amounts[record.sourceKey]}
+          onChange={(value) => setItemAmount(record.sourceKey, value)}
         />
       ),
     },
@@ -460,7 +504,7 @@ function InvoiceApprovalSubmitDrawer({
           fundLedgerId: item.fundLedgerId,
           allocationId: item.allocationId,
           orderId: item.orderId,
-          requestedAmount: Number(amounts[`ledger-${item.allocationId}`] || 0),
+          requestedAmount: Number(amounts[item.sourceKey] || 0),
         }));
         if (!items.length) {
           messageApi.warning("请选择需要开票的收款流水");
@@ -470,7 +514,12 @@ function InvoiceApprovalSubmitDrawer({
           messageApi.warning("本次开票金额必须大于 0");
           return;
         }
-        if (!contractId) {
+        if (isChannelMode) {
+          if (!channelId) {
+            messageApi.warning("渠道信息不存在");
+            return;
+          }
+        } else if (!contractId) {
           messageApi.warning("合同信息不存在");
           return;
         }
@@ -479,10 +528,17 @@ function InvoiceApprovalSubmitDrawer({
           messageApi.warning(invalidMessage);
           return;
         }
-        await submitFinanceInvoiceContractApprovalRequest(contractId, {
-          ...values,
-          items,
-        });
+        if (isChannelMode) {
+          await submitFinanceInvoiceChannelApprovalRequest(channelId, {
+            ...values,
+            items,
+          });
+        } else {
+          await submitFinanceInvoiceContractApprovalRequest(contractId, {
+            ...values,
+            items,
+          });
+        }
       }
       messageApi.success(advanceInvoice ? "提前开票审批已提交" : "开票审批已提交");
       await onSubmitted?.();
@@ -620,19 +676,19 @@ function InvoiceApprovalSubmitDrawer({
             />
           ) : (
             <DataTable<FinanceInvoiceContractLedgerCandidate>
-              rowKey="allocationId"
+              rowKey="sourceKey"
               loading={loading}
               columns={ledgerColumns}
               dataSource={ledgerCandidates}
               pagination={false}
               rowSelection={{
-                selectedRowKeys: selectedLedgerIds,
-                onChange: (keys) => setSelectedLedgerIds(keys.map((key) => Number(key))),
+                selectedRowKeys: selectedLedgerKeys,
+                onChange: (keys) => setSelectedLedgerKeys(keys.map((key) => String(key))),
                 getCheckboxProps: (record) => ({
                   disabled: Number(record.availableAmount || 0) <= 0,
                 }),
               }}
-              scroll={{ x: 1420 }}
+              scroll={{ x: 1380 }}
             />
           )}
         </div>

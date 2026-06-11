@@ -1,0 +1,148 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: #17201a;
+  background: #eef3ed;
+}
+
+.plugin-shell {
+  min-width: 320px;
+  min-height: 100vh;
+  padding: 14px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0)),
+    #eef3ed;
+}
+
+.plugin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.plugin-header h1 {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: 0;
+}
+
+.eyebrow {
+  color: #60705f;
+  font-size: 12px;
+}
+
+.tool-card,
+.user-card,
+.student-card {
+  margin-bottom: 10px;
+  border-color: rgba(22, 101, 52, 0.14);
+  box-shadow: 0 8px 24px rgba(21, 52, 33, 0.06);
+}
+
+.user-card .ant-card-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.user-card strong,
+.student-top strong {
+  display: block;
+  font-size: 14px;
+}
+
+.user-card span,
+.student-top span,
+.student-meta {
+  color: #66766a;
+  font-size: 12px;
+}
+
+.muted-line {
+  margin-top: 8px;
+  color: #66766a;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.full-width .ant-select,
+.full-width .ant-input-search {
+  width: 100%;
+}
+
+.student-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.student-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-top,
+.student-actions,
+.result-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.student-meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+}
+
+.missing-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.result-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 4px 6px;
+  color: #1f2d24;
+  font-size: 12px;
+}
+
+.result-item small {
+  grid-column: 2;
+  color: #7a6252;
+  line-height: 1.4;
+}
+
+.student-actions {
+  justify-content: flex-end;
+}
+
+.student-actions .ant-btn {
+  min-width: 88px;
+}
+
+.result-card p {
+  margin: 8px 0;
+  color: #344038;
+  font-size: 13px;
+}

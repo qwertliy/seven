@@ -1,40 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Dayjs } from "dayjs";
-import {
-  Button,
-  DatePicker,
-  Drawer,
-  Input,
-  Select,
-  Space,
-  Tag,
-  message,
-} from "antd";
-import {
-  BarChart3,
-  CircleDot,
-  Eye,
-  Phone,
-  RefreshCcw,
-  Search,
-  UserRound,
-} from "lucide-react";
-import PermissionControl from "@/components/auth/PermissionControl";
-import DataTable from "@/components/DataTable";
-import PageHeader from "@/components/PageHeader";
+import { useState, type ReactNode } from "react";
+import { BarChart3, CircleDot, Phone, UserRound } from "lucide-react";
+import { Tag } from "antd";
+import type { AiPhoneCustomerDetail, AiPhoneCustomerItem } from "@/api/aiPhone";
 import UserProfilePopover from "@/components/UserProfilePopover";
-import {
-  fetchAiPhoneCustomerDepartments,
-  fetchAiPhoneCustomerDetail,
-  fetchAiPhoneCustomers,
-  type AiPhoneCustomerDetail,
-  type AiPhoneCustomerItem,
-  type AiPhoneDepartmentItem,
-} from "@/api/aiPhone";
 import { formatDateTime } from "@/utils/date";
-import "@/styles/common.css";
-
-const { RangePicker } = DatePicker;
 
 const CUSTOMER_STATUS_LABELS: Record<string, string> = {
   NEW: "新客户",
@@ -61,6 +30,24 @@ const SOURCE_LABELS: Record<string, string> = {
   IMPORT: "导入",
   AI_PHONE: "AI手机",
   WECHAT: "微信",
+  SYSTEM: "系统渠道",
+  CUSTOM: "自定义渠道",
+  EXTERNAL: "外部渠道",
+  "0": "系统渠道",
+  "1": "自定义渠道",
+  "2": "导入渠道",
+  "3": "外部渠道",
+};
+
+const CHANNEL_TYPE_LABELS: Record<string, string> = {
+  SYSTEM: "系统渠道",
+  CUSTOM: "自定义渠道",
+  IMPORT: "导入渠道",
+  EXTERNAL: "外部渠道",
+  "0": "系统渠道",
+  "1": "自定义渠道",
+  "2": "导入渠道",
+  "3": "外部渠道",
 };
 
 function displayText(value?: string | number | null) {
@@ -79,6 +66,12 @@ function sourceLabel(value?: string | null) {
   return SOURCE_LABELS[value] || value;
 }
 
+function channelTypeLabel(value?: string | number | null) {
+  if (value === undefined || value === null || value === "") return "-";
+  const key = String(value);
+  return CHANNEL_TYPE_LABELS[key] || CHANNEL_TYPE_LABELS[key.toUpperCase()] || key;
+}
+
 function formatDurationClock(value?: number | null) {
   const seconds = Math.max(0, Number(value || 0));
   const minutes = Math.floor(seconds / 60);
@@ -89,13 +82,13 @@ function formatDurationClock(value?: number | null) {
 function tagList(values?: string[] | null, color?: string) {
   if (!values?.length) return <span className="text-slate-400">暂无标签</span>;
   return (
-    <Space size={4} wrap>
+    <div className="flex flex-wrap gap-1">
       {values.map((value) => (
         <Tag key={value} color={color}>
           {value}
         </Tag>
       ))}
-    </Space>
+    </div>
   );
 }
 
@@ -242,7 +235,7 @@ function CustomerProfilePanel({
         <InfoTile label="手机号" value={displayText(customerPhone)} />
         <InfoTile label="微信号" value={displayText(profile.wechat)} />
         <InfoTile label="来源渠道" value={sourceLabel(source)} />
-        <InfoTile label="渠道类型" value={displayText(profile.channelType)} />
+        <InfoTile label="渠道类型" value={channelTypeLabel(profile.channelType)} />
         <InfoTile label="创建方式" value={displayText(profile.createType)} />
         <InfoTile label="客户状态" value={statusLabel(status)} />
         <InfoTile label="备注" value={displayText(profile.remark)} />
@@ -416,7 +409,13 @@ function FollowRecordTimeline({
   );
 }
 
-function AiCustomerDetailView({ detail }: { detail: AiPhoneCustomerDetail }) {
+export default function AiCustomerDetailView({
+  detail,
+  syncAction,
+}: {
+  detail: AiPhoneCustomerDetail;
+  syncAction?: ReactNode;
+}) {
   const [activeTab, setActiveTab] = useState<"profile" | "follows">("profile");
   const profile = detail.profile || {};
   const customer = detail.customer;
@@ -623,438 +622,10 @@ function AiCustomerDetailView({ detail }: { detail: AiPhoneCustomerDetail }) {
               </div>
               <div>列表同步：{formatDateTime(customer.lastSyncedAt)}</div>
             </div>
+            {syncAction ? <div className="mt-3">{syncAction}</div> : null}
           </div>
         </aside>
       </div>
-    </div>
-  );
-}
-
-export default function AiPhoneCustomerPage() {
-  const [messageApi, contextHolder] = message.useMessage();
-  const [items, setItems] = useState<AiPhoneCustomerItem[]>([]);
-  const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
-  const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [keyword, setKeyword] = useState("");
-  const [departmentExternalId, setDepartmentExternalId] = useState<string>();
-  const [customerStatus, setCustomerStatus] = useState<string>();
-  const [tagKeyword, setTagKeyword] = useState("");
-  const [ownerKeyword, setOwnerKeyword] = useState("");
-  const [creatorKeyword, setCreatorKeyword] = useState("");
-  const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [total, setTotal] = useState(0);
-  const [stats, setStats] = useState<Record<string, number>>({});
-
-  const departmentOptions = useMemo(
-    () =>
-      departments
-        .filter((item) => item.externalId)
-        .map((item) => ({
-          value: item.externalId!,
-          label: item.departmentPath || item.departmentName || item.externalId!,
-        })),
-    [departments],
-  );
-
-  type CustomerQueryState = {
-    keyword?: string;
-    departmentExternalId?: string;
-    customerStatus?: string;
-    tagKeyword?: string;
-    ownerKeyword?: string;
-    creatorKeyword?: string;
-    dateRange?: [Dayjs, Dayjs] | null;
-    page?: number;
-    pageSize?: number;
-  };
-
-  function hasOverride<K extends keyof CustomerQueryState>(
-    overrides: CustomerQueryState,
-    key: K,
-  ) {
-    return Object.prototype.hasOwnProperty.call(overrides, key);
-  }
-
-  async function loadData(overrides: CustomerQueryState = {}) {
-    const nextKeyword = hasOverride(overrides, "keyword")
-      ? overrides.keyword
-      : keyword;
-    const nextDepartmentExternalId = hasOverride(
-      overrides,
-      "departmentExternalId",
-    )
-      ? overrides.departmentExternalId
-      : departmentExternalId;
-    const nextCustomerStatus = hasOverride(overrides, "customerStatus")
-      ? overrides.customerStatus
-      : customerStatus;
-    const nextTagKeyword = hasOverride(overrides, "tagKeyword")
-      ? overrides.tagKeyword
-      : tagKeyword;
-    const nextOwnerKeyword = hasOverride(overrides, "ownerKeyword")
-      ? overrides.ownerKeyword
-      : ownerKeyword;
-    const nextCreatorKeyword = hasOverride(overrides, "creatorKeyword")
-      ? overrides.creatorKeyword
-      : creatorKeyword;
-    const nextDateRange = hasOverride(overrides, "dateRange")
-      ? overrides.dateRange || null
-      : dateRange;
-    const nextPage = overrides.page ?? page;
-    const nextPageSize = overrides.pageSize ?? pageSize;
-    setLoading(true);
-    try {
-      const response = await fetchAiPhoneCustomers({
-        keyword: nextKeyword,
-        departmentExternalId: nextDepartmentExternalId,
-        customerStatus: nextCustomerStatus,
-        tag: nextTagKeyword,
-        ownerKeyword: nextOwnerKeyword,
-        creatorKeyword: nextCreatorKeyword,
-        startTime: nextDateRange?.[0]?.startOf("day").toISOString(),
-        endTime: nextDateRange?.[1]?.endOf("day").toISOString(),
-        page: nextPage,
-        pageSize: nextPageSize,
-      });
-      setItems(response.items || []);
-      setTotal(response.total || 0);
-      setStats(response.stats || {});
-    } catch (error) {
-      messageApi.error(
-        error instanceof Error ? error.message : "加载AI客户失败",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function openDetail(record: AiPhoneCustomerItem) {
-    if (!record.id) return;
-    setDetailLoading(true);
-    try {
-      setDetail(await fetchAiPhoneCustomerDetail(record.id));
-    } catch (error) {
-      messageApi.error(
-        error instanceof Error ? error.message : "加载AI客户详情失败",
-      );
-    } finally {
-      setDetailLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void loadData();
-  }, [page, pageSize]);
-
-  useEffect(() => {
-    fetchAiPhoneCustomerDepartments()
-      .then(setDepartments)
-      .catch(() => setDepartments([]));
-  }, []);
-
-  const columns = [
-    {
-      title: "客户",
-      dataIndex: "customerName",
-      width: 180,
-      render: (_: unknown, record: AiPhoneCustomerItem) => (
-        <div className="flex min-w-[150px] items-center gap-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
-            <UserRound size={16} />
-          </div>
-          <div className="min-w-0">
-            <div className="truncate font-medium text-slate-900">
-              {displayText(record.customerName)}
-            </div>
-            <div className="truncate text-xs text-slate-500">
-              {displayText(record.customerPhone)}
-            </div>
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "状态",
-      dataIndex: "customerStatus",
-      width: 110,
-      render: (value: string | null) => (
-        <Tag color="blue">{statusLabel(value)}</Tag>
-      ),
-    },
-    {
-      title: "来源",
-      dataIndex: "source",
-      width: 120,
-      render: (value: string | null) => sourceLabel(value),
-    },
-    {
-      title: "所属员工",
-      dataIndex: "employeeName",
-      width: 140,
-      render: (_: unknown, record: AiPhoneCustomerItem) => (
-        <UserProfilePopover
-          userId={record.localUserId || undefined}
-          name={record.employeeName || undefined}
-          compact
-        />
-      ),
-    },
-    {
-      title: "所属部门",
-      dataIndex: "departmentName",
-      width: 180,
-      render: displayText,
-    },
-    {
-      title: "标签",
-      dataIndex: "tags",
-      width: 220,
-      render: (tags?: string[]) => (
-        <Space size={4} wrap>
-          {(tags || []).slice(0, 3).map((tag) => (
-            <Tag key={tag}>{tag}</Tag>
-          ))}
-          {tags && tags.length > 3 ? <Tag>+{tags.length - 3}</Tag> : null}
-        </Space>
-      ),
-    },
-    {
-      title: "意向项目",
-      dataIndex: "interestItems",
-      width: 220,
-      render: (items?: string[]) => (
-        <Space size={4} wrap>
-          {(items || []).slice(0, 3).map((item) => (
-            <Tag key={item} color="green">
-              {item}
-            </Tag>
-          ))}
-          {items && items.length > 3 ? <Tag>+{items.length - 3}</Tag> : null}
-        </Space>
-      ),
-    },
-    {
-      title: "创建人",
-      dataIndex: "creatorName",
-      width: 140,
-      render: (_: unknown, record: AiPhoneCustomerItem) => (
-        <UserProfilePopover
-          userId={record.creatorLocalUserId || undefined}
-          name={record.creatorName || undefined}
-          compact
-        />
-      ),
-    },
-    {
-      title: "创建时间",
-      dataIndex: "thirdCreatedAt",
-      width: 170,
-      render: formatDateTime,
-    },
-    {
-      title: "分配时间",
-      dataIndex: "assignedAt",
-      width: 170,
-      render: formatDateTime,
-    },
-    {
-      title: "详情同步",
-      dataIndex: "basicDetailSyncedAt",
-      width: 170,
-      render: (_: unknown, record: AiPhoneCustomerItem) => (
-        <div className="text-xs leading-5 text-slate-600">
-          <div>资料：{formatDateTime(record.basicDetailSyncedAt)}</div>
-          <div>跟进：{formatDateTime(record.followDetailSyncedAt)}</div>
-        </div>
-      ),
-    },
-    {
-      title: "操作",
-      key: "actions",
-      width: 190,
-      render: (_: unknown, record: AiPhoneCustomerItem) => (
-        <div className="prototype-table-actions">
-          <Button
-            size="small"
-            color="default"
-            variant="filled"
-            icon={<Eye size={14} />}
-            onClick={() => void openDetail(record)}
-          >
-            详情
-          </Button>
-        </div>
-      ),
-    },
-  ];
-
-  return (
-    <div className="space-y-4">
-      {contextHolder}
-      <PageHeader title="AI客户管理" />
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[
-            ["客户总数", stats.totalCount || total || 0],
-            ["资料待补齐", stats.missingBasicDetailCount || 0],
-            ["跟进待补齐", stats.missingFollowDetailCount || 0],
-          ].map(([label, value], index) => (
-            <div
-              key={label}
-              className={`rounded-md border px-4 py-3 ${index === 0 ? "border-blue-100 bg-blue-50" : index === 1 ? "border-amber-100 bg-amber-50" : "border-emerald-100 bg-emerald-50"}`}
-            >
-              <div className="text-xs text-slate-500">{label}</div>
-              <div className="mt-1 text-xl font-semibold text-slate-900">
-                {value}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="rounded-md border border-slate-200 bg-white p-4">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <Input
-              allowClear
-              className="w-[240px]"
-              prefix={<Search size={15} />}
-              placeholder="搜索客户/手机号/员工"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              onPressEnter={() => {
-                setPage(1);
-                void loadData({ page: 1 });
-              }}
-            />
-            <Input
-              allowClear
-              className="w-[180px]"
-              placeholder="标签/意向项目"
-              value={tagKeyword}
-              onChange={(event) => setTagKeyword(event.target.value)}
-              onPressEnter={() => {
-                setPage(1);
-                void loadData({ page: 1 });
-              }}
-            />
-            <Input
-              allowClear
-              className="w-[160px]"
-              placeholder="所属人"
-              value={ownerKeyword}
-              onChange={(event) => setOwnerKeyword(event.target.value)}
-              onPressEnter={() => {
-                setPage(1);
-                void loadData({ page: 1 });
-              }}
-            />
-            <Input
-              allowClear
-              className="w-[160px]"
-              placeholder="创建人"
-              value={creatorKeyword}
-              onChange={(event) => setCreatorKeyword(event.target.value)}
-              onPressEnter={() => {
-                setPage(1);
-                void loadData({ page: 1 });
-              }}
-            />
-            <Select
-              allowClear
-              showSearch
-              className="w-[220px]"
-              placeholder="搜索组织架构"
-              value={departmentExternalId}
-              optionFilterProp="label"
-              onChange={(value) => {
-                setDepartmentExternalId(value);
-                setPage(1);
-              }}
-              options={departmentOptions}
-            />
-            <Select
-              allowClear
-              className="w-[150px]"
-              placeholder="客户状态"
-              value={customerStatus}
-              onChange={(value) => {
-                setCustomerStatus(value);
-                setPage(1);
-              }}
-              options={Object.entries(CUSTOMER_STATUS_LABELS).map(
-                ([value, label]) => ({ value, label }),
-              )}
-            />
-            <RangePicker
-              value={dateRange}
-              onChange={(value) => setDateRange(value as [Dayjs, Dayjs] | null)}
-            />
-            <Button
-              type="primary"
-              icon={<Search size={16} />}
-              onClick={() => {
-                setPage(1);
-                void loadData({ page: 1 });
-              }}
-            >
-              查询
-            </Button>
-            <Button
-              icon={<RefreshCcw size={16} />}
-              onClick={() => {
-                setKeyword("");
-                setDepartmentExternalId(undefined);
-                setCustomerStatus(undefined);
-                setTagKeyword("");
-                setOwnerKeyword("");
-                setCreatorKeyword("");
-                setDateRange(null);
-                setPage(1);
-                void loadData({
-                  keyword: "",
-                  departmentExternalId: undefined,
-                  customerStatus: undefined,
-                  tagKeyword: "",
-                  ownerKeyword: "",
-                  creatorKeyword: "",
-                  dateRange: null,
-                  page: 1,
-                });
-              }}
-            >
-              重置
-            </Button>
-          </div>
-          <DataTable<AiPhoneCustomerItem>
-            rowKey={(record) => String(record.id)}
-            columns={columns}
-            dataSource={items}
-            loading={loading}
-            pagination={{
-              current: page,
-              pageSize,
-              total,
-              showSizeChanger: true,
-              onChange: (nextPage, nextPageSize) => {
-                setPage(nextPage);
-                setPageSize(nextPageSize);
-              },
-            }}
-          />
-        </div>
-      </div>
-      <Drawer
-        open={Boolean(detail)}
-        width="94vw"
-        title={null}
-        loading={detailLoading}
-        styles={{ body: { padding: 0 }, header: { display: "none" } }}
-        onClose={() => setDetail(null)}
-      >
-        {detail ? <AiCustomerDetailView detail={detail} /> : null}
-      </Drawer>
     </div>
   );
 }

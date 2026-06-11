@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Descriptions, Drawer, Form, Input, InputNumber, Space, message } from "antd";
+import type { ReactNode } from "react";
+import { Alert, Button, Drawer, Form, Input, InputNumber, Space, message } from "antd";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
@@ -24,6 +25,7 @@ type ProductChangeApplicationDrawerProps = {
 type FormValues = {
   targetProductId?: number;
   internalReferrerId?: number;
+  dealPrice?: number;
   discountAmount?: number;
   discountReason?: string;
   changeReason?: string;
@@ -46,8 +48,20 @@ function ProductChangeApplicationDrawer({
   const [preview, setPreview] = useState<COrderProductChangePreview | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const discountAmount = Number(Form.useWatch("discountAmount", form) || 0);
+  const dealPrice = Number(Form.useWatch("dealPrice", form) || 0);
   const discountLimit = Number(preview?.extraPaymentBeforeDiscount ?? preview?.extraPaymentAmount ?? 0);
   const finalExtraPaymentAmount = Math.max(0, discountLimit - discountAmount);
+  const isLowerTargetProduct = Boolean(
+    preview && Number(preview.targetTotalAmount || 0) < Number(preview.sourceTotalAmount || 0),
+  );
+  const effectiveDealPrice = isLowerTargetProduct ? dealPrice : Number(preview?.dealPrice ?? preview?.targetTotalAmount ?? 0);
+  const totalDiffAmount = preview ? effectiveDealPrice - Number(preview.sourceTotalAmount || 0) : 0;
+  const refundAmount = Math.max(0, -totalDiffAmount);
+  const shouldShowExtraPayment = discountLimit > 0 || finalExtraPaymentAmount > 0;
+  const shouldShowRefund = refundAmount > 0;
+  const settlementTone = shouldShowRefund ? "refund" : shouldShowExtraPayment ? "payment" : "flat";
+  const settlementLabel = shouldShowRefund ? "需退款" : shouldShowExtraPayment ? "需补款" : "无需补退";
+  const settlementAmount = shouldShowRefund ? refundAmount : shouldShowExtraPayment ? finalExtraPaymentAmount : 0;
 
   useEffect(() => {
     if (!open) return;
@@ -80,8 +94,13 @@ function ProductChangeApplicationDrawer({
       return;
     }
     try {
-      setPreview(await previewCOrderProductChange(order.id, targetProductId));
-      form.setFieldsValue({ discountAmount: 0, discountReason: undefined });
+      const nextPreview = await previewCOrderProductChange(order.id, targetProductId);
+      setPreview(nextPreview);
+      form.setFieldsValue({
+        dealPrice: nextPreview.dealPrice ?? nextPreview.targetTotalAmount,
+        discountAmount: 0,
+        discountReason: undefined,
+      });
     } catch (error) {
       setPreview(null);
       messageApi.error(error instanceof Error ? error.message : "计算差价失败");
@@ -96,6 +115,7 @@ function ProductChangeApplicationDrawer({
       await createCOrderProductChangeApplication(order.id, {
         targetProductId: Number(values.targetProductId),
         internalReferrerId: values.internalReferrerId,
+        dealPrice: isLowerTargetProduct ? Number(values.dealPrice) : undefined,
         discountAmount: Number(values.discountAmount || 0),
         discountReason: values.discountReason,
         changeReason: values.changeReason || "",
@@ -129,84 +149,151 @@ function ProductChangeApplicationDrawer({
       {contextHolder}
       {order ? (
         <div className="space-y-4">
-          <Descriptions bordered size="small" column={2}>
-            <Descriptions.Item label="当前产品">{order.productName}</Descriptions.Item>
-            <Descriptions.Item label="当前金额">{formatCurrency(order.amount)}</Descriptions.Item>
-            <Descriptions.Item label="已收金额">{formatCurrency(order.paidAmount)}</Descriptions.Item>
-            <Descriptions.Item label="负责人">
-              <UserProfilePopover userId={order.ownerId} name={order.ownerName} />
-            </Descriptions.Item>
-          </Descriptions>
-
           <Form form={form} layout="vertical">
-            <Form.Item name="targetProductId" label="目标产品" rules={[{ required: true, message: "请选择目标产品" }]}>
-              <Select
-                placeholder="请选择目标产品"
-                options={productOptions}
-                onChange={(value) => void loadPreview(Number(value))}
-              />
-            </Form.Item>
-            {preview && discountLimit > 0 ? (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Form.Item
-                  name="discountAmount"
-                  label="优惠抵扣金额"
-                  rules={[
-                    { type: "number", min: 0, message: "优惠抵扣金额不能小于 0" },
-                    {
-                      validator: (_, value) => {
-                        if (Number(value || 0) > discountLimit) {
-                          return Promise.reject(new Error("优惠抵扣金额不能超过产品差额"));
-                        }
-                        return Promise.resolve();
-                      },
-                    },
-                  ]}
+            <section className="rounded-[8px] border border-slate-200 bg-white p-4">
+              <SectionHeader title="产品对比" subtitle={order.orderNo} />
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)]">
+                <ProductPanel
+                  title="原订单"
+                  productName={order.productName}
+                  amountLabel="原订单金额"
+                  amount={Number(order.amount || 0)}
+                  tone="source"
                 >
-                  <InputNumber
-                    className="w-full"
-                    min={0}
-                    max={discountLimit}
-                    precision={2}
-                    placeholder="请输入优惠抵扣金额"
+                  <InfoLine label="已收金额" value={formatCurrency(order.paidAmount)} />
+                  <InfoLine
+                    label="负责人"
+                    value={<UserProfilePopover userId={order.ownerId} name={order.ownerName} />}
+                  />
+                </ProductPanel>
+                <div className="hidden items-center justify-center lg:flex">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-500">
+                    <i className="bi bi-arrow-right" />
+                  </div>
+                </div>
+                <ProductPanel
+                  title="目标产品"
+                  productName={preview?.targetProductName || "待选择"}
+                  amountLabel="目标产品价格"
+                  amount={Number(preview?.targetTotalAmount || 0)}
+                  tone="target"
+                  muted={!preview}
+                >
+                  {preview ? (
+                    <>
+                      {isLowerTargetProduct ? (
+                        <InfoLine label="成交价格" value={formatCurrency(effectiveDealPrice)} strong />
+                      ) : null}
+                      <InfoLine label="价格差额" value={formatCurrency(totalDiffAmount)} strong />
+                    </>
+                  ) : (
+                    <InfoLine label="价格差额" value="-" />
+                  )}
+                </ProductPanel>
+              </div>
+            </section>
+
+            <section className="rounded-[8px] border border-slate-200 bg-white p-4">
+              <SectionHeader title="变更设置" subtitle="申请信息" />
+              <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2">
+                <Form.Item name="targetProductId" label="目标产品" rules={[{ required: true, message: "请选择目标产品" }]}>
+                  <Select
+                    placeholder="请选择目标产品"
+                    options={productOptions}
+                    onChange={(value) => void loadPreview(Number(value))}
                   />
                 </Form.Item>
-                <Form.Item
-                  name="discountReason"
-                  label="优惠原因"
-                  rules={[
-                    { max: 500, message: "优惠原因不能超过 500 字" },
-                    {
-                      validator: (_, value) => {
-                        if (discountAmount > 0 && !String(value || "").trim()) {
-                          return Promise.reject(new Error("请输入优惠原因"));
-                        }
-                        return Promise.resolve();
+                <Form.Item name="internalReferrerId" label="内部推荐员工" rules={[{ required: true, message: "请选择内部推荐员工" }]}>
+                  <Select placeholder="请选择内部推荐员工" options={userOptions} allowClear />
+                </Form.Item>
+                {preview && isLowerTargetProduct ? (
+                  <Form.Item
+                    name="dealPrice"
+                    label="成交价格"
+                    rules={[
+                      { required: true, message: "请输入成交价格" },
+                      { type: "number", min: Number(preview.targetTotalAmount), message: "成交价格不能低于目标产品价格" },
+                      {
+                        validator: (_, value) => {
+                          const amount = Number(value || 0);
+                          if (amount > Number(preview.sourceTotalAmount)) {
+                            return Promise.reject(new Error("成交价格不能高于原订单金额"));
+                          }
+                          return Promise.resolve();
+                        },
                       },
-                    },
-                  ]}
-                >
-                  <Input placeholder="请输入优惠原因" />
+                    ]}
+                  >
+                    <InputNumber
+                      className="w-full"
+                      min={Number(preview.targetTotalAmount)}
+                      max={Number(preview.sourceTotalAmount)}
+                      precision={2}
+                      placeholder="请输入成交价格"
+                    />
+                  </Form.Item>
+                ) : null}
+                {preview && discountLimit > 0 ? (
+                  <>
+                    <Form.Item
+                      name="discountAmount"
+                      label="优惠抵扣金额"
+                      rules={[
+                        { type: "number", min: 0, message: "优惠抵扣金额不能小于 0" },
+                        {
+                          validator: (_, value) => {
+                            if (Number(value || 0) > discountLimit) {
+                              return Promise.reject(new Error("优惠抵扣金额不能超过产品差额"));
+                            }
+                            return Promise.resolve();
+                          },
+                        },
+                      ]}
+                    >
+                      <InputNumber
+                        className="w-full"
+                        min={0}
+                        max={discountLimit}
+                        precision={2}
+                        placeholder="请输入优惠抵扣金额"
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      name="discountReason"
+                      label="优惠原因"
+                      rules={[
+                        { max: 500, message: "优惠原因不能超过 500 字" },
+                        {
+                          validator: (_, value) => {
+                            if (discountAmount > 0 && !String(value || "").trim()) {
+                              return Promise.reject(new Error("请输入优惠原因"));
+                            }
+                            return Promise.resolve();
+                          },
+                        },
+                      ]}
+                    >
+                      <Input placeholder="请输入优惠原因" />
+                    </Form.Item>
+                  </>
+                ) : null}
+                <Form.Item className="md:col-span-2" name="changeReason" label="变更原因" rules={[{ required: true, message: "请输入变更原因" }, { max: 500, message: "变更原因不能超过 500 字" }]}>
+                  <Input.TextArea rows={3} placeholder="请输入变更原因" />
+                </Form.Item>
+                <Form.Item className="md:col-span-2" name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过 1000 字" }]}>
+                  <Input.TextArea rows={2} placeholder="请输入备注" />
                 </Form.Item>
               </div>
-            ) : null}
-            <Form.Item name="internalReferrerId" label="内部推荐员工">
-              <Select placeholder="请选择内部推荐员工" options={userOptions} allowClear />
-            </Form.Item>
-            <Form.Item name="changeReason" label="变更原因" rules={[{ required: true, message: "请输入变更原因" }, { max: 500, message: "变更原因不能超过 500 字" }]}>
-              <Input.TextArea rows={3} placeholder="请输入变更原因" />
-            </Form.Item>
-            <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过 1000 字" }]}>
-              <Input.TextArea rows={2} placeholder="请输入备注" />
-            </Form.Item>
+            </section>
           </Form>
 
           {preview ? (
-            <div className="space-y-3">
+            <section className="space-y-3 rounded-[8px] border border-slate-200 bg-white p-4">
+              <SectionHeader title="结算结果" subtitle="多退少补" />
               <Alert
                 type="info"
                 showIcon
-                message="变更差价按目标产品价格减原订单金额计算；费用组成仅用于后续业绩基数。"
+                message="变更差价按成交价格减原订单金额计算；未单独设置成交价格时默认使用目标产品价格。"
               />
               {preview.riskSnapshot?.messages?.length ? (
                 <Alert
@@ -222,19 +309,29 @@ function ProductChangeApplicationDrawer({
                   }
                 />
               ) : null}
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-                <Metric label="原订单金额" value={formatCurrency(preview.sourceTotalAmount)} />
-                <Metric label="目标产品价格" value={formatCurrency(preview.targetTotalAmount)} />
-                <Metric label="差价" value={formatCurrency(preview.totalDiffAmount)} />
-                <Metric label="优惠前补款" value={formatCurrency(discountLimit)} />
-                <Metric label="优惠后补款" value={formatCurrency(finalExtraPaymentAmount)} />
-                <Metric label="需退款" value={formatCurrency(preview.refundAmount)} />
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
+                <SettlementSummary
+                  label={settlementLabel}
+                  amount={settlementAmount}
+                  tone={settlementTone}
+                />
+                <div className="grid grid-cols-1 gap-2 rounded-[8px] border border-slate-100 bg-slate-50/70 p-3 md:grid-cols-2">
+                  <InfoLine label="原订单金额" value={formatCurrency(preview.sourceTotalAmount)} />
+                  <InfoLine label="目标产品价格" value={formatCurrency(preview.targetTotalAmount)} />
+                  {isLowerTargetProduct ? <InfoLine label="成交价格" value={formatCurrency(effectiveDealPrice)} strong /> : null}
+                  <InfoLine label="价格差额" value={formatCurrency(totalDiffAmount)} strong />
+                  {shouldShowExtraPayment ? (
+                    <>
+                      <InfoLine label="优惠前补款" value={formatCurrency(discountLimit)} tone="payment" />
+                      <InfoLine label="优惠后补款" value={formatCurrency(finalExtraPaymentAmount)} tone="payment" />
+                    </>
+                  ) : null}
+                  {shouldShowRefund ? <InfoLine label="需退款" value={formatCurrency(refundAmount)} tone="refund" /> : null}
+                  <InfoLine label="业绩基数" value={formatCurrency(finalExtraPaymentAmount)} />
+                  <InfoLine label="内部推荐员工" value="提交后按所选员工记录业绩" />
+                </div>
               </div>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Metric label="业绩基数" value={formatCurrency(finalExtraPaymentAmount)} />
-                <Metric label="内部推荐员工" value="提交后按所选员工记录业绩" />
-              </div>
-            </div>
+            </section>
           ) : null}
         </div>
       ) : null}
@@ -242,11 +339,83 @@ function ProductChangeApplicationDrawer({
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
-    <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 text-base font-semibold text-slate-900">{value}</div>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="text-sm font-semibold text-slate-900">{title}</div>
+      {subtitle ? <div className="text-xs text-slate-500">{subtitle}</div> : null}
+    </div>
+  );
+}
+
+function ProductPanel({
+  title,
+  productName,
+  amountLabel,
+  amount,
+  tone,
+  muted = false,
+  children,
+}: {
+  title: string;
+  productName?: string;
+  amountLabel: string;
+  amount: number;
+  tone: "source" | "target";
+  muted?: boolean;
+  children?: ReactNode;
+}) {
+  const accent = tone === "source" ? "border-slate-200 bg-slate-50" : "border-blue-100 bg-blue-50/50";
+  const valueColor = tone === "source" ? "text-slate-900" : "text-blue-700";
+  return (
+    <div className={`rounded-[8px] border px-4 py-3 ${accent}`}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="text-xs font-semibold text-slate-500">{title}</div>
+        <div className="text-xs text-slate-400">{amountLabel}</div>
+      </div>
+      <div className={`min-h-[44px] text-base font-semibold leading-6 ${muted ? "text-slate-400" : "text-slate-900"}`}>
+        {productName || "-"}
+      </div>
+      <div className={`mt-3 text-2xl font-semibold ${muted ? "text-slate-400" : valueColor}`}>
+        {muted ? "-" : formatCurrency(amount)}
+      </div>
+      {children ? <div className="mt-3 space-y-2 border-t border-white/80 pt-3">{children}</div> : null}
+    </div>
+  );
+}
+
+function InfoLine({
+  label,
+  value,
+  strong = false,
+  tone,
+}: {
+  label: string;
+  value: ReactNode;
+  strong?: boolean;
+  tone?: "payment" | "refund";
+}) {
+  const toneClass = tone === "payment" ? "text-emerald-600" : tone === "refund" ? "text-rose-600" : "text-slate-900";
+  return (
+    <div className="flex min-h-[24px] items-center justify-between gap-3 text-sm">
+      <span className="shrink-0 text-slate-500">{label}</span>
+      <span className={`min-w-0 text-right ${strong ? "font-semibold" : ""} ${toneClass}`}>{value}</span>
+    </div>
+  );
+}
+
+function SettlementSummary({ label, amount, tone }: { label: string; amount: number; tone: "payment" | "refund" | "flat" }) {
+  const toneClass =
+    tone === "payment"
+      ? "border-emerald-100 bg-emerald-50 text-emerald-700"
+      : tone === "refund"
+        ? "border-rose-100 bg-rose-50 text-rose-700"
+        : "border-slate-200 bg-slate-50 text-slate-700";
+  return (
+    <div className={`flex min-h-[140px] flex-col justify-center rounded-[8px] border px-4 py-4 ${toneClass}`}>
+      <div className="text-sm font-medium">{label}</div>
+      <div className="mt-2 text-3xl font-semibold">{formatCurrency(amount)}</div>
+      <div className="mt-3 text-xs opacity-80">最终结算金额</div>
     </div>
   );
 }

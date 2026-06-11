@@ -28,6 +28,7 @@ from app.services.crm_c import (
     serialize_c_payment_record,
 )
 from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
+from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
 PRODUCT_CHANGE_TARGET_TYPE = "C_ORDER_PRODUCT_CHANGE"
@@ -489,6 +490,9 @@ def finalize_paid_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+    from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
+
+    sync_paid_order_to_hanlian_academy(db, order, student, current_user)
     customer = _order_customer(db, order)
     return {
         "order": serialize_c_order(
@@ -1228,6 +1232,7 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
         order.status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
         order.payment_status = "REFUNDED" if is_full_refund else "PAID"
         order.refund_status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
+        release_order_fund_ledger_allocations_after_refund(db, order, _from_cent(payload.refund_amount_cent), current_user.id)
         sync_order_fee_item_refunds(db, order)
     elif refund_status in {"FAIL", "FAILED"}:
         refund.refund_status = "FAIL"

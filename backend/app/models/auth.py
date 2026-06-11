@@ -28,6 +28,8 @@ class UnifiedDepartment(AuditMixin, Base):
 
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("unified_companies.id"), nullable=False)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("education_sites.id"), index=True, comment="所属站点ID")
+    site_name_snapshot: Mapped[str | None] = mapped_column(String(128), comment="所属站点名称快照")
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("unified_departments.id"))
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)

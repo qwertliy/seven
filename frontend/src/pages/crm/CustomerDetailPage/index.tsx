@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Button, Empty, Tabs, Tooltip, message, type TableColumnsType } from "antd";
+import { Button, Empty, Spin, Tabs, Tooltip, message, type TableColumnsType } from "antd";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -22,9 +22,15 @@ import {
   type FollowRecordItem,
   type OptionItem,
 } from "@/api/crm";
+import {
+  fetchAiPhoneCustomerLeadMatchDetail,
+  type AiPhoneCustomerDetail,
+  type AiPhoneCustomerLeadItem,
+} from "@/api/aiPhone";
 import { formatCurrency } from "@/components/crm/crmShared";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import AiCustomerDetailView from "@/pages/aiPhone/components/AiCustomerDetailView";
 import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
 import "../detail.css";
@@ -330,6 +336,13 @@ function CustomerDetailPage() {
   const [activeTab, setActiveTab] = useState("follow");
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [aiLeadLoading, setAiLeadLoading] = useState(false);
+  const [aiLeadMatch, setAiLeadMatch] = useState<{
+    matched: boolean;
+    matchedCount: number;
+    detail: AiPhoneCustomerDetail | null;
+    lead: AiPhoneCustomerLeadItem | null;
+  } | null>(null);
   const customer = detail?.customer;
   const customerRegion = regionOrDash(customer?.city);
   const latestStudentOrder = detail?.dealOrders?.find((order) => order.studentId) ?? null;
@@ -353,9 +366,33 @@ function CustomerDetailPage() {
     }
   };
 
+  const loadAiLeadMatch = async (phone?: string | null) => {
+    if (!phone) {
+      setAiLeadMatch({ matched: false, matchedCount: 0, detail: null, lead: null });
+      return;
+    }
+    setAiLeadLoading(true);
+    try {
+      setAiLeadMatch(await fetchAiPhoneCustomerLeadMatchDetail(phone));
+    } catch (error) {
+      setAiLeadMatch(null);
+      messageApi.error(error instanceof Error ? error.message : "加载AI客户线索失败");
+    } finally {
+      setAiLeadLoading(false);
+    }
+  };
+
   useEffect(() => {
     void loadData();
   }, [id]);
+
+  useEffect(() => {
+    if (customer?.phone) {
+      void loadAiLeadMatch(customer.phone);
+    } else if (detail) {
+      setAiLeadMatch({ matched: false, matchedCount: 0, detail: null, lead: null });
+    }
+  }, [customer?.phone, detail]);
 
   const basicItems = useMemo(
     () => [
@@ -547,6 +584,12 @@ function CustomerDetailPage() {
                 detail?.dealOrders?.length ? `(${detail.dealOrders.length})` : ""
               }`,
             },
+            {
+              key: "aiLead",
+              label: `AI客户线索 ${
+                aiLeadMatch?.matchedCount ? `(${aiLeadMatch.matchedCount})` : ""
+              }`,
+            },
             { key: "follow", label: "跟进记录" },
             {
               key: "contract",
@@ -670,6 +713,22 @@ function CustomerDetailPage() {
       {activeTab === "follow" ? (
         <DetailSection title="跟进记录">
           <FollowTimeline records={detail?.followRecords ?? []} />
+        </DetailSection>
+      ) : null}
+
+      {activeTab === "aiLead" ? (
+        <DetailSection title="AI客户线索关联">
+          {aiLeadLoading ? (
+            <div className="flex min-h-[240px] items-center justify-center">
+              <Spin tip="正在匹配AI客户线索" />
+            </div>
+          ) : aiLeadMatch?.detail ? (
+            <div className="overflow-hidden rounded-[8px] border border-slate-100">
+              <AiCustomerDetailView detail={aiLeadMatch.detail} />
+            </div>
+          ) : (
+            <Empty description="暂无匹配的AI客户线索" />
+          )}
         </DetailSection>
       ) : null}
 
