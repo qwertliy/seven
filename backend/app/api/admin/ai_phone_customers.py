@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
-from app.core.operation_audit import audit_log, set_audit_content, set_audit_diff, set_audit_target
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.services.ai_phone_customer_crm_delivery import deliver_ai_phone_customers_to_crm
 from app.services.ai_phone_customers import (
     get_ai_phone_customer_detail,
     list_ai_phone_customer_departments,
@@ -79,36 +78,6 @@ def list_customers_route(
         page_size=page_size,
     )
     return success_response(data, get_request_id())
-
-
-@router.post("/sync-crm")
-@audit_log(
-    module="ai_phone",
-    module_name="AI手机管理",
-    operation_type="SYNC",
-    action="ai-phone:customer:sync-crm",
-    default_content="同步AI客户到CRM",
-    is_sensitive=True,
-)
-def sync_customers_to_crm_route(
-    payload: dict[str, object] | None = Body(default=None),
-    db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer:sync-crm")),
-):
-    """Deliver AI phone customers and follow records to CRM."""
-    raw_ids = (payload or {}).get("customerIds")
-    customer_ids = [int(item) for item in raw_ids] if isinstance(raw_ids, list) else None
-    result = deliver_ai_phone_customers_to_crm(db, customer_ids=customer_ids, operator_id=current_user.id)
-    db.commit()
-    set_audit_target("ai_phone_customer", customer_ids[0] if customer_ids else None, "AI客户CRM同步")
-    set_audit_content(
-        "同步AI客户到CRM："
-        f"目标{result.get('targetCount', 0)}个，"
-        f"新增客户{result.get('customerCreatedCount', 0)}个，"
-        f"新增跟进{result.get('followCreatedCount', 0)}条"
-    )
-    set_audit_diff({"request": {"customerIds": customer_ids}, "result": result})
-    return success_response(result, get_request_id())
 
 
 @router.get("/{customer_id}")

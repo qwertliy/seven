@@ -17,7 +17,6 @@ import {
   Phone,
   RefreshCcw,
   Search,
-  UploadCloud,
   UserRound,
 } from "lucide-react";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -28,7 +27,6 @@ import {
   fetchAiPhoneCustomerDepartments,
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomers,
-  syncAiPhoneCustomersToCrm,
   type AiPhoneCustomerDetail,
   type AiPhoneCustomerItem,
   type AiPhoneDepartmentItem,
@@ -639,7 +637,6 @@ export default function AiPhoneCustomerPage() {
   const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [syncingCrm, setSyncingCrm] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [departmentExternalId, setDepartmentExternalId] = useState<string>();
   const [customerStatus, setCustomerStatus] = useState<string>();
@@ -746,25 +743,6 @@ export default function AiPhoneCustomerPage() {
       );
     } finally {
       setDetailLoading(false);
-    }
-  }
-
-  async function syncToCrm(record?: AiPhoneCustomerItem) {
-    setSyncingCrm(true);
-    try {
-      const result = await syncAiPhoneCustomersToCrm(
-        record ? { customerIds: [record.id] } : undefined,
-      );
-      messageApi.success(
-        `同步完成：新增客户${result.customerCreatedCount || 0}个，补字段${result.customerFilledCount || 0}个，新增跟进${result.followCreatedCount || 0}条，跳过${result.followSkippedCount || 0}条`,
-      );
-      void loadData();
-    } catch (error) {
-      messageApi.error(
-        error instanceof Error ? error.message : "同步到CRM失败",
-      );
-    } finally {
-      setSyncingCrm(false);
     }
   }
 
@@ -909,18 +887,6 @@ export default function AiPhoneCustomerPage() {
           >
             详情
           </Button>
-          <PermissionControl permission="ai-phone:customer:sync-crm">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              icon={<UploadCloud size={14} />}
-              loading={syncingCrm}
-              onClick={() => void syncToCrm(record)}
-            >
-              同步CRM
-            </Button>
-          </PermissionControl>
         </div>
       ),
     },
@@ -929,21 +895,7 @@ export default function AiPhoneCustomerPage() {
   return (
     <div className="space-y-4">
       {contextHolder}
-      <PageHeader
-        title="AI客户管理"
-        actions={
-          <PermissionControl permission="ai-phone:customer:sync-crm">
-            <Button
-              type="primary"
-              icon={<UploadCloud size={16} />}
-              loading={syncingCrm}
-              onClick={() => void syncToCrm()}
-            >
-              同步到CRM
-            </Button>
-          </PermissionControl>
-        }
-      />
+      <PageHeader title="AI客户管理" />
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
           {[

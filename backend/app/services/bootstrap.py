@@ -523,15 +523,6 @@ def seed_initial_data(db: Session) -> None:
             2,
         ),
         (
-            "ai-phone:customer:sync-crm",
-            "同步AI客户到CRM",
-            "BUTTON",
-            None,
-            None,
-            "ai-phone:customer:menu",
-            3,
-        ),
-        (
             "ai-phone:message:menu",
             "AI消息管理",
             "MENU",
@@ -1383,7 +1374,6 @@ def seed_initial_data(db: Session) -> None:
                 "followConcurrency": 5,
                 "followDetailLimit": 500,
                 "detailTtlHours": 24,
-                "deliverToCrm": True,
             },
         },
         {
@@ -1403,7 +1393,6 @@ def seed_initial_data(db: Session) -> None:
                 "followConcurrency": 5,
                 "followDetailLimit": 500,
                 "detailTtlHours": 24,
-                "deliverToCrm": True,
             },
         },
         {

@@ -409,18 +409,6 @@ export type AiPhoneCustomerDetail = {
   };
 };
 
-export type AiPhoneCustomerCrmSyncResult = {
-  targetCount: number;
-  customerCreatedCount: number;
-  customerMatchedCount: number;
-  customerFilledCount: number;
-  customerFailedCount: number;
-  followCreatedCount: number;
-  followSkippedCount: number;
-  followFailedCount: number;
-  failedItems?: Array<Record<string, unknown>>;
-};
-
 export type AiPhoneCallRecordItem = {
   id?: number;
   externalId?: string;
@@ -598,15 +586,6 @@ export async function fetchAiPhoneCustomerDetail(customerId: number) {
   const response = await apiClient.get<ApiResponse<AiPhoneCustomerDetail>>(
     `/api/admin/ai-phone/customers/${customerId}`,
   );
-  return response.data.data;
-}
-
-export async function syncAiPhoneCustomersToCrm(payload?: {
-  customerIds?: number[];
-}) {
-  const response = await apiClient.post<
-    ApiResponse<AiPhoneCustomerCrmSyncResult>
-  >("/api/admin/ai-phone/customers/sync-crm", payload || {});
   return response.data.data;
 }
 
