@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, DatePicker, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
+import type { Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
+import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import FundLedgerDetailDrawer from "@/components/finance/FundLedgerDetailDrawer";
 import StatusTag from "@/components/StatusTag";
@@ -8,7 +10,8 @@ import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { dateTimeOrDash, enumLabel, fixedEnumLabels } from "@/pages/crm/cCrmShared";
+import { enumLabel, fixedEnumLabels } from "@/pages/crm/cCrmShared";
+import { formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import {
   createIncomeFundLedger,
@@ -16,6 +19,7 @@ import {
   fetchReceiptAccountOptions,
   type FinanceFundLedgerIncomePayload,
   type FinanceFundLedgerItem,
+  type FinanceFundLedgerStats,
   type ReceiptAccountItem,
 } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
@@ -23,6 +27,13 @@ import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@
 const fundBizTypeOptions = Object.entries(fixedEnumLabels.FUND_BIZ_TYPE).map(
   ([value, label]) => ({ label, value }),
 );
+const emptyStats: FinanceFundLedgerStats = {
+  totalAmount: 0,
+  totalIncome: 0,
+  totalExpense: 0,
+  confirmedIncome: 0,
+};
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 
 function FundLedgerPage() {
   const [messageApi, contextHolder] = message.useMessage();
@@ -32,9 +43,11 @@ function FundLedgerPage() {
   const [direction, setDirection] = useState<string>();
   const [bizType, setBizType] = useState<string>();
   const [matchStatus, setMatchStatus] = useState<string>();
+  const [occurredAtRange, setOccurredAtRange] = useState<DateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState<FinanceFundLedgerStats>(emptyStats);
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceFundLedgerItem | null>(null);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
@@ -51,11 +64,14 @@ function FundLedgerPage() {
         direction,
         bizType,
         matchStatus,
+        occurredAtStart: occurredAtRange?.[0]?.startOf("day").toISOString(),
+        occurredAtEnd: occurredAtRange?.[1]?.endOf("day").toISOString(),
         page,
         pageSize,
       });
       setItems(response.items);
       setTotal(response.total);
+      setStats(response.stats || emptyStats);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载资金流水失败");
     } finally {
@@ -79,7 +95,7 @@ function FundLedgerPage() {
   const columns: TableColumnsType<FinanceFundLedgerItem> = useMemo(
     () => [
       { title: "流水号", dataIndex: "ledgerNo", fixed: "left", width: 180 },
-      { title: "交易时间", dataIndex: "occurredAt", width: 180, render: dateTimeOrDash },
+      { title: "交易时间", dataIndex: "occurredAt", width: 180, render: formatDateTime },
       {
         title: "收支方向",
         dataIndex: "direction",
@@ -141,6 +157,16 @@ function FundLedgerPage() {
     setQueryKey((value) => value + 1);
   };
 
+  const resetSearch = () => {
+    setKeyword("");
+    setDirection(undefined);
+    setBizType(undefined);
+    setMatchStatus(undefined);
+    setOccurredAtRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
   const submitCreate = async () => {
     const values = await form.validateFields();
     setCreating(true);
@@ -178,8 +204,14 @@ function FundLedgerPage() {
           </PermissionControl>
         }
       />
+      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <MetricCard value={formatCurrency(stats.totalAmount)} label="流水总额" />
+        <MetricCard value={formatCurrency(stats.totalIncome)} label="总收入" accent="text-emerald-700" />
+        <MetricCard value={formatCurrency(stats.totalExpense)} label="总支出" accent="text-rose-700" />
+        <MetricCard value={formatCurrency(stats.confirmedIncome)} label="确认收入" accent="text-sky-700" />
+      </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <div>
             <label className="prototype-filter-label">关键词</label>
             <Input allowClear placeholder="流水号 / 来源单号 / 交易对方" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
@@ -196,10 +228,14 @@ function FundLedgerPage() {
             <label className="prototype-filter-label">匹配状态</label>
             <Select allowClear searchMode="off" placeholder="全部状态" value={matchStatus} onChange={setMatchStatus} options={[{ label: "未匹配", value: "UNMATCHED" }, { label: "部分匹配", value: "PARTIAL_MATCHED" }, { label: "已匹配", value: "MATCHED" }, { label: "异常", value: "ABNORMAL" }]} />
           </div>
+          <div className="xl:col-span-1">
+            <label className="prototype-filter-label">交易时间</label>
+            <DatePicker.RangePicker value={occurredAtRange} onChange={setOccurredAtRange} className="w-full" />
+          </div>
         </div>
         <div className="mt-4 flex gap-3">
           <Button type="primary" onClick={search}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setDirection(undefined); setBizType(undefined); setMatchStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
+          <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">

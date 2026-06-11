@@ -28,6 +28,8 @@ from app.reconciliation.migrator import get_source_counts, run_auth_migration
 from app.reconciliation.question_bank_migrator import clear_question_bank_data, sync_question_bank_data
 from app.reconciliation.question_bank_sql_exporter import export_question_bank_sql
 from app.reconciliation.student_migrator import get_student_source_counts, sync_students_and_orders
+from app.reconciliation.student_order_cleaner import StudentOrderClearOptions, clear_student_order_data
+from app.reconciliation.student_sql_exporter import export_student_order_sql
 
 
 def print_sync_plan() -> None:
@@ -417,18 +419,33 @@ def run_legacy_cost_sync(
     print(f"- error count: {len(result.errors)}")
 
 
-def run_student_sync(min_legacy_student_id: int | None = None) -> None:
-    """Sync legacy students into normalized students and unified orders."""
-    result = sync_students_and_orders(min_legacy_student_id=min_legacy_student_id)
-    print("Student/order migration completed.")
+def run_student_sync(
+    min_legacy_student_id: int | None = None,
+    *,
+    output_path: str | None = None,
+    direct: bool = False,
+) -> None:
+    """Export or directly sync legacy students into normalized students and unified orders."""
+    if direct:
+        result = sync_students_and_orders(min_legacy_student_id=min_legacy_student_id)
+        print("Student/order migration completed.")
+    else:
+        output, result = export_student_order_sql(
+            output_path=output_path,
+            min_legacy_student_id=min_legacy_student_id,
+        )
+        print("Student/order migration SQL exported.")
+        print(f"- output: {output}")
+        print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
     if min_legacy_student_id is not None:
         print(f"- min legacy student id: {min_legacy_student_id}")
     print(f"- source total: {result.source_total}")
     print(f"- source not deleted: {result.source_not_deleted}")
     print(f"- source distinct phones: {result.source_distinct_phones}")
-    print(f"- students upserted: {result.students_upserted}")
-    print(f"- orders upserted: {result.orders_upserted}")
-    print(f"- customers upserted: {result.customers_upserted}")
+    stat_label = "upserted" if direct else "planned"
+    print(f"- students {stat_label}: {result.students_upserted}")
+    print(f"- orders {stat_label}: {result.orders_upserted}")
+    print(f"- customers {stat_label}: {result.customers_upserted}")
     print(f"- matched products: {result.matched_products}")
     print(f"- unmatched product class ids: {len(result.unmatched_products)}")
     for class_id, student_ids in list(sorted(result.unmatched_products.items()))[:20]:
@@ -454,5 +471,62 @@ def run_student_sync(min_legacy_student_id: int | None = None) -> None:
     print(f"- enrollment statuses: {result.enrollment_status_counts}")
     print(f"- payment statuses: {result.payment_status_counts}")
     print(f"- refund statuses: {result.refund_status_counts}")
-    print(f"- existing legacy orders linked by phone: {result.existing_orders_linked}")
+    if direct:
+        print(f"- existing legacy orders linked by phone: {result.existing_orders_linked}")
+    else:
+        print("- existing legacy orders linked by phone: calculated when SQL is imported")
     print(f"- samples: {result.sample_mappings}")
+
+
+def run_student_order_clear(
+    *,
+    confirm: bool = False,
+    include_practice: bool = False,
+    include_course_study: bool = False,
+    min_legacy_student_id: int | None = None,
+    reset_sequence: bool = False,
+) -> None:
+    """Clear migrated legacy student/order data before a clean migration test run."""
+    result = clear_student_order_data(
+        StudentOrderClearOptions(
+            confirm=confirm,
+            include_practice=include_practice,
+            include_course_study=include_course_study,
+            min_legacy_student_id=min_legacy_student_id,
+            reset_sequence=reset_sequence,
+        )
+    )
+    print("Legacy student/order cleanup completed.")
+    print(f"- dry run: {result.dry_run}")
+    print(f"- include practice: {result.include_practice}")
+    print(f"- include course study: {result.include_course_study}")
+    print(f"- reset sequence: {result.reset_sequence}")
+    if result.min_legacy_student_id is not None:
+        print(f"- min legacy student id: {result.min_legacy_student_id}")
+    print("- planned rows:")
+    for table_name, row_count in result.counts.items():
+        print(f"  - {table_name}: {row_count}")
+    if result.updated:
+        print("- pre-delete updates:")
+        for table_name, row_count in result.updated.items():
+            print(f"  - {table_name}: {row_count}")
+    if result.deleted:
+        print("- deleted rows:")
+        for table_name, row_count in result.deleted.items():
+            print(f"  - {table_name}: {row_count}")
+    if result.skipped_tables:
+        print("- skipped tables:")
+        for table_name in result.skipped_tables:
+            print(f"  - {table_name}")
+    if result.protected_counts:
+        print("- protected optional rows:")
+        for table_name, row_count in result.protected_counts.items():
+            print(f"  - {table_name}: {row_count}")
+        print("  - add --include-course-study and/or --include-practice to clear these rows")
+    if result.blocked_reason:
+        print(f"- blocked: {result.blocked_reason}")
+    print("- remaining legacy rows:")
+    for table_name, row_count in result.remaining.items():
+        print(f"  - {table_name}: {row_count}")
+    if result.dry_run:
+        print("- no data changed; rerun with --confirm to execute cleanup")

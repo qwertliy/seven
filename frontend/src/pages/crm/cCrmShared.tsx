@@ -1131,7 +1131,7 @@ export function ConfirmDealModal({
       receiptAccountId: values.dealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
       fundLedgerId: values.dealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
       fundLedgerAllocatedAmount: undefined,
-      serviceFirst: ["ONLINE", "BANK_TRANSFER"].includes(values.dealPayMethod || "") ? Boolean(values.serviceFirst) : false,
+      serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
       sourceType,
       sourceId,
@@ -1188,7 +1188,6 @@ export function ConfirmDealModal({
   );
   const shouldShowNoChannelPrice = Boolean(selectedProductId && selectedChannelId && selectedChannel && selectedChannelBasePrice === undefined);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
-  const canServiceFirst = selectedDealPayMethod === "ONLINE" || selectedDealPayMethod === "BANK_TRANSFER";
   const isStudentBindingLocked = Boolean(lockStudentBinding && selectedStudentDealMode === "EXISTING" && selectedStudentId);
   const selectedFundLedger = useMemo(
     () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
@@ -1370,7 +1369,7 @@ export function ConfirmDealModal({
       form.setFieldsValue({ receiptAccountId: undefined, fundLedgerId: undefined });
       setFundLedgerOptions([]);
     }
-    if (!["ONLINE", "BANK_TRANSFER"].includes(selectedDealPayMethod || "")) {
+    if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
@@ -1381,7 +1380,7 @@ export function ConfirmDealModal({
   }, [form, open, selectedDealPayMethod, selectedProduct]);
 
   useEffect(() => {
-    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || !selectedReceiptAccountId || !selectedChannelId) {
+    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId || !selectedChannelId) {
       setFundLedgerOptions([]);
       form.setFieldsValue({ fundLedgerId: undefined });
       return;
@@ -1391,7 +1390,7 @@ export function ConfirmDealModal({
       .then((response) => setFundLedgerOptions(response.items))
       .catch(() => setFundLedgerOptions([]))
       .finally(() => setFundLedgerLoading(false));
-  }, [form, open, selectedChannelId, selectedDealPayMethod, selectedReceiptAccountId]);
+  }, [form, open, selectedChannelId, selectedDealPayMethod, selectedReceiptAccountId, selectedServiceFirst]);
 
   useEffect(() => {
     if (!open || !selectedFundLedgerId || !selectedServiceFirst) return;
@@ -1735,7 +1734,7 @@ export function ConfirmDealModal({
               />
             </Form.Item>
           ) : null}
-          {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId ? (
+          {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId && !selectedServiceFirst ? (
             <>
               <Form.Item
                 className="md:col-span-2"
@@ -1794,7 +1793,7 @@ export function ConfirmDealModal({
               message="免费服务订单创建后成交金额为 0，并自动发起免费服务审批。"
             />
           ) : null}
-          {selectedChannelId && canServiceFirst && !selectedFundLedgerId ? (
+          {!isFreeService && !selectedFundLedgerId ? (
             <>
               <Form.Item className="md:col-span-2 mb-2" name="serviceFirst" valuePropName="checked">
                 <Checkbox>先服务后收费</Checkbox>

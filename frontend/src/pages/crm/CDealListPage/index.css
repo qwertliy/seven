@@ -1,6 +1,6 @@
 .c-deal-filter-grid {
   display: grid;
-  grid-template-columns: minmax(180px, 1.1fr) minmax(145px, 0.75fr) minmax(150px, 0.75fr) minmax(210px, 1fr) repeat(2, minmax(220px, 1.1fr)) auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: end;
   gap: 12px;
 }
@@ -18,28 +18,21 @@
   display: flex;
   gap: 12px;
   white-space: nowrap;
-}
-
-@media (min-width: 768px) {
-  .c-deal-filter-grid:has(.c-deal-filter-owner) {
-    grid-template-columns: minmax(170px, 1fr) minmax(145px, 0.72fr) minmax(150px, 0.72fr) minmax(210px, 1fr) repeat(2, minmax(210px, 1fr)) minmax(150px, 0.8fr) auto;
-  }
+  justify-self: end;
 }
 
 @media (max-width: 1279px) {
-  .c-deal-filter-grid,
-  .c-deal-filter-grid:has(.c-deal-filter-owner) {
+  .c-deal-filter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .c-deal-filter-actions {
-    align-self: end;
   }
 }
 
 @media (max-width: 767px) {
-  .c-deal-filter-grid,
-  .c-deal-filter-grid:has(.c-deal-filter-owner) {
+  .c-deal-filter-grid {
     grid-template-columns: 1fr;
+  }
+
+  .c-deal-filter-actions {
+    justify-self: start;
   }
 }

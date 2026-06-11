@@ -973,6 +973,31 @@ def _certificate_map(db: Session, certificate_ids: set[int | None]) -> dict[int,
     }
 
 
+def _course_product_ids_by_certificate_filters(
+    db: Session,
+    *,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+) -> set[int]:
+    """Return course product ids matching certificate hierarchy filters."""
+    product_query = (
+        db.query(CourseProduct.id)
+        .join(Certificate, CourseProduct.certificate_id == Certificate.id)
+        .filter(CourseProduct.is_deleted.is_(False), Certificate.is_deleted.is_(False))
+    )
+    if certificate_id:
+        product_query = product_query.filter(CourseProduct.certificate_id == certificate_id)
+    if work_type_id:
+        product_query = product_query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id:
+        product_query = product_query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id:
+        product_query = product_query.filter(Certificate.work_direction_id == work_direction_id)
+    return {int(row[0]) for row in product_query.all()}
+
+
 def _latest_follow_map(db: Session, lead_ids: list[int]) -> dict[int, FollowRecord]:
     """Return the latest follow record for each lead id."""
     if not lead_ids:
@@ -5811,8 +5836,6 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             )
             if receipt_account is None:
                 raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
-    if channel is None and payload.deal_pay_method:
-        raise AppError("CRM-C-DEAL-PAY-METHOD-002", "选择成交渠道后才能设置支付方式", 400)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -5843,11 +5866,11 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     if is_free_service and not _normalize_text(payload.remark):
         raise AppError("CRM-C-DEAL-FREE-SERVICE-REASON-001", "免费服务必须在备注中填写申请原因", 400)
     if service_first:
-        if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
-            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "先服务后收费仅支持在线支付或对公转账", 400)
+        if is_free_service:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and payload.fund_ledger_id is None:
+    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None:
         raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
         if deal_pay_method != "BANK_TRANSFER":
@@ -6167,6 +6190,10 @@ def list_c_orders(
     company_id: int | None = None,
     site_id: int | None = None,
     product_id: int | None = None,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
     owner_id: int | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -6206,6 +6233,16 @@ def list_c_orders(
     if product_id:
         query = query.filter(COrder.product_id == product_id)
         summary_query = summary_query.filter(COrder.product_id == product_id)
+    if certificate_id or work_type_id or work_level_id or work_direction_id:
+        hierarchy_product_ids = _course_product_ids_by_certificate_filters(
+            db,
+            certificate_id=certificate_id,
+            work_type_id=work_type_id,
+            work_level_id=work_level_id,
+            work_direction_id=work_direction_id,
+        )
+        query = query.filter(COrder.product_id.in_(sorted(hierarchy_product_ids) or [-1]))
+        summary_query = summary_query.filter(COrder.product_id.in_(sorted(hierarchy_product_ids) or [-1]))
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)

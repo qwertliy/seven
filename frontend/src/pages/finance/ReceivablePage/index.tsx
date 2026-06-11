@@ -118,6 +118,22 @@ function refundMethodLabel(record: Pick<FinanceRefundApplicationItem, "refundBiz
   return record.refundBizType === "PRODUCT_CHANGE" && record.refundMethod === "PARTIAL" ? "产品变更" : enumLabel({}, "REFUND_METHOD", record.refundMethod);
 }
 
+function isServiceFirstReceivable(record?: FinanceReceivableItem | null) {
+  const snapshot = record?.sourceSnapshot || {};
+  return (
+    record?.receivableType === "C_ORDER" &&
+    record?.sourceTable === "c_orders" &&
+    (Boolean(record?.approvalInstanceId) || Boolean(snapshot.serviceFirstApprovalInstanceId) || Boolean(snapshot.serviceFirstReason))
+  );
+}
+
+function receivableSourceLabel(record?: FinanceReceivableItem | null) {
+  if (isServiceFirstReceivable(record)) {
+    return "先服务后收费";
+  }
+  return record?.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", record?.receivableType);
+}
+
 function ReceivablePage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<FinanceReceivableItem[]>([]);
@@ -272,7 +288,7 @@ function ReceivablePage() {
   const columns: TableColumnsType<FinanceReceivableItem> = useMemo(
     () => [
       { title: "应收单号", dataIndex: "receivableNo", fixed: "left", width: 180 },
-      { title: "来源", dataIndex: "receivableType", width: 140, render: (_value?: string, record?: FinanceReceivableItem) => record?.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", record?.receivableType) },
+      { title: "来源", dataIndex: "receivableType", width: 140, render: (_value?: string, record?: FinanceReceivableItem) => receivableSourceLabel(record) },
       { title: "付款方", dataIndex: "payerName", width: 180 },
       { title: "来源单号", dataIndex: "sourceNo", width: 170 },
       { title: "应收金额", dataIndex: "totalAmount", width: 120, render: (value?: number) => formatCurrency(value) },
@@ -375,7 +391,8 @@ function ReceivablePage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <Info label="应收单号" value={detail.receivableNo} />
-                <Info label="应收类型" value={detail.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", detail.receivableType)} />
+                <Info label="应收类型" value={receivableSourceLabel(detail)} />
+                <Info label="来源单号" value={detail.sourceNo} />
                 <Info label="付款方" value={detail.payerName} />
                 <Info label="供应商" value={detail.supplierNameSnapshot} />
                 <Info label="应收金额" value={formatCurrency(detail.totalAmount)} />
