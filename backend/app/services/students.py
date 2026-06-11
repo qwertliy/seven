@@ -1,5 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 import re
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, case, cast, func, or_
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, Student
 from app.models.certificate import Certificate
+from app.models.product import EducationCourse, EducationCourseChapter, EducationCourseLesson, EducationCourseStudyRecord
 from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
@@ -26,6 +28,7 @@ GENDER_LABELS = {"0": "未知", "1": "男", "2": "女"}
 STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 EFFECTIVE_ORDER_STATUSES = {"PAID", "PARTIAL_PAID", "FREE_SERVICE", "EFFECTIVE_PENDING_PAYMENT"}
+LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 def _is_legacy_student_order_expr():
@@ -52,12 +55,46 @@ def _serialize_timestamp(value: object | None) -> str | None:
     return str(value)
 
 
+def _parse_date_boundary(value: str | None, *, end: bool = False) -> datetime | None:
+    """Parse an ISO date or datetime into a query boundary."""
+    if not value:
+        return None
+    normalized = value.strip()
+    try:
+        if len(normalized) <= 10:
+            parsed_date = datetime.fromisoformat(normalized).date()
+            return datetime.combine(parsed_date, time.max if end else time.min)
+        return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AppError("STUDENT-QUERY-DATE-INVALID", "注册时间格式不正确", 400) from exc
+
+
 def _normalize_text(value: str | None) -> str | None:
     """Trim text and convert blank strings to None."""
     if value is None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+def _normalize_json(value: object | None) -> object | None:
+    """Return JSON-compatible payloads while converting empty values to None."""
+    if value in (None, "", [], {}):
+        return None
+    return value
+
+
+def _file_asset_payload(value: object | None) -> dict | None:
+    """Convert a validated file asset model or dict into JSON payload."""
+    if value in (None, "", {}, []):
+        return None
+    if hasattr(value, "model_dump"):
+        data = value.model_dump(by_alias=True, exclude_none=True)
+    elif isinstance(value, dict):
+        data = {key: item for key, item in value.items() if item is not None}
+    else:
+        return None
+    return data if data.get("key") else None
 
 
 def _normalize_phone(value: str) -> str:
@@ -124,6 +161,14 @@ def _student_change_diff(before: dict[str, object | None], after: dict[str, obje
         ("wechat", "微信", None),
         ("education_level", "学历", None),
         ("region", "地区", None),
+        ("nation", "民族", None),
+        ("household_region", "户口所在地", None),
+        ("id_card_address", "身份证地址", None),
+        ("id_card_front_file", "身份证正面", None),
+        ("id_card_back_file", "身份证反面", None),
+        ("school_name", "所在学校", None),
+        ("graduation_date", "毕业时间", None),
+        ("education_certificate_file", "学历证明附件", None),
         ("is_employed", "是否在职", None),
         ("company_name", "公司名称", None),
         ("company_post", "岗位", None),
@@ -158,6 +203,14 @@ def _student_snapshot(item: Student) -> dict[str, object | None]:
         "wechat": item.wechat,
         "education_level": item.education_level,
         "region": item.region,
+        "nation": item.nation,
+        "household_region": item.household_region,
+        "id_card_address": item.id_card_address,
+        "id_card_front_file": item.id_card_front_file,
+        "id_card_back_file": item.id_card_back_file,
+        "school_name": item.school_name,
+        "graduation_date": item.graduation_date,
+        "education_certificate_file": item.education_certificate_file,
         "is_employed": item.is_employed,
         "company_name": item.company_name,
         "company_post": item.company_post,
@@ -548,6 +601,215 @@ def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:
     return list(grouped.values())
 
 
+def _seconds_to_hours(seconds: int | None) -> float:
+    """Convert seconds to rounded hours for student learning stats."""
+    return round(float(seconds or 0) / 3600, 2)
+
+
+def _record_completed(record: EducationCourseStudyRecord) -> bool:
+    """Return whether one migrated video study record means the lesson is completed."""
+    return bool(record.is_complete_watch) or int(record.study_num or 0) >= 1
+
+
+def _learning_natural_day(value: datetime | None):
+    """Return the local natural day used for learning-day statistics."""
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.date()
+    return value.astimezone(LOCAL_TIMEZONE).date()
+
+
+def _learning_stats_payload(records: list[EducationCourseStudyRecord]) -> dict:
+    """Build learning stats from study records."""
+    learning_dates = {
+        learning_day
+        for record in records
+        if (learning_day := _learning_natural_day(record.last_studied_at)) is not None
+    }
+    lesson_ids = {record.lesson_id for record in records}
+    completed_lesson_ids = {record.lesson_id for record in records if _record_completed(record)}
+    study_time_seconds = sum(int(record.study_time_seconds or 0) for record in records)
+    return {
+        "learningDays": len(learning_dates),
+        "lessonHours": len(lesson_ids),
+        "learningDurationHours": _seconds_to_hours(study_time_seconds),
+        "averageScore": 0,
+        "studiedLessons": len(lesson_ids),
+        "completedLessons": len(completed_lesson_ids),
+        "reviewCount": sum(int(record.study_num or 0) for record in records),
+    }
+
+
+def _empty_learning_stats() -> dict:
+    """Return an empty learning stats payload."""
+    return {
+        "learningDays": 0,
+        "lessonHours": 0,
+        "learningDurationHours": 0,
+        "averageScore": 0,
+        "studiedLessons": 0,
+        "completedLessons": 0,
+        "reviewCount": 0,
+        "progressPercent": 0,
+    }
+
+
+def _certificate_learning_item(certificate_id: int | None, certificate_name: str | None) -> dict:
+    """Build one certificate learning tab payload shell."""
+    return {
+        "certificateId": certificate_id,
+        "certificateName": certificate_name or "未绑定证书",
+        "learningCourses": [],
+        "learningRecords": [],
+        "learningStats": _empty_learning_stats(),
+    }
+
+
+def _student_learning_payload(db: Session, student_id: int, certificate_summaries: list[dict] | None = None) -> dict:
+    """Build course learning summary and recent records for one student."""
+    records_filter = (
+        EducationCourseStudyRecord.student_id == student_id,
+        EducationCourseStudyRecord.is_deleted.is_(False),
+    )
+    rows = (
+        db.query(EducationCourseStudyRecord, EducationCourse, EducationCourseChapter, EducationCourseLesson, Certificate)
+        .join(EducationCourse, EducationCourse.id == EducationCourseStudyRecord.course_id)
+        .join(EducationCourseChapter, EducationCourseChapter.id == EducationCourseStudyRecord.chapter_id)
+        .join(EducationCourseLesson, EducationCourseLesson.id == EducationCourseStudyRecord.lesson_id)
+        .outerjoin(Certificate, Certificate.id == EducationCourse.certificate_id)
+        .filter(
+            *records_filter,
+            EducationCourse.is_deleted.is_(False),
+            EducationCourseChapter.is_deleted.is_(False),
+            EducationCourseLesson.is_deleted.is_(False),
+        )
+        .order_by(
+            Certificate.certificate_name.asc().nullslast(),
+            EducationCourse.course_name.asc(),
+            EducationCourseChapter.sort.asc(),
+            EducationCourseLesson.sort.asc(),
+            EducationCourseStudyRecord.id.desc(),
+        )
+        .all()
+    )
+    course_map: dict[int, dict] = {}
+    records_by_course: dict[int, list[EducationCourseStudyRecord]] = {}
+    lesson_counts: dict[int, int] = {}
+    records_payload: list[dict] = []
+    certificate_map: dict[str, dict] = {}
+
+    for certificate in certificate_summaries or []:
+        certificate_id = certificate.get("certificateId")
+        if certificate_id is None:
+            continue
+        certificate_map.setdefault(str(certificate_id), _certificate_learning_item(certificate_id, certificate.get("certificateName")))
+
+    for record, course, chapter, lesson, certificate in rows:
+        completed = _record_completed(record)
+        lesson_total_seconds = int(lesson.duration_seconds or (lesson.duration_minutes or 0) * 60 or 0)
+        certificate_key = str(certificate.id if certificate is not None else f"course-{course.id}")
+        certificate_item = certificate_map.setdefault(
+            certificate_key,
+            _certificate_learning_item(
+                certificate.id if certificate is not None else None,
+                certificate.certificate_name if certificate is not None else None,
+            ),
+        )
+        course_item = course_map.setdefault(
+            course.id,
+            {
+                "courseId": course.id,
+                "courseName": course.course_name,
+                "courseType": course.course_type,
+                "certificateId": course.certificate_id,
+                "certificateName": certificate.certificate_name if certificate is not None else None,
+                "totalLessons": int(course.lesson_count or 0),
+                "studiedLessons": 0,
+                "completedLessons": 0,
+                "studyTimeSeconds": 0,
+                "progressPercent": 0,
+                "lastStudiedAt": None,
+                "reviewCount": 0,
+            },
+        )
+        records_by_course.setdefault(course.id, []).append(record)
+        lesson_counts[course.id] = lesson_counts.get(course.id, 0) + 1
+        course_item["studyTimeSeconds"] += int(record.study_time_seconds or 0)
+        course_item["reviewCount"] += int(record.study_num or 0)
+        if record.last_studied_at and (
+            course_item["lastStudiedAt"] is None or str(record.last_studied_at) > str(course_item["lastStudiedAt"])
+        ):
+            course_item["lastStudiedAt"] = record.last_studied_at
+        display_max_progress_seconds = int(record.max_progress_seconds or 0)
+        if completed and lesson_total_seconds > 0:
+            display_max_progress_seconds = max(display_max_progress_seconds, lesson_total_seconds)
+        record_payload = {
+            "id": record.id,
+            "certificateId": course.certificate_id,
+            "certificateName": certificate.certificate_name if certificate is not None else None,
+            "courseId": course.id,
+            "courseName": course.course_name,
+            "chapterId": chapter.id,
+            "chapterName": chapter.chapter_name,
+            "lessonId": lesson.id,
+            "lessonTitle": lesson.lesson_title,
+            "lessonDurationSeconds": lesson_total_seconds,
+            "progressSeconds": record.progress_seconds,
+            "maxProgressSeconds": display_max_progress_seconds,
+            "studyTimeSeconds": record.study_time_seconds,
+            "studyNum": record.study_num,
+            "addStudyNum": record.add_study_num,
+            "watchCount": record.watch_count,
+            "allowNum": record.allow_num,
+            "isCompleteWatch": completed,
+            "rawIsCompleteWatch": record.is_complete_watch,
+            "lastStudiedAt": _serialize_timestamp(record.last_studied_at),
+        }
+        records_payload.append(record_payload)
+        certificate_item["learningRecords"].append(record_payload)
+
+    learning_courses: list[dict] = []
+    for course_id, course_item in course_map.items():
+        total_lessons = int(course_item["totalLessons"] or lesson_counts.get(course_id, 0))
+        studied_lessons = len({record.lesson_id for record in records_by_course.get(course_id, [])})
+        completed_lessons = len({record.lesson_id for record in records_by_course.get(course_id, []) if _record_completed(record)})
+        progress_base = total_lessons or studied_lessons
+        progress_percent = round(completed_lessons * 100 / progress_base, 2) if progress_base else 0
+        course_item["studiedLessons"] = studied_lessons
+        course_item["totalLessons"] = total_lessons
+        course_item["progressPercent"] = progress_percent
+        course_item["lastStudiedAt"] = _serialize_timestamp(course_item["lastStudiedAt"])
+        learning_courses.append(course_item)
+    learning_courses.sort(key=lambda item: (item.get("certificateName") or "", item["courseName"]))
+    records_payload.sort(key=lambda item: item.get("lastStudiedAt") or "", reverse=True)
+    course_items_by_certificate: dict[str, list[dict]] = {}
+    for course_item in learning_courses:
+        key = str(course_item["certificateId"] if course_item.get("certificateId") is not None else f"course-{course_item['courseId']}")
+        course_items_by_certificate.setdefault(key, []).append(course_item)
+    records_by_certificate: dict[str, list[EducationCourseStudyRecord]] = {}
+    for record, course, _chapter, _lesson, _certificate in rows:
+        key = str(course.certificate_id if course.certificate_id is not None else f"course-{course.id}")
+        records_by_certificate.setdefault(key, []).append(record)
+    for certificate_key, certificate_item in certificate_map.items():
+        certificate_item["learningCourses"] = course_items_by_certificate.get(certificate_key, [])
+        certificate_item["learningRecords"].sort(key=lambda item: item.get("lastStudiedAt") or "", reverse=True)
+        certificate_item["learningStats"] = _learning_stats_payload(records_by_certificate.get(certificate_key, []))
+        stats = certificate_item["learningStats"]
+        total_lessons = sum(int(course["totalLessons"] or course["studiedLessons"] or 0) for course in certificate_item["learningCourses"])
+        stats["progressPercent"] = round(int(stats["completedLessons"] or 0) * 100 / total_lessons, 2) if total_lessons else 0
+    all_records = [record for record, _course, _chapter, _lesson, _certificate in rows]
+    overall_stats = _learning_stats_payload(all_records)
+    total_lessons = sum(int(course["totalLessons"] or course["studiedLessons"] or 0) for course in learning_courses)
+    overall_stats["progressPercent"] = round(int(overall_stats["completedLessons"] or 0) * 100 / total_lessons, 2) if total_lessons else 0
+    return {
+        "learningCourses": learning_courses,
+        "learningRecords": records_payload,
+        "learningCertificates": sorted(certificate_map.values(), key=lambda item: item["certificateName"] or ""),
+        "learningStats": overall_stats,
+    }
+
+
 def serialize_student_detail(
     item: Student,
     orders: list[COrder],
@@ -555,9 +817,16 @@ def serialize_student_detail(
     source_owner_name: str | None,
     recruiter_name: str | None,
     user_name_map: dict[int, str] | None = None,
+    learning_payload: dict | None = None,
 ) -> dict:
     """Serialize one student detail page payload."""
     latest_order = orders[0] if orders else None
+    learning_data = learning_payload or {
+        "learningCourses": [],
+        "learningRecords": [],
+        "learningCertificates": [],
+        "learningStats": _empty_learning_stats(),
+    }
     return {
         "id": item.id,
         "studentNo": item.student_no,
@@ -569,6 +838,20 @@ def serialize_student_detail(
         "wechat": item.wechat,
         "educationLevel": item.education_level,
         "region": item.region,
+        "nation": item.nation,
+        "householdRegion": item.household_region,
+        "idCardAddress": item.id_card_address,
+        "idCardFrontFile": item.id_card_front_file,
+        "idCardBackFile": item.id_card_back_file,
+        "idCardOcrStatus": item.id_card_ocr_status,
+        "idCardOcrRaw": item.id_card_ocr_raw,
+        "idCardOcrAt": _serialize_timestamp(item.id_card_ocr_at),
+        "schoolName": item.school_name,
+        "graduationDate": item.graduation_date,
+        "educationCertificateFile": item.education_certificate_file,
+        "educationCertificateOcrStatus": item.education_certificate_ocr_status,
+        "educationCertificateOcrRaw": item.education_certificate_ocr_raw,
+        "educationCertificateOcrAt": _serialize_timestamp(item.education_certificate_ocr_at),
         "isEmployed": item.is_employed,
         "companyName": item.company_name,
         "companyPost": item.company_post,
@@ -592,14 +875,10 @@ def serialize_student_detail(
         "updatedAt": _serialize_timestamp(item.updated_at),
         "orders": [serialize_student_order_preview(order, user_name_map) for order in orders],
         "certificates": _certificate_summary_from_orders(orders),
-        "learningCourses": [],
-        "learningRecords": [],
-        "learningStats": {
-            "learningDays": 0,
-            "lessonHours": 0,
-            "learningDurationHours": 0,
-            "averageScore": 0,
-        },
+        "learningCourses": learning_data["learningCourses"],
+        "learningRecords": learning_data["learningRecords"],
+        "learningCertificates": learning_data.get("learningCertificates", []),
+        "learningStats": learning_data["learningStats"],
     }
 
 
@@ -622,6 +901,16 @@ def serialize_student_list_item(
         "age": item.age,
         "wechat": item.wechat,
         "region": item.region,
+        "nation": item.nation,
+        "householdRegion": item.household_region,
+        "idCardAddress": item.id_card_address,
+        "idCardFrontFile": item.id_card_front_file,
+        "idCardBackFile": item.id_card_back_file,
+        "idCardOcrStatus": item.id_card_ocr_status,
+        "schoolName": item.school_name,
+        "graduationDate": item.graduation_date,
+        "educationCertificateFile": item.education_certificate_file,
+        "educationCertificateOcrStatus": item.education_certificate_ocr_status,
         "isEmployed": item.is_employed,
         "studentStatus": item.student_status,
         "orderCount": order_count,
@@ -689,12 +978,14 @@ def list_students(
     if student_status:
         query = query.filter(Student.student_status == student_status)
         summary_query = summary_query.filter(Student.student_status == student_status)
-    if enrolled_start:
-        query = query.filter(Student.first_enrolled_at >= enrolled_start)
-        summary_query = summary_query.filter(Student.first_enrolled_at >= enrolled_start)
-    if enrolled_end:
-        query = query.filter(Student.first_enrolled_at <= enrolled_end)
-        summary_query = summary_query.filter(Student.first_enrolled_at <= enrolled_end)
+    enrolled_start_dt = _parse_date_boundary(enrolled_start)
+    enrolled_end_dt = _parse_date_boundary(enrolled_end, end=True)
+    if enrolled_start_dt:
+        query = query.filter(Student.first_enrolled_at >= enrolled_start_dt)
+        summary_query = summary_query.filter(Student.first_enrolled_at >= enrolled_start_dt)
+    if enrolled_end_dt:
+        query = query.filter(Student.first_enrolled_at <= enrolled_end_dt)
+        summary_query = summary_query.filter(Student.first_enrolled_at <= enrolled_end_dt)
     if product_id or certificate_id or work_type_id or work_level_id or work_direction_id:
         order_filter = db.query(COrder.student_id).filter(COrder.is_deleted.is_(False))
         if product_id:
@@ -764,12 +1055,15 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
         raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
     if not _can_access_student(item, visible_user_ids) and not _can_access_student_by_related_order(db, item.id, visible_user_ids):
         raise AppError("STUDENT-FORBIDDEN", "无权查看该学员", 403)
+    set_audit_target("student", item.id, item.student_name)
+    set_audit_content(f"查看学员【{item.student_name}】详情和学习记录")
     orders = (
         db.query(COrder)
         .filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
+    certificate_summaries = _certificate_summary_from_orders(orders)
     user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id} | {order.teacher_id for order in orders if order.teacher_id}
     owner_map = _get_user_profile_map(db, {user_id for user_id in user_ids if user_id})
     user_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
@@ -780,6 +1074,7 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
         owner_map.get(item.source_owner_id or -1, {}).get("name"),
         owner_map.get(item.recruiter_id or -1, {}).get("name"),
         user_name_map,
+        _student_learning_payload(db, student_id, certificate_summaries),
     )
 
 
@@ -797,6 +1092,14 @@ def create_student(db: Session, current_user: UnifiedUser, payload: StudentSaveR
         wechat=_normalize_text(payload.wechat),
         education_level=_normalize_text(payload.education_level),
         region=_normalize_text(payload.region),
+        nation=_normalize_text(payload.nation),
+        household_region=_normalize_json(payload.household_region),
+        id_card_address=_normalize_text(payload.id_card_address),
+        id_card_front_file=_file_asset_payload(payload.id_card_front_file),
+        id_card_back_file=_file_asset_payload(payload.id_card_back_file),
+        school_name=_normalize_text(payload.school_name),
+        graduation_date=_normalize_text(payload.graduation_date),
+        education_certificate_file=_file_asset_payload(payload.education_certificate_file),
         is_employed=payload.is_employed,
         company_name=_normalize_text(payload.company_name),
         company_post=_normalize_text(payload.company_post),
@@ -841,6 +1144,14 @@ def update_student(db: Session, current_user: UnifiedUser, student_id: int, payl
     item.wechat = _normalize_text(payload.wechat)
     item.education_level = _normalize_text(payload.education_level)
     item.region = _normalize_text(payload.region)
+    item.nation = _normalize_text(payload.nation)
+    item.household_region = _normalize_json(payload.household_region)
+    item.id_card_address = _normalize_text(payload.id_card_address)
+    item.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
+    item.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
+    item.school_name = _normalize_text(payload.school_name)
+    item.graduation_date = _normalize_text(payload.graduation_date)
+    item.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
     item.is_employed = payload.is_employed
     item.company_name = _normalize_text(payload.company_name)
     item.company_post = _normalize_text(payload.company_post)

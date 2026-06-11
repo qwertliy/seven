@@ -18,6 +18,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/lead-assignments": {
     title: "分配管理",
   },
+  "/crm/ai-phone/customer-leads": {
+    title: "AI客户线索",
+  },
   "/crm/customers": {
     title: "客户列表",
   },
@@ -87,8 +90,20 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/devices": {
     title: "手机管控",
   },
-  "/ai-phone/customers": {
-    title: "AI客户管理",
+  "/ai-phone/customer-fields": {
+    title: "AI客户参数配置",
+  },
+  "/ai-phone/customer-lifecycle": {
+    title: "客户生命周期管理",
+  },
+  "/ai-phone/customer-groups": {
+    title: "客户分组管理",
+  },
+  "/ai-phone/customer-channels": {
+    title: "渠道管理",
+  },
+  "/ai-phone/customer-tags": {
+    title: "标签管理",
   },
   "/settings": {
     title: "系统设置",
@@ -159,6 +174,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/finance/payables/supplier-expenses": {
     title: "供应商支出",
   },
+  "/education/courses": {
+    title: "课程列表",
+  },
+  "/education/course-system": {
+    title: "课程体系",
+  },
+  "/education/course-categories": {
+    title: "课程分类",
+  },
   "/education/certificates": {
     title: "证书管理",
   },
@@ -183,11 +207,17 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/exam-papers": {
     title: "试卷管理",
   },
+  "/education/exam-paper-rules": {
+    title: "随机组卷规则",
+  },
   "/education/students": {
     title: "学员列表",
   },
   "/education/student-orders": {
     title: "订单管理",
+  },
+  "/education/student-learning-records": {
+    title: "学习记录",
   },
   "/education/students/:id": {
     title: "学员详情",

@@ -1,0 +1,3 @@
+﻿display_name: Start JH Edu
+short_description: Start the local jh-edu backend, frontend, and gateway.
+default_prompt: 启动 jh-edu 项目

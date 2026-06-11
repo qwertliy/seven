@@ -2,6 +2,7 @@ import StageTag from "@/components/crm/StageTag";
 
 type ApprovalStatusTagProps = {
   status: string;
+  labelPrefix?: string;
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -39,10 +40,13 @@ function getStatusTone(status: string) {
 /**
  * Render one shared approval status tag.
  */
-function ApprovalStatusTag({ status }: ApprovalStatusTagProps) {
+function ApprovalStatusTag({ status, labelPrefix }: ApprovalStatusTagProps) {
+  const statusLabel = STATUS_LABELS[status] || status;
+  const label = labelPrefix ? `${labelPrefix}-${statusLabel}` : statusLabel;
+
   return (
     <StageTag
-      label={STATUS_LABELS[status] || status}
+      label={label}
       tone={getStatusTone(status)}
     />
   );

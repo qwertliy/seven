@@ -1,5 +1,8 @@
 logs/
 *.zip
+node_modules/
+**/node_modules/
+*.tsbuildinfo
 station-sync-worker/node_modules/
 station-sync-worker/dist/
 station-sync-worker/private_key.pem

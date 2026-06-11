@@ -10,7 +10,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.config import get_settings
-from app.models.auth import SystemLog, UnifiedUser
+from app.models.auth import SystemLog, UnifiedCompany, UnifiedDepartment, UnifiedUser
 from app.models.booking import (
     EducationAutoScheduleExcludeDate,
     EducationAutoScheduleRule,
@@ -187,14 +187,18 @@ def serialize_site(item: EducationSite) -> dict[str, Any]:
     """Serialize one education site row."""
     return {
         "id": item.id,
+        "companyId": item.company_id,
+        "companyName": item.company_name_snapshot,
         "siteCode": item.site_code,
         "siteName": item.site_name,
+        "siteType": item.site_type,
         "contactPerson": item.contact_person,
         "contactPhone": item.contact_phone,
         "address": item.address,
         "capacity": item.capacity,
         "sort": item.sort,
         "status": item.status,
+        "isDefault": item.is_default,
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
@@ -686,6 +690,60 @@ def _resolve_site_snapshot(db: Session, site_id: int | None) -> tuple[int | None
     return site.id, site.site_name
 
 
+def get_site_or_404(db: Session, site_id: int) -> EducationSite:
+    """Return one active organization site by ID or raise an error."""
+    return _get_site_or_404(db, site_id)
+
+
+def resolve_default_site_for_user(db: Session, user: UnifiedUser) -> EducationSite:
+    """Resolve the default organization site for one user."""
+    if user.department_id:
+        department = (
+            db.query(UnifiedDepartment)
+            .filter(UnifiedDepartment.id == user.department_id, UnifiedDepartment.is_deleted.is_(False))
+            .first()
+        )
+        if department and department.site_id:
+            site = (
+                db.query(EducationSite)
+                .filter(
+                    EducationSite.id == department.site_id,
+                    EducationSite.is_deleted.is_(False),
+                    EducationSite.status == "ACTIVE",
+                )
+                .first()
+            )
+            if site:
+                return site
+    site = (
+        db.query(EducationSite)
+        .filter(EducationSite.is_deleted.is_(False), EducationSite.status == "ACTIVE", EducationSite.is_default.is_(True))
+        .order_by(EducationSite.id.asc())
+        .first()
+    )
+    if site:
+        return site
+    site = (
+        db.query(EducationSite)
+        .filter(EducationSite.is_deleted.is_(False), EducationSite.status == "ACTIVE")
+        .order_by(EducationSite.sort.asc(), EducationSite.id.asc())
+        .first()
+    )
+    if site:
+        return site
+    raise AppError("ORG-SITE-DEFAULT-001", "未找到可用站点，请先维护组织站点", 400)
+
+
+def resolve_order_site(db: Session, site_id: int | None, user: UnifiedUser) -> EducationSite:
+    """Resolve and validate the site used by one deal order."""
+    site = get_site_or_404(db, site_id) if site_id is not None else resolve_default_site_for_user(db, user)
+    if site.status != "ACTIVE":
+        raise AppError("CRM-C-DEAL-SITE-002", "成交站点不存在或已停用", 400)
+    if site.company_id is None:
+        raise AppError("CRM-C-DEAL-SITE-001", "请选择成交站点", 400)
+    return site
+
+
 def _resolve_teacher_snapshot(db: Session, teacher_id: int | None, teacher_name: str | None) -> tuple[int | None, str | None]:
     """Resolve teacher system user ID and display name for one schedule."""
     if teacher_id is None:
@@ -704,6 +762,55 @@ def _assert_site_code_unique(db: Session, site_code: str, exclude_id: int | None
         query = query.filter(EducationSite.id != exclude_id)
     if query.first() is not None:
         raise AppError("EDU-SITE-CODE-CONFLICT-001", "站点编码已存在", 409)
+
+
+def _generate_site_code(db: Session) -> str:
+    """Generate a unique organization site code."""
+    prefix = "SITE"
+    next_number = 1
+    while True:
+        candidate = f"{prefix}CQAT{next_number:06d}"
+        if db.query(EducationSite).filter(EducationSite.site_code == candidate).first() is None:
+            return candidate
+        next_number += 1
+
+
+def _get_company_or_404(db: Session, company_id: int) -> UnifiedCompany:
+    """Return one company by ID or raise an error."""
+    company = (
+        db.query(UnifiedCompany)
+        .filter(UnifiedCompany.id == company_id, UnifiedCompany.is_deleted.is_(False))
+        .first()
+    )
+    if company is None:
+        raise AppError("ORG-SITE-COMPANY-001", "所属公司不存在", 404)
+    return company
+
+
+def _resolve_site_company(db: Session, company_id: int | None) -> UnifiedCompany:
+    """Resolve site company, falling back to the first active company for legacy calls."""
+    if company_id is not None:
+        return _get_company_or_404(db, company_id)
+    company = (
+        db.query(UnifiedCompany)
+        .filter(UnifiedCompany.is_deleted.is_(False), UnifiedCompany.status == "ACTIVE")
+        .order_by(UnifiedCompany.id.asc())
+        .first()
+    )
+    if company is None:
+        raise AppError("ORG-SITE-COMPANY-002", "请先维护公司后再新增站点", 400)
+    return company
+
+
+def _ensure_single_default_site(db: Session, site: EducationSite) -> None:
+    """Ensure only one default site exists under the same company."""
+    if not site.is_default or site.company_id is None:
+        return
+    db.query(EducationSite).filter(
+        EducationSite.company_id == site.company_id,
+        EducationSite.id != site.id,
+        EducationSite.is_deleted.is_(False),
+    ).update({EducationSite.is_default: False}, synchronize_session=False)
 
 
 def _validate_schedule_time(start_time: datetime, end_time: datetime) -> None:
@@ -1030,6 +1137,19 @@ def _update_class_student_count(db: Session, class_id: int) -> int:
     return count
 
 
+def _class_student_count_map(db: Session, class_ids: list[int]) -> dict[int, int]:
+    """Return non-deleted student counts grouped by class ID."""
+    if not class_ids:
+        return {}
+    rows = (
+        db.query(EducationClassStudent.class_id, func.count(EducationClassStudent.id))
+        .filter(EducationClassStudent.class_id.in_(class_ids), EducationClassStudent.is_deleted.is_(False))
+        .group_by(EducationClassStudent.class_id)
+        .all()
+    )
+    return {class_id: count for class_id, count in rows}
+
+
 def _replace_class_rule_relations(
     db: Session,
     rule: EducationClassRule,
@@ -1298,11 +1418,32 @@ def _select_weighted_head_teacher(db: Session, rule: EducationClassRule) -> Educ
     return selected
 
 
-def _auto_class_name(order: COrder, rule: EducationClassRule) -> str:
-    """Return the name for an automatically created education class."""
-    base_name = order.certificate_name or order.product_name or rule.rule_name
-    return f"{base_name}自动班{date.today().strftime('%Y%m%d')}"
+def _resolve_auto_class_certificate_short_name(db: Session, order: COrder, rule: EducationClassRule) -> str:
+    """Return the certificate short name used by automatic class naming."""
+    certificate_short_name = None
+    certificate_id = order.certificate_id or rule.certificate_id
+    if certificate_id is not None:
+        certificate_short_name = (
+            db.query(Certificate.certificate_short_name)
+            .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+            .scalar()
+        )
+    return _normalize_text(certificate_short_name) or _normalize_text(rule.certificate_name_snapshot) or _normalize_text(order.certificate_name) or "班级"
 
+
+def _next_auto_class_name(db: Session, order: COrder, rule: EducationClassRule) -> str:
+    """Return the next automatic class name for one rule."""
+    locked_rule = (
+        db.query(EducationClassRule)
+        .filter(EducationClassRule.id == rule.id)
+        .with_for_update()
+        .one()
+    )
+    locked_rule.auto_class_sequence = (locked_rule.auto_class_sequence or 0) + 1
+    sequence = locked_rule.auto_class_sequence
+    db.add(locked_rule)
+    certificate_short_name = _resolve_auto_class_certificate_short_name(db, order, locked_rule)
+    return f"{certificate_short_name}{date.today().strftime('%Y%m')}-{sequence}班"
 
 def _find_or_create_auto_class(
     db: Session,
@@ -1314,16 +1455,24 @@ def _find_or_create_auto_class(
 ) -> tuple[EducationClass, bool]:
     """Find a not-full auto class or create a new one for the matched rule."""
     capacity = max(int(rule.default_capacity or 1), 1)
+    student_count_subquery = (
+        db.query(EducationClassStudent.class_id, func.count(EducationClassStudent.id).label("student_count"))
+        .filter(EducationClassStudent.is_deleted.is_(False))
+        .group_by(EducationClassStudent.class_id)
+        .subquery()
+    )
     target_class = (
         db.query(EducationClass)
+        .outerjoin(student_count_subquery, student_count_subquery.c.class_id == EducationClass.id)
         .filter(
             EducationClass.rule_id == rule.id,
             EducationClass.product_id == order.product_id,
             EducationClass.generation_method == "SYSTEM",
+            EducationClass.head_teacher_id == teacher.teacher_id,
             EducationClass.auto_assign_enabled.is_(True),
             EducationClass.status == "ACTIVE",
             EducationClass.is_deleted.is_(False),
-            EducationClass.student_count < func.coalesce(EducationClass.capacity, capacity),
+            func.coalesce(student_count_subquery.c.student_count, 0) < func.coalesce(EducationClass.capacity, capacity),
         )
         .order_by(EducationClass.created_at.asc(), EducationClass.id.asc())
         .first()
@@ -1331,7 +1480,7 @@ def _find_or_create_auto_class(
     if target_class is not None:
         return target_class, False
     target_class = EducationClass(
-        class_name=_auto_class_name(order, rule),
+        class_name=_next_auto_class_name(db, order, rule),
         class_no=_generate_class_no(db),
         generation_method="SYSTEM",
         rule_id=rule.id,
@@ -1492,6 +1641,7 @@ def _apply_teacher_course_counts(db: Session, teachers: list[EducationTeacher]) 
 def list_sites(
     db: Session,
     *,
+    company_id: int | None = None,
     keyword: str | None = None,
     status: str | None = None,
     page: int = 1,
@@ -1499,6 +1649,8 @@ def list_sites(
 ) -> tuple[list[EducationSite], int]:
     """List education sites with pagination."""
     query = db.query(EducationSite).filter(EducationSite.is_deleted.is_(False))
+    if company_id is not None:
+        query = query.filter(EducationSite.company_id == company_id)
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         like = f"%{normalized_keyword}%"
@@ -1523,9 +1675,17 @@ def list_sites(
     return rows, total
 
 
-def list_site_options(db: Session, *, keyword: str | None = None, status: str = "ACTIVE") -> list[dict[str, Any]]:
+def list_site_options(
+    db: Session,
+    *,
+    company_id: int | None = None,
+    keyword: str | None = None,
+    status: str = "ACTIVE",
+) -> list[dict[str, Any]]:
     """Return site options for selectors."""
     query = db.query(EducationSite).filter(EducationSite.is_deleted.is_(False))
+    if company_id is not None:
+        query = query.filter(EducationSite.company_id == company_id)
     if status:
         query = query.filter(EducationSite.status == status)
     normalized_keyword = _normalize_text(keyword)
@@ -1533,30 +1693,48 @@ def list_site_options(db: Session, *, keyword: str | None = None, status: str = 
         like = f"%{normalized_keyword}%"
         query = query.filter(or_(EducationSite.site_code.ilike(like), EducationSite.site_name.ilike(like)))
     rows = query.order_by(EducationSite.sort.asc(), EducationSite.created_at.desc(), EducationSite.id.desc()).limit(100).all()
-    return [{"id": item.id, "siteName": item.site_name, "siteCode": item.site_code} for item in rows]
+    return [
+        {
+            "id": item.id,
+            "companyId": item.company_id,
+            "companyName": item.company_name_snapshot,
+            "siteName": item.site_name,
+            "siteCode": item.site_code,
+            "isDefault": item.is_default,
+        }
+        for item in rows
+    ]
 
 
 def create_site(db: Session, payload: EducationSiteCreateRequest, operator_id: int) -> EducationSite:
     """Create one education site."""
-    _assert_site_code_unique(db, payload.site_code)
+    company = _resolve_site_company(db, payload.company_id)
+    site_code = payload.site_code or _generate_site_code(db)
+    _assert_site_code_unique(db, site_code)
     item = EducationSite(
-        site_code=payload.site_code,
+        company_id=company.id,
+        company_name_snapshot=company.name,
+        site_code=site_code,
         site_name=payload.site_name,
+        site_type=payload.site_type or "BRANCH",
         contact_person=_normalize_text(payload.contact_person),
         contact_phone=_normalize_text(payload.contact_phone),
         address=_normalize_text(payload.address),
         capacity=payload.capacity,
         sort=payload.sort,
         status=payload.status,
+        is_default=payload.is_default,
         remark=_normalize_text(payload.remark),
         created_by=operator_id,
         updated_by=operator_id,
     )
     db.add(item)
+    db.flush()
+    _ensure_single_default_site(db, item)
     db.commit()
     db.refresh(item)
     set_audit_target("education_site", item.id, item.site_name)
-    set_audit_content(f"新增站点【{item.site_name}】")
+    set_audit_content(f"新增站点【{item.site_name}】，所属公司【{item.company_name_snapshot or '-'}】")
     set_audit_diff(_site_diff(None, item))
     return item
 
@@ -1565,24 +1743,45 @@ def update_site(db: Session, site_id: int, payload: EducationSiteUpdateRequest, 
     """Update one education site."""
     item = _get_site_or_404(db, site_id)
     before = serialize_site(item)
-    _assert_site_code_unique(db, payload.site_code, exclude_id=site_id)
-    item.site_code = payload.site_code
+    company = _resolve_site_company(db, payload.company_id)
+    site_code = payload.site_code or item.site_code
+    _assert_site_code_unique(db, site_code, exclude_id=site_id)
+    item.company_id = company.id
+    item.company_name_snapshot = company.name
+    item.site_code = site_code
     item.site_name = payload.site_name
+    item.site_type = payload.site_type or "BRANCH"
     item.contact_person = _normalize_text(payload.contact_person)
     item.contact_phone = _normalize_text(payload.contact_phone)
     item.address = _normalize_text(payload.address)
     item.capacity = payload.capacity
     item.sort = payload.sort
     item.status = payload.status
+    item.is_default = payload.is_default
     item.remark = _normalize_text(payload.remark)
     item.updated_by = operator_id
     db.add(item)
     db.flush()
+    _ensure_single_default_site(db, item)
     db.query(EducationSchedule).filter(
         EducationSchedule.site_id == item.id,
         EducationSchedule.is_deleted.is_(False),
     ).update(
         {EducationSchedule.site_name: item.site_name, EducationSchedule.updated_by: operator_id},
+        synchronize_session=False,
+    )
+    db.query(UnifiedDepartment).filter(
+        UnifiedDepartment.site_id == item.id,
+        UnifiedDepartment.is_deleted.is_(False),
+    ).update(
+        {UnifiedDepartment.site_name_snapshot: item.site_name, UnifiedDepartment.updated_by: operator_id},
+        synchronize_session=False,
+    )
+    db.query(COrder).filter(
+        COrder.site_id == item.id,
+        COrder.is_deleted.is_(False),
+    ).update(
+        {COrder.site_name_snapshot: item.site_name, COrder.company_name_snapshot: item.company_name_snapshot, COrder.updated_by: operator_id},
         synchronize_session=False,
     )
     db.commit()
@@ -1596,6 +1795,14 @@ def update_site(db: Session, site_id: int, payload: EducationSiteUpdateRequest, 
 def delete_site(db: Session, site_id: int, operator_id: int) -> None:
     """Soft delete one education site."""
     item = _get_site_or_404(db, site_id)
+    has_department = (
+        db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.site_id == site_id, UnifiedDepartment.is_deleted.is_(False))
+        .first()
+        is not None
+    )
+    if has_department:
+        raise AppError("EDU-SITE-HAS-DEPARTMENT-001", "该站点已有部门，不能删除", 400)
     has_schedule = (
         db.query(EducationSchedule)
         .filter(EducationSchedule.site_id == site_id, EducationSchedule.is_deleted.is_(False))
@@ -1604,6 +1811,14 @@ def delete_site(db: Session, site_id: int, operator_id: int) -> None:
     )
     if has_schedule:
         raise AppError("EDU-SITE-HAS-SCHEDULE-001", "该站点已有排课，不能删除", 400)
+    has_order = (
+        db.query(COrder)
+        .filter(COrder.site_id == site_id, COrder.is_deleted.is_(False))
+        .first()
+        is not None
+    )
+    if has_order:
+        raise AppError("EDU-SITE-HAS-ORDER-001", "该站点已有成交订单，不能删除", 400)
     before = serialize_site(item)
     item.is_deleted = True
     item.updated_by = operator_id
@@ -1913,6 +2128,9 @@ def list_classes(
         query = query.filter(EducationClass.status == status)
     total = query.count()
     rows = query.order_by(EducationClass.created_at.desc(), EducationClass.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    count_map = _class_student_count_map(db, [item.id for item in rows])
+    for item in rows:
+        set_committed_value(item, "student_count", count_map.get(item.id, 0))
     return rows, total
 
 
@@ -1998,7 +2216,9 @@ def get_class_detail(db: Session, class_id: int) -> dict[str, Any]:
     """Return one education class detail."""
     item = _get_class_or_404(db, class_id)
     students = _class_student_map(db, [class_id]).get(class_id, [])
-    return {**serialize_class(item), "students": [serialize_class_student(row) for row in students]}
+    class_data = serialize_class(item)
+    class_data["studentCount"] = len(students)
+    return {**class_data, "students": [serialize_class_student(row) for row in students]}
 
 
 def get_class_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:

@@ -14,6 +14,7 @@ import {
 } from "antd";
 import { DeleteOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import UserProfilePopover from "@/components/UserProfilePopover";
@@ -23,13 +24,11 @@ import {
   createEducationClassRule,
   deleteEducationClassRule,
   fetchEducationClassRules,
-  fetchEducationHeadTeacherOptions,
   updateEducationClassRule,
   type EducationClassRuleItem,
   type EducationClassRulePayload,
   type EducationClassRuleTeacher,
   type EducationClassStatus,
-  type SystemUserOption,
 } from "@/api/educationClasses";
 import { formatDateTimeSecond } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
@@ -46,10 +45,6 @@ const STATUS_OPTIONS = [
 
 function statusTag(value: EducationClassStatus) {
   return <Tag color={value === "ACTIVE" ? "green" : "default"}>{STATUS_LABELS[value] || value}</Tag>;
-}
-
-function userOptionLabel(user: SystemUserOption) {
-  return user.realName || user.username || `用户${user.id}`;
 }
 
 function teacherSummary(teachers: EducationClassRuleTeacher[]) {
@@ -78,7 +73,6 @@ function ClassRulePage() {
   const [total, setTotal] = useState(0);
   const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [productOptions, setProductOptions] = useState<CourseProductOption[]>([]);
-  const [userOptions, setUserOptions] = useState<SystemUserOption[]>([]);
   const [editingRule, setEditingRule] = useState<EducationClassRuleItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -112,11 +106,6 @@ function ClassRulePage() {
       pageSize: 100,
     });
     setProductOptions(data.items);
-  }
-
-  async function loadUsers(keyword?: string) {
-    const data = await fetchEducationHeadTeacherOptions({ keyword, page: 1, pageSize: 50 });
-    setUserOptions(data.items);
   }
 
   function openCreateModal() {
@@ -178,23 +167,17 @@ function ClassRulePage() {
 
   useEffect(() => {
     void fetchCertificateOptions().then(setCertificates);
-    void loadUsers();
     void loadRules(1, 10);
   }, []);
 
   const certificateOptions = certificates.map((item) => ({
-    label: item.label || item.certificateName,
+    label: item.certificateName,
     value: item.id,
   }));
   const productSelectOptions = productOptions.map((item) => ({
     label: item.productName,
     value: item.id,
   }));
-  const userSelectOptions = userOptions.map((item) => ({
-    label: userOptionLabel(item),
-    value: item.id,
-  }));
-
   const selectedProducts = Form.useWatch("productIds", ruleForm);
   const selectedTeachers = Form.useWatch("teachers", ruleForm);
   const selectedSummary = useMemo(() => {
@@ -349,13 +332,7 @@ function ClassRulePage() {
                 {fields.map((field) => (
                   <div key={field.key} className="grid grid-cols-[minmax(0,1fr)_120px_40px] gap-3">
                     <Form.Item {...field} name={[field.name, "teacherId"]} className="mb-0" rules={[{ required: true, message: "请选择班主任" }]}>
-                      <Select
-                        showSearch
-                        filterOption={false}
-                        options={userSelectOptions}
-                        placeholder="搜索系统用户"
-                        onSearch={(value) => loadUsers(value)}
-                      />
+                      <AcademicTeacherSelect placeholder="请选择教务老师" />
                     </Form.Item>
                     <Form.Item {...field} name={[field.name, "weight"]} className="mb-0" rules={[{ required: true, message: "权重必填" }]}>
                       <InputNumber className="w-full" min={1} max={10000} placeholder="权重" />

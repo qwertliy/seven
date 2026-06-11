@@ -61,7 +61,7 @@ class FinanceInvoiceOrderRequestItem(BaseModel):
 
 class FinanceInvoiceContractLedgerRequestItem(BaseModel):
     fund_ledger_id: int = Field(alias="fundLedgerId")
-    allocation_id: int = Field(alias="allocationId")
+    allocation_id: int | None = Field(default=None, alias="allocationId")
     order_id: int | None = Field(default=None, alias="orderId")
     requested_amount: float = Field(alias="requestedAmount", gt=0)
 
@@ -91,6 +91,10 @@ class FinanceInvoiceOrderApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseR
 
 
 class FinanceInvoiceContractApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseRequest):
+    items: list[FinanceInvoiceContractLedgerRequestItem] = Field(min_length=1)
+
+
+class FinanceInvoiceChannelApprovalSubmitRequest(FinanceInvoiceApprovalSubmitBaseRequest):
     items: list[FinanceInvoiceContractLedgerRequestItem] = Field(min_length=1)
 
 
@@ -151,7 +155,7 @@ class SystemInvoiceSubjectsUpdateRequest(BaseModel):
 
 class CompanyCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    short_name: str = Field(alias="shortName", min_length=1, max_length=64)
     credit_code: str | None = Field(default=None, alias="creditCode", max_length=32)
     legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
     contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=20)
@@ -163,7 +167,7 @@ class CompanyCreateRequest(BaseModel):
 
 class CompanyUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    short_name: str = Field(alias="shortName", min_length=1, max_length=64)
     credit_code: str | None = Field(default=None, alias="creditCode", max_length=32)
     legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
     contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=20)
@@ -176,6 +180,7 @@ class CompanyUpdateRequest(BaseModel):
 class DepartmentCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     company_id: int = Field(alias="companyId")
+    site_id: int = Field(alias="siteId")
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
     leader_id: int | None = Field(default=None, alias="leaderId")
@@ -188,6 +193,7 @@ class DepartmentCreateRequest(BaseModel):
 class DepartmentUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     company_id: int = Field(alias="companyId")
+    site_id: int = Field(alias="siteId")
     parent_id: int | None = Field(default=None, alias="parentId")
     leader: str | None = None
     leader_id: int | None = Field(default=None, alias="leaderId")
@@ -204,6 +210,8 @@ class UserCreateRequest(BaseModel):
     avatar: str | None = None
     phone: str | None = None
     email: str | None = None
+    wechat: str | None = Field(default=None, max_length=100)
+    wechat_qr_code_url: str | None = Field(default=None, alias="wechatQrCodeUrl", max_length=255)
     department_id: int | None = Field(default=None, alias="departmentId")
     post_id: int | None = Field(default=None, alias="postId")
     status: str = "ACTIVE"
@@ -215,10 +223,31 @@ class UserUpdateRequest(BaseModel):
     avatar: str | None = None
     phone: str | None = None
     email: str | None = None
+    wechat: str | None = Field(default=None, max_length=100)
+    wechat_qr_code_url: str | None = Field(default=None, alias="wechatQrCodeUrl", max_length=255)
     department_id: int | None = Field(default=None, alias="departmentId")
     post_id: int | None = Field(default=None, alias="postId")
     status: str = "ACTIVE"
     role_ids: list[int] = Field(default_factory=list, alias="roleIds")
+
+
+class OrganizationSiteCreateRequest(BaseModel):
+    company_id: int = Field(alias="companyId")
+    site_code: str | None = Field(default=None, alias="siteCode", max_length=64)
+    site_name: str = Field(alias="siteName", min_length=1, max_length=128)
+    site_type: str = Field(default="BRANCH", alias="siteType", max_length=32)
+    contact_person: str | None = Field(default=None, alias="contactPerson", max_length=64)
+    contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
+    address: str | None = Field(default=None, max_length=255)
+    capacity: int | None = Field(default=None, ge=0, le=100000)
+    sort: int = Field(default=0, ge=0, le=100000)
+    status: str = Field(default="ACTIVE", max_length=32)
+    is_default: bool = Field(default=False, alias="isDefault")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class OrganizationSiteUpdateRequest(OrganizationSiteCreateRequest):
+    pass
 
 
 class RoleCreateRequest(BaseModel):

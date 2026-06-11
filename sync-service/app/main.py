@@ -11,7 +11,11 @@ from app.reconciliation.runner import (
     print_sync_plan,
     print_legacy_exam_summary,
     print_legacy_cost_summary,
+    print_legacy_course_learning_summary,
+    print_legacy_course_learning_verify,
+    print_course_sku_verify,
     run_question_bank_clear,
+    run_question_bank_sql_export,
     run_question_bank_sync,
     run_auth_sync,
     run_c_crm_clear,
@@ -26,6 +30,8 @@ from app.reconciliation.runner import (
     run_student_order_channel_sync,
     run_legacy_exam_sync,
     run_legacy_cost_sync,
+    run_legacy_course_learning_sync,
+    run_course_sku_sync,
     run_order_student_link_sync,
     run_student_sync,
     print_class_product_summary,
@@ -58,21 +64,58 @@ if __name__ == "__main__":
     elif command == "verify-channels":
         print_channel_verify()
     elif command == "summary-students":
-        print_student_summary()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        print_student_summary(min_legacy_student_id=args.min_legacy_student_id)
     elif command == "sync-students":
-        run_student_sync()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_student_sync(min_legacy_student_id=args.min_legacy_student_id)
     elif command == "summary-legacy-exams":
         print_legacy_exam_summary()
     elif command == "sync-legacy-exams":
-        run_legacy_exam_sync()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-exam-id", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_exam_sync(min_legacy_exam_id=args.min_legacy_exam_id or args.min_id)
     elif command == "summary-legacy-costs":
         print_legacy_cost_summary()
     elif command == "sync-legacy-costs":
         parser = argparse.ArgumentParser()
         parser.add_argument("--sample-limit", type=int, default=None)
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-cost-id", type=int, default=None)
         parser.add_argument("--dry-run", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        run_legacy_cost_sync(sample_limit=args.sample_limit, dry_run=args.dry_run)
+        run_legacy_cost_sync(
+            sample_limit=args.sample_limit,
+            dry_run=args.dry_run,
+            min_legacy_cost_id=args.min_legacy_cost_id or args.min_id,
+        )
+    elif command == "summary-legacy-courses":
+        print_legacy_course_learning_summary()
+    elif command == "sync-legacy-courses":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--sample-limit", type=int, default=None)
+        parser.add_argument("--dry-run", action="store_true")
+        parser.add_argument("--sync-resources-only", action="store_true")
+        parser.add_argument("--sync-study-only", action="store_true")
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_course_learning_sync(
+            dry_run=args.dry_run,
+            sample_limit=args.sample_limit,
+            sync_resources_only=args.sync_resources_only,
+            sync_study_only=args.sync_study_only,
+        )
+    elif command == "verify-legacy-courses":
+        print_legacy_course_learning_verify()
+    elif command == "sync-course-skus":
+        run_course_sku_sync()
+    elif command == "verify-course-skus":
+        print_course_sku_verify()
     elif command == "clear-question-bank":
         run_question_bank_clear()
     elif command == "sync-question-bank":
@@ -81,6 +124,12 @@ if __name__ == "__main__":
         parser.add_argument("--dry-run", action="store_true")
         args = parser.parse_args(sys.argv[2:])
         run_question_bank_sync(sample_limit=args.sample_limit, dry_run=args.dry_run)
+    elif command == "export-question-bank-sql":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--output", type=str, default=None)
+        parser.add_argument("--sample-limit", type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_question_bank_sql_export(output_path=args.output, sample_limit=args.sample_limit)
     elif command == "summary-c-crm":
         print_c_crm_summary()
     elif command == "clear-c-crm":

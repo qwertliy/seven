@@ -169,6 +169,7 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "targetProductName": "目标产品",
     "sourceTotalAmount": "原费用合计",
     "targetTotalAmount": "目标费用合计",
+    "dealPrice": "成交价格",
     "totalDiffAmount": "总差价",
     "extraPaymentBeforeDiscount": "优惠前需补款金额",
     "discountAmount": "优惠抵扣金额",
@@ -380,10 +381,10 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     },
     "applicationMode": {"SINGLE": "单订单开票", "BATCH": "批量开票", "UNIFIED": "统一开票"},
     "batchInvoiceMode": {"INDEPENDENT": "独立开票", "UNIFIED": "统一开票"},
-    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "CONTRACT_UNIFIED": "合同统一开票"},
+    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "CONTRACT_UNIFIED": "合同统一开票", "CHANNEL_UNIFIED": "渠道统一开票"},
     "titleType": {"PERSONAL": "个人", "ENTERPRISE": "企业"},
     "invoiceType": {"NORMAL": "普票", "SPECIAL": "专票"},
-    "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配"},
+    "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配", "CHANNEL_LEDGER": "渠道流水"},
 }
 
 CURRENCY_FIELD_KEYS = {
@@ -489,11 +490,9 @@ def _format_rebate_item(value: dict[str, Any], index: int) -> str:
     order_amount = _format_money(value.get("orderAmount")) if value.get("orderAmount") not in {None, ""} else "-"
     base_amount = _format_money(value.get("baseAmount")) if value.get("baseAmount") not in {None, ""} else "-"
     rebate_amount = _format_money(value.get("rebateAmount")) if value.get("rebateAmount") not in {None, ""} else "-"
-    invoice_files = value.get("invoiceFiles") or value.get("invoice_files") or []
     transfer_files = value.get("transferScreenshotFiles") or value.get("transfer_screenshot_files") or []
-    invoice_text = f"发票{len(invoice_files)}项" if isinstance(invoice_files, list) and invoice_files else "发票0项"
     transfer_text = f"转账截图{len(transfer_files)}项" if isinstance(transfer_files, list) and transfer_files else "转账截图0项"
-    return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，渠道：{channel_name}，订单金额：{order_amount}，基数：{base_amount}，反费金额：{rebate_amount}，{invoice_text}，{transfer_text}"
+    return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，渠道：{channel_name}，订单金额：{order_amount}，基数：{base_amount}，反费金额：{rebate_amount}，{transfer_text}"
 
 
 def _format_supplier_expense_item(value: dict[str, Any], index: int) -> str:

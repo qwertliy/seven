@@ -4,17 +4,20 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class EducationSiteBaseRequest(BaseModel):
-    site_code: str = Field(alias="siteCode", min_length=1, max_length=64)
+    company_id: int | None = Field(default=None, alias="companyId")
+    site_code: str | None = Field(default=None, alias="siteCode", max_length=64)
     site_name: str = Field(alias="siteName", min_length=1, max_length=128)
+    site_type: str = Field(default="BRANCH", alias="siteType", max_length=32)
     contact_person: str | None = Field(default=None, alias="contactPerson", max_length=64)
     contact_phone: str | None = Field(default=None, alias="contactPhone", max_length=32)
     address: str | None = Field(default=None, max_length=255)
     capacity: int | None = Field(default=None, ge=0, le=100000)
     sort: int = Field(default=0, ge=0, le=100000)
     status: str = Field(default="ACTIVE", max_length=32)
+    is_default: bool = Field(default=False, alias="isDefault")
     remark: str | None = Field(default=None, max_length=1000)
 
-    @field_validator("site_code", "site_name")
+    @field_validator("site_name")
     @classmethod
     def strip_required_text(cls, value: str) -> str:
         """Strip required site text fields."""
@@ -22,6 +25,15 @@ class EducationSiteBaseRequest(BaseModel):
         if not normalized:
             raise ValueError("不能为空")
         return normalized
+
+    @field_validator("site_code", "site_type")
+    @classmethod
+    def strip_optional_site_text(cls, value: str | None) -> str | None:
+        """Strip optional site text fields."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
 
 
 class EducationSiteCreateRequest(EducationSiteBaseRequest):

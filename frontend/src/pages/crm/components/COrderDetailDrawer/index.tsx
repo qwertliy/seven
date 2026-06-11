@@ -277,10 +277,10 @@ function COrderDetailDrawer({
                   onClick={() => setApprovalHistoryOpen(true)}
                 >
                   <span className="flex items-center gap-2">
-                    <ApprovalStatusTag status={detailOrder.latestApproval.status} />
-                    <span className="text-xs text-slate-500">
-                      {detailOrder.latestApproval.bizTypeLabel || "审批"}
-                    </span>
+                    <ApprovalStatusTag
+                      status={detailOrder.latestApproval.status}
+                      labelPrefix={detailOrder.latestApproval.bizTypeLabel || "审批"}
+                    />
                   </span>
                 </Button>
               </Descriptions.Item>
@@ -295,6 +295,8 @@ function COrderDetailDrawer({
             <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
             <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
             <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
+            <Descriptions.Item label="成交站点">{textOrDash(detailOrder?.siteName)}</Descriptions.Item>
+            <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
             <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>
         </section>
@@ -396,6 +398,8 @@ function COrderDetailDrawer({
                       <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-2">
                         <div>原产品：{textOrDash(item.sourceProductName)}</div>
                         <div>新产品：{textOrDash(item.targetProductName)}</div>
+                        <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
+                        <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                         <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
                         <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
                         <div>需退款：{formatCurrency(item.refundAmount)}</div>
@@ -610,6 +614,8 @@ function COrderDetailDrawer({
                   <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-2">
                     <div>原产品：{textOrDash(item.sourceProductName)}</div>
                     <div>新产品：{textOrDash(item.targetProductName)}</div>
+                    <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
+                    <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                     <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
                     <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
                     <div>需退款：{formatCurrency(item.refundAmount)}</div>

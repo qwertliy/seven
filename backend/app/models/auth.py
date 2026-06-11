@@ -28,6 +28,8 @@ class UnifiedDepartment(AuditMixin, Base):
 
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("unified_companies.id"), nullable=False)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("education_sites.id"), index=True, comment="所属站点ID")
+    site_name_snapshot: Mapped[str | None] = mapped_column(String(128), comment="所属站点名称快照")
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("unified_departments.id"))
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -80,6 +82,24 @@ class UnifiedUser(AuditMixin, Base):
         secondary="unified_user_roles",
         back_populates="users",
     )
+    wechat_profile: Mapped["UnifiedUserWechatProfile | None"] = relationship(
+        back_populates="user",
+        uselist=False,
+    )
+
+
+class UnifiedUserWechatProfile(AuditMixin, Base):
+    __tablename__ = "unified_user_wechat_profiles"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_unified_user_wechat_profiles_user"),)
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("unified_users.id"), nullable=False, index=True)
+    wechat: Mapped[str | None] = mapped_column(String(100))
+    wechat_qr_code_url: Mapped[str | None] = mapped_column(String(255))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped[UnifiedUser] = relationship(back_populates="wechat_profile")
 
 
 class UnifiedRole(AuditMixin, Base):

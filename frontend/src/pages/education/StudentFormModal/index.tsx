@@ -43,7 +43,7 @@ const REGION_OPTIONS = [
   { label: "省外", value: "省外" },
 ];
 
-const FIELD_LABELS: Record<keyof StudentUpdatePayload, string> = {
+const FIELD_LABELS: Partial<Record<keyof StudentUpdatePayload, string>> = {
   studentName: "学员姓名",
   phone: "联系电话",
   idCardNo: "身份证号",
@@ -52,6 +52,10 @@ const FIELD_LABELS: Record<keyof StudentUpdatePayload, string> = {
   wechat: "微信号",
   educationLevel: "学历",
   region: "所在地区",
+  nation: "民族",
+  idCardAddress: "身份证地址",
+  schoolName: "所在学校",
+  graduationDate: "毕业时间",
   isEmployed: "是否在职",
   companyName: "工作单位",
   companyPost: "职务",
@@ -69,6 +73,10 @@ function normalizePayload(values: StudentFormValues): StudentUpdatePayload {
     wechat: values.wechat?.trim() || undefined,
     educationLevel: values.educationLevel?.trim() || undefined,
     region: values.region?.trim() || undefined,
+    nation: values.nation?.trim() || undefined,
+    idCardAddress: values.idCardAddress?.trim() || undefined,
+    schoolName: values.schoolName?.trim() || undefined,
+    graduationDate: values.graduationDate?.trim() || undefined,
     companyName: values.companyName?.trim() || undefined,
     companyPost: values.companyPost?.trim() || undefined,
     contactAddress: values.contactAddress?.trim() || undefined,
@@ -86,6 +94,14 @@ function normalizeComparableStudent(student: StudentEditable): StudentUpdatePayl
     wechat: student.wechat,
     educationLevel: student.educationLevel,
     region: student.region,
+    nation: student.nation,
+    householdRegion: student.householdRegion,
+    idCardAddress: student.idCardAddress,
+    idCardFrontFile: student.idCardFrontFile,
+    idCardBackFile: student.idCardBackFile,
+    schoolName: student.schoolName,
+    graduationDate: student.graduationDate,
+    educationCertificateFile: student.educationCertificateFile,
     isEmployed: student.isEmployed,
     companyName: student.companyName,
     companyPost: student.companyPost,
@@ -106,10 +122,10 @@ function displayValue(field: keyof StudentUpdatePayload, value: unknown) {
 function buildStudentDiff(student: StudentEditable, payload: StudentUpdatePayload): StudentChangeDiffItem[] {
   const before = normalizeComparableStudent(student);
   return (Object.keys(FIELD_LABELS) as Array<keyof StudentUpdatePayload>)
-    .filter((field) => before[field] !== payload[field])
+    .filter((field) => FIELD_LABELS[field] && before[field] !== payload[field])
     .map((field) => ({
       field,
-      fieldName: FIELD_LABELS[field],
+      fieldName: FIELD_LABELS[field] || field,
       oldValue: displayValue(field, before[field]),
       newValue: displayValue(field, payload[field]),
     }));
@@ -133,7 +149,6 @@ function StudentFormModal({
   const [pendingDiff, setPendingDiff] = useState<StudentChangeDiffItem[]>([]);
   const [changeReason, setChangeReason] = useState("");
   const isEdit = Boolean(student.id);
-  const isReplacement = pendingDiff.some((item) => item.field === "phone") && pendingDiff.some((item) => item.field === "idCardNo");
 
   const diffColumns: TableColumnsType<StudentChangeDiffItem> = [
     { title: "字段", dataIndex: "fieldName", width: 120 },
@@ -151,6 +166,14 @@ function StudentFormModal({
       wechat: student.wechat,
       educationLevel: student.educationLevel,
       region: student.region,
+      nation: student.nation,
+      householdRegion: student.householdRegion,
+      idCardAddress: student.idCardAddress,
+      idCardFrontFile: student.idCardFrontFile,
+      idCardBackFile: student.idCardBackFile,
+      schoolName: student.schoolName,
+      graduationDate: student.graduationDate,
+      educationCertificateFile: student.educationCertificateFile,
       isEmployed: student.isEmployed,
       companyName: student.companyName,
       companyPost: student.companyPost,
@@ -161,7 +184,8 @@ function StudentFormModal({
   }, [form, student]);
 
   async function handleSubmit() {
-    const values = await form.validateFields();
+    await form.validateFields();
+    const values = form.getFieldsValue(true) as StudentFormValues;
     setSaving(true);
     try {
       const payload = normalizePayload(values);
@@ -274,6 +298,18 @@ function StudentFormModal({
                 searchMode="off"
               />
             </Form.Item>
+            <Form.Item label="民族" name="nation" rules={[{ max: 32, message: "最多32个字符" }]}>
+              <Input placeholder="请输入民族" />
+            </Form.Item>
+            <Form.Item label="身份证地址" name="idCardAddress" rules={[{ max: 255, message: "最多255个字符" }]}>
+              <Input placeholder="请输入身份证地址" />
+            </Form.Item>
+            <Form.Item label="所在学校" name="schoolName" rules={[{ max: 128, message: "最多128个字符" }]}>
+              <Input placeholder="请输入所在学校" />
+            </Form.Item>
+            <Form.Item label="毕业时间" name="graduationDate" rules={[{ max: 32, message: "最多32个字符" }]}>
+              <Input placeholder="请输入毕业时间，如 2026-06-30" />
+            </Form.Item>
             <Form.Item label="是否在职" name="isEmployed">
               <Select
                 allowClear
@@ -305,7 +341,7 @@ function StudentFormModal({
       <Modal
         open={Boolean(pendingPayload)}
         width={720}
-        title={isReplacement ? "确认提交学员换人审批" : "确认提交学员基础信息变更审批"}
+        title="确认提交学员基础信息变更审批"
         okText="提交审批"
         cancelText="返回修改"
         confirmLoading={saving}
@@ -316,11 +352,6 @@ function StudentFormModal({
           setChangeReason("");
         }}
       >
-        {isReplacement && (
-          <div className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-            本次同时修改联系电话和身份证号，将按“学员换人审批”提交，审批通过后才会生效。
-          </div>
-        )}
         <Table<StudentChangeDiffItem>
           rowKey="field"
           size="small"

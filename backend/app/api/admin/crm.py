@@ -31,6 +31,7 @@ from app.schemas.crm import (
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
     COrderProductChangeApplicationCreateRequest,
+    COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
     CPaymentRecordCreateRequest,
@@ -161,6 +162,11 @@ from app.services.c_order_product_changes import (
     preview_c_order_product_change,
     simulate_product_change_extra_payment,
     sync_product_change_payment_status,
+)
+from app.services.c_order_student_replacements import (
+    create_c_order_student_replacement_application,
+    list_c_order_student_replacement_applications,
+    list_student_replacement_candidate_orders,
 )
 from app.services.finance import (
     bind_fund_ledger_to_channel,
@@ -498,13 +504,27 @@ def list_c_customers_route(
     owner_id: int | None = Query(default=None, alias="ownerId"),
     city: str | None = Query(default=None),
     tag_ids: str | None = Query(default=None, alias="tagIds"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-customer:list")),
 ):
     """List C-end customer records with pagination."""
-    items, total, stats = list_c_customers(db, current_user, keyword=keyword, status=status, owner_id=owner_id, city=city, tag_ids=tag_ids, page=page, page_size=page_size)
+    items, total, stats = list_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -647,7 +667,7 @@ def list_c_deal_product_options_route(
     student_id: int | None = Query(default=None, alias="studentId"),
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:create")),
+    current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:create", "crm:c-deal:list", "crm:c-contract:list")),
 ):
     """List on-shelf product packages available for C-end deal confirmation."""
     _ = current_user
@@ -659,11 +679,16 @@ def list_c_orders_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    company_id: int | None = Query(default=None, alias="companyId"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
     created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
     paid_at_end: str | None = Query(default=None, alias="paidAtEnd"),
+    sort_field: str | None = Query(default=None, alias="sortField"),
+    sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -676,11 +701,16 @@ def list_c_orders_route(
         keyword=keyword,
         status=status,
         payment_status=payment_status,
+        company_id=company_id,
+        site_id=site_id,
+        product_id=product_id,
         owner_id=owner_id,
         created_at_start=created_at_start,
         created_at_end=created_at_end,
         paid_at_start=paid_at_start,
         paid_at_end=paid_at_end,
+        sort_field=sort_field,
+        sort_order=sort_order,
         page=page,
         page_size=page_size,
     )
@@ -805,6 +835,37 @@ def list_c_order_product_change_applications_route(
 ):
     """List product change applications for one C-end order."""
     return success_response(list_c_order_product_change_applications(db, order_id, current_user), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/student-replacement/candidates")
+def list_student_replacement_candidate_orders_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement-apply")),
+):
+    """List candidate orders for a C-order student replacement application."""
+    return success_response(list_student_replacement_candidate_orders(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/student-replacement-applications")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:student-replacement-apply", default_content="提交订单换人申请")
+def create_c_order_student_replacement_application_route(
+    payload: COrderStudentReplacementApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement-apply")),
+):
+    """Create one student replacement application for a C-end order."""
+    return success_response(create_c_order_student_replacement_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/{order_id}/student-replacement-applications")
+def list_c_order_student_replacement_applications_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement:list")),
+):
+    """List student replacement applications for one C-end order."""
+    return success_response(list_c_order_student_replacement_applications(db, order_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/qrcode")
@@ -962,7 +1023,10 @@ def list_c_contracts_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
     sign_status: str | None = Query(default=None, alias="signStatus"),
+    product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    sort_field: str | None = Query(default=None, alias="sortField"),
+    sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -975,7 +1039,10 @@ def list_c_contracts_route(
         keyword=keyword,
         status=status,
         sign_status=sign_status,
+        product_id=product_id,
         owner_id=owner_id,
+        sort_field=sort_field,
+        sort_order=sort_order,
         page=page,
         page_size=page_size,
     )
@@ -1205,7 +1272,7 @@ def list_receipt_account_options_route(
 @router.get("/settings/invoice-subjects")
 def get_invoice_subjects_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply")),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply", "system:order-channel:invoice-apply")),
 ):
     """List configured invoice subjects."""
     _ = current_user

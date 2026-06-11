@@ -716,7 +716,7 @@ def sync_ai_phone_message_records(
     resolved_window_start = window_start or (resolved_window_end - timedelta(minutes=max(1, lookback_minutes)))
     if resolved_window_start > resolved_window_end:
         raise AppError("AI-PHONE-MESSAGE-WINDOW-INVALID", "AI手机消息同步时间范围不正确", 400)
-    result = _sync_ai_phone_message_records(
+    result = _sync_ai_phone_message_records_by_window(
         db,
         sync_type=normalized_sync_type,
         page_size=page_size,
@@ -740,7 +740,7 @@ def sync_ai_phone_message_consistency(
     normalized_sync_type = str(sync_type or "").strip().upper()
     if normalized_sync_type not in MESSAGE_SYNC_CONFIGS:
         raise AppError("AI-PHONE-MESSAGE-CONSISTENCY-TYPE-INVALID", "AI手机消息补全类型不支持", 400)
-    result = _sync_ai_phone_message_records(
+    result = _sync_ai_phone_message_records_by_window(
         db,
         sync_type=normalized_sync_type,
         page_size=page_size,
@@ -753,7 +753,7 @@ def sync_ai_phone_message_consistency(
     return result
 
 
-def _sync_ai_phone_message_records(
+def _sync_ai_phone_message_records_by_window(
     db: Session,
     *,
     sync_type: str,
@@ -1523,20 +1523,20 @@ def _build_visit_sync_payload(item: dict[str, Any]) -> dict[str, Any]:
 
 def _sms_external_id(payload: dict[str, Any]) -> str:
     """Return a stable external id for one SMS payload."""
-    return _message_external_id(payload, "AI-PHONE-SMS-001", "AI手机短信记录缺少第三方ID")
+    return _required_message_external_id(payload, "AI-PHONE-SMS-001", "AI手机短信记录缺少第三方ID")
 
 
 def _wechat_call_external_id(payload: dict[str, Any]) -> str:
     """Return a stable external id for one WeChat call payload."""
-    return _message_external_id(payload, "AI-PHONE-WECHAT-CALL-001", "AI手机微信语音记录缺少第三方ID")
+    return _required_message_external_id(payload, "AI-PHONE-WECHAT-CALL-001", "AI手机微信语音记录缺少第三方ID")
 
 
 def _visit_external_id(payload: dict[str, Any]) -> str:
     """Return a stable external id for one visit payload."""
-    return _message_external_id(payload, "AI-PHONE-VISIT-001", "AI手机面谈拜访记录缺少第三方ID")
+    return _required_message_external_id(payload, "AI-PHONE-VISIT-001", "AI手机面谈拜访记录缺少第三方ID")
 
 
-def _message_external_id(payload: dict[str, Any], code: str, message: str) -> str:
+def _required_message_external_id(payload: dict[str, Any], code: str, message: str) -> str:
     """Return one required message external id."""
     external_id = str(payload.get("externalId") or "").strip()
     if not external_id:

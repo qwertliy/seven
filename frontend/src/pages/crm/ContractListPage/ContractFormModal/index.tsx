@@ -49,6 +49,12 @@ function ContractFormModal({
   const [enterpriseSubmitting, setEnterpriseSubmitting] = useState(false);
   const watchedProducts = Form.useWatch("products", form) || [];
   const subjectType = Form.useWatch("subjectType", form) || "ENTERPRISE";
+  const selectedEntityId = Form.useWatch("entityId", form);
+  const selectedEnterpriseId = Form.useWatch("enterpriseId", form);
+  const disabledChannelProductIds = new Set(
+    (entityOptions.find((item) => (subjectType === "ENTERPRISE" ? item.enterpriseId === selectedEnterpriseId : item.id === selectedEntityId))?.channelProductIds || [])
+      .filter((productId): productId is number => Boolean(productId)),
+  );
 
   useEffect(() => {
     fetchCDealProductOptions()
@@ -90,6 +96,16 @@ function ContractFormModal({
     );
   }, [form, initialPayload, initialValues, open]);
 
+  useEffect(() => {
+    if (!open || subjectType !== "ENTERPRISE" || !selectedEnterpriseId) {
+      return;
+    }
+    const enterpriseName = enterprises.find((item) => item.id === selectedEnterpriseId)?.name;
+    fetchContractEntities({ entityType: "ENTERPRISE", keyword: enterpriseName, page: 1, pageSize: 20 })
+      .then((response) => setEntityOptions(response.items))
+      .catch(() => setEntityOptions([]));
+  }, [enterprises, open, selectedEnterpriseId, subjectType]);
+
   const submit = async () => {
     const values = await form.validateFields();
     const entityPayload =
@@ -129,7 +145,12 @@ function ContractFormModal({
 
   const loadEntityOptions = async (type: string, keyword?: string) => {
     if (type === "ENTERPRISE") {
-      setEntityOptions([]);
+      try {
+        const response = await fetchContractEntities({ entityType: type, keyword, page: 1, pageSize: 20 });
+        setEntityOptions(response.items);
+      } catch {
+        setEntityOptions([]);
+      }
       return;
     }
     try {
@@ -211,6 +232,9 @@ function ContractFormModal({
                     value: item.id,
                   }))}
                   placeholder="请选择企业"
+                  onChange={() => {
+                    form.setFieldValue("products", []);
+                  }}
                 />
               </Form.Item>
               <Button onClick={() => setEnterpriseModalOpen(true)}>
@@ -232,6 +256,9 @@ function ContractFormModal({
                     value: item.id,
                   }))}
                   placeholder="搜索已有签约实体，可不选并在下方新建"
+                  onChange={() => {
+                    form.setFieldValue("products", []);
+                  }}
                 />
               </Form.Item>
               <Form.Item
@@ -342,7 +369,7 @@ function ContractFormModal({
                   const options = productOptions.map((item) => ({
                     label: item.productName,
                     value: item.id,
-                    disabled: selectedProductIds.has(item.id),
+                    disabled: selectedProductIds.has(item.id) || disabledChannelProductIds.has(item.id),
                   }));
                   return (
                     <div
@@ -357,7 +384,7 @@ function ContractFormModal({
                         <Select
                           popupMatchSelectWidth={560}
                           options={options}
-                          placeholder="请选择产品"
+                          placeholder={disabledChannelProductIds.size ? "已有底价产品不可重复选择" : "请选择产品"}
                           onChange={(value) => {
                             const product = productOptions.find((item) => item.id === value);
                             if (product?.salePrice !== undefined) {

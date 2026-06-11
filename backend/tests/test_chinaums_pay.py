@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer, FinanceFundLedger
+from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay import (
     create_chinaums_payment_qrcode,
@@ -270,6 +270,74 @@ def test_simulated_payment_reuses_active_payment_order_and_ledger_shows_one_inco
         assert [item["recordType"] for item in ledger["items"]] == ["PAYMENT_RECORD"]
     finally:
         db.close()
+
+
+def test_paid_order_syncs_to_hanlian_academy_after_payment(monkeypatch) -> None:
+    """Verify paid orders are pushed to Hanlian Academy when synchronization is enabled."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        order.legacy_class_id = 101
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+
+        simulate_c_order_payment(db, order.id, user)
+
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.order_id == order.id).one()
+        assert record.status == "SUCCESS"
+        assert record.attempt_count == 1
+        assert calls[0][0] == "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+        assert calls[0][1]["name"] == "张三"
+        assert calls[0][1]["phone_number"] == "13800138000"
+        assert calls[0][1]["courses"] == [
+            {
+                "class_class_id": 101,
+                "is_pass_exam": 0,
+                "is_refund": 2,
+                "teacher_name": None,
+                "teacher_phone": None,
+            }
+        ]
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_hanlian_academy_sync_failure_does_not_rollback_paid_order(monkeypatch) -> None:
+    """Verify Hanlian Academy sync failures are recorded without rolling back payment success."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+
+        def fake_post_json(_url: str, _payload: dict) -> dict:
+            raise RuntimeError("remote unavailable")
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+
+        simulate_c_order_payment(db, order.id, user)
+
+        db.refresh(order)
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.order_id == order.id).one()
+        assert order.payment_status == "PAID"
+        assert record.status == "FAILED"
+        assert "class_class_id" in (record.last_error or "")
+    finally:
+        db.close()
+        get_settings.cache_clear()
 
 
 def test_order_ledger_hides_legacy_income_fund_ledger_when_payment_record_exists() -> None:

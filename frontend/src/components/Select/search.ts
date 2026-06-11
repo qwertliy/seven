@@ -113,6 +113,10 @@ export function buildSearchableOptions(options?: SearchOption[]) {
       };
     }
 
+    if (typeof option.searchText === "string" && option.searchText.trim()) {
+      return option;
+    }
+
     return {
       ...option,
       searchText: buildSearchText(option.label, option.value),

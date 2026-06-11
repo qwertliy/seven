@@ -47,6 +47,29 @@ export type SystemOrderChannelChangeRequest = {
   updatedAt?: string;
 };
 
+export type SystemOrderChannelRelatedContract = {
+  id: number;
+  contractNo: string;
+  contractName?: string;
+  contractType?: string;
+  subjectType?: string;
+  entityId?: number;
+  entityName?: string;
+  enterpriseId?: number;
+  amount?: number;
+  paidAmount?: number;
+  currency?: string;
+  status?: string;
+  statusLabel?: string;
+  signDate?: string;
+  startDate?: string;
+  endDate?: string;
+  ownerId?: number;
+  ownerName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type SystemOrderChannel = {
   id: number;
   channelCode: string;
@@ -66,6 +89,7 @@ export type SystemOrderChannel = {
   remark?: string;
   latestRequest?: SystemOrderChannelChangeRequest | null;
   productPrices: SystemOrderChannelProductPrice[];
+  relatedContracts?: SystemOrderChannelRelatedContract[];
   createdBy?: number;
   creatorName?: string;
   createdAt?: string;
@@ -111,6 +135,29 @@ export type SystemOrderChannelOrderListResponse = {
   page: number;
   pageSize: number;
   total: number;
+};
+
+export type SystemOrderChannelFundLedger = {
+  id: number;
+  fundLedgerId: number;
+  ledgerNo?: string;
+  allocatedAmount?: number;
+  ledgerAmount?: number;
+  ledgerUnsettledAmount?: number;
+  invoiceAvailableAmount?: number;
+  accountName?: string;
+  accountNoMasked?: string;
+  counterpartyName?: string;
+  payMethod?: string;
+  payMethodLabel?: string;
+  transactionNo?: string;
+  occurredAt?: string;
+  ownerId?: number;
+  relatedContractId?: number;
+  relatedContractNo?: string;
+  relatedContractName?: string;
+  remark?: string;
+  createdAt?: string;
 };
 
 export type SystemOrderChannelOption = {
@@ -184,6 +231,13 @@ export async function fetchSystemOrderChannelOrders(
   const response = await apiClient.get<ApiResponse<SystemOrderChannelOrderListResponse>>(
     `/api/admin/system/order-channels/${id}/orders`,
     { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchSystemOrderChannelFundLedgers(id: number) {
+  const response = await apiClient.get<ApiResponse<SystemOrderChannelFundLedger[]>>(
+    `/api/admin/system/order-channels/${id}/fund-ledgers`,
   );
   return response.data.data;
 }

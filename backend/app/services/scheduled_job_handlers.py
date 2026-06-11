@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import time
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -12,7 +13,7 @@ from app.models.auth import UnifiedUser
 from app.models.business import FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
-from app.services.education_lifecycle import create_sync_task
+from app.services.education_lifecycle import create_sync_task, run_station_sync_tasks_concurrently
 from app.services.ai_phone import sync_ai_phone_employees
 from app.services.ai_phone_customers import sync_ai_phone_customers
 from app.services.ai_phone_messages import (
@@ -458,7 +459,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
     follow_concurrency = _int_setting(settings, "followConcurrency", detail_concurrency, minimum=1, maximum=10)
     follow_detail_limit = _int_setting(settings, "followDetailLimit", 500, minimum=0)
     detail_ttl_hours = _int_setting(settings, "detailTtlHours", 24, minimum=1, maximum=720)
-    deliver_to_crm = bool(settings.get("deliverToCrm", True))
     window_end = _now()
     window_start = window_end - timedelta(minutes=max(1, job.lookback_minutes))
     result = sync_ai_phone_customers(
@@ -474,8 +474,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
         detail_ttl_hours=detail_ttl_hours,
         window_start=window_start,
         window_end=window_end,
-        deliver_to_crm=deliver_to_crm,
-        operator_id=operator_id,
     )
     append_scheduled_job_run_log(
         db,
@@ -517,20 +515,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
         detail=(result.get("snapshot") or {}).get("followDetail") if isinstance(result.get("snapshot"), dict) else {},
         commit=True,
     )
-    append_scheduled_job_run_log(
-        db,
-        run=run,
-        job=job,
-        stage="CRM_DELIVERY",
-        level="ERROR" if result.get("crmCustomerFailedCount") or result.get("crmFollowFailedCount") else "INFO",
-        message=(
-            f"投递AI客户到CRM，目标{result.get('crmDeliveryTargetCount', 0)}个客户，"
-            f"新增客户{result.get('crmCustomerCreatedCount', 0)}个，匹配客户{result.get('crmCustomerMatchedCount', 0)}个，"
-            f"新增跟进{result.get('crmFollowCreatedCount', 0)}条，跳过跟进{result.get('crmFollowSkippedCount', 0)}条"
-        ),
-        detail=(result.get("snapshot") or {}).get("crmDelivery") if isinstance(result.get("snapshot"), dict) else {},
-        commit=True,
-    )
     summary = {
         "jobCode": job.job_code,
         "mode": mode,
@@ -545,14 +529,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
         "localTotalAfter": result.get("localTotalAfter", 0),
         "remainingDiffCount": result.get("remainingDiffCount", 0),
         "hasMore": result.get("hasMore", False),
-        "crmDeliveryTargetCount": result.get("crmDeliveryTargetCount", 0),
-        "crmCustomerCreatedCount": result.get("crmCustomerCreatedCount", 0),
-        "crmCustomerMatchedCount": result.get("crmCustomerMatchedCount", 0),
-        "crmCustomerFilledCount": result.get("crmCustomerFilledCount", 0),
-        "crmCustomerFailedCount": result.get("crmCustomerFailedCount", 0),
-        "crmFollowCreatedCount": result.get("crmFollowCreatedCount", 0),
-        "crmFollowSkippedCount": result.get("crmFollowSkippedCount", 0),
-        "crmFollowFailedCount": result.get("crmFollowFailedCount", 0),
         "snapshot": result,
     }
     _write_station_log(
@@ -572,9 +548,15 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
     """Run station sync scan and create education sync tasks."""
     settings = job.settings if isinstance(job.settings, dict) else {}
     sync_task_types = _sync_task_types(job) or ["SUBMITTED_ONLY", "EXAM_TIME_SELECTED", "SCORE_DUE"]
+    max_concurrency = max(1, min(5, int(job.max_concurrency or 1)))
+    started_monotonic = time.monotonic()
+    timeout_seconds = max(1, int(job.timeout_seconds or 120))
+    safety_seconds = _int_setting(settings, "timeoutSafetySeconds", 10, minimum=1, maximum=max(1, timeout_seconds))
+    budget_seconds = max(1, timeout_seconds - safety_seconds)
     scanned = 0
     success_count = 0
     failed_count = 0
+    skipped_count = 0
     results: list[dict[str, Any]] = []
     current_user = _system_operator(db, operator_id)
     for task_type in sync_task_types:
@@ -582,22 +564,52 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
         scanned += len(rows)
         business_task_type = _business_task_type(task_type)
         task_results: list[dict[str, Any]] = []
-        for row in rows:
+        index = 0
+        while index < len(rows):
+            elapsed_seconds = time.monotonic() - started_monotonic
+            if elapsed_seconds >= budget_seconds:
+                remaining_rows = rows[index:]
+                skipped_count += len(remaining_rows)
+                task_results.extend(
+                    {
+                        "orderId": row["orderId"],
+                        "status": "SKIPPED",
+                        "message": f"接近任务超时时间，停止本批剩余同步（已执行{int(elapsed_seconds)}秒）",
+                    }
+                    for row in remaining_rows
+                )
+                break
+            chunk = rows[index : index + max_concurrency]
             try:
-                result = create_sync_task(db, current_user, int(row["orderId"]), business_task_type)
-                success_count += 1
-                task_results.append({"orderId": row["orderId"], "status": "SUCCESS", "taskId": result.get("id")})
+                if max_concurrency > 1:
+                    chunk_results = run_station_sync_tasks_concurrently(
+                        db,
+                        current_user,
+                        chunk,
+                        business_task_type,
+                        concurrency=max_concurrency,
+                    )
+                else:
+                    chunk_results = []
+                    for row in chunk:
+                        result = create_sync_task(db, current_user, int(row["orderId"]), business_task_type)
+                        chunk_results.append({"orderId": row["orderId"], "status": "SUCCESS", "taskId": result.get("id")})
+                success_count += sum(1 for item in chunk_results if item.get("status") == "SUCCESS")
+                failed_count += sum(1 for item in chunk_results if item.get("status") == "FAILED")
+                skipped_count += sum(1 for item in chunk_results if item.get("status") == "SKIPPED")
+                task_results.extend(chunk_results)
             except Exception as exc:
-                failed_count += 1
-                task_results.append({"orderId": row["orderId"], "status": "FAILED", "message": str(exc)})
+                failed_count += len(chunk)
+                task_results.extend({"orderId": row["orderId"], "status": "FAILED", "message": str(exc)} for row in chunk)
+            index += len(chunk)
         results.append({"taskType": task_type, "businessTaskType": business_task_type, "targets": rows, "taskResults": task_results})
         append_scheduled_job_run_log(
             db,
             run=run,
             job=job,
             stage=f"SCAN:{task_type}",
-            level="ERROR" if failed_count else "INFO",
-            message=f"扫描到{len(rows)}条待同步目标，成功{success_count}条，失败{failed_count}条",
+            level="ERROR" if failed_count else ("WARN" if skipped_count else "INFO"),
+            message=f"扫描到{len(rows)}条待同步目标，成功{success_count}条，失败{failed_count}条，跳过{skipped_count}条",
             detail={"taskType": task_type, "businessTaskType": business_task_type, "targets": rows, "taskResults": task_results},
             commit=True,
         )
@@ -605,6 +617,10 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
         "stationPassword": _station_password(job),
         "settings": _jsonable(settings),
         "results": results,
+        "timeoutSeconds": timeout_seconds,
+        "budgetSeconds": budget_seconds,
+        "maxConcurrency": max_concurrency,
+        "skippedCount": skipped_count,
         "generatedAt": _serialize_datetime(_now()),
     }
     _write_station_log(
@@ -625,6 +641,8 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
         "queuedCount": scanned,
         "successCount": success_count,
         "failedCount": failed_count,
+        "skippedCount": skipped_count,
+        "runStatus": "PARTIAL_SUCCESS" if skipped_count or (failed_count and success_count) else ("FAILED" if failed_count else None),
         "snapshot": snapshot,
     }
 

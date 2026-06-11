@@ -33,7 +33,7 @@ QUESTION_TYPES = {"SINGLE", "MULTIPLE", "JUDGE", "ANSWER"}
 BANK_TYPES = {"BASIC", "SPRINT", "MIXED"}
 COMMON_STATUSES = {"ACTIVE", "DISABLED"}
 PAPER_STATUSES = {"DRAFT", "ACTIVE", "DISABLED"}
-PAPER_TYPES = {"FIXED", "RANDOM_SNAPSHOT"}
+PAPER_TYPES = {"FIXED"}
 
 
 def _normalize_text(value: str | None) -> str | None:
@@ -125,7 +125,15 @@ def _ensure_rule(db: Session, rule_id: int) -> ExamPaperRule:
 
 def _ensure_paper(db: Session, paper_id: int) -> ExamPaper:
     """Return one active exam paper or raise an error."""
-    paper = db.query(ExamPaper).filter(ExamPaper.id == paper_id, ExamPaper.is_deleted.is_(False)).first()
+    paper = (
+        db.query(ExamPaper)
+        .filter(
+            ExamPaper.id == paper_id,
+            ExamPaper.is_deleted.is_(False),
+            ExamPaper.paper_type != "RANDOM_SNAPSHOT",
+        )
+        .first()
+    )
     if paper is None:
         raise _paper_not_found()
     return paper
@@ -1069,7 +1077,10 @@ def list_exam_papers(
     page_size: int = 20,
 ) -> tuple[list[dict], int]:
     """List exam papers with nested paper questions."""
-    query = db.query(ExamPaper).filter(ExamPaper.is_deleted.is_(False))
+    query = db.query(ExamPaper).filter(
+        ExamPaper.is_deleted.is_(False),
+        ExamPaper.paper_type != "RANDOM_SNAPSHOT",
+    )
     if keyword:
         like_value = f"%{_normalize_text(keyword) or keyword}%"
         query = query.filter(or_(ExamPaper.paper_name.ilike(like_value), ExamPaper.id.cast(String).ilike(like_value)))

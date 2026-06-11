@@ -63,7 +63,6 @@ def upgrade() -> None:
             unique=True,
             postgresql_where=sa.text("external_source IS NOT NULL AND external_id IS NOT NULL"),
         )
-    _seed_permission(connection)
 
 
 def downgrade() -> None:
@@ -88,29 +87,3 @@ def downgrade() -> None:
     ):
         if _column_exists(connection, table_name, column_name):
             op.drop_column(table_name, column_name)
-
-
-def _seed_permission(connection) -> None:
-    """Seed the AI customer CRM delivery permission."""
-    connection.execute(
-        sa.text(
-            """
-            INSERT INTO unified_permissions (
-                code, name, type, path, route_name,
-                parent_id, sort, status, created_by, updated_by, created_at, updated_at
-            )
-            VALUES (
-                'ai-phone:customer:sync-crm', '同步AI客户到CRM', 'BUTTON', NULL, NULL,
-                (SELECT id FROM unified_permissions WHERE code = 'ai-phone:customer:menu' LIMIT 1),
-                3, 'ACTIVE', 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-            )
-            ON CONFLICT (code) DO UPDATE
-            SET name = EXCLUDED.name,
-                type = EXCLUDED.type,
-                parent_id = EXCLUDED.parent_id,
-                sort = EXCLUDED.sort,
-                status = 'ACTIVE',
-                updated_at = CURRENT_TIMESTAMP
-            """
-        )
-    )
