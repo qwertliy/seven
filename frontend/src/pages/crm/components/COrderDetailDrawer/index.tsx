@@ -31,6 +31,7 @@ import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
+import { canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
 
 type LabelMap = Record<string, string>;
 
@@ -89,16 +90,12 @@ function COrderDetailDrawer({
   const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
-  const unpaid = detailOrder?.status === "PENDING_PAY";
+  const canPay = canShowCOrderOnlinePay(detailOrder);
   const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
   const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
   const hasSupplier = Boolean(detailOrder?.supplierId);
-  const canStartContractSign = Boolean(
-    detailOrder?.contractId &&
-    detailOrder.signStatus !== "SIGNED" &&
-    ["APPROVED", "ACTIVE"].includes(detailOrder.contractStatus || ""),
-  );
+  const canStartContractSign = canStartCOrderContractSign(detailOrder);
 
   useEffect(() => {
     if (!open || !order?.id) {
@@ -208,7 +205,7 @@ function COrderDetailDrawer({
               </Button>
             </PermissionControl>
           ) : null}
-          {unpaid ? (
+          {canPay ? (
             <PermissionControl permission="crm:c-deal:pay">
               <Button type="primary" loading={payLoading || paying} onClick={handlePay}>
                 去支付
@@ -221,7 +218,7 @@ function COrderDetailDrawer({
     >
       {contextHolder}
       <div className="space-y-4">
-        {unpaid && !isFreeServiceOrder ? (
+        {canPay && !isFreeServiceOrder ? (
           <div className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。
           </div>

@@ -1121,13 +1121,15 @@ export function ConfirmDealModal({
       return;
     }
     setStudentBindError(undefined);
+    const normalizedDealPayMethod = values.serviceFirst && !values.dealPayMethod ? "ONLINE" : values.dealPayMethod;
     const nextValues: CConfirmDealPayload = {
       ...values,
       studentDealMode: dealMode,
-      amount: values.dealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
+      dealPayMethod: normalizedDealPayMethod,
+      amount: normalizedDealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
       supplierProductPriceId: values.supplierProductPriceId,
-      receiptAccountId: values.dealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
-      fundLedgerId: values.dealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
+      receiptAccountId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
+      fundLedgerId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
@@ -1353,13 +1355,13 @@ export function ConfirmDealModal({
       return;
     }
     if (!selectedChannelId) {
-      form.setFieldsValue({ dealPayMethod: undefined, receiptAccountId: undefined });
+      form.setFieldsValue({ dealPayMethod: selectedServiceFirst ? "ONLINE" : undefined, receiptAccountId: undefined });
       return;
     }
     if (!selectedDealPayMethod) {
       form.setFieldValue("dealPayMethod", "ONLINE");
     }
-  }, [availableChannelOptions, form, open, selectedChannelId, selectedDealPayMethod, selectedProductId]);
+  }, [availableChannelOptions, form, open, selectedChannelId, selectedDealPayMethod, selectedProductId, selectedServiceFirst]);
 
   useEffect(() => {
     if (!open) return;

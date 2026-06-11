@@ -8,6 +8,8 @@ import {
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
   fetchCDeals,
+  signCContract,
+  type CContractSignInitiation,
   type FieldOptionGroups,
   type COrderItem,
   type OptionItem,
@@ -25,6 +27,7 @@ import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/Supplie
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
@@ -46,6 +49,7 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
+import { canShowCOrderOnlinePay, canStartCOrderContractSign } from "../cOrderActions";
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
@@ -110,6 +114,8 @@ function CDealListPage() {
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
+  const [contractSigningOrderId, setContractSigningOrderId] = useState<number>();
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const orderStatusFilterOptions = useMemo(
     () => cOrderStatusOptions().filter((option) => !HIDDEN_DEAL_STATUS_FILTERS.has(String(option.value))),
     [],
@@ -147,6 +153,21 @@ function CDealListPage() {
     canApplyInvoice(record) || canApplyAdvanceInvoice(record);
   const canSelectForBatch = (record: COrderItem) =>
     record.paymentStatus !== "UNPAID" && (canApplyRefund(record) || canApplyInvoice(record));
+
+  const handleStartContractSign = async (record: COrderItem) => {
+    if (!record.contractId) return;
+    setContractSigningOrderId(record.id);
+    try {
+      const response = await signCContract(record.contractId);
+      setSignInitiation(response);
+      messageApi.success("签署链接已生成");
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "发起签署失败");
+    } finally {
+      setContractSigningOrderId(undefined);
+    }
+  };
 
   const loadMeta = async () => {
     try {
@@ -384,7 +405,14 @@ function CDealListPage() {
         fixed: "right",
         render: (_, record) => {
           const moreItems: MenuProps["items"] = [];
-          if (record.status === "PENDING_PAY" && can("crm:c-deal:pay")) {
+          if (canStartCOrderContractSign(record) && can("crm:c-contract:sign")) {
+            moreItems.push({
+              key: "sign",
+              label: "签署合同",
+              disabled: contractSigningOrderId === record.id,
+            });
+          }
+          if (canShowCOrderOnlinePay(record) && can("crm:c-deal:pay")) {
             moreItems.push({ key: "pay", label: "去支付" });
           }
           if (canApplyRefund(record) && can("crm:c-deal:refund-apply")) {
@@ -400,6 +428,7 @@ function CDealListPage() {
             moreItems.push({ key: "invoice", label: "开票" });
           }
           const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+            if (key === "sign") void handleStartContractSign(record);
             if (key === "pay") setPaymentOrder(record);
             if (key === "refund") setRefundOrder(record);
             if (key === "product-change") setProductChangeOrder(record);
@@ -438,7 +467,7 @@ function CDealListPage() {
         },
       },
     ];
-  }, [createdAtSortOrder, user]);
+  }, [createdAtSortOrder, user, contractSigningOrderId]);
 
   const search = () => {
     setPage(1);
@@ -667,6 +696,10 @@ function CDealListPage() {
           setDetailOrder(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
       />
       <RefundApplicationModal
         open={Boolean(refundOrder)}
