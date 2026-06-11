@@ -52,7 +52,8 @@ function ClassAssignmentPage() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [activeRecord, setActiveRecord] = useState<EducationClassAssignmentRecord | null>(null);
   const [ignoreOpen, setIgnoreOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [batchRetrying, setBatchRetrying] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
   const [retryingRecordId, setRetryingRecordId] = useState<number | null>(null);
   const [ignoringRecordId, setIgnoringRecordId] = useState<number | null>(null);
 
@@ -103,25 +104,25 @@ function ClassAssignmentPage() {
       messageApi.warning("请选择待重试记录");
       return;
     }
-    setSaving(true);
+    setBatchRetrying(true);
     try {
       const result = await batchRetryEducationClassAssignments(selectedRowKeys.map(Number));
       messageApi.success(`批量重试完成，成功${result.successCount}条`);
       setSelectedRowKeys([]);
       await loadRecords(page, pageSize);
     } finally {
-      setSaving(false);
+      setBatchRetrying(false);
     }
   }
 
   async function backfillAssignments() {
-    setSaving(true);
+    setBackfilling(true);
     try {
       const result = await backfillEducationClassAssignments();
       messageApi.success(`补偿完成，成功${result.successCount}条，待处理${result.failedCount}条`);
       await loadRecords(1, pageSize);
     } finally {
-      setSaving(false);
+      setBackfilling(false);
     }
   }
 
@@ -223,12 +224,12 @@ function ClassAssignmentPage() {
               刷新
             </Button>
             <PermissionControl permission="education:class-assignment:retry">
-              <Button type="primary" loading={saving} onClick={batchRetry}>
+              <Button type="primary" loading={batchRetrying} onClick={batchRetry}>
                 批量重试
               </Button>
             </PermissionControl>
             <PermissionControl permission="education:class-assignment:backfill">
-              <Button type="primary" loading={saving} onClick={backfillAssignments}>
+              <Button type="primary" loading={backfilling} onClick={backfillAssignments}>
                 补偿未分班订单
               </Button>
             </PermissionControl>

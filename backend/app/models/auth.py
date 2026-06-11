@@ -82,6 +82,24 @@ class UnifiedUser(AuditMixin, Base):
         secondary="unified_user_roles",
         back_populates="users",
     )
+    wechat_profile: Mapped["UnifiedUserWechatProfile | None"] = relationship(
+        back_populates="user",
+        uselist=False,
+    )
+
+
+class UnifiedUserWechatProfile(AuditMixin, Base):
+    __tablename__ = "unified_user_wechat_profiles"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_unified_user_wechat_profiles_user"),)
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("unified_users.id"), nullable=False, index=True)
+    wechat: Mapped[str | None] = mapped_column(String(100))
+    wechat_qr_code_url: Mapped[str | None] = mapped_column(String(255))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped[UnifiedUser] = relationship(back_populates="wechat_profile")
 
 
 class UnifiedRole(AuditMixin, Base):

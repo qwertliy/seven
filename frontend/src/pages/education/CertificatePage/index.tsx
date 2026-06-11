@@ -106,7 +106,8 @@ function CertificateFormModal({
 }) {
   const [form] = Form.useForm<CertificateFormValues>();
   const [saving, setSaving] = useState(false);
-  const [autoShortName, setAutoShortName] = useState(() => getDefaultCertificateShortName(record?.certificateName));
+  const initialCertificateShortName = record?.certificateShortName?.trim() || getDefaultCertificateShortName(record?.certificateName);
+  const [autoShortName, setAutoShortName] = useState(() => (mode === "create" ? initialCertificateShortName : ""));
   const workTypeId = Form.useWatch("workTypeId", form);
   const workLevelId = Form.useWatch("workLevelId", form);
   const renewalRequired = Form.useWatch("renewalRequired", form);
@@ -166,12 +167,13 @@ function CertificateFormModal({
   }, [directionOptions, form, levelOptions, workLevelId, workTypeId]);
 
   useEffect(() => {
+    if (mode === "edit" && !autoShortName) return;
     const currentShortName = form.getFieldValue("certificateShortName")?.trim();
     if (currentShortName && currentShortName !== autoShortName) return;
     const nextShortName = getDefaultCertificateShortName(certificateName);
     form.setFieldValue("certificateShortName", nextShortName);
     setAutoShortName(nextShortName);
-  }, [autoShortName, certificateName, form]);
+  }, [autoShortName, certificateName, form, mode]);
 
   async function handleSubmit() {
     const values = await form.validateFields();
@@ -236,7 +238,7 @@ function CertificateFormModal({
         layout="vertical"
         initialValues={{
           certificateName: record?.certificateName ?? "",
-          certificateShortName: record?.certificateShortName ?? getDefaultCertificateShortName(record?.certificateName),
+          certificateShortName: initialCertificateShortName,
           certificateCategory: record?.certificateCategory ?? "",
           workTypeId: record?.workTypeId
             ? String(record.workTypeId)
