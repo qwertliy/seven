@@ -39,6 +39,7 @@ from app.models.auth import (
     UnifiedRole,
     UnifiedRolePermission,
     UnifiedUser,
+    UnifiedUserWechatProfile,
     UnifiedUserRole,
 )
 from app.models.booking import (
@@ -294,6 +295,7 @@ __all__ = [
     "UnifiedRole",
     "UnifiedRolePermission",
     "UnifiedUser",
+    "UnifiedUserWechatProfile",
     "UnifiedUserRole",
     "UserFeishuBinding",
     "Question",
