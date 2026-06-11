@@ -6,6 +6,7 @@ import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import FundLedgerDetailDrawer from "@/components/finance/FundLedgerDetailDrawer";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
+import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -17,11 +18,13 @@ import {
   fetchFinanceReceivableDetail,
   fetchFinanceReceivables,
   fetchReceivableMatchLedgers,
+  type COrderItem,
   type FinanceFundLedgerItem,
   type FinanceReceivableItem,
   type FinanceRefundApplicationItem,
 } from "@/api/crm";
 import { confirmSupplierRefundReceivable } from "@/api/finance";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 
 const receivableTypeOptions = [
   { label: "B端合同应收", value: "B_CONTRACT" },
@@ -46,11 +49,25 @@ const sourceSnapshotLabels: Record<string, string> = {
   supplierName: "供应商",
   payerName: "付款方",
   paymentMethod: "支付方式",
+  studentName: "学员",
+  phone: "手机号",
+  productName: "报名项目",
+  amount: "订单金额",
+  paidAmount: "已收金额",
+  dealPayMethod: "付款方式",
+  serviceFirstReason: "申请原因",
 };
 
 const sourceSnapshotDisplayKeys = [
-  "applicationNo",
   "orderNo",
+  "studentName",
+  "phone",
+  "productName",
+  "amount",
+  "paidAmount",
+  "dealPayMethod",
+  "serviceFirstReason",
+  "applicationNo",
   "rebateApplicationNo",
   "rebateRecoveryReceivableNo",
   "rebateRecoveryReceivableStatus",
@@ -64,16 +81,50 @@ const sourceSnapshotDisplayKeys = [
   "paymentMethod",
 ];
 
+const serviceFirstSnapshotDisplayKeys = [
+  "orderNo",
+  "studentName",
+  "productName",
+  "amount",
+  "paidAmount",
+  "dealPayMethod",
+  "serviceFirstReason",
+];
+
+const sourceSnapshotCurrencyKeys = new Set([
+  "amount",
+  "paidAmount",
+  "rebateAmount",
+  "refundAmount",
+]);
+
+function toFiniteNumber(value: unknown) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function formatSnapshotValue(key: string, value: unknown) {
   if (value === null || value === undefined || value === "") {
+    if (key === "dealPayMethod") {
+      return "先服务后收费";
+    }
     return "-";
   }
-  if (/Amount$/.test(key) && typeof value === "number") {
-    return formatCurrency(value);
+  if (/Amount$/.test(key) || sourceSnapshotCurrencyKeys.has(key)) {
+    const amount = toFiniteNumber(value);
+    if (amount !== undefined) {
+      return formatCurrency(amount);
+    }
   }
   if (/At$/.test(key) && typeof value === "string") {
     return dateTimeOrDash(value);
@@ -85,7 +136,7 @@ function formatSnapshotValue(key: string, value: unknown) {
     return String(value);
   }
   if (typeof value === "string") {
-    if (key === "paymentMethod") {
+    if (key === "paymentMethod" || key === "dealPayMethod") {
       return enumLabel({}, "DEAL_PAY_METHOD", value) || value;
     }
     if (/Status$/.test(key)) {
@@ -99,17 +150,26 @@ function formatSnapshotValue(key: string, value: unknown) {
   return "已记录";
 }
 
-function buildSourceSnapshotItems(snapshot?: Record<string, unknown>) {
+function buildSourceSnapshotItems(snapshot?: Record<string, unknown>, serviceFirst = false) {
   if (!snapshot) {
     return [];
   }
+  if (serviceFirst) {
+    return serviceFirstSnapshotDisplayKeys
+      .filter((key) => key in snapshot)
+      .map((key) => ({
+        key,
+        label: sourceSnapshotLabels[key],
+        value: formatSnapshotValue(key, snapshot[key]),
+      }));
+  }
   const keys = [
-    ...sourceSnapshotDisplayKeys.filter((key) => key in snapshot),
-    ...Object.keys(snapshot).filter((key) => !sourceSnapshotDisplayKeys.includes(key) && !/Id$/.test(key) && !isPlainRecord(snapshot[key]) && !Array.isArray(snapshot[key])),
+    ...sourceSnapshotDisplayKeys.filter((key) => key in snapshot && !(key === "phone" && snapshot.studentName)),
+    ...Object.keys(snapshot).filter((key) => sourceSnapshotLabels[key] && !sourceSnapshotDisplayKeys.includes(key) && !/Id$/.test(key) && !isPlainRecord(snapshot[key]) && !Array.isArray(snapshot[key])),
   ];
   return keys.map((key) => ({
     key,
-    label: sourceSnapshotLabels[key] || key,
+    label: sourceSnapshotLabels[key],
     value: formatSnapshotValue(key, snapshot[key]),
   }));
 }
@@ -134,6 +194,13 @@ function receivableSourceLabel(record?: FinanceReceivableItem | null) {
   return record?.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", record?.receivableType);
 }
 
+function receivablePaymentMethodLabel(record?: FinanceReceivableItem | null) {
+  if (isServiceFirstReceivable(record) && !record?.paymentMethod) {
+    return "先服务后收费";
+  }
+  return record?.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", record?.paymentMethod);
+}
+
 function ReceivablePage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<FinanceReceivableItem[]>([]);
@@ -155,6 +222,7 @@ function ReceivablePage() {
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [ledgerDetailId, setLedgerDetailId] = useState<number>();
   const [refundDetail, setRefundDetail] = useState<FinanceRefundApplicationItem | null>(null);
+  const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [supplierRefundConfirming, setSupplierRefundConfirming] = useState(false);
   const [form] = Form.useForm<{ settledAmount?: number; remark?: string }>();
@@ -273,6 +341,15 @@ function ReceivablePage() {
     }
   };
 
+  const openSourceOrderDetail = (record: FinanceReceivableItem) => {
+    const orderId = record.orderId || (record.sourceTable === "c_orders" ? record.sourceId : undefined);
+    if (!orderId) return;
+    setOrderDetail({
+      id: orderId,
+      orderNo: record.sourceNo || String(orderId),
+    } as COrderItem);
+  };
+
   const openSourceRefundDetail = async (sourceId: number) => {
     try {
       setRefundDetail(await fetchFinanceRefundApplicationDetail(sourceId));
@@ -294,7 +371,7 @@ function ReceivablePage() {
       { title: "应收金额", dataIndex: "totalAmount", width: 120, render: (value?: number) => formatCurrency(value) },
       { title: "已收金额", dataIndex: "receivedAmount", width: 120, render: (value?: number) => formatCurrency(value) },
       { title: "未收金额", dataIndex: "outstandingAmount", width: 120, render: (value?: number) => formatCurrency(value) },
-      { title: "支付方式", dataIndex: "paymentMethod", width: 120, render: (value: string | undefined, record) => record.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", value) },
+      { title: "支付方式", dataIndex: "paymentMethod", width: 120, render: (_value: string | undefined, record) => receivablePaymentMethodLabel(record) },
       { title: "到期日", dataIndex: "dueDate", width: 120, render: dateTimeOrDash },
       {
         title: "状态",
@@ -335,8 +412,8 @@ function ReceivablePage() {
   };
 
   const sourceSnapshotItems = useMemo(
-    () => buildSourceSnapshotItems(detail?.sourceSnapshot),
-    [detail?.sourceSnapshot],
+    () => buildSourceSnapshotItems(detail?.sourceSnapshot, isServiceFirstReceivable(detail)),
+    [detail],
   );
 
   return (
@@ -394,11 +471,11 @@ function ReceivablePage() {
                 <Info label="应收类型" value={receivableSourceLabel(detail)} />
                 <Info label="来源单号" value={detail.sourceNo} />
                 <Info label="付款方" value={detail.payerName} />
-                <Info label="供应商" value={detail.supplierNameSnapshot} />
+                {detail.supplierNameSnapshot ? <Info label="供应商" value={detail.supplierNameSnapshot} /> : null}
                 <Info label="应收金额" value={formatCurrency(detail.totalAmount)} />
                 <Info label="已收金额" value={formatCurrency(detail.receivedAmount)} />
                 <Info label="未收金额" value={formatCurrency(detail.outstandingAmount)} />
-                <Info label="支付方式" value={detail.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", detail.paymentMethod)} />
+                <Info label="支付方式" value={receivablePaymentMethodLabel(detail)} />
                 <Info label="到期日" value={dateTimeOrDash(detail.dueDate)} />
                 <Info label="最近收款时间" value={dateTimeOrDash(detail.lastReceivedAt)} />
                 <Info
@@ -418,6 +495,10 @@ function ReceivablePage() {
                     detail.sourceTable === "finance_refund_applications" && detail.sourceId ? (
                       <Button type="link" size="small" className="h-auto px-0" onClick={() => void openSourceRefundDetail(detail.sourceId!)}>
                         查看退费申请
+                      </Button>
+                    ) : detail.sourceTable === "c_orders" && (detail.orderId || detail.sourceId) ? (
+                      <Button type="link" size="small" className="h-auto px-0" onClick={() => openSourceOrderDetail(detail)}>
+                        查看订单
                       </Button>
                     ) : null
                   }
@@ -464,7 +545,21 @@ function ReceivablePage() {
               {sourceSnapshotItems.length ? (
                 <div className="grid grid-cols-2 gap-4 rounded-[8px] border border-slate-100 bg-slate-50 p-3">
                   {sourceSnapshotItems.map((item) => (
-                    <Info key={item.key} label={item.label} value={item.value} />
+                    <Info
+                      key={item.key}
+                      label={item.label}
+                      value={
+                        item.key === "studentName" ? (
+                          <StudentProfilePopover
+                            studentId={typeof detail.sourceSnapshot?.studentId === "number" ? detail.sourceSnapshot.studentId : undefined}
+                            name={String(detail.sourceSnapshot?.studentName || "")}
+                            phone={typeof detail.sourceSnapshot?.phone === "string" ? detail.sourceSnapshot.phone : undefined}
+                          />
+                        ) : (
+                          item.value
+                        )
+                      }
+                    />
                   ))}
                 </div>
               ) : (
@@ -594,6 +689,11 @@ function ReceivablePage() {
         open={Boolean(approvalInstanceId)}
         instanceId={approvalInstanceId}
         onClose={() => setApprovalInstanceId(undefined)}
+      />
+      <COrderDetailDrawer
+        open={Boolean(orderDetail)}
+        order={orderDetail}
+        onClose={() => setOrderDetail(null)}
       />
     </div>
   );
