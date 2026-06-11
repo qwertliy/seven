@@ -16,7 +16,9 @@ from app.models.product import CourseProduct
 
 
 SYNC_SCENE_PAID_ORDER = "PAID_ORDER"
-SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+SYNC_SCENE_STUDENT_REPLACEMENT = "STUDENT_REPLACEMENT"
+PAID_ORDER_SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+STUDENT_REPLACEMENT_SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/exchangeStudentSpecialSync"
 
 
 def _stable_json(value: dict[str, Any]) -> str:
@@ -138,13 +140,64 @@ def build_paid_student_sync_payload(db: Session, order: COrder, student: Student
     }
 
 
-def _endpoint_url() -> str | None:
-    """Return configured Hanlian Academy paid-student sync URL."""
+def build_student_replacement_sync_payload(
+    db: Session,
+    source_order: COrder,
+    source_student: Student | None,
+    target_order: COrder,
+    target_student: Student | None,
+) -> dict[str, Any]:
+    """Build Hanlian Academy student-replacement synchronization payload."""
+    product_class_id = _legacy_class_id(db, source_order)
+    if product_class_id is None:
+        raise ValueError("订单缺少瀚联学苑课程映射 product_class_id")
+    old_name = source_student.student_name if source_student is not None else source_order.customer_name
+    old_student_num = source_student.student_no if source_student is not None else source_order.legacy_student_num
+    old_phone = source_student.phone if source_student is not None else source_order.phone
+    old_identity_num = source_student.id_card_no if source_student is not None else None
+    if old_identity_num is None and isinstance(source_order.student_material_snapshot, dict):
+        old_identity_num = source_order.student_material_snapshot.get("idCardNo")
+    new_name = target_student.student_name if target_student is not None else target_order.customer_name
+    new_phone = target_student.phone if target_student is not None else target_order.phone
+    new_identity_num = target_student.id_card_no if target_student is not None else None
+    if new_identity_num is None and isinstance(target_order.student_material_snapshot, dict):
+        new_identity_num = target_order.student_material_snapshot.get("idCardNo")
+    required_values = {
+        "旧学员姓名": old_name,
+        "旧学员学号": old_student_num,
+        "旧学员手机号": old_phone,
+        "旧学员身份证号": old_identity_num,
+        "新学员姓名": new_name,
+        "新学员手机号": new_phone,
+        "新学员身份证号": new_identity_num,
+    }
+    missing = [label for label, value in required_values.items() if value is None or str(value).strip() == ""]
+    if missing:
+        raise ValueError(f"换人同步缺少必填信息：{'、'.join(missing)}")
+    return {
+        "productClassId": product_class_id,
+        "oldStudentInfo": {
+            "name": old_name,
+            "student_num": old_student_num,
+            "phone_number": old_phone,
+            "identity_num": old_identity_num,
+        },
+        "newStudentInfo": {
+            "name": new_name,
+            "phone_number": new_phone,
+            "identity_num": new_identity_num,
+            "sex": _student_gender_code(target_student, target_order),
+        },
+    }
+
+
+def _endpoint_url(path: str) -> str | None:
+    """Return configured Hanlian Academy sync URL for one endpoint path."""
     settings = get_settings()
     base_url = (settings.hanlian_academy_base_url or "").strip().rstrip("/")
     if not base_url:
         return None
-    return f"{base_url}{SYNC_ENDPOINT_PATH}"
+    return f"{base_url}{path}"
 
 
 def _post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -185,7 +238,7 @@ def sync_paid_order_to_hanlian_academy(
     settings = get_settings()
     if not settings.hanlian_academy_sync_enabled:
         return None
-    endpoint_url = _endpoint_url()
+    endpoint_url = _endpoint_url(PAID_ORDER_SYNC_ENDPOINT_PATH)
     if not endpoint_url:
         return None
     record = (
@@ -237,6 +290,76 @@ def sync_paid_order_to_hanlian_academy(
     record.attempt_count = (record.attempt_count or 0) + 1
     record.last_synced_at = datetime.now(UTC)
     record.updated_by = operator_id
+    db.add(record)
+    db.commit()
+    return record
+
+
+def sync_student_replacement_to_hanlian_academy(
+    db: Session,
+    source_order: COrder,
+    source_student: Student | None,
+    target_order: COrder,
+    target_student: Student | None,
+    current_user: UnifiedUser | None = None,
+) -> HanlianAcademyStudentSyncRecord | None:
+    """Synchronize one approved student replacement to Hanlian Academy without raising to callers."""
+    settings = get_settings()
+    if not settings.hanlian_academy_sync_enabled:
+        return None
+    endpoint_url = _endpoint_url(STUDENT_REPLACEMENT_SYNC_ENDPOINT_PATH)
+    if not endpoint_url:
+        return None
+    record = (
+        db.query(HanlianAcademyStudentSyncRecord)
+        .filter(
+            HanlianAcademyStudentSyncRecord.order_id == target_order.id,
+            HanlianAcademyStudentSyncRecord.sync_scene == SYNC_SCENE_STUDENT_REPLACEMENT,
+        )
+        .first()
+    )
+    operator_id = current_user.id if current_user else (target_order.updated_by or target_order.created_by or 1)
+    if record is None:
+        record = HanlianAcademyStudentSyncRecord(
+            order_id=target_order.id,
+            order_no=target_order.order_no,
+            sync_scene=SYNC_SCENE_STUDENT_REPLACEMENT,
+            created_by=operator_id,
+        )
+        db.add(record)
+        db.flush()
+    if record.status == "SUCCESS":
+        return record
+    try:
+        request_payload = build_student_replacement_sync_payload(db, source_order, source_student, target_order, target_student)
+        response_payload = _post_json(endpoint_url, request_payload)
+        record.status = "SUCCESS"
+        record.response_code = str(response_payload.get("code") or "")
+        record.response_message = str(response_payload.get("msg") or response_payload.get("message") or "成功")[:500]
+        record.response_payload = response_payload
+        record.last_error = None
+    except Exception as exc:  # pragma: no cover - caller must never lose replacement result because of remote sync
+        request_payload = record.request_payload
+        if request_payload is None:
+            try:
+                request_payload = build_student_replacement_sync_payload(db, source_order, source_student, target_order, target_student)
+            except Exception:
+                request_payload = None
+        record.status = "FAILED"
+        record.response_code = None
+        record.response_message = None
+        record.response_payload = None
+        record.last_error = str(exc)[:2000]
+    record.order_no = target_order.order_no
+    record.student_id = target_student.id if target_student is not None else target_order.student_id
+    record.student_name = target_student.student_name if target_student is not None else target_order.customer_name
+    record.phone = target_student.phone if target_student is not None else target_order.phone
+    record.endpoint_url = endpoint_url
+    record.request_payload = request_payload
+    record.attempt_count = (record.attempt_count or 0) + 1
+    record.last_synced_at = datetime.now(UTC)
+    record.updated_by = operator_id
+    record.remark = f"订单换人同步，原订单：{source_order.order_no}"
     db.add(record)
     db.commit()
     return record

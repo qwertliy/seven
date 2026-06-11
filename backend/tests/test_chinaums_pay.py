@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord
+from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay import (
     create_chinaums_payment_qrcode,
@@ -96,6 +96,7 @@ def _seed_payment_order(db, *, order_amount: float = 1280.0) -> tuple[COrder, CP
         owner_id=1,
         customer_name=customer.customer_name,
         phone=customer.phone,
+        product_id=1,
         product_name="消防设施操作员精品班",
         amount=order_amount,
         paid_amount=0,
@@ -335,6 +336,109 @@ def test_hanlian_academy_sync_failure_does_not_rollback_paid_order(monkeypatch) 
         assert order.payment_status == "PAID"
         assert record.status == "FAILED"
         assert "class_class_id" in (record.last_error or "")
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_student_replacement_syncs_to_hanlian_academy(monkeypatch) -> None:
+    """Verify approved student replacements are pushed with Hanlian Academy exchange payload."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        source_student = Student(
+            student_no="S20240101001",
+            student_name="张三",
+            phone="13800000000",
+            id_card_no="510100199001010000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        target_student = Student(
+            student_no="S20240101002",
+            student_name="李四",
+            phone="13900000000",
+            id_card_no="510100199201010000",
+            gender="0",
+            student_status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        source_order = COrder(
+            order_no="CO20240101001",
+            customer_name="张三",
+            phone="13800000000",
+            product_name="消防设施操作员",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            legacy_class_id=101,
+            student_id=1,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        target_order = COrder(
+            order_no="CO20240101002",
+            customer_name="李四",
+            phone="13900000000",
+            product_name="消防设施操作员",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            student_id=2,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([source_student, target_student, source_order, target_order])
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+
+        from app.services.hanlian_academy_sync import sync_student_replacement_to_hanlian_academy
+
+        sync_student_replacement_to_hanlian_academy(db, source_order, source_student, target_order, target_student, user)
+
+        record = (
+            db.query(HanlianAcademyStudentSyncRecord)
+            .filter(
+                HanlianAcademyStudentSyncRecord.order_id == target_order.id,
+                HanlianAcademyStudentSyncRecord.sync_scene == "STUDENT_REPLACEMENT",
+            )
+            .one()
+        )
+        assert record.status == "SUCCESS"
+        assert calls[0][0] == "http://localhost:8082/api/suffix/new-system/synchronous/exchangeStudentSpecialSync"
+        assert calls[0][1] == {
+            "productClassId": 101,
+            "oldStudentInfo": {
+                "name": "张三",
+                "student_num": "S20240101001",
+                "phone_number": "13800000000",
+                "identity_num": "510100199001010000",
+            },
+            "newStudentInfo": {
+                "name": "李四",
+                "phone_number": "13900000000",
+                "identity_num": "510100199201010000",
+                "sex": 0,
+            },
+        }
     finally:
         db.close()
         get_settings.cache_clear()
