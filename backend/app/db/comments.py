@@ -66,6 +66,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "contracts": "B端合同表",
     "course_product_fee_components": "课程产品费用构成表",
     "c_order_product_change_applications": "订单产品变更申请表",
+    "c_order_student_replacement_applications": "订单换人申请表",
     "c_order_performance_attributions": "订单业绩归属流水表",
     "exam_paper_questions": "试卷题目关联表",
     "exam_paper_rules": "组卷规则表",

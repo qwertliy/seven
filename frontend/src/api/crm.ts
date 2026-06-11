@@ -911,6 +911,61 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   updatedAt?: string;
 };
 
+export type COrderStudentReplacementApplication = {
+  id: number;
+  applicationNo: string;
+  sourceOrderId: number;
+  sourceOrderNo: string;
+  sourceStudentId?: number;
+  sourceStudentName?: string;
+  sourcePhone?: string;
+  targetOrderId?: number;
+  targetStudentId?: number;
+  targetStudentName: string;
+  targetPhone: string;
+  targetIdCardNo: string;
+  targetGender: string;
+  applicationStatus: string;
+  approvalInstanceId?: number;
+  replacementReason: string;
+  conflictReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type COrderStudentReplacementCandidateResponse = {
+  sourceOrderId: number;
+  sourceOrderNo: string;
+  student?: {
+    studentId: number;
+    studentNo?: string;
+    studentName?: string;
+    phone?: string;
+  };
+  items: Array<COrderItem & {
+    replaceable?: boolean;
+    replacementBlockReason?: string;
+  }>;
+};
+
+export type COrderStudentReplacementPayload = {
+  sourceOrderId: number;
+  targetStudentName: string;
+  targetPhone: string;
+  targetIdCardNo: string;
+  targetGender: string;
+  targetAge?: number;
+  targetWechat?: string;
+  targetEducationLevel?: string;
+  targetRegion?: string;
+  targetIsEmployed?: boolean;
+  targetCompanyName?: string;
+  targetCompanyPost?: string;
+  targetContactAddress?: string;
+  replacementReason: string;
+  remark?: string;
+};
+
 export type CConfirmDealPayload = {
   sourceType: "lead" | "customer" | "manual";
   sourceId?: number;
@@ -2599,6 +2654,28 @@ export async function createCOrderProductChangeApplication(
 export async function fetchCOrderProductChangeApplications(id: number) {
   const response = await apiClient.get<ApiResponse<{ orderId: number; orderNo: string; items: COrderProductChangeApplication[] }>>(
     `/api/admin/crm/c-deals/${id}/product-change-applications`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderStudentReplacementCandidates(id: number) {
+  const response = await apiClient.get<ApiResponse<COrderStudentReplacementCandidateResponse>>(
+    `/api/admin/crm/c-deals/${id}/student-replacement/candidates`,
+  );
+  return response.data.data;
+}
+
+export async function createCOrderStudentReplacementApplication(payload: COrderStudentReplacementPayload) {
+  const response = await apiClient.post<ApiResponse<COrderStudentReplacementApplication>>(
+    "/api/admin/crm/c-deals/student-replacement-applications",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderStudentReplacementApplications(id: number) {
+  const response = await apiClient.get<ApiResponse<{ orderId: number; orderNo: string; items: COrderStudentReplacementApplication[] }>>(
+    `/api/admin/crm/c-deals/${id}/student-replacement-applications`,
   );
   return response.data.data;
 }

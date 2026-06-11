@@ -133,7 +133,6 @@ function StudentFormModal({
   const [pendingDiff, setPendingDiff] = useState<StudentChangeDiffItem[]>([]);
   const [changeReason, setChangeReason] = useState("");
   const isEdit = Boolean(student.id);
-  const isReplacement = pendingDiff.some((item) => item.field === "phone") && pendingDiff.some((item) => item.field === "idCardNo");
 
   const diffColumns: TableColumnsType<StudentChangeDiffItem> = [
     { title: "字段", dataIndex: "fieldName", width: 120 },
@@ -305,7 +304,7 @@ function StudentFormModal({
       <Modal
         open={Boolean(pendingPayload)}
         width={720}
-        title={isReplacement ? "确认提交学员换人审批" : "确认提交学员基础信息变更审批"}
+        title="确认提交学员基础信息变更审批"
         okText="提交审批"
         cancelText="返回修改"
         confirmLoading={saving}
@@ -316,11 +315,6 @@ function StudentFormModal({
           setChangeReason("");
         }}
       >
-        {isReplacement && (
-          <div className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-            本次同时修改联系电话和身份证号，将按“学员换人审批”提交，审批通过后才会生效。
-          </div>
-        )}
         <Table<StudentChangeDiffItem>
           rowKey="field"
           size="small"

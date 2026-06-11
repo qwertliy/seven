@@ -322,6 +322,24 @@ class COrderProductChangeApplicationCreateRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class COrderStudentReplacementApplicationCreateRequest(BaseModel):
+    source_order_id: int = Field(alias="sourceOrderId")
+    target_student_name: str = Field(alias="targetStudentName", min_length=1, max_length=64)
+    target_phone: str = Field(alias="targetPhone", min_length=1, max_length=32)
+    target_id_card_no: str = Field(alias="targetIdCardNo", min_length=1, max_length=32)
+    target_gender: str = Field(default="0", alias="targetGender", max_length=16)
+    target_age: int | None = Field(default=None, alias="targetAge", ge=0, le=120)
+    target_wechat: str | None = Field(default=None, alias="targetWechat", max_length=128)
+    target_education_level: str | None = Field(default=None, alias="targetEducationLevel", max_length=64)
+    target_region: str | None = Field(default=None, alias="targetRegion", max_length=255)
+    target_is_employed: bool | None = Field(default=None, alias="targetIsEmployed")
+    target_company_name: str | None = Field(default=None, alias="targetCompanyName", max_length=128)
+    target_company_post: str | None = Field(default=None, alias="targetCompanyPost", max_length=128)
+    target_contact_address: str | None = Field(default=None, alias="targetContactAddress", max_length=255)
+    replacement_reason: str = Field(alias="replacementReason", min_length=1, max_length=1000)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class FinanceRefundProcessRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 

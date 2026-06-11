@@ -866,6 +866,8 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-order:product-change:detail", "查看产品变更详情", "BUTTON", None, None, "crm:c-deal:list", 11),
         ("crm:c-order:product-change:pay", "产品变更补款", "BUTTON", None, None, "crm:c-deal:list", 12),
         ("crm:c-order:product-change:process", "处理产品变更", "BUTTON", None, None, "crm:c-deal:list", 13),
+        ("crm:c-order:student-replacement-apply", "申请订单换人", "BUTTON", None, None, "crm:c-deal:list", 14),
+        ("crm:c-order:student-replacement:list", "查看订单换人记录", "BUTTON", None, None, "crm:c-deal:list", 15),
         ("crm:c-deal:invoice-apply", "成交订单申请开票", "BUTTON", None, None, "crm:c-deal:list", 20),
         ("crm:c-deal:invoice-apply-batch", "成交订单批量开票", "BUTTON", None, None, "crm:c-deal:list", 21),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),

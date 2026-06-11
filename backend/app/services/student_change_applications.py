@@ -272,8 +272,7 @@ def create_student_change_application(
     if not diff_items:
         raise AppError("STUDENT-CHANGE-NO-DIFF", "未检测到变更内容", 400)
 
-    changed_fields = {item["field"] for item in diff_items}
-    application_type = REPLACEMENT_TYPE if {"phone", "id_card_no"}.issubset(changed_fields) else BASIC_CHANGE_TYPE
+    application_type = BASIC_CHANGE_TYPE
     _ensure_change_permission(db, current_user, application_type)
 
     existing = (

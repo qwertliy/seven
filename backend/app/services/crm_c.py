@@ -28,6 +28,7 @@ from app.models.business import (
     COrderFeeItem,
     COrderProductChangeApplication,
     COrderRefundApplication,
+    COrderStudentReplacementApplication,
     CPaymentOrder,
     CPaymentRecord,
     CPaymentRefund,
@@ -141,6 +142,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
     "crm_c_order_product_change": "产品变更审批",
+    "crm_c_order_student_replacement": "订单换人审批",
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
@@ -1720,6 +1722,20 @@ def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list
     ]
     related_pairs.update(("crm_c_order_product_change", application_id) for application_id in product_change_application_ids)
 
+    student_replacement_application_ids = [
+        row[0]
+        for row in db.query(COrderStudentReplacementApplication.id)
+        .filter(
+            or_(
+                COrderStudentReplacementApplication.source_order_id.in_(normalized_order_ids),
+                COrderStudentReplacementApplication.target_order_id.in_(normalized_order_ids),
+            ),
+            COrderStudentReplacementApplication.is_deleted.is_(False),
+        )
+        .all()
+    ]
+    related_pairs.update(("crm_c_order_student_replacement", application_id) for application_id in student_replacement_application_ids)
+
     if not related_pairs:
         return []
     return (
@@ -1786,6 +1802,26 @@ def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> d
     )
     for application_id, order_id in product_change_rows:
         order_lookup.setdefault(("crm_c_order_product_change", application_id), set()).add(order_id)
+
+    replacement_rows = (
+        db.query(
+            COrderStudentReplacementApplication.id,
+            COrderStudentReplacementApplication.source_order_id,
+            COrderStudentReplacementApplication.target_order_id,
+        )
+        .filter(
+            or_(
+                COrderStudentReplacementApplication.source_order_id.in_(normalized_order_ids),
+                COrderStudentReplacementApplication.target_order_id.in_(normalized_order_ids),
+            ),
+            COrderStudentReplacementApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, source_order_id, target_order_id in replacement_rows:
+        for order_id in (source_order_id, target_order_id):
+            if order_id in normalized_order_ids:
+                order_lookup.setdefault(("crm_c_order_student_replacement", application_id), set()).add(order_id)
 
     summary_map: dict[int, dict | None] = {}
     for instance in instances:
