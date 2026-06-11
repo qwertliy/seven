@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, time, timedelta
 import re
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import aliased
 
@@ -79,6 +80,20 @@ def _pass_code(value: Any) -> int | None:
     return _normalize_int(value)
 
 
+def _score_value(value: Any) -> int | float | str | None:
+    """Serialize one score value in a legacy-friendly form."""
+    normalized = _normalize_int(value)
+    if normalized is not None:
+        return normalized
+    if value is None:
+        return None
+    try:
+        numeric_value = float(value)
+    except (TypeError, ValueError):
+        return value
+    return int(numeric_value) if numeric_value.is_integer() else numeric_value
+
+
 def _refund_code(order: COrder) -> int:
     """Return a legacy-compatible refund code."""
     legacy_refund = _legacy_value(order.legacy_payload, "is_refund", "isRefund")
@@ -105,6 +120,9 @@ def _product_legacy_id(
         return legacy_product_id
     if order.legacy_class_id is not None:
         return order.legacy_class_id
+    product_legacy_class_id = getattr(product, "legacy_class_id", None) if product else None
+    if product_legacy_class_id is not None:
+        return product_legacy_class_id
     if product and product.product_code:
         matched = LEGACY_PRODUCT_CODE_PATTERN.match(product.product_code)
         if matched:
@@ -134,6 +152,44 @@ def _latest_score_pass(scores: list[EducationExamScore], subject_codes: set[str]
     return _pass_code(latest.pass_status)
 
 
+def _latest_subject_score(scores: list[EducationExamScore], subject_codes: set[str]) -> EducationExamScore | None:
+    """Return the latest score row for one subject group."""
+    matched_scores = [
+        score
+        for score in scores
+        if (score.subject_type or "").strip().upper() in subject_codes
+    ]
+    if not matched_scores:
+        return None
+    return max(
+        matched_scores,
+        key=lambda score: (
+            score.round_no or 0,
+            score.payment_no or 0,
+            score.attempt_no or 0,
+            score.exam_time or datetime.min,
+            score.id or 0,
+        ),
+    )
+
+
+def _student_exam_info(scores: list[EducationExamScore]) -> str | None:
+    """Return the legacy examInfo JSON string for one student."""
+    theory_score = _latest_subject_score(scores, THEORY_SUBJECT_CODES)
+    operate_score = _latest_subject_score(scores, PRACTICAL_SUBJECT_CODES)
+    if theory_score is None and operate_score is None:
+        return None
+    exam_info = {
+        "lastTheoryTime": _format_datetime(theory_score.exam_time if theory_score else None) or "",
+        "lastTheoryScore": _score_value(theory_score.score) if theory_score else 0,
+        "isTheoryPass": 1 if theory_score and _pass_code(theory_score.pass_status) == 1 else 0,
+        "lastOperateTime": _format_datetime(operate_score.exam_time if operate_score else None) or "",
+        "lastOperateScore": _score_value(operate_score.score) if operate_score else 0,
+        "isOperatePass": 1 if operate_score and _pass_code(operate_score.pass_status) == 1 else 0,
+    }
+    return json.dumps(exam_info, ensure_ascii=False, separators=(",", ":"))
+
+
 def _exam_pass_code(order: COrder, scores: list[EducationExamScore], legacy_payload: dict[str, Any]) -> int | None:
     """Return the overall exam pass code for one order."""
     legacy_pass = _pass_code(_legacy_value(legacy_payload, "is_pass_exam", "isPassExam"))
@@ -145,6 +201,13 @@ def _exam_pass_code(order: COrder, scores: list[EducationExamScore], legacy_payl
     if any(value == 2 for value in known_passes):
         return 2
     return _pass_code(order.exam_status)
+
+
+def _student_exam_pass_code(scores: list[EducationExamScore]) -> int:
+    """Return the legacy overall pass code for one student exam batch."""
+    theory_pass = _latest_score_pass(scores, THEORY_SUBJECT_CODES)
+    operate_pass = _latest_score_pass(scores, PRACTICAL_SUBJECT_CODES)
+    return 1 if theory_pass == 1 and operate_pass == 1 else 0
 
 
 def _teacher_name(
@@ -226,6 +289,98 @@ def _serialize_latest_order(row: tuple[Any, ...], scores: list[EducationExamScor
     }
 
 
+def _student_exam_match_key(
+    phone: object | None,
+    name: object | None,
+    identity_num: object | None,
+    word_class_id: object | None,
+    card_level_class_id: object | None,
+    word_direction_class_id: object | None,
+    class_class_id: object | None,
+) -> tuple[str, str, str, str, str, str, str]:
+    """Return a normalized match key for one student exam request or row."""
+    return tuple("" if value is None else str(value).strip() for value in (
+        phone,
+        name,
+        identity_num,
+        word_class_id,
+        card_level_class_id,
+        word_direction_class_id,
+        class_class_id,
+    ))
+
+
+def _student_exam_row_query(db: Session, item: dict[str, Any]):
+    """Build one exact-match query for a public student exam score request item."""
+    tel = (item.get("tel") or "").strip()
+    real_name = (item.get("realName") or "").strip()
+    id_card = (item.get("idCard") or "").strip()
+    word_class_id = _normalize_int(item.get("wordClassId"))
+    card_level_class_id = _normalize_int(item.get("cardLevelClassId"))
+    word_direction_class_id = _normalize_int(item.get("wordDirectionClassId"))
+    class_class_id = _normalize_int(item.get("classClassId"))
+
+    query = (
+        db.query(
+            COrder,
+            Student,
+            CourseProduct,
+            Certificate,
+            WorkType,
+            WorkLevel,
+            WorkDirection,
+        )
+        .join(Student, Student.id == COrder.student_id)
+        .outerjoin(CourseProduct, CourseProduct.id == COrder.product_id)
+        .outerjoin(Certificate, Certificate.id == func.coalesce(COrder.certificate_id, CourseProduct.certificate_id))
+        .outerjoin(WorkType, WorkType.id == Certificate.work_type_id)
+        .outerjoin(WorkLevel, WorkLevel.id == Certificate.work_level_id)
+        .outerjoin(WorkDirection, WorkDirection.id == Certificate.work_direction_id)
+        .filter(COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+    )
+    if tel:
+        query = query.filter(Student.phone == tel)
+    if real_name:
+        query = query.filter(Student.student_name == real_name)
+    if id_card:
+        query = query.filter(Student.id_card_no == id_card)
+    if word_class_id is not None:
+        query = query.filter(WorkType.legacy_id == word_class_id)
+    if card_level_class_id is not None:
+        query = query.filter(WorkLevel.legacy_id == card_level_class_id)
+    if word_direction_class_id is not None:
+        query = query.filter(WorkDirection.legacy_id == word_direction_class_id)
+    if class_class_id is not None:
+        query = query.filter(
+            or_(
+                COrder.legacy_class_id == class_class_id,
+                CourseProduct.legacy_class_id == class_class_id,
+                CourseProduct.product_code == f"LEGACY_CLASS_{class_class_id}",
+            )
+        )
+    return query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(1)
+
+
+def _serialize_student_exam_score(row: tuple[Any, ...], scores: list[EducationExamScore] | None = None, user_id: int | None = None) -> dict[str, Any]:
+    """Serialize one student exam score response row."""
+    order, student, product, _certificate, work_type, work_level, work_direction = row
+    scores = scores or []
+    exam_info = _student_exam_info(scores)
+    return {
+        "userId": user_id,
+        "tel": student.phone if student else order.phone,
+        "realName": student.student_name if student else order.customer_name,
+        "idCard": student.id_card_no if student else None,
+        "classClassId": _product_legacy_id(order, product, order.legacy_payload if isinstance(order.legacy_payload, dict) else {}),
+        "wordClassId": work_type.legacy_id if work_type else None,
+        "cardLevelClassId": work_level.legacy_id if work_level else None,
+        "wordDirectionClassId": work_direction.legacy_id if work_direction else None,
+        "examInfo": exam_info,
+        "isPass": _student_exam_pass_code(scores),
+        "mark": 1,
+    }
+
+
 def list_public_latest_orders(db: Session, limit: int = 1000) -> list[dict[str, Any]]:
     """Return latest C-end orders created from yesterday 04:00 to now."""
     bounded_limit = min(max(limit, 1), 5000)
@@ -282,3 +437,51 @@ def list_public_latest_orders(db: Session, limit: int = 1000) -> list[dict[str, 
             if score.order_id is not None:
                 score_map.setdefault(score.order_id, []).append(score)
     return [_serialize_latest_order(row, score_map.get(row[0].id, [])) for row in rows]
+
+
+def list_public_student_exam_scores(db: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return latest exam scores for one batch of public student keys."""
+    if not items:
+        return []
+    matched_rows: dict[int, tuple[Any, ...]] = {}
+    order_ids: list[int] = []
+    for index, item in enumerate(items):
+        row = _student_exam_row_query(db, item).first()
+        if row is None:
+            continue
+        matched_rows[index] = row
+        order = row[0]
+        if order.id is not None:
+            order_ids.append(order.id)
+
+    score_map: dict[int, list[EducationExamScore]] = {order_id: [] for order_id in order_ids}
+    if order_ids:
+        score_rows = (
+            db.query(EducationExamScore)
+            .filter(EducationExamScore.order_id.in_(sorted(set(order_ids))))
+            .order_by(
+                EducationExamScore.order_id.asc(),
+                EducationExamScore.round_no.asc(),
+                EducationExamScore.payment_no.asc(),
+                EducationExamScore.attempt_no.asc(),
+                EducationExamScore.id.asc(),
+            )
+            .all()
+        )
+        for score in score_rows:
+            if score.order_id is not None:
+                score_map.setdefault(score.order_id, []).append(score)
+    result: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        matched_row = matched_rows.get(index)
+        if matched_row is None:
+            result.append({**item, "mark": 0})
+        else:
+            order = matched_row[0]
+            result.append(
+                {
+                    **_serialize_student_exam_score(matched_row, score_map.get(order.id, []), item.get("userId")),
+                    "userId": item.get("userId"),
+                }
+            )
+    return result

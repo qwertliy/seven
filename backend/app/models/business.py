@@ -861,6 +861,34 @@ class CPaymentNotification(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
+    """Store one Hanlian Academy paid-student synchronization attempt."""
+
+    __tablename__ = "hanlian_academy_student_sync_records"
+    __table_args__ = (
+        UniqueConstraint("order_id", "sync_scene", name="uq_hanlian_academy_student_sync_order_scene"),
+    )
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    student_name: Mapped[str | None] = mapped_column(String(128))
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    sync_scene: Mapped[str] = mapped_column(String(32), default="PAID_ORDER", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    endpoint_url: Mapped[str | None] = mapped_column(String(500))
+    request_payload: Mapped[dict | None] = mapped_column(JSON)
+    response_payload: Mapped[dict | None] = mapped_column(JSON)
+    response_code: Mapped[str | None] = mapped_column(String(64))
+    response_message: Mapped[str | None] = mapped_column(String(500))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class CPaymentRefund(AuditMixin, Base):
     __tablename__ = "c_payment_refunds"
     __table_args__ = (UniqueConstraint("refund_no", name="uq_c_payment_refunds_refund_no"),)
@@ -1446,6 +1474,48 @@ class COrderProductChangeApplication(AuditMixin, Base):
     failure_reason: Mapped[str | None] = mapped_column(Text)
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)
     source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+class COrderStudentReplacementApplication(AuditMixin, Base):
+    """Store one C-order student replacement approval application."""
+
+    __tablename__ = "c_order_student_replacement_applications"
+    __table_args__ = (UniqueConstraint("application_no", name="uq_c_order_student_replacement_applications_no"),)
+
+    application_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    source_order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    source_student_name_snapshot: Mapped[str | None] = mapped_column(String(128))
+    source_phone_snapshot: Mapped[str | None] = mapped_column(String(32))
+    target_order_id: Mapped[int | None] = mapped_column(ForeignKey("c_orders.id"), index=True)
+    target_student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)
+    target_student_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_id_card_no: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_gender: Mapped[str] = mapped_column(String(16), default="0", nullable=False)
+    target_age: Mapped[int | None] = mapped_column(Integer)
+    target_wechat: Mapped[str | None] = mapped_column(String(128))
+    target_education_level: Mapped[str | None] = mapped_column(String(64))
+    target_region: Mapped[str | None] = mapped_column(String(255))
+    target_is_employed: Mapped[bool | None] = mapped_column(Boolean)
+    target_company_name: Mapped[str | None] = mapped_column(String(128))
+    target_company_post: Mapped[str | None] = mapped_column(String(128))
+    target_contact_address: Mapped[str | None] = mapped_column(String(255))
+    application_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
+    approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
+    before_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    after_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    replacement_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    conflict_reason: Mapped[str | None] = mapped_column(Text)
+    applied_at: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[str | None] = mapped_column(String(64))
+    rejected_at: Mapped[str | None] = mapped_column(String(64))
+    canceled_at: Mapped[str | None] = mapped_column(String(64))
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)

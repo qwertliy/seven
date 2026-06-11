@@ -307,6 +307,14 @@ def seed_builtin_approval_definitions(db: Session) -> None:
     )
     _seed_default_definition(
         db,
+        code="CRM_C_ORDER_STUDENT_REPLACEMENT_APPROVAL",
+        name="订单换人审批",
+        biz_type="crm_c_order_student_replacement",
+        remark="渠道成交订单换人默认提交审批",
+        category="crm",
+    )
+    _seed_default_definition(
+        db,
         code="EDUCATION_STUDENT_BASIC_CHANGE_APPROVAL",
         name="学员基础信息变更审批",
         biz_type="education_student_basic_change",

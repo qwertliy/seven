@@ -459,7 +459,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
     follow_concurrency = _int_setting(settings, "followConcurrency", detail_concurrency, minimum=1, maximum=10)
     follow_detail_limit = _int_setting(settings, "followDetailLimit", 500, minimum=0)
     detail_ttl_hours = _int_setting(settings, "detailTtlHours", 24, minimum=1, maximum=720)
-    deliver_to_crm = bool(settings.get("deliverToCrm", True))
     window_end = _now()
     window_start = window_end - timedelta(minutes=max(1, job.lookback_minutes))
     result = sync_ai_phone_customers(
@@ -475,8 +474,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
         detail_ttl_hours=detail_ttl_hours,
         window_start=window_start,
         window_end=window_end,
-        deliver_to_crm=deliver_to_crm,
-        operator_id=operator_id,
     )
     append_scheduled_job_run_log(
         db,
@@ -518,20 +515,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
         detail=(result.get("snapshot") or {}).get("followDetail") if isinstance(result.get("snapshot"), dict) else {},
         commit=True,
     )
-    append_scheduled_job_run_log(
-        db,
-        run=run,
-        job=job,
-        stage="CRM_DELIVERY",
-        level="ERROR" if result.get("crmCustomerFailedCount") or result.get("crmFollowFailedCount") else "INFO",
-        message=(
-            f"投递AI客户到CRM，目标{result.get('crmDeliveryTargetCount', 0)}个客户，"
-            f"新增客户{result.get('crmCustomerCreatedCount', 0)}个，匹配客户{result.get('crmCustomerMatchedCount', 0)}个，"
-            f"新增跟进{result.get('crmFollowCreatedCount', 0)}条，跳过跟进{result.get('crmFollowSkippedCount', 0)}条"
-        ),
-        detail=(result.get("snapshot") or {}).get("crmDelivery") if isinstance(result.get("snapshot"), dict) else {},
-        commit=True,
-    )
     summary = {
         "jobCode": job.job_code,
         "mode": mode,
@@ -546,14 +529,6 @@ def _run_ai_phone_customer_sync(db: Session, job: ScheduledJob, run: ScheduledJo
         "localTotalAfter": result.get("localTotalAfter", 0),
         "remainingDiffCount": result.get("remainingDiffCount", 0),
         "hasMore": result.get("hasMore", False),
-        "crmDeliveryTargetCount": result.get("crmDeliveryTargetCount", 0),
-        "crmCustomerCreatedCount": result.get("crmCustomerCreatedCount", 0),
-        "crmCustomerMatchedCount": result.get("crmCustomerMatchedCount", 0),
-        "crmCustomerFilledCount": result.get("crmCustomerFilledCount", 0),
-        "crmCustomerFailedCount": result.get("crmCustomerFailedCount", 0),
-        "crmFollowCreatedCount": result.get("crmFollowCreatedCount", 0),
-        "crmFollowSkippedCount": result.get("crmFollowSkippedCount", 0),
-        "crmFollowFailedCount": result.get("crmFollowFailedCount", 0),
         "snapshot": result,
     }
     _write_station_log(

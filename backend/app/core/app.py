@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes_admin import router as admin_router
 from app.api.routes_auth import router as auth_router
+from app.api.routes_public import legacy_router as legacy_public_router
 from app.api.routes_public import router as public_router
 from app.api.routes_student import router as student_router
 from app.core.config import get_settings
@@ -137,6 +138,7 @@ def create_app() -> FastAPI:
         return success_response({"status": "ok"}, set_request_id())
 
     app.include_router(auth_router)
+    app.include_router(legacy_public_router)
     app.include_router(public_router)
     app.include_router(student_router)
     app.include_router(admin_router)

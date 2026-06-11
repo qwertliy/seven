@@ -136,6 +136,7 @@ class EducationClassRule(AuditMixin, Base):
     certificate_name_snapshot: Mapped[str] = mapped_column(String(200), nullable=False, comment="证书名称快照")
     default_capacity: Mapped[int] = mapped_column(Integer, default=50, nullable=False, comment="默认班级容量")
     assignment_cursor: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="分班轮询游标")
+    auto_class_sequence: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="自动班级序号")
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, index=True, comment="状态")
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
     created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")

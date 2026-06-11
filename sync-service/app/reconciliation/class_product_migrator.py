@@ -195,10 +195,15 @@ def _ensure_source_ids_exist(label: str, ids: set[int], rows: dict[int, dict[str
 
 
 def _ensure_course_product_columns(connection: Connection) -> None:
-    """Ensure course_products has legacy class rule support when Alembic has not run yet."""
+    """Ensure course_products has legacy class fields when Alembic has not run yet."""
     connection.execute(text("ALTER TABLE course_products ADD COLUMN IF NOT EXISTS class_rule_id INTEGER"))
+    connection.execute(text("ALTER TABLE course_products ADD COLUMN IF NOT EXISTS legacy_class_id INTEGER"))
+    connection.execute(text("COMMENT ON COLUMN course_products.legacy_class_id IS '旧系统class_class_id'"))
     connection.execute(
         text("CREATE INDEX IF NOT EXISTS ix_course_products_class_rule_id ON course_products (class_rule_id)")
+    )
+    connection.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_course_products_legacy_class_id ON course_products (legacy_class_id)")
     )
 
 
@@ -646,6 +651,7 @@ def _upsert_course_products(
                 "product_type": "STANDARD_CLASS",
                 "class_tag": _class_tag_for_name(name_info["base_name"]),
                 "class_rule_id": legacy_class.get("class_rule_id"),
+                "legacy_class_id": int(class_id),
                 "sales_channel": "TO_C",
                 "sale_price": _decimal_or_none(legacy_class.get("money")),
                 "original_price": _decimal_or_none(legacy_class.get("money")),
@@ -724,14 +730,14 @@ def _upsert_course_products(
                         """
                         INSERT INTO course_products (
                             id, product_code, product_name, certificate_id, product_type, class_tag,
-                            class_rule_id, sales_channel, sale_price, original_price,
+                            class_rule_id, legacy_class_id, sales_channel, sale_price, original_price,
                             is_agreement_price, validity_type, validity_days, sale_scope,
                             delivery_summary, status, owner_id, is_deleted, created_by,
                             updated_by, remark, created_at, updated_at
                         )
                         VALUES (
                             :id, :product_code, :product_name, :certificate_id, :product_type, :class_tag,
-                            :class_rule_id, :sales_channel, :sale_price, :original_price,
+                            :class_rule_id, :legacy_class_id, :sales_channel, :sale_price, :original_price,
                             :is_agreement_price, :validity_type, :validity_days, CAST(:sale_scope AS JSON),
                             :delivery_summary, :status, NULL, FALSE, 1,
                             1, :remark, COALESCE(CAST(:created_at AS TIMESTAMP), now()),
@@ -754,6 +760,7 @@ def _upsert_course_products(
                             product_type = :product_type,
                             class_tag = :class_tag,
                             class_rule_id = :class_rule_id,
+                            legacy_class_id = :legacy_class_id,
                             sales_channel = :sales_channel,
                             sale_price = :sale_price,
                             original_price = :original_price,

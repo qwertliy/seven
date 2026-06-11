@@ -140,3 +140,58 @@ def test_public_latest_orders_token_rejects_invalid_token(monkeypatch) -> None:
         routes_public._assert_latest_orders_token("bad-token", None)
 
     assert exc.value.status_code == 403
+
+
+def test_student_exam_score_serializer_uses_latest_subject_scores() -> None:
+    """Verify student exam score serializer returns latest theory and practice results."""
+    order = SimpleNamespace(
+        phone="13800000000",
+        customer_name="学员姓名",
+        legacy_payload={},
+        legacy_class_id=None,
+        exam_status=None,
+        refunded_amount=0,
+        refund_status=None,
+        is_deleted=False,
+        order_effect_status="VALID",
+        created_at=datetime(2026, 6, 11, 10, 0, 0),
+    )
+    student = SimpleNamespace(
+        phone="13800000000",
+        student_name="学员姓名",
+        id_card_no="510215198211070415",
+    )
+    product = SimpleNamespace(product_code="TC000014", legacy_class_id=33)
+    row = (
+        order,
+        student,
+        product,
+        SimpleNamespace(id=1),
+        SimpleNamespace(legacy_id=29),
+        SimpleNamespace(legacy_id=30),
+        SimpleNamespace(legacy_id=27),
+    )
+    scores = [
+        SimpleNamespace(id=1, subject_type="THEORY", score=78, pass_status="FAILED", round_no=1, payment_no=1, attempt_no=1, exam_time=datetime(2026, 6, 10, 9, 0, 0)),
+        SimpleNamespace(id=2, subject_type="THEORY", score=88, pass_status="PASSED", round_no=1, payment_no=1, attempt_no=2, exam_time=datetime(2026, 6, 11, 9, 0, 0)),
+        SimpleNamespace(id=3, subject_type="LEARN", score=90, pass_status="PASSED", round_no=1, payment_no=1, attempt_no=1, exam_time=datetime(2026, 6, 10, 14, 0, 0)),
+    ]
+
+    payload = public_orders._serialize_student_exam_score(row, scores, user_id=123)
+
+    assert payload["classClassId"] == 33
+    assert payload["isPass"] == 1
+    assert payload["mark"] == 1
+    assert payload["userId"] == 123
+    assert payload["examInfo"] == '{"lastTheoryTime":"2026-06-11 09:00:00","lastTheoryScore":88,"isTheoryPass":1,"lastOperateTime":"2026-06-10 14:00:00","lastOperateScore":90,"isOperatePass":1}'
+
+
+def test_public_exam_scores_token_falls_back_to_latest_orders_token(monkeypatch) -> None:
+    """Verify exam score token can reuse latest-order token when dedicated token is absent."""
+    monkeypatch.setattr(
+        routes_public,
+        "get_settings",
+        lambda: SimpleNamespace(public_latest_orders_token="shared-token", public_exam_scores_token=None),
+    )
+
+    routes_public._assert_public_exam_scores_token("shared-token", None)

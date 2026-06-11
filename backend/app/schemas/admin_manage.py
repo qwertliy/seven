@@ -210,6 +210,8 @@ class UserCreateRequest(BaseModel):
     avatar: str | None = None
     phone: str | None = None
     email: str | None = None
+    wechat: str | None = Field(default=None, max_length=100)
+    wechat_qr_code_url: str | None = Field(default=None, alias="wechatQrCodeUrl", max_length=255)
     department_id: int | None = Field(default=None, alias="departmentId")
     post_id: int | None = Field(default=None, alias="postId")
     status: str = "ACTIVE"
@@ -221,6 +223,8 @@ class UserUpdateRequest(BaseModel):
     avatar: str | None = None
     phone: str | None = None
     email: str | None = None
+    wechat: str | None = Field(default=None, max_length=100)
+    wechat_qr_code_url: str | None = Field(default=None, alias="wechatQrCodeUrl", max_length=255)
     department_id: int | None = Field(default=None, alias="departmentId")
     post_id: int | None = Field(default=None, alias="postId")
     status: str = "ACTIVE"

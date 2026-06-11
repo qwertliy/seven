@@ -110,6 +110,7 @@ class_class.deleted_at IS NULL
 | `money` | `sale_price` | 原值迁移 |
 | `money` | `original_price` | 原值迁移 |
 | `class_rule_id` | `class_rule_id` | 新增字段保存，不写入备注 |
+| `id` | `legacy_class_id` | 保存老系统 `class_class.id`，用于订单、渠道价格和瀚联学苑课程映射 |
 | `created_at` | `created_at` | 尽量保留 |
 | `updated_at` | `updated_at` | 尽量保留 |
 | 映射后的证书 | `certificate_id` | 通过 `class_dimension_mapping.json.target` 匹配证书 |
@@ -123,7 +124,7 @@ class_class.deleted_at IS NULL
 product_name/base_product_name + certificate_id + product_type + sales_channel + class_rule_id + sale_price
 ```
 
-重复执行迁移时，优先按产品名称、证书、产品类型、销售渠道、班型规则和金额匹配更新；历史旧编码 `LEGACY_CLASS_{id}` 仅用于兼容查找，不再作为新编码写入。已迁移但仍挂在禁用/删除证书上的历史产品会自动下架并软删除，避免产品列表出现同名脏数据。
+重复执行迁移时，优先按产品名称、证书、产品类型、销售渠道、班型规则和金额匹配更新，并同步回填 `legacy_class_id = class_class.id`；历史旧编码 `LEGACY_CLASS_{id}` 仅用于兼容查找，不再作为新编码写入。已迁移但仍挂在禁用/删除证书上的历史产品会自动下架并软删除，避免产品列表出现同名脏数据。
 
 ## 八、表结构调整
 
@@ -131,13 +132,15 @@ product_name/base_product_name + certificate_id + product_type + sales_channel +
 
 ```sql
 class_rule_id INTEGER NULL
+legacy_class_id INTEGER NULL
 ```
 
 用途：
 
 1. 保存老系统 `class_class.class_rule_id`。
-2. 为后续分班规则、交付规则或权益规则迁移预留。
-3. 当前不在前端展示，不写入产品备注。
+2. 保存老系统 `class_class.id`，新系统新增产品默认写入自身产品 ID。
+3. 为后续分班规则、交付规则、权益规则、订单同步和瀚联学苑课程映射预留。
+4. 当前不在前端编辑，不写入产品备注。
 
 ## 九、后续学员和订单迁移用法
 
@@ -172,7 +175,7 @@ class_id
 
 产品套餐模块按既有 PRD 口径，仅做功能权限控制，不接入数据权限控制。
 
-新增 `class_rule_id` 字段只是历史规则引用字段，不单独纳入数据权限控制。
+新增 `class_rule_id` 和 `legacy_class_id` 字段只是历史规则/课程映射引用字段，不单独纳入数据权限控制。
 
 ## 十二、校验报告要求
 
@@ -200,7 +203,7 @@ missing_count = 0
 建议执行顺序：
 
 1. 备份当前证书、产品相关表。
-2. 增加 `course_products.class_rule_id` 字段。
+2. 增加 `course_products.class_rule_id` 和 `course_products.legacy_class_id` 字段。
 3. 修正 `work-dimension-tree` 和证书选项过滤逻辑。
 4. 清理现有不干净的工种、等级、方向、证书数据。
 5. 从 `class_dimension_mapping.json.target` 生成干净维度。

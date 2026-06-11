@@ -21,6 +21,7 @@ import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModa
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
@@ -103,6 +104,7 @@ function CDealListPage() {
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
+  const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
@@ -131,6 +133,11 @@ function CDealListPage() {
     record.orderEffectStatus !== "INVALID" &&
     !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "") &&
     !record.hasActiveProductChange;
+  const canApplyStudentReplacement = (record: COrderItem) =>
+    Boolean(record.studentId) &&
+    Boolean(record.channelId) &&
+    record.orderEffectStatus !== "INVALID" &&
+    (record.paymentStatus === "PAID" || record.status === "FREE_SERVICE" || record.status === "EFFECTIVE_PENDING_PAYMENT");
   const availableInvoiceAmount = (record: COrderItem) =>
     Math.max(0, Number(record.availableInvoiceAmount ?? record.paidAmount ?? 0));
   const canApplyInvoice = (record: COrderItem) =>
@@ -237,6 +244,7 @@ function CDealListPage() {
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
     const can = (permission: string) => hasPermission(user, permission);
+    const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
 
     return [
       { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 240 },
@@ -399,6 +407,10 @@ function CDealListPage() {
           if (canApplyProductChange(record) && can("crm:c-order:product-change-apply")) {
             moreItems.push({ key: "product-change", label: "变更产品" });
           }
+          const showStudentReplacement = canApplyStudentReplacement(record) && canAsSuperAdmin("crm:c-order:student-replacement-apply");
+          if (showStudentReplacement) {
+            moreItems.push({ key: "student-replacement", label: "换人申请" });
+          }
           if (can("crm:c-deal:ledger-records")) {
             moreItems.push({ key: "ledger", label: "订单流水" });
           }
@@ -409,6 +421,7 @@ function CDealListPage() {
             if (key === "pay") setPaymentOrder(record);
             if (key === "refund") setRefundOrder(record);
             if (key === "product-change") setProductChangeOrder(record);
+            if (key === "student-replacement") setStudentReplacementOrder(record);
             if (key === "ledger") setLedgerOrder(record);
             if (key === "invoice") {
               setInvoiceOrders([record]);
@@ -712,6 +725,12 @@ function CDealListPage() {
           setProductChangeOrder(null);
           void loadData();
         }}
+      />
+      <StudentReplacementApplicationDrawer
+        open={Boolean(studentReplacementOrder)}
+        order={studentReplacementOrder}
+        onClose={() => setStudentReplacementOrder(null)}
+        onSubmitted={loadData}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}

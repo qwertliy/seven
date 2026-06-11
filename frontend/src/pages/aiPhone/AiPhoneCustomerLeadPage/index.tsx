@@ -55,6 +55,7 @@ import {
   recycleAiPhoneCustomerLeads,
   syncAiPhoneAllCustomersForLeads,
   syncAiPhoneAllCustomersFullRepair,
+  syncAiPhoneCustomerDetail,
   syncAiPhoneCustomerDetailsForLeads,
   updateAiPhoneCustomerLead,
   type AiPhoneCustomerDetail,
@@ -272,6 +273,7 @@ export default function AiPhoneCustomerLeadPage({
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailSyncing, setDetailSyncing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -485,6 +487,23 @@ export default function AiPhoneCustomerLeadPage({
       messageApi.error(error instanceof Error ? error.message : "加载客户详情失败");
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  async function syncCurrentCustomerDetail() {
+    if (!detail?.customer?.id || detailSyncing) return;
+    const customerId = detail.customer.id;
+    setDetailSyncing(true);
+    try {
+      const result = await syncAiPhoneCustomerDetail(customerId);
+      messageApi.success(
+        `同步完成：基础资料${result.basicSynced ? "成功" : "失败"}，跟进记录${result.followSynced ? "成功" : "失败"}，新增${result.followCreatedCount || 0}条，更新${result.followUpdatedCount || 0}条`,
+      );
+      setDetail(await fetchAiPhoneCustomerDetail(customerId));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "同步客户详情失败");
+    } finally {
+      setDetailSyncing(false);
     }
   }
 
@@ -1635,7 +1654,18 @@ export default function AiPhoneCustomerLeadPage({
         styles={{ body: { padding: 0, maxHeight: "86vh", overflow: "auto" }, header: { display: "none" } }}
         onCancel={() => setDetail(null)}
       >
-        {detail ? <AiCustomerDetailView detail={detail} /> : null}
+        {detail ? (
+          <AiCustomerDetailView
+            detail={detail}
+            syncAction={
+              <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+                <Button block icon={<RefreshCcw size={15} />} loading={detailSyncing} onClick={() => void syncCurrentCustomerDetail()}>
+                  同步单个详情和跟进记录
+                </Button>
+              </PermissionControl>
+            }
+          />
+        ) : null}
       </Modal>
 
       <Modal
