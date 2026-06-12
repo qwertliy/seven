@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import {
@@ -42,6 +42,7 @@ import {
 import {
   assignAiPhoneCustomerLeads,
   claimAiPhoneCustomerLeads,
+  checkAiPhoneCustomerLeadConsistency,
   createAiPhonePendingCustomer,
   deleteAiPhoneCustomerLeads,
   fetchAiPhoneEmployees,
@@ -127,6 +128,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 const SYNC_TYPE_LABELS: Record<string, string> = {
   INCREMENTAL: "增量同步",
+  CONSISTENCY_CHECK: "数量校验同步",
   HISTORY_REPAIR: "历史补齐",
   DETAIL_REPAIR: "详情补齐",
 };
@@ -277,6 +279,7 @@ export default function AiPhoneCustomerLeadPage({
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [consistencyChecking, setConsistencyChecking] = useState(false);
   const [repairSyncing, setRepairSyncing] = useState(false);
   const [detailRepairSyncing, setDetailRepairSyncing] = useState(false);
   const [syncLogOpen, setSyncLogOpen] = useState(false);
@@ -335,6 +338,7 @@ export default function AiPhoneCustomerLeadPage({
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
+  const consistencyCheckedRef = useRef(false);
   const can = (permission: string) => hasPermission(user, permission);
 
   const departmentOptions = useMemo(
@@ -671,6 +675,36 @@ export default function AiPhoneCustomerLeadPage({
     }
   }
 
+  async function checkCustomerMenuConsistency() {
+    if (consistencyCheckedRef.current || !can("crm:ai-phone-customer-lead:sync")) {
+      return;
+    }
+    consistencyCheckedRef.current = true;
+    setConsistencyChecking(true);
+    try {
+      const result = await checkAiPhoneCustomerLeadConsistency({
+        views: ["pending", "assigned", "pool"],
+        pageSize: 100,
+        maxPages: 200,
+        pageConcurrency: 5,
+        detailConcurrency: 3,
+      });
+      if (result.syncedCount > 0) {
+        const syncedLabels = result.items
+          .filter((item) => item.synced)
+          .map((item) => (item.view === "assigned" ? "已分配客户" : item.view === "pool" ? "公海池" : "待分配客户"));
+        messageApi.success(`客户数量不一致，已同步：${syncedLabels.join("、")}`);
+        setPage(1);
+        void loadData(1, pageSize);
+      }
+    } catch (error) {
+      consistencyCheckedRef.current = false;
+      messageApi.error(error instanceof Error ? error.message : "校验客户数量失败");
+    } finally {
+      setConsistencyChecking(false);
+    }
+  }
+
   async function repairAllCustomers() {
     Modal.confirm({
       title: "历史补齐",
@@ -896,6 +930,10 @@ export default function AiPhoneCustomerLeadPage({
   useEffect(() => {
     void loadData();
   }, [view, page, pageSize, queryKey]);
+
+  useEffect(() => {
+    void checkCustomerMenuConsistency();
+  }, [user]);
 
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
@@ -1147,7 +1185,7 @@ export default function AiPhoneCustomerLeadPage({
       <div className="mb-4 rounded-lg bg-white px-4 py-3 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
         <div className="flex flex-wrap items-center gap-2">
           <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing || consistencyChecking} onClick={() => void syncAllCustomers()}>
               同步客户
             </Button>
           </PermissionControl>
