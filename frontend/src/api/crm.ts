@@ -2543,6 +2543,8 @@ export async function fetchCFollowRecords(params?: {
   followWay?: string;
   resultStatus?: string;
   followDate?: string;
+  followDateFrom?: string;
+  followDateTo?: string;
   ownerId?: number;
   page?: number;
   pageSize?: number;
@@ -2845,6 +2847,8 @@ export async function fetchCContracts(params?: {
   signStatus?: string;
   productId?: number;
   ownerId?: number;
+  createdFrom?: string;
+  createdTo?: string;
   sortField?: string;
   sortOrder?: "ascend" | "descend";
   page?: number;
@@ -3018,6 +3022,8 @@ export async function createPublicCContractPaymentQrCode(token: string) {
 export async function fetchCPayments(params?: {
   keyword?: string;
   status?: string;
+  paidFrom?: string;
+  paidTo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3049,6 +3055,8 @@ export async function fetchFinanceRefundApplications(params?: {
   approvalStatus?: string;
   refundStatus?: string;
   onlyApproved?: boolean;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3188,6 +3196,10 @@ export async function fetchFinanceReceivables(params?: {
   keyword?: string;
   receivableType?: string;
   status?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3275,6 +3287,8 @@ export async function fetchFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3298,6 +3312,8 @@ export async function exportFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
 }) {
   const response = await apiClient.get<Blob>(
     "/api/admin/finance/payables/appraisal-fee-applications/export",

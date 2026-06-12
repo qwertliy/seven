@@ -2,9 +2,14 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from app.api import routes_public
+from app.db.base import Base
 from app.core.exceptions import AppError
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.services import public_orders
 
 
@@ -195,3 +200,93 @@ def test_public_exam_scores_token_falls_back_to_latest_orders_token(monkeypatch)
     )
 
     routes_public._assert_public_exam_scores_token("shared-token", None)
+
+
+def test_hanlian_product_class_sync_uses_legacy_mapping_ids() -> None:
+    """Verify Hanlian product sync exposes legacy class and dimension IDs."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    db = SessionLocal()
+    try:
+        work_type = WorkType(id=1, legacy_id=29, name="消防设施操作员", code="FIRE", status="ACTIVE", is_deleted=False)
+        work_level = WorkLevel(id=2, legacy_id=30, work_type_id=1, name="中级", status="ACTIVE", is_deleted=False)
+        work_direction = WorkDirection(
+            id=3,
+            legacy_id=27,
+            work_type_id=1,
+            work_level_id=2,
+            name="监控",
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        certificate = Certificate(
+            id=4,
+            certificate_name="消防设施操作员中级监控",
+            certificate_code="CERT-FIRE-001",
+            work_type_id=1,
+            work_level_id=2,
+            work_direction_id=3,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        product = CourseProduct(
+            id=5,
+            product_code="TC000005",
+            product_name="消防设施操作员中级监控-基础班",
+            certificate_id=4,
+            product_type="STANDARD_CLASS",
+            class_rule_id=8,
+            legacy_class_id=29,
+            sales_channel="TO_C",
+            sale_price=1950,
+            original_price=2500,
+            is_agreement_price=False,
+            status="ON_SHELF",
+            is_deleted=False,
+        )
+        appraisal_fee = CourseProductFeeComponent(
+            id=6,
+            product_id=5,
+            component_code="FEE000001",
+            component_name="鉴定费",
+            component_type="APPRAISAL_FEE",
+            amount=300,
+            pricing_mode="MANUAL",
+            revenue_included=True,
+            commission_included=False,
+            refundable=True,
+            payable_required=True,
+            payable_type="APPRAISAL_FEE",
+            payout_limit=1,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        db.add_all([work_type, work_level, work_direction, certificate, product, appraisal_fee])
+        db.commit()
+
+        payload = public_orders.get_hanlian_product_class_sync_data(db)
+
+        assert payload["word_class"][0]["id"] == 29
+        assert payload["card_level_class_data"][0]["id"] == 30
+        assert payload["card_level_class_data"][0]["word_class_id"] == 29
+        assert payload["word_direction_class_data"][0]["id"] == 27
+        assert payload["word_direction_class_data"][0]["card_level_class_id"] == 30
+        assert payload["class_class_data"] == [
+            {
+                "id": 29,
+                "name": "消防设施操作员中级监控-基础班",
+                "status": 1,
+                "status_text": "上架",
+                "word_class_id": 29,
+                "card_level_class_id": 30,
+                "word_direction_class_id": 27,
+                "money": 1950,
+                "class_rule_id": 8,
+                "appraisalMoney": 300,
+                "new_system_product_id": 5,
+                "product_code": "TC000005",
+            }
+        ]
+    finally:
+        db.close()

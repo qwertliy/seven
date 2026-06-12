@@ -7,6 +7,7 @@ import FilePreviewModal from "@/components/FilePreviewModal";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -33,6 +34,8 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<string>();
+  const [applicationDateRangeKey, setApplicationDateRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [applicationDateRange, setApplicationDateRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -53,6 +56,8 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
       const response = await fetchFinanceRebateApplications({
         keyword: keyword || undefined,
         paymentStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -68,6 +73,20 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
   useEffect(() => {
     void loadList();
   }, [page, pageSize, refreshKey]);
+
+  const search = () => {
+    setPage(1);
+    setRefreshKey((value) => value + 1);
+  };
+
+  const resetSearch = () => {
+    setKeyword("");
+    setPaymentStatus(undefined);
+    setApplicationDateRangeKey("all");
+    setApplicationDateRange(null);
+    setPage(1);
+    setRefreshKey((value) => value + 1);
+  };
 
   const openDetail = async (record: FinanceRebateApplication) => {
     setDetail(record);
@@ -130,7 +149,7 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
     <div className="prototype-page-shell">
       {contextHolder}
       <PageHeader title={title} />
-      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => setRefreshKey((value) => value + 1))}>
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="prototype-filter-label">关键词</label>
@@ -141,11 +160,15 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
             <Select allowClear searchMode="off" value={paymentStatus} onChange={setPaymentStatus} options={[{ label: "待付款", value: "PENDING_PAYMENT" }, { label: "付款中", value: "PAYING" }, { label: "已付款", value: "PAID" }, { label: "付款失败", value: "PAY_FAILED" }, { label: "已取消", value: "CANCELLED" }]} />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={() => setRefreshKey((value) => value + 1)}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setPaymentStatus(undefined); setPage(1); setRefreshKey((value) => value + 1); }}>重置</Button>
-        </div>
       </div>
+      <ApplicationDateShortcutBar
+        rangeKey={applicationDateRangeKey}
+        range={applicationDateRange}
+        onRangeKeyChange={setApplicationDateRangeKey}
+        onRangeChange={setApplicationDateRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
       <div className="prototype-table-card">
         <DataTable<FinanceRebateApplication>
           rowKey="id"

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
@@ -25,15 +26,65 @@ import {
 } from "@/api/crm";
 import { confirmSupplierRefundReceivable } from "@/api/finance";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import "@/styles/common.css";
 
 const receivableTypeOptions = [
   { label: "B端合同应收", value: "B_CONTRACT" },
   { label: "订单应收", value: "C_ORDER" },
   { label: "鉴定费预收", value: "APPRAISAL_ADVANCE" },
-  { label: "供应商退款应收", value: "SUPPLIER_REFUND" },
-  { label: "退费追回反费应收", value: "REBATE_RECOVERY" },
   { label: "其他应收", value: "OTHER" },
 ];
+
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
+
+function isServiceFirstReceivable(record?: FinanceReceivableItem | null) {
+  const snapshot = record?.sourceSnapshot || {};
+  return (
+    record?.receivableType === "C_ORDER" &&
+    record?.sourceTable === "c_orders" &&
+    (Boolean(record?.approvalInstanceId) || Boolean(snapshot.serviceFirstApprovalInstanceId) || Boolean(snapshot.serviceFirstReason))
+  );
+}
+
+function receivableSourceLabel(record?: FinanceReceivableItem | null) {
+  if (isServiceFirstReceivable(record)) {
+    return "先服务后收费";
+  }
+  return record?.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", record?.receivableType);
+}
+
+function receivablePaymentMethodLabel(record?: FinanceReceivableItem | null) {
+  if (isServiceFirstReceivable(record) && !record?.paymentMethod) {
+    return "先服务后收费";
+  }
+  return record?.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", record?.paymentMethod);
+}
 
 const sourceSnapshotLabels: Record<string, string> = {
   applicationNo: "退费申请单号",
@@ -91,12 +142,7 @@ const serviceFirstSnapshotDisplayKeys = [
   "serviceFirstReason",
 ];
 
-const sourceSnapshotCurrencyKeys = new Set([
-  "amount",
-  "paidAmount",
-  "rebateAmount",
-  "refundAmount",
-]);
+const sourceSnapshotCurrencyKeys = new Set(["amount", "paidAmount", "rebateAmount", "refundAmount"]);
 
 function toFiniteNumber(value: unknown) {
   if (typeof value === "number") {
@@ -165,7 +211,9 @@ function buildSourceSnapshotItems(snapshot?: Record<string, unknown>, serviceFir
   }
   const keys = [
     ...sourceSnapshotDisplayKeys.filter((key) => key in snapshot && !(key === "phone" && snapshot.studentName)),
-    ...Object.keys(snapshot).filter((key) => sourceSnapshotLabels[key] && !sourceSnapshotDisplayKeys.includes(key) && !/Id$/.test(key) && !isPlainRecord(snapshot[key]) && !Array.isArray(snapshot[key])),
+    ...Object.keys(snapshot).filter(
+      (key) => sourceSnapshotLabels[key] && !sourceSnapshotDisplayKeys.includes(key) && !/Id$/.test(key) && !isPlainRecord(snapshot[key]) && !Array.isArray(snapshot[key]),
+    ),
   ];
   return keys.map((key) => ({
     key,
@@ -174,31 +222,8 @@ function buildSourceSnapshotItems(snapshot?: Record<string, unknown>, serviceFir
   }));
 }
 
-function refundMethodLabel(record: Pick<FinanceRefundApplicationItem, "refundBizType" | "refundMethod">) {
+function refundMethodLabel(record: { refundBizType?: string | null; refundMethod?: string | null }) {
   return record.refundBizType === "PRODUCT_CHANGE" && record.refundMethod === "PARTIAL" ? "产品变更" : enumLabel({}, "REFUND_METHOD", record.refundMethod);
-}
-
-function isServiceFirstReceivable(record?: FinanceReceivableItem | null) {
-  const snapshot = record?.sourceSnapshot || {};
-  return (
-    record?.receivableType === "C_ORDER" &&
-    record?.sourceTable === "c_orders" &&
-    (Boolean(record?.approvalInstanceId) || Boolean(snapshot.serviceFirstApprovalInstanceId) || Boolean(snapshot.serviceFirstReason))
-  );
-}
-
-function receivableSourceLabel(record?: FinanceReceivableItem | null) {
-  if (isServiceFirstReceivable(record)) {
-    return "先服务后收费";
-  }
-  return record?.receivableTypeLabel || enumLabel({}, "RECEIVABLE_TYPE", record?.receivableType);
-}
-
-function receivablePaymentMethodLabel(record?: FinanceReceivableItem | null) {
-  if (isServiceFirstReceivable(record) && !record?.paymentMethod) {
-    return "先服务后收费";
-  }
-  return record?.paymentMethodLabel || enumLabel({}, "DEAL_PAY_METHOD", record?.paymentMethod);
 }
 
 function ReceivablePage() {
@@ -208,6 +233,8 @@ function ReceivablePage() {
   const [keyword, setKeyword] = useState("");
   const [receivableType, setReceivableType] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
+  const [createdRange, setCreatedRange] = useState<DateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -235,6 +262,8 @@ function ReceivablePage() {
         keyword: keyword || undefined,
         receivableType,
         status,
+        createdAtStart: createdRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: createdRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -416,6 +445,30 @@ function ReceivablePage() {
     [detail],
   );
 
+  const resetSearch = () => {
+    setKeyword("");
+    setReceivableType(undefined);
+    setStatus(undefined);
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  const applyCreatedRangeAll = () => {
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    setCreatedRangeKey(key);
+    setCreatedRange(createdRangeFor(key));
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -435,9 +488,35 @@ function ReceivablePage() {
             <Select allowClear searchMode="off" placeholder="全部状态" value={status} onChange={setStatus} options={[{ label: "待收", value: "PENDING" }, { label: "部分收款", value: "PARTIAL_RECEIVED" }, { label: "已逾期", value: "OVERDUE" }, { label: "已结清", value: "SETTLED" }, { label: "已关闭", value: "CLOSED" }]} />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" type={createdRangeKey === "all" ? "primary" : "default"} onClick={applyCreatedRangeAll}>
+            全部
+          </Button>
+          {CREATED_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={createdRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyCreatedRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={createdRange}
+          onChange={(value) => {
+            setCreatedRangeKey(value ? undefined : "all");
+            setCreatedRange(value as DateRangeValue);
+          }}
+          placeholder={["申请开始", "申请结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
           <Button type="primary" onClick={search}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setReceivableType(undefined); setStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
+          <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
@@ -478,10 +557,7 @@ function ReceivablePage() {
                 <Info label="支付方式" value={receivablePaymentMethodLabel(detail)} />
                 <Info label="到期日" value={dateTimeOrDash(detail.dueDate)} />
                 <Info label="最近收款时间" value={dateTimeOrDash(detail.lastReceivedAt)} />
-                <Info
-                  label="负责人"
-                  value={<UserProfilePopover userId={detail.ownerId} name={detail.ownerName} compact />}
-                />
+                <Info label="负责人" value={<UserProfilePopover userId={detail.ownerId} name={detail.ownerName} compact />} />
               </div>
             </div>
             <div>
@@ -658,38 +734,41 @@ function ReceivablePage() {
           </Form.Item>
         </Form>
       </Modal>
+      <ApprovalDetailDrawer
+        open={Boolean(approvalInstanceId)}
+        approvalInstanceId={approvalInstanceId}
+        onClose={() => setApprovalInstanceId(undefined)}
+      />
       <FundLedgerDetailDrawer
         open={Boolean(ledgerDetailId)}
         ledgerId={ledgerDetailId}
         onClose={() => setLedgerDetailId(undefined)}
       />
-      <Drawer open={Boolean(refundDetail)} width={620} title="退费申请详情" onClose={() => setRefundDetail(null)}>
+      <Drawer
+        open={Boolean(refundDetail)}
+        width={640}
+        title="退费申请详情"
+        onClose={() => setRefundDetail(null)}
+      >
         {refundDetail ? (
-          <div className="space-y-5 text-sm">
+          <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-4">
               <Info label="申请单号" value={refundDetail.applicationNo} />
-              <Info label="订单号" value={refundDetail.orderNo} />
-              <Info label="学员" value={`${refundDetail.customerName || "-"}${refundDetail.phone ? ` / ${refundDetail.phone}` : ""}`} />
-              <Info label="产品" value={refundDetail.productName} />
               <Info label="退费方式" value={refundMethodLabel(refundDetail)} />
               <Info label="退费金额" value={formatCurrency(refundDetail.refundAmount)} />
-              <Info label="审批状态" value={enumLabel({}, "REFUND_APPROVAL_STATUS", refundDetail.approvalStatus)} />
-              <Info label="退费状态" value={enumLabel({}, "REFUND_STATUS", refundDetail.refundStatus)} />
-              <Info label="财务处理时间" value={dateTimeOrDash(refundDetail.financeProcessedAt)} />
-              <Info label="供应商" value={refundDetail.supplierNameSnapshot} />
+              <Info label="状态" value={enumLabel({}, "REFUND_STATUS", refundDetail.refundStatus)} />
+              <Info label="学员" value={<StudentProfilePopover studentId={refundDetail.studentId} name={refundDetail.studentName} phone={refundDetail.phone} />} />
+              <Info label="负责人" value={<UserProfilePopover userId={refundDetail.ownerId} name={refundDetail.ownerName} compact />} />
             </div>
             <div>
-              <div className="mb-2 font-medium text-slate-700">退费原因</div>
-              <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-slate-700">{refundDetail.refundReason || "-"}</div>
+              <div className="mb-2 font-medium text-slate-700">来源快照</div>
+              <pre className="max-h-72 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                {JSON.stringify(refundDetail.sourceSnapshot ?? {}, null, 2)}
+              </pre>
             </div>
           </div>
         ) : null}
       </Drawer>
-      <ApprovalDetailDrawer
-        open={Boolean(approvalInstanceId)}
-        instanceId={approvalInstanceId}
-        onClose={() => setApprovalInstanceId(undefined)}
-      />
       <COrderDetailDrawer
         open={Boolean(orderDetail)}
         order={orderDetail}
@@ -699,13 +778,22 @@ function ReceivablePage() {
   );
 }
 
-function Info({ label, value, action }: { label: string; value?: ReactNode; action?: ReactNode }) {
-  const displayValue = value === null || value === undefined || value === "" ? "-" : value;
+function Info({
+  label,
+  value,
+  action,
+}: {
+  label: string;
+  value?: string | number | ReactNode | null;
+  action?: ReactNode;
+}) {
   return (
     <div>
       <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-medium text-slate-800">{displayValue}</div>
-      {action ? <div className="mt-1">{action}</div> : null}
+      <div className="mt-1 flex items-center gap-2 font-medium text-slate-800">
+        <span>{value || "-"}</span>
+        {action}
+      </div>
     </div>
   );
 }

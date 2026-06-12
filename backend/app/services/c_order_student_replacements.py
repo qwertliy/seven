@@ -328,6 +328,7 @@ def create_c_order_student_replacement_application(
         apply_c_order_student_replacement(db, item, current_user)
         db.commit()
         db.refresh(item)
+        sync_student_replacement_application_to_hanlian_academy(db, item.id, current_user)
     return serialize_student_replacement_application(item)
 
 
@@ -589,6 +590,30 @@ def handle_student_replacement_approval_finished(db: Session, instance: Approval
     set_audit_diff({"applicationNo": item.application_no, "status": target_status})
     item.updated_by = operator.id
     db.add(item)
+
+
+def sync_student_replacement_application_to_hanlian_academy(
+    db: Session,
+    application_id: int,
+    operator: UnifiedUser | None = None,
+) -> None:
+    """Push an applied student replacement application to Hanlian Academy."""
+    item = (
+        db.query(COrderStudentReplacementApplication)
+        .filter(COrderStudentReplacementApplication.id == application_id, COrderStudentReplacementApplication.is_deleted.is_(False))
+        .first()
+    )
+    if item is None or item.application_status != "APPLIED" or not item.target_order_id:
+        return
+    source_order = db.query(COrder).filter(COrder.id == item.source_order_id, COrder.is_deleted.is_(False)).first()
+    target_order = db.query(COrder).filter(COrder.id == item.target_order_id, COrder.is_deleted.is_(False)).first()
+    if source_order is None or target_order is None:
+        return
+    source_student = db.query(Student).filter(Student.id == item.source_student_id, Student.is_deleted.is_(False)).first() if item.source_student_id else None
+    target_student = db.query(Student).filter(Student.id == item.target_student_id, Student.is_deleted.is_(False)).first() if item.target_student_id else None
+    from app.services.hanlian_academy_sync import sync_student_replacement_to_hanlian_academy
+
+    sync_student_replacement_to_hanlian_academy(db, source_order, source_student, target_order, target_student, operator)
 
 
 def list_c_order_student_replacement_applications(db: Session, order_id: int, current_user: UnifiedUser) -> dict[str, Any]:

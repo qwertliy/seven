@@ -3131,6 +3131,10 @@ def list_finance_invoice_applications(
     source_type: str | None = None,
     status: str | None = None,
     statuses: list[str] | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    issued_from: str | None = None,
+    issued_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
@@ -3142,6 +3146,24 @@ def list_finance_invoice_applications(
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
     if source_type:
         query = query.filter(FinanceInvoiceApplication.source_type == source_type)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceInvoiceApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceInvoiceApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceInvoiceApplication.created_at <= created_end)
+    issued_start = _parse_datetime(issued_from, "开票开始时间")
+    if issued_start:
+        query = query.filter(FinanceInvoiceApplication.issued_at >= issued_start)
+    issued_end = _parse_datetime(issued_to, "开票结束时间")
+    if issued_end:
+        if len(issued_to or "") <= 10:
+            query = query.filter(FinanceInvoiceApplication.issued_at < issued_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceInvoiceApplication.issued_at <= issued_end)
     stats_query = query
     stats = {
         "totalCount": stats_query.count(),
@@ -4105,6 +4127,8 @@ def list_finance_receivables(
     keyword: str | None = None,
     receivable_type: str | None = None,
     status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -4129,6 +4153,15 @@ def list_finance_receivables(
         query = query.filter(FinanceReceivable.receivable_type == receivable_type)
     if status:
         query = query.filter(FinanceReceivable.status == status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceReceivable.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceReceivable.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceReceivable.created_at <= created_end)
     total = query.count()
     rows = query.order_by(FinanceReceivable.created_at.desc(), FinanceReceivable.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -5864,6 +5897,8 @@ def list_finance_rebate_applications(
     approval_status: str | None = None,
     payment_status: str | None = None,
     only_approved: bool = True,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -5910,6 +5945,15 @@ def list_finance_rebate_applications(
         query = query.filter(FinanceRebateApplication.approval_status == approval_status)
     if payment_status:
         query = query.filter(FinanceRebateApplication.payment_status == payment_status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceRebateApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceRebateApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceRebateApplication.created_at <= created_end)
     total = query.count()
     rows = query.order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     item_map = {
@@ -5998,6 +6042,8 @@ def _build_appraisal_application_query(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
 ):
     """Build the scoped appraisal fee application query used by list and export."""
     query = db.query(FinanceAppraisalFeeApplication).filter(FinanceAppraisalFeeApplication.is_deleted.is_(False))
@@ -6037,6 +6083,15 @@ def _build_appraisal_application_query(
         query = query.filter(FinanceAppraisalFeeApplication.approval_status == approval_status)
     if payment_status:
         query = query.filter(FinanceAppraisalFeeApplication.payment_status == payment_status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceAppraisalFeeApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceAppraisalFeeApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceAppraisalFeeApplication.created_at <= created_end)
     return query
 
 
@@ -6072,6 +6127,8 @@ def list_finance_appraisal_fee_applications(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -6082,6 +6139,8 @@ def list_finance_appraisal_fee_applications(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_from,
+        created_to=created_to,
     )
     total = query.count()
     rows = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
@@ -6117,6 +6176,8 @@ def export_finance_appraisal_fee_applications(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     limit: int = 50000,
 ) -> tuple[list[dict[str, Any]], int]:
     """Return appraisal fee application detail rows for CSV export."""
@@ -6126,6 +6187,8 @@ def export_finance_appraisal_fee_applications(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_from,
+        created_to=created_to,
     )
     applications = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).limit(limit).all()
     items = (
