@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
+import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useNavigate } from "react-router-dom";
 import {
@@ -21,6 +22,7 @@ import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
@@ -128,6 +130,7 @@ function CDealListPage() {
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
+  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
@@ -263,7 +266,17 @@ function CDealListPage() {
     const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
 
     return [
-      { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 240 },
+      {
+        title: "订单编号",
+        dataIndex: "orderNo",
+        fixed: "left",
+        width: 240,
+        render: (value: string | undefined, record) => (
+          <Button type="link" size="small" className="h-auto px-0 text-left" onClick={() => navigate(`/crm/deals/${record.id}`)}>
+            {value || "-"}
+          </Button>
+        ),
+      },
       {
         title: "客户姓名",
         dataIndex: "customerName",
@@ -458,7 +471,7 @@ function CDealListPage() {
                 size="small"
                 color="default"
                 variant="filled"
-                onClick={() => navigate(`/crm/deals/${record.id}`)}
+                onClick={() => setDetailOrder(record)}
               >
                 查看
               </Button>
@@ -782,6 +795,11 @@ function CDealListPage() {
         order={studentReplacementOrder}
         onClose={() => setStudentReplacementOrder(null)}
         onSubmitted={loadData}
+      />
+      <COrderDetailDrawer
+        open={Boolean(detailOrder)}
+        order={detailOrder}
+        onClose={() => setDetailOrder(null)}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}
