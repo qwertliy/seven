@@ -2824,6 +2824,8 @@ export async function fetchCContracts(params?: {
   signStatus?: string;
   productId?: number;
   ownerId?: number;
+  createdFrom?: string;
+  createdTo?: string;
   sortField?: string;
   sortOrder?: "ascend" | "descend";
   page?: number;
@@ -2997,6 +2999,8 @@ export async function createPublicCContractPaymentQrCode(token: string) {
 export async function fetchCPayments(params?: {
   keyword?: string;
   status?: string;
+  paidFrom?: string;
+  paidTo?: string;
   page?: number;
   pageSize?: number;
 }) {

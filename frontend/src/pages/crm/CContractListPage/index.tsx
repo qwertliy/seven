@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
+  DatePicker,
   Drawer,
   Dropdown,
   Input,
@@ -10,6 +11,7 @@ import {
   type TableColumnsType,
   type TableProps,
 } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
 import { submitBizApproval } from "@/api/approval";
 import {
   fetchCCrmMetaOptions,
@@ -47,6 +49,34 @@ import {
 } from "../cCrmShared";
 import ContractTemplateManager from "./ContractTemplateManager";
 import SignInitiationModal from "./SignInitiationModal";
+
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
 
 /**
  * Escape text for a small print window HTML document.
@@ -156,6 +186,8 @@ function CContractListPage() {
   const [signStatus, setSignStatus] = useState<string>();
   const [productId, setProductId] = useState<number>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
+  const [createdRange, setCreatedRange] = useState<DateRangeValue>(null);
   const [createdAtSortOrder, setCreatedAtSortOrder] = useState<
     "ascend" | "descend" | undefined
   >();
@@ -204,6 +236,8 @@ function CContractListPage() {
         signStatus,
         productId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
+        createdTo: createdRange?.[1]?.endOf("day").toISOString(),
         sortField: createdAtSortOrder ? "createdAt" : undefined,
         sortOrder: createdAtSortOrder,
         page,
@@ -466,12 +500,28 @@ function CContractListPage() {
     setQueryKey((previous) => previous + 1);
   };
 
+  const applyCreatedRangeAll = () => {
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    setCreatedRangeKey(key);
+    setCreatedRange(createdRangeFor(key));
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
     setSignStatus(undefined);
     setProductId(undefined);
     setOwnerId(undefined);
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
     setCreatedAtSortOrder(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
@@ -603,7 +653,37 @@ function CContractListPage() {
             </div>
           ) : null}
         </div>
-        <div className="mt-4 flex gap-3">
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            type={createdRangeKey === "all" ? "primary" : "default"}
+            onClick={applyCreatedRangeAll}
+          >
+            全部
+          </Button>
+          {CREATED_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={createdRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyCreatedRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={createdRange}
+          onChange={(value) => {
+            setCreatedRangeKey(value ? undefined : "all");
+            setCreatedRange(value as DateRangeValue);
+          }}
+          placeholder={["创建开始", "创建结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
           <Button type="primary" onClick={search}>
             查询
           </Button>

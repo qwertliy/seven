@@ -1037,6 +1037,8 @@ def list_c_contracts_route(
     sign_status: str | None = Query(default=None, alias="signStatus"),
     product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     sort_field: str | None = Query(default=None, alias="sortField"),
     sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
@@ -1053,6 +1055,8 @@ def list_c_contracts_route(
         sign_status=sign_status,
         product_id=product_id,
         owner_id=owner_id,
+        created_from=created_from,
+        created_to=created_to,
         sort_field=sort_field,
         sort_order=sort_order,
         page=page,
@@ -1219,13 +1223,24 @@ def sign_c_contract_route(
 def list_c_payment_records_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    paid_from: str | None = Query(default=None, alias="paidFrom"),
+    paid_to: str | None = Query(default=None, alias="paidTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-payment:list")),
 ):
     """List C-end payment records."""
-    items, total, stats = list_c_payment_records(db, current_user, keyword=keyword, status=status, page=page, page_size=page_size)
+    items, total, stats = list_c_payment_records(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        paid_from=paid_from,
+        paid_to=paid_to,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
