@@ -86,6 +86,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "advanceInvoice",
     "advanceAmount",
     "advanceReason",
+    "remark",
     "invoiceItems",
   ],
   crm_c_free_service: [
@@ -677,6 +678,7 @@ const FINANCE_INVOICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   advance_amount: "提前开票金额",
   advanceReason: "提前开票原因",
   advance_reason: "提前开票原因",
+  remark: "发票备注",
   invoiceItems: "开票明细",
   invoice_items: "开票明细",
 };
@@ -1028,10 +1030,11 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
   const issuedAmount = typeof value.issuedAmount === "number" ? formatCurrency(value.issuedAmount) : value.issuedAmount || "-";
   const approvingAmount = typeof value.approvingAmount === "number" ? formatCurrency(value.approvingAmount) : value.approvingAmount || "-";
   const requestedAmount = typeof value.requestedAmount === "number" ? formatCurrency(value.requestedAmount) : value.requestedAmount || "-";
+  const remark = value.remark || "-";
   if (itemType === "CHANNEL_LEDGER" || orderNo === "-") {
     return `${index + 1}. 流水：${ledgerNo}，渠道：${channelName}，交易对方：${counterpartyName}，流水金额：${ledgerAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
   }
-  return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
+  return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}，发票备注：${remark}`;
 }
 
 function formatStudentChangeDiffItem(value: Record<string, unknown>, index: number) {

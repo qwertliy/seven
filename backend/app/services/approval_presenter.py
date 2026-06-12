@@ -273,6 +273,7 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "approvingAmount": "审批中占用金额",
     "availableAmount": "可开票金额",
     "requestedAmount": "本次申请金额",
+    "remark": "发票备注",
     "advanceInvoice": "是否提前开票",
     "advanceAmount": "提前开票金额",
     "advanceReason": "提前开票原因",
@@ -590,7 +591,8 @@ def _format_invoice_item(value: dict[str, Any], index: int) -> str:
     issued_amount = _format_money(value.get("issuedAmount")) if value.get("issuedAmount") not in {None, ""} else "-"
     approving_amount = _format_money(value.get("approvingAmount")) if value.get("approvingAmount") not in {None, ""} else "-"
     requested_amount = _format_money(value.get("requestedAmount")) if value.get("requestedAmount") not in {None, ""} else "-"
-    return f"{index + 1}. 订单：{order_no}，流水：{ledger_no}，学员：{student_name} / {phone}，产品：{product_name}，已收：{received_amount}，已开：{issued_amount}，审批中：{approving_amount}，本次开票：{requested_amount}"
+    remark = value.get("remark") or "-"
+    return f"{index + 1}. 订单：{order_no}，流水：{ledger_no}，学员：{student_name} / {phone}，产品：{product_name}，已收：{received_amount}，已开：{issued_amount}，审批中：{approving_amount}，本次开票：{requested_amount}，发票备注：{remark}"
 
 
 def format_snapshot_value(key: Any, value: Any) -> str:

@@ -555,6 +555,7 @@ export type FinanceInvoiceApplication = {
   voidedAt?: string;
   voidReason?: string;
   exceptionReason?: string;
+  remark?: string;
   relatedInvoices?: {
     blueInvoices: Array<{
       id: number;
@@ -692,6 +693,7 @@ export type FinanceInvoiceOrderApprovalPayload = {
     personIdNo?: string;
     invoiceType?: string;
     buyerMobile?: string;
+    remark?: string;
   }>;
 };
 

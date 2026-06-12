@@ -149,6 +149,7 @@ type InvoiceSnapshotItem = {
   approvingAmount?: number;
   availableAmount?: number;
   requestedAmount?: number;
+  remark?: string;
 };
 
 type StudentChangeDiffItem = {
@@ -814,6 +815,7 @@ function ApprovalDetailDrawer({
       { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       { title: "可开票金额", dataIndex: "availableAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
       { title: "本次开票", dataIndex: "requestedAmount", width: 120, render: (value?: number) => (value === null || value === undefined ? "-" : formatCurrency(value)) },
+      { title: "发票备注", dataIndex: "remark", width: 180, render: (value?: string) => value || "-" },
     ],
     []
   );
@@ -1266,7 +1268,7 @@ function ApprovalDetailDrawer({
                         columns={isChannelUnifiedInvoice ? invoiceLedgerColumns : invoiceItemColumns}
                         dataSource={invoiceItems}
                         pagination={false}
-                        scroll={{ x: isChannelUnifiedInvoice ? 1310 : 1280 }}
+                        scroll={{ x: isChannelUnifiedInvoice ? 1310 : 1460 }}
                       />
                     </div>
                   ) : null}

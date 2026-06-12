@@ -505,6 +505,7 @@ function InvoiceApplicationPage() {
     { title: "流水号", dataIndex: "ledgerNo", width: 170 },
     { title: "开票金额", dataIndex: "invoiceAmount", width: 130, render: formatCurrency },
     { title: "已红冲", dataIndex: "redFlushedAmount", width: 130, render: formatCurrency },
+    { title: "发票备注", dataIndex: "remark", width: 180, render: (value?: string) => value || "-" },
   ];
   const ledgerDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
     { title: "流水号", dataIndex: "ledgerNo", width: 180, fixed: "left", render: (value?: string) => value || "-" },
@@ -663,6 +664,7 @@ function InvoiceApplicationPage() {
               <Info label="接收手机" value={detail.buyerMobile || detail.studentMobileSnapshot || "-"} />
               <Info label="购买方电话" value={detail.buyerPhone || "-"} />
               <Info label="开票金额" value={formatCurrency(detail.invoiceAmount)} />
+              <Info label="发票备注" value={detail.remark || "-"} />
             </DetailSection>
             <DetailSection title="开票主体">
               <Info label="主体名称" value={detail.invoiceSubjectName || textFromSnapshot("subjectName")} />

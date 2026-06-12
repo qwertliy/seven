@@ -2146,6 +2146,7 @@ def _build_invoice_request_snapshot(request: FinanceInvoiceApprovalRequest, item
                 "productName": item.product_name_snapshot,
                 "invoiceTitle": invoice_info.get("invoiceTitle") if invoice_info else None,
                 "invoiceTypeLabel": INVOICE_TYPE_LABELS.get(invoice_info.get("invoiceType"), invoice_info.get("invoiceType")) if invoice_info else None,
+                "remark": item.remark,
                 "receivedAmount": _money(item.received_amount),
                 "issuedAmount": _money(item.issued_amount),
                 "approvingAmount": _money(item.approving_amount),
@@ -2174,6 +2175,7 @@ def _build_invoice_request_snapshot(request: FinanceInvoiceApprovalRequest, item
         "advanceInvoice": bool(request.advance_invoice),
         "advanceAmount": _money(request.advance_amount),
         "advanceReason": request.advance_reason,
+        "remark": request.remark,
         "invoiceItems": invoice_items,
     }
 
@@ -2399,7 +2401,7 @@ def _create_invoice_request(
         source_snapshot=source_snapshot,
         created_by=current_user.id,
         updated_by=current_user.id,
-        remark=_normalize_text(payload.remark),
+        remark=None if batch_invoice_mode == "INDEPENDENT" else _normalize_text(payload.remark),
         **header,
     )
     db.add(request)
@@ -2472,6 +2474,7 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
             approving_amount=candidate["approvingAmount"],
             available_amount=candidate["availableAmount"],
             requested_amount=float(_to_decimal(payload_item.requested_amount)),
+            remark=_normalize_text(payload_item.remark) if batch_invoice_mode == "INDEPENDENT" else None,
             source_snapshot={
                 **candidate,
                 "invoiceInfo": _invoice_info_snapshot_from_order_item(
@@ -2721,6 +2724,7 @@ def _serialize_invoice_request_item(row: FinanceInvoiceApprovalRequestItem) -> d
         "approvingAmount": _money(row.approving_amount),
         "availableAmount": _money(row.available_amount),
         "requestedAmount": _money(row.requested_amount),
+        "remark": row.remark,
         "sourceSnapshot": row.source_snapshot or {},
     }
 
@@ -2821,7 +2825,7 @@ def _create_invoice_application_from_items(
         source_snapshot={"requestNo": request.request_no, "itemCount": len(items)},
         created_by=operator_id,
         updated_by=operator_id,
-        remark=request.remark,
+        remark=items[0].remark if len(items) == 1 and request.batch_invoice_mode == "INDEPENDENT" else request.remark,
     )
     _copy_invoice_application_header(application, request)
     if len(items) == 1 and request.batch_invoice_mode == "INDEPENDENT":
@@ -2883,6 +2887,7 @@ def _create_invoice_application_from_items(
             source_snapshot=request_item.source_snapshot,
             created_by=operator_id,
             updated_by=operator_id,
+            remark=request_item.remark,
         )
         db.add(app_item)
     db.flush()
@@ -2996,6 +3001,7 @@ def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> d
         "invoiceAmount": _money(row.invoice_amount),
         "issuedAmount": _money(row.issued_amount),
         "redFlushedAmount": _money(row.red_flushed_amount),
+        "remark": row.remark,
         "sourceSnapshot": row.source_snapshot or {},
     }
 
@@ -3053,6 +3059,7 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "voidedAt": row.voided_at.isoformat() if row.voided_at else None,
         "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
+        "remark": row.remark,
         "items": [_serialize_invoice_application_item(item) for item in (items or [])],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
