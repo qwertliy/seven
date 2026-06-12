@@ -68,6 +68,32 @@ type DealListLocationState = {
   openOrderId?: number;
 };
 
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
+
 /**
  * Render C-end deal order list. The list is the source of the deal module.
  */
@@ -91,6 +117,7 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [productSelection, setProductSelection] = useState<ProductCascadeValue>();
@@ -492,6 +519,7 @@ function CDealListPage() {
     setStatus(undefined);
     setSiteId(undefined);
     setProductSelection(undefined);
+    setCreatedRangeKey("all");
     setCreatedAtRange(null);
     setPaidAtRange(null);
     setOwnerId(undefined);
@@ -505,6 +533,16 @@ function CDealListPage() {
     setPage(pagination.current || 1);
     setPageSize(pagination.pageSize || 10);
     setCreatedAtSortOrder(nextSorter?.field === "createdAt" ? nextSorter.order ?? undefined : undefined);
+  };
+
+  const applyCreatedRangeAll = () => {
+    setCreatedRangeKey("all");
+    setCreatedAtRange(null);
+  };
+
+  const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    setCreatedRangeKey(key);
+    setCreatedAtRange(createdRangeFor(key));
   };
 
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
@@ -524,27 +562,7 @@ function CDealListPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader
-        title="成交列表"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <PermissionControl permission="crm:c-deal:rebate-apply">
-              <Button onClick={() => setRebateOpen(true)}>申请反费</Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:supplier-expense-apply">
-              <Button onClick={() => setSupplierExpenseOpen(true)}>申请供应商支出</Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:create">
-              <Button type="primary" onClick={() => setDealOpen(true)}>
-                添加成交
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:export">
-              <Button icon={<i className="bi bi-download" />}>导出</Button>
-            </PermissionControl>
-          </div>
-        }
-      />
+      <PageHeader title="成交列表" />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.total}`} label="成交订单" />
         <MetricCard
@@ -562,6 +580,28 @@ function CDealListPage() {
           label="待支付"
           accent="text-amber-600"
         />
+      </div>
+      <div className="c-deal-page-actions">
+        <PermissionControl permission="crm:c-deal:rebate-apply">
+          <Button className="c-deal-action-button c-deal-action-rebate" onClick={() => setRebateOpen(true)}>
+            申请反费
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:c-deal:supplier-expense-apply">
+          <Button className="c-deal-action-button c-deal-action-supplier" onClick={() => setSupplierExpenseOpen(true)}>
+            申请供应商支出
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:c-deal:create">
+          <Button className="c-deal-action-button c-deal-action-create" onClick={() => setDealOpen(true)}>
+            添加成交
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:c-deal:export">
+          <Button className="c-deal-action-button c-deal-action-export" icon={<i className="bi bi-download" />}>
+            导出
+          </Button>
+        </PermissionControl>
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="c-deal-filter-grid">
@@ -605,14 +645,6 @@ function CDealListPage() {
             />
           </div>
           <div className="c-deal-filter-date">
-            <label className="prototype-filter-label">创建时间</label>
-            <DatePicker.RangePicker
-              size="large"
-              value={createdAtRange}
-              onChange={(value) => setCreatedAtRange(value)}
-            />
-          </div>
-          <div className="c-deal-filter-date">
             <label className="prototype-filter-label">支付时间</label>
             <DatePicker.RangePicker
               size="large"
@@ -632,12 +664,44 @@ function CDealListPage() {
               />
             </div>
           ) : null}
-          <div className="c-deal-filter-actions">
-            <Button type="primary" onClick={search}>
-              查询
+        </div>
+      </div>
+      <div className="c-deal-created-shortcut-bar">
+        <div className="c-deal-created-shortcut-left">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="small"
+              type={createdRangeKey === "all" ? "primary" : "default"}
+              onClick={applyCreatedRangeAll}
+            >
+              全部
             </Button>
-            <Button onClick={resetSearch}>重置</Button>
+            {CREATED_RANGE_OPTIONS.map((option) => (
+              <Button
+                key={option.key}
+                size="small"
+                type={createdRangeKey === option.key ? "primary" : "default"}
+                onClick={() => applyCreatedRangeShortcut(option.key)}
+              >
+                {option.label}
+              </Button>
+            ))}
           </div>
+          <DatePicker.RangePicker
+            className="c-deal-created-range-picker"
+            value={createdAtRange}
+            onChange={(value) => {
+              setCreatedRangeKey(value ? undefined : "all");
+              setCreatedAtRange(value as DateRangeValue);
+            }}
+            placeholder={["创建开始", "创建结束"]}
+          />
+        </div>
+        <div className="c-deal-created-shortcut-actions">
+          <Button type="primary" onClick={search}>
+            查询
+          </Button>
+          <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
