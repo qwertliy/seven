@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, message, type TableColumnsType } from "antd";
+import { Button, Input, Modal, message, type TableColumnsType } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
 import FileAssetList from "@/components/FileAssetList";
@@ -134,7 +134,7 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="prototype-filter-label">关键词</label>
-            <Input allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="申请单号 / 返费对象" />
+            <Input allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="申请单号 / 返费对象 / 订单号 / 手机号 / 身份证号" />
           </div>
           <div>
             <label className="prototype-filter-label">付款状态</label>
@@ -160,7 +160,14 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
           }}
         />
       </div>
-      <Drawer open={Boolean(detail)} width={840} title="返费支出详情" onClose={() => setDetail(null)}>
+      <Modal
+        open={Boolean(detail)}
+        width={1040}
+        title="返费支出详情"
+        footer={null}
+        destroyOnHidden
+        onCancel={() => setDetail(null)}
+      >
         {detail ? (
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-4">
@@ -201,10 +208,11 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
             <DataTable<FinanceRebateApplicationItem>
               rowKey="id"
               pagination={false}
-              scroll={{ x: 1060 }}
+              scroll={{ x: 1240 }}
               columns={[
                 { title: "订单号", dataIndex: "orderNo", width: 160 },
                 { title: "学员", dataIndex: "studentNameSnapshot", width: 160, render: (_value, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentNameSnapshot} phone={record.phoneSnapshot} /> },
+                { title: "身份证号", dataIndex: "idCardNo", width: 190, render: textOrDash },
                 { title: "产品", dataIndex: "productNameSnapshot", width: 180, render: textOrDash },
                 { title: "渠道", dataIndex: "channelName", width: 140, render: textOrDash },
                 { title: "订单金额", dataIndex: "orderAmount", width: 120, render: formatCurrency },
@@ -222,7 +230,7 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
             />
           </div>
         ) : null}
-      </Drawer>
+      </Modal>
 
       <ApprovalDetailDrawer open={Boolean(approvalInstanceId)} instanceId={approvalInstanceId} onClose={() => setApprovalInstanceId(undefined)} />
       <FilePreviewModal

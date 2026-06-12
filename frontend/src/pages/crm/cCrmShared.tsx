@@ -23,6 +23,7 @@ import type {
 import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
 import { fetchCurrentOrganization, fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
+import { fetchStudentDetail, type StudentDetail } from "@/api/students";
 import Select from "@/components/Select";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
@@ -79,6 +80,47 @@ function selectedTagNames(value: number[] | undefined, groups: SystemTagOptionGr
     .map((tagId) => optionMap.get(tagId)?.tagName)
     .filter(Boolean)
     .join("、");
+}
+
+/**
+ * Render a compact enrolled-product preview for a matched student.
+ */
+function MatchedStudentProducts({ detail, loading }: { detail: StudentDetail | null; loading: boolean }) {
+  if (loading) {
+    return (
+      <div className="mt-2 rounded-[8px] border border-amber-100 bg-white/70 px-3 py-2 text-xs text-slate-500">
+        <Spin size="small" className="mr-2" />
+        正在加载已报名产品
+      </div>
+    );
+  }
+
+  const orders = detail?.orders || [];
+  if (!orders.length) {
+    return <div className="mt-2 text-xs text-slate-500">暂无已报名产品</div>;
+  }
+
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="text-xs font-medium text-slate-700">已报名产品</div>
+      <div className="space-y-2">
+        {orders.slice(0, 3).map((order) => (
+          <div key={order.id} className="rounded-[8px] border border-amber-100 bg-white/80 px-3 py-2 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-slate-800">{order.productName || "-"}</span>
+              <span className="text-slate-500">{formatDateTime(order.createdAt)}</span>
+            </div>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+              <span>订单号：{order.orderNo || "-"}</span>
+              <span>证书：{order.certificateName || "-"}</span>
+              <span>状态：{enumLabel({}, "C_ORDER_STATUS", order.status)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      {orders.length > 3 ? <div className="text-xs text-slate-400">还有 {orders.length - 3} 条已报名记录</div> : null}
+    </div>
+  );
 }
 
 type TagChecklistPickerProps = {
@@ -1132,6 +1174,9 @@ export function ConfirmDealModal({
   const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
   const [studentMatch, setStudentMatch] = useState<CDealStudentMatchResult | null>(null);
   const [studentMatchLoading, setStudentMatchLoading] = useState(false);
+  const [matchedStudentDetail, setMatchedStudentDetail] = useState<StudentDetail | null>(null);
+  const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] = useState(false);
+  const matchedStudentDetailRequestRef = useRef(0);
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
   const [boundStudentGender, setBoundStudentGender] = useState<string>();
@@ -1255,6 +1300,32 @@ export function ConfirmDealModal({
     setBoundStudentGender(student.gender);
     setBoundStudentIdCardNo(student.idCardNo);
   };
+
+  const loadMatchedStudentDetail = async (studentId?: number) => {
+    if (!studentId) {
+      setMatchedStudentDetail(null);
+      return;
+    }
+    const requestId = matchedStudentDetailRequestRef.current + 1;
+    matchedStudentDetailRequestRef.current = requestId;
+    setMatchedStudentDetailLoading(true);
+    try {
+      const detail = await fetchStudentDetail(studentId);
+      if (matchedStudentDetailRequestRef.current === requestId) {
+        setMatchedStudentDetail(detail);
+      }
+    } catch (error) {
+      if (matchedStudentDetailRequestRef.current === requestId) {
+        setMatchedStudentDetail(null);
+      }
+      message.error(error instanceof Error ? error.message : "加载学员报名产品失败");
+    } finally {
+      if (matchedStudentDetailRequestRef.current === requestId) {
+        setMatchedStudentDetailLoading(false);
+      }
+    }
+  };
+
   const searchExistingStudent = async () => {
     const phone = (form.getFieldValue("phone") || "").trim();
     const idCardNo = (form.getFieldValue("idCardNo") || "").trim();
@@ -1267,10 +1338,24 @@ export function ConfirmDealModal({
       const result = await fetchCDealStudentMatch({ phone, idCardNo });
       setStudentMatch(result);
       setStudentBindError(result.matched ? undefined : "未查询到可绑定的已有学员。");
+      void loadMatchedStudentDetail(result.student?.id);
     } finally {
       setStudentMatchLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!open) return;
+    if (selectedStudentId) {
+      void loadMatchedStudentDetail(Number(selectedStudentId));
+      return;
+    }
+    if (studentMatch?.matched && studentMatch.student?.id) {
+      void loadMatchedStudentDetail(studentMatch.student.id);
+      return;
+    }
+    setMatchedStudentDetail(null);
+  }, [open, selectedStudentId, studentMatch?.matched, studentMatch?.student?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -1550,90 +1635,97 @@ export function ConfirmDealModal({
             description="新学员补全资料，已有学员优先绑定历史信息。"
             hidden={currentStep !== 0}
           >
-          <Form.Item hidden={isStudentBindingLocked} className="md:col-span-2 mb-3" name="studentDealMode">
-            <Radio.Group
-              optionType="button"
-              buttonStyle="solid"
-              disabled={isStudentBindingLocked}
-              options={[
-                { label: "新学员成交", value: "NEW" },
-                { label: "已有学员成交", value: "EXISTING" },
-              ]}
-              onChange={(event) => {
-                if (event.target.value === "NEW") {
-                  form.setFieldValue("studentId", undefined);
-                  setStudentMatch(null);
-                  setStudentBindError(undefined);
-                }
-              }}
-            />
-          </Form.Item>
-          <Form.Item hidden name="studentId">
-            <Input />
-          </Form.Item>
-          {selectedStudentDealMode === "EXISTING" ? (
-            <div className="md:col-span-2 mb-3 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-sm text-slate-700">
-              {selectedStudentId ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    已绑定学员：<span className="font-semibold text-slate-900">{boundStudentName || form.getFieldValue("customerName") || "-"}</span>
-                    <span className="ml-2 text-slate-500">{boundStudentPhone || form.getFieldValue("phone") || "-"}</span>
-                    <span className="ml-2 text-slate-500">
-                      {STUDENT_GENDER_LABELS[String(boundStudentGender || form.getFieldValue("sex") || "")] || "-"}
-                    </span>
-                    <span className="ml-2 text-slate-500">身份证号：{boundStudentIdCardNo || form.getFieldValue("idCardNo") || "-"}</span>
-                  </span>
-                  <Button
-                    size="small"
-                    hidden={isStudentBindingLocked}
-                    onClick={() => {
-                      form.setFieldsValue({ studentDealMode: "NEW", studentId: undefined });
-                      setBoundStudentName(undefined);
-                      setBoundStudentPhone(undefined);
-                      setBoundStudentGender(undefined);
-                      setBoundStudentIdCardNo(undefined);
-                      setStudentMatch(null);
-                      setStudentBindError(undefined);
-                    }}
-                  >
-                    重新填写
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
-                    <Form.Item className="mb-0" label="手机号" name="phone" rules={phoneRules}>
-                      <Input placeholder="请输入已有学员手机号" />
-                    </Form.Item>
-                    <Form.Item className="mb-0" label="身份证号" name="idCardNo">
-                      <Input maxLength={18} placeholder="可输入身份证号辅助核对" />
-                    </Form.Item>
-                    <div className="flex items-end">
-                      <Button loading={studentMatchLoading} onClick={searchExistingStudent}>
-                        查询
-                      </Button>
-                    </div>
-                  </div>
-                  {studentMatch?.conflict ? (
-                    <Alert type="warning" showIcon message={studentMatch.message || "手机号和身份证号匹配到不同学员，请人工核对。"} />
-                  ) : null}
-                  {studentBindError ? (
-                    <Alert type="warning" showIcon message={studentBindError} />
-                  ) : null}
-                  {studentMatch?.matched && studentMatch.student ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
+            <Form.Item hidden={isStudentBindingLocked} className="md:col-span-2 mb-3" name="studentDealMode">
+              <Radio.Group
+                optionType="button"
+                buttonStyle="solid"
+                disabled={isStudentBindingLocked}
+                options={[
+                  { label: "新学员成交", value: "NEW" },
+                  { label: "已有学员成交", value: "EXISTING" },
+                ]}
+                onChange={(event) => {
+                  if (event.target.value === "NEW") {
+                    form.setFieldValue("studentId", undefined);
+                    setStudentMatch(null);
+                    setStudentBindError(undefined);
+                  }
+                }}
+              />
+            </Form.Item>
+            <Form.Item hidden name="studentId">
+              <Input />
+            </Form.Item>
+            {selectedStudentDealMode === "EXISTING" ? (
+              <div className="md:col-span-2 mb-3 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-sm text-slate-700">
+                {selectedStudentId ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        找到学员：{studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
+                        已绑定学员：<span className="font-semibold text-slate-900">{boundStudentName || form.getFieldValue("customerName") || "-"}</span>
+                        <span className="ml-2 text-slate-500">{boundStudentPhone || form.getFieldValue("phone") || "-"}</span>
+                        <span className="ml-2 text-slate-500">
+                          {STUDENT_GENDER_LABELS[String(boundStudentGender || form.getFieldValue("sex") || "")] || "-"}
+                        </span>
+                        <span className="ml-2 text-slate-500">身份证号：{boundStudentIdCardNo || form.getFieldValue("idCardNo") || "-"}</span>
                       </span>
-                      <Button type="link" size="small" className="px-0" onClick={bindMatchedStudent}>
-                        点击绑定
+                      <Button
+                        size="small"
+                        hidden={isStudentBindingLocked}
+                        onClick={() => {
+                          form.setFieldsValue({ studentDealMode: "NEW", studentId: undefined });
+                          setBoundStudentName(undefined);
+                          setBoundStudentPhone(undefined);
+                          setBoundStudentGender(undefined);
+                          setBoundStudentIdCardNo(undefined);
+                          setStudentMatch(null);
+                          setStudentBindError(undefined);
+                          setMatchedStudentDetail(null);
+                        }}
+                      >
+                        重新填写
                       </Button>
                     </div>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          ) : null}
+                    <MatchedStudentProducts detail={matchedStudentDetail} loading={matchedStudentDetailLoading} />
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
+                      <Form.Item className="mb-0" label="手机号" name="phone" rules={phoneRules}>
+                        <Input placeholder="请输入已有学员手机号" />
+                      </Form.Item>
+                      <Form.Item className="mb-0" label="身份证号" name="idCardNo">
+                        <Input maxLength={18} placeholder="可输入身份证号辅助核对" />
+                      </Form.Item>
+                      <div className="flex items-end">
+                        <Button loading={studentMatchLoading} onClick={searchExistingStudent}>
+                          查询
+                        </Button>
+                      </div>
+                    </div>
+                    {studentMatch?.conflict ? (
+                      <Alert type="warning" showIcon message={studentMatch.message || "手机号和身份证号匹配到不同学员，请人工核对。"} />
+                    ) : null}
+                    {studentBindError ? (
+                      <Alert type="warning" showIcon message={studentBindError} />
+                    ) : null}
+                    {studentMatch?.matched && studentMatch.student ? (
+                      <div className="rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            找到学员：{studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
+                          </span>
+                        </div>
+                        <MatchedStudentProducts detail={matchedStudentDetail} loading={matchedStudentDetailLoading} />
+                        <Button type="link" size="small" className="px-0" onClick={bindMatchedStudent}>
+                          点击绑定
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            ) : null}
           {selectedStudentDealMode !== "EXISTING" ? (
             <>
               <Form.Item
@@ -1663,13 +1755,16 @@ export function ConfirmDealModal({
               ) : null}
               {studentMatch?.matched && studentMatch.student ? (
                 <div className="md:col-span-2 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
-                  该手机号已存在学员
-                  <Button type="link" size="small" className="px-1" onClick={bindMatchedStudent}>
-                    点击绑定
-                  </Button>
-                  <span className="text-slate-600">
+                  <div>
+                    该手机号已存在学员
+                    <Button type="link" size="small" className="px-1" onClick={bindMatchedStudent}>
+                      点击绑定
+                    </Button>
+                  </div>
+                  <div className="text-slate-600">
                     {studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
-                  </span>
+                  </div>
+                  <MatchedStudentProducts detail={matchedStudentDetail} loading={matchedStudentDetailLoading} />
                 </div>
               ) : null}
               <Form.Item

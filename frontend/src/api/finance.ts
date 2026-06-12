@@ -55,6 +55,7 @@ export type FinanceRebateApplicationItem = {
   orderNo: string;
   studentId?: number;
   personIdNo?: string;
+  idCardNo?: string;
   customerId?: number;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;

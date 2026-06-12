@@ -1887,14 +1887,20 @@ def _channel_map_by_ids(db: Session, channel_ids: set[int]) -> dict[int, SystemO
     }
 
 
-def _serialize_rebate_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict:
+def _serialize_rebate_item(
+    item: FinanceRebateApplicationItem,
+    channel: SystemOrderChannel | None = None,
+    student_id_card_map: dict[int, str | None] | None = None,
+) -> dict:
     """Serialize one rebate application item."""
+    id_card_no = student_id_card_map.get(item.student_id) if student_id_card_map and item.student_id else None
     return {
         "id": item.id,
         "applicationId": item.application_id,
         "orderId": item.order_id,
         "orderNo": item.order_no,
         "studentId": item.student_id,
+        "idCardNo": id_card_no,
         "customerId": item.customer_id,
         "studentNameSnapshot": item.student_name_snapshot,
         "phoneSnapshot": item.phone_snapshot,
@@ -1999,6 +2005,7 @@ def _serialize_rebate_application(
     *,
     items: list[FinanceRebateApplicationItem] | None = None,
     channel_map: dict[int, SystemOrderChannel] | None = None,
+    student_id_card_map: dict[int, str | None] | None = None,
 ) -> dict:
     """Serialize one rebate application."""
     item_rows = items or []
@@ -2041,7 +2048,7 @@ def _serialize_rebate_application(
         "ownerName": owner_name,
         "invoiceFiles": invoice_files,
         "sourceSnapshot": row.source_snapshot or {},
-        "items": [_serialize_rebate_item(item, (channel_map or {}).get(item.channel_id)) for item in item_rows],
+        "items": [_serialize_rebate_item(item, (channel_map or {}).get(item.channel_id), student_id_card_map) for item in item_rows],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -5869,8 +5876,34 @@ def list_finance_rebate_applications(
         _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1],
     )
     if keyword:
-        like = f"%{keyword.strip()}%"
-        query = query.filter(or_(FinanceRebateApplication.application_no.ilike(like), FinanceRebateApplication.source_no.ilike(like), FinanceRebateApplication.payee_name.ilike(like)))
+        normalized_keyword = keyword.strip()
+        if normalized_keyword:
+            like = f"%{normalized_keyword}%"
+            detail_match = exists().where(
+                and_(
+                    FinanceRebateApplicationItem.application_id == FinanceRebateApplication.id,
+                    FinanceRebateApplicationItem.is_deleted.is_(False),
+                    or_(
+                        FinanceRebateApplicationItem.order_no.ilike(like),
+                        FinanceRebateApplicationItem.phone_snapshot.ilike(like),
+                        exists().where(
+                            and_(
+                                Student.id == FinanceRebateApplicationItem.student_id,
+                                Student.is_deleted.is_(False),
+                                Student.id_card_no.ilike(like),
+                            )
+                        ),
+                    ),
+                )
+            )
+            query = query.filter(
+                or_(
+                    FinanceRebateApplication.application_no.ilike(like),
+                    FinanceRebateApplication.source_no.ilike(like),
+                    FinanceRebateApplication.payee_name.ilike(like),
+                    detail_match,
+                )
+            )
     if only_approved:
         query = query.filter(FinanceRebateApplication.approval_status == "APPROVED")
     if approval_status:
@@ -5892,6 +5925,12 @@ def list_finance_rebate_applications(
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     finance_map = _get_user_profile_map(db, {row.finance_processor_id for row in rows if row.finance_processor_id})
     channel_map = _channel_map_by_ids(db, {item.channel_id for item in items if item.channel_id})
+    student_id_card_map = {
+        student.id: student.id_card_no
+        for student in db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_({item.student_id for item in items if item.student_id} or {-1}), Student.is_deleted.is_(False))
+        .all()
+    }
     return [
         _serialize_rebate_application(
             row,
@@ -5899,6 +5938,7 @@ def list_finance_rebate_applications(
             finance_map.get(row.finance_processor_id, {}).get("name"),
             items=item_map.get(row.id, []),
             channel_map=channel_map,
+            student_id_card_map=student_id_card_map,
         )
         for row in rows
     ], total
@@ -6010,12 +6050,19 @@ def get_finance_rebate_application_detail(db: Session, application_id: int, curr
     item_rows = _get_rebate_items(db, row.id)
     owner_map = _get_user_profile_map(db, {value for value in [row.owner_id, row.finance_processor_id] if value})
     channel_map = _channel_map_by_ids(db, {item.channel_id for item in item_rows if item.channel_id})
+    student_id_card_map = {
+        student.id: student.id_card_no
+        for student in db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_({item.student_id for item in item_rows if item.student_id} or {-1}), Student.is_deleted.is_(False))
+        .all()
+    }
     return _serialize_rebate_application(
         row,
         owner_map.get(row.owner_id, {}).get("name"),
         owner_map.get(row.finance_processor_id, {}).get("name"),
         items=item_rows,
         channel_map=channel_map,
+        student_id_card_map=student_id_card_map,
     )
 
 
