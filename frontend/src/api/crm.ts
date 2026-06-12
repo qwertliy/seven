@@ -1070,6 +1070,7 @@ export type CDealProductOption = {
   certificateId: number;
   certificateName?: string;
   salePrice?: number;
+  basePrice?: number;
   isAgreementPrice: boolean;
   status: string;
 };

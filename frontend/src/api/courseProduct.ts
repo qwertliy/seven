@@ -63,6 +63,7 @@ export type CourseProductItem = {
   classTag?: string;
   salesChannel: string;
   salePrice?: string;
+  basePrice?: string;
   originalPrice?: string;
   isAgreementPrice: boolean;
   validityType?: string;
@@ -99,6 +100,7 @@ export type CourseProductPayload = {
   classTag?: string;
   salesChannel: string;
   salePrice?: number;
+  basePrice?: number;
   originalPrice?: number;
   isAgreementPrice: boolean;
   validityType?: string;
@@ -168,6 +170,7 @@ export type CourseProductOption = {
   certificateId: number;
   certificateName?: string;
   salePrice?: number;
+  basePrice?: number;
   isAgreementPrice: boolean;
   status: string;
 };
