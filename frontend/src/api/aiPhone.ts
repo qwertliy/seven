@@ -385,7 +385,7 @@ export type AiPhonePendingCustomerFormOptions = {
     fieldName?: string | null;
     fieldKey?: string | null;
     isRequired?: boolean;
-    options?: Array<{ label?: string; value?: string }>;
+    options?: Array<Record<string, unknown>>;
   }>;
 };
 
