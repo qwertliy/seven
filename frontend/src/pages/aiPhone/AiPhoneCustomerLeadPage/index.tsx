@@ -1039,6 +1039,9 @@ export default function AiPhoneCustomerLeadPage({
     });
   }, [editForm, editOpen, editRecord]);
 
+  const actionColumnWidth = view === "assigned" ? 260 : view === "pool" ? 360 : 430;
+  const tableScrollX = 1770 + actionColumnWidth;
+
   const columns: TableColumnsType<AiPhoneCustomerLeadItem> = [
     {
       title: "客户姓名",
@@ -1091,19 +1094,23 @@ export default function AiPhoneCustomerLeadPage({
     {
       title: "操作",
       key: "actions",
-      width: view === "assigned" ? 180 : 230,
+      width: actionColumnWidth,
       render: (_value, record) => {
-        const assignedMoreItems: MenuProps["items"] = [];
+        const moreItems: MenuProps["items"] = [];
+        if (can("crm:c-customer:create")) {
+          moreItems.push({ key: "convert-customer", label: "转客户", icon: <UserCheck size={14} /> });
+        }
         if (view === "assigned" && can("crm:ai-phone-customer-lead:update")) {
-          assignedMoreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
+          moreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
         }
         if (view === "assigned" && can("crm:ai-phone-customer-lead:assign")) {
-          assignedMoreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
+          moreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
         }
         if (view === "assigned" && can("crm:ai-phone-customer-lead:recycle")) {
-          assignedMoreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
+          moreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
         }
-        const onAssignedMoreClick: MenuProps["onClick"] = ({ key }) => {
+        const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+          if (key === "convert-customer") openConvertCustomer(record);
           if (key === "edit") openEdit(record);
           if (key === "assign") openAction("assign", record);
           if (key === "recycle") openAction("recycle", record);
@@ -1120,17 +1127,6 @@ export default function AiPhoneCustomerLeadPage({
             >
               详情
             </Button>
-            <PermissionControl permission="crm:c-customer:create">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                icon={<UserCheck size={14} />}
-                onClick={() => openConvertCustomer(record)}
-              >
-                转客户
-              </Button>
-            </PermissionControl>
             {view !== "assigned" ? (
               <PermissionControl permission="crm:ai-phone-customer-lead:update">
                 <Button
@@ -1197,19 +1193,8 @@ export default function AiPhoneCustomerLeadPage({
                 </Button>
               </PermissionControl>
             ) : null}
-            <PermissionControl permission="crm:c-customer:create">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                icon={<UserCheck size={14} />}
-                onClick={() => openConvertCustomer(record)}
-              >
-                转客户
-              </Button>
-            </PermissionControl>
-            {view === "assigned" && assignedMoreItems.length ? (
-              <Dropdown menu={{ items: assignedMoreItems, onClick: onAssignedMoreClick }} trigger={["hover"]}>
+            {moreItems.length ? (
+              <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
                 <Button
                   aria-label="更多操作"
                   title="更多操作"
@@ -1537,7 +1522,7 @@ export default function AiPhoneCustomerLeadPage({
               setPageSize(nextPageSize);
             },
           }}
-          scroll={{ x: view === "pool" ? 2050 : 2020 }}
+          scroll={{ x: tableScrollX }}
         />
       </div>
 
