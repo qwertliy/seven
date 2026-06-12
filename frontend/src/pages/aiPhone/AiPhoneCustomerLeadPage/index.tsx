@@ -36,8 +36,15 @@ import { fetchUsers, type UserListItem } from "@/api/auth";
 import {
   confirmCDeal,
   fetchCFieldOptions,
+  createCCustomer,
+  fetchCCrmMetaOptions,
   type CConfirmDealPayload,
+  type CCustomerFormPayload,
+  type CCustomerItem,
   type FieldOptionGroups,
+  fetchSystemTagOptions,
+  type SystemTagOptionGroup,
+  type CCrmMetaOptions,
 } from "@/api/crm";
 import {
   assignAiPhoneCustomerLeads,
@@ -80,6 +87,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
+import { CustomerFormModal } from "@/pages/crm/cCrmShared";
 import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
@@ -87,6 +95,7 @@ const { RangePicker } = DatePicker;
 
 type LeadView = "pending" | "assigned" | "pool";
 type ActionMode = "assign" | "recycle";
+type ConvertMode = "customer";
 type DateRangeValue = [Dayjs, Dayjs] | null;
 
 const CREATED_RANGE_OPTIONS = [
@@ -272,6 +281,9 @@ export default function AiPhoneCustomerLeadPage({
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
+  const [customerUsers, setCustomerUsers] = useState<CCrmMetaOptions["customerUsers"]>([]);
+  const [customerCurrentUser, setCustomerCurrentUser] = useState<CCrmMetaOptions["currentUser"] | null>(null);
+  const [customerOwnerScopeType, setCustomerOwnerScopeType] = useState("SELF");
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -338,6 +350,10 @@ export default function AiPhoneCustomerLeadPage({
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
+  const [customerTagGroups, setCustomerTagGroups] = useState<SystemTagOptionGroup[]>([]);
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertSubmitting, setConvertSubmitting] = useState(false);
+  const [convertRecord, setConvertRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const consistencyCheckedRef = useRef(false);
   const can = (permission: string) => hasPermission(user, permission);
 
@@ -529,6 +545,39 @@ export default function AiPhoneCustomerLeadPage({
   function openDeal(record: AiPhoneCustomerLeadItem) {
     setDealRecord(record);
     setDealOpen(true);
+  }
+
+  function openConvertCustomer(record: AiPhoneCustomerLeadItem) {
+    setConvertRecord(record);
+    setConvertOpen(true);
+  }
+
+  function buildCustomerInitialValues(record: AiPhoneCustomerLeadItem): CCustomerItem {
+    return {
+      id: record.id,
+      customerName: record.customerName || "",
+      phone: record.customerPhone || undefined,
+      customerType: undefined,
+      ownerId: record.ownerId || undefined,
+      ownerName: record.ownerName || undefined,
+      sex: undefined,
+      age: undefined,
+      wechat: record.wechat || undefined,
+      city: record.city || undefined,
+      address: record.address || undefined,
+      email: undefined,
+      companyName: undefined,
+      education: undefined,
+      lifecycleStage: undefined,
+      sourceCode: record.source || undefined,
+      status: "ACTIVE",
+      tags: [],
+      lastFollowTime: record.lastFollowAt || undefined,
+      nextFollowTime: undefined,
+      remark: record.remark || undefined,
+      createdAt: record.thirdCreatedAt || undefined,
+      updatedAt: record.lastSyncedAt || undefined,
+    };
   }
 
   async function submitAction() {
@@ -927,6 +976,21 @@ export default function AiPhoneCustomerLeadPage({
     }
   }
 
+  async function submitConvertCustomer(payload: CCustomerFormPayload) {
+    setConvertSubmitting(true);
+    try {
+      const result = await createCCustomer(payload);
+      messageApi.success(result.customerName ? `已转客户：${result.customerName}` : "已转客户");
+      setConvertOpen(false);
+      setConvertRecord(null);
+      void loadData(page, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "转客户失败");
+    } finally {
+      setConvertSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     void loadData();
   }, [view, page, pageSize, queryKey]);
@@ -940,6 +1004,18 @@ export default function AiPhoneCustomerLeadPage({
     loadAiPhoneEmployeeOptions().catch(() => setAiPhoneEmployees([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
     fetchCFieldOptions().then(setDealFieldOptions).catch(() => setDealFieldOptions({}));
+    fetchCCrmMetaOptions()
+      .then((meta) => {
+        setCustomerUsers(meta.customerUsers || []);
+        setCustomerCurrentUser(meta.currentUser || null);
+        setCustomerOwnerScopeType(meta.customerOwnerScopeType || "SELF");
+      })
+      .catch(() => {
+        setCustomerUsers([]);
+        setCustomerCurrentUser(null);
+        setCustomerOwnerScopeType("SELF");
+      });
+    fetchSystemTagOptions("CUSTOMER").then(setCustomerTagGroups).catch(() => setCustomerTagGroups([]));
     void loadPendingFormOptions();
   }, []);
 
@@ -1044,6 +1120,17 @@ export default function AiPhoneCustomerLeadPage({
             >
               详情
             </Button>
+            <PermissionControl permission="crm:c-customer:create">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                icon={<UserCheck size={14} />}
+                onClick={() => openConvertCustomer(record)}
+              >
+                转客户
+              </Button>
+            </PermissionControl>
             {view !== "assigned" ? (
               <PermissionControl permission="crm:ai-phone-customer-lead:update">
                 <Button
@@ -1110,6 +1197,17 @@ export default function AiPhoneCustomerLeadPage({
                 </Button>
               </PermissionControl>
             ) : null}
+            <PermissionControl permission="crm:c-customer:create">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                icon={<UserCheck size={14} />}
+                onClick={() => openConvertCustomer(record)}
+              >
+                转客户
+              </Button>
+            </PermissionControl>
             {view === "assigned" && assignedMoreItems.length ? (
               <Dropdown menu={{ items: assignedMoreItems, onClick: onAssignedMoreClick }} trigger={["hover"]}>
                 <Button
@@ -1442,6 +1540,23 @@ export default function AiPhoneCustomerLeadPage({
           scroll={{ x: view === "pool" ? 2050 : 2020 }}
         />
       </div>
+
+      <CustomerFormModal
+        open={convertOpen}
+        loading={convertSubmitting}
+        initialValues={convertRecord ? buildCustomerInitialValues(convertRecord) : null}
+        title="转客户"
+        users={customerUsers}
+        currentUser={customerCurrentUser}
+        ownerScopeType={customerOwnerScopeType}
+        fieldOptions={dealFieldOptions}
+        tagOptionGroups={customerTagGroups}
+        onCancel={() => {
+          setConvertOpen(false);
+          setConvertRecord(null);
+        }}
+        onSubmit={submitConvertCustomer}
+      />
 
       <Modal
         open={Boolean(actionMode)}

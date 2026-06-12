@@ -927,6 +927,7 @@ type CustomerFormModalProps = {
   open: boolean;
   loading?: boolean;
   initialValues?: CCustomerItem | null;
+  title?: string;
   users: OptionItem[];
   currentUser?: OptionItem | null;
   ownerScopeType?: string;
@@ -940,6 +941,7 @@ export function CustomerFormModal({
   open,
   loading = false,
   initialValues,
+  title,
   users,
   currentUser,
   ownerScopeType,
@@ -983,7 +985,7 @@ export function CustomerFormModal({
       destroyOnHidden
       open={open}
       width={760}
-      title={initialValues ? "编辑客户" : "新增客户"}
+      title={title || (initialValues ? "编辑客户" : "新增客户")}
       confirmLoading={loading}
       onCancel={onCancel}
       onOk={submit}
