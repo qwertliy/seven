@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
-import type { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
@@ -27,6 +27,7 @@ import {
 } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import "@/styles/common.css";
 
 const fundBizTypeOptions = Object.entries(fixedEnumLabels.FUND_BIZ_TYPE).map(
   ([value, label]) => ({ label, value }),
@@ -39,6 +40,32 @@ const emptyStats: FinanceFundLedgerStats = {
 };
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 
+const OCCURRED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type OccurredRangeShortcutKey = (typeof OCCURRED_RANGE_OPTIONS)[number]["key"];
+type OccurredRangeKey = "all" | OccurredRangeShortcutKey | undefined;
+
+function occurredRangeFor(key: OccurredRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
+
 function FundLedgerPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<FinanceFundLedgerItem[]>([]);
@@ -47,6 +74,7 @@ function FundLedgerPage() {
   const [direction, setDirection] = useState<string>();
   const [bizType, setBizType] = useState<string>();
   const [matchStatus, setMatchStatus] = useState<string>();
+  const [occurredAtRangeKey, setOccurredAtRangeKey] = useState<OccurredRangeKey>("all");
   const [occurredAtRange, setOccurredAtRange] = useState<DateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -178,7 +206,22 @@ function FundLedgerPage() {
     setDirection(undefined);
     setBizType(undefined);
     setMatchStatus(undefined);
+    setOccurredAtRangeKey("all");
     setOccurredAtRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  const applyOccurredRangeAll = () => {
+    setOccurredAtRangeKey("all");
+    setOccurredAtRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  const applyOccurredRangeShortcut = (key: OccurredRangeShortcutKey) => {
+    setOccurredAtRangeKey(key);
+    setOccurredAtRange(occurredRangeFor(key));
     setPage(1);
     setQueryKey((value) => value + 1);
   };
@@ -252,12 +295,34 @@ function FundLedgerPage() {
             <label className="prototype-filter-label">匹配状态</label>
             <Select allowClear searchMode="off" placeholder="全部状态" value={matchStatus} onChange={setMatchStatus} options={[{ label: "未匹配", value: "UNMATCHED" }, { label: "部分匹配", value: "PARTIAL_MATCHED" }, { label: "已匹配", value: "MATCHED" }, { label: "异常", value: "ABNORMAL" }]} />
           </div>
-          <div className="xl:col-span-1">
-            <label className="prototype-filter-label">交易时间</label>
-            <DatePicker.RangePicker value={occurredAtRange} onChange={setOccurredAtRange} className="w-full" />
-          </div>
         </div>
-        <div className="mt-4 flex gap-3">
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" type={occurredAtRangeKey === "all" ? "primary" : "default"} onClick={applyOccurredRangeAll}>
+            全部
+          </Button>
+          {OCCURRED_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={occurredAtRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyOccurredRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={occurredAtRange}
+          onChange={(value) => {
+            setOccurredAtRangeKey(value ? undefined : "all");
+            setOccurredAtRange(value as DateRangeValue);
+          }}
+          placeholder={["交易开始", "交易结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
           <Button type="primary" onClick={search}>查询</Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>

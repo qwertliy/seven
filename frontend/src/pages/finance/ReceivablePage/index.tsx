@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
@@ -18,6 +19,7 @@ import {
   type FinanceReceivableItem,
 } from "@/api/crm";
 import { confirmSupplierRefundReceivable } from "@/api/finance";
+import "@/styles/common.css";
 
 const receivableTypeOptions = [
   { label: "B端合同应收", value: "B_CONTRACT" },
@@ -25,6 +27,34 @@ const receivableTypeOptions = [
   { label: "鉴定费预收", value: "APPRAISAL_ADVANCE" },
   { label: "其他应收", value: "OTHER" },
 ];
+
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
 
 function isServiceFirstReceivable(record?: FinanceReceivableItem | null) {
   const snapshot = record?.sourceSnapshot || {};
@@ -49,6 +79,8 @@ function ReceivablePage() {
   const [keyword, setKeyword] = useState("");
   const [receivableType, setReceivableType] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
+  const [createdRange, setCreatedRange] = useState<DateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -72,6 +104,8 @@ function ReceivablePage() {
         keyword: keyword || undefined,
         receivableType,
         status,
+        createdAtStart: createdRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: createdRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -223,6 +257,30 @@ function ReceivablePage() {
     setQueryKey((value) => value + 1);
   };
 
+  const resetSearch = () => {
+    setKeyword("");
+    setReceivableType(undefined);
+    setStatus(undefined);
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  const applyCreatedRangeAll = () => {
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
+  const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    setCreatedRangeKey(key);
+    setCreatedRange(createdRangeFor(key));
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+
   return (
     <div className="prototype-page-shell">
       {contextHolder}
@@ -242,9 +300,35 @@ function ReceivablePage() {
             <Select allowClear searchMode="off" placeholder="全部状态" value={status} onChange={setStatus} options={[{ label: "待收", value: "PENDING" }, { label: "部分收款", value: "PARTIAL_RECEIVED" }, { label: "已逾期", value: "OVERDUE" }, { label: "已结清", value: "SETTLED" }, { label: "已关闭", value: "CLOSED" }]} />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" type={createdRangeKey === "all" ? "primary" : "default"} onClick={applyCreatedRangeAll}>
+            全部
+          </Button>
+          {CREATED_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={createdRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyCreatedRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={createdRange}
+          onChange={(value) => {
+            setCreatedRangeKey(value ? undefined : "all");
+            setCreatedRange(value as DateRangeValue);
+          }}
+          placeholder={["申请开始", "申请结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
           <Button type="primary" onClick={search}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setReceivableType(undefined); setStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
+          <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">

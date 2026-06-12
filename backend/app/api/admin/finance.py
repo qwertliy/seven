@@ -331,13 +331,32 @@ def list_finance_invoice_applications_route(
     source_type: str | None = Query(default=None, alias="sourceType"),
     status: str | None = Query(default=None),
     statuses: list[str] | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    issued_at_start: str | None = Query(default=None, alias="issuedAtStart"),
+    issued_at_end: str | None = Query(default=None, alias="issuedAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:menu")),
 ):
     """List finance invoice applications."""
-    items, total, stats = list_finance_invoice_applications(db, current_user, keyword=keyword, source_type=source_type, status=status, statuses=statuses, page=page, page_size=page_size)
+    items, total, stats = list_finance_invoice_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        source_type=source_type,
+        status=status,
+        statuses=statuses,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
+        issued_from=issued_at_start,
+        issued_to=issued_at_end,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -436,6 +455,10 @@ def list_finance_receivables_route(
     keyword: str | None = Query(default=None),
     receivable_type: str | None = Query(default=None, alias="receivableType"),
     status: str | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -448,6 +471,8 @@ def list_finance_receivables_route(
         keyword=keyword,
         receivable_type=receivable_type,
         status=status,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
         page=page,
         page_size=page_size,
     )

@@ -3115,6 +3115,10 @@ def list_finance_invoice_applications(
     source_type: str | None = None,
     status: str | None = None,
     statuses: list[str] | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    issued_from: str | None = None,
+    issued_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
@@ -3126,6 +3130,24 @@ def list_finance_invoice_applications(
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
     if source_type:
         query = query.filter(FinanceInvoiceApplication.source_type == source_type)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceInvoiceApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceInvoiceApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceInvoiceApplication.created_at <= created_end)
+    issued_start = _parse_datetime(issued_from, "开票开始时间")
+    if issued_start:
+        query = query.filter(FinanceInvoiceApplication.issued_at >= issued_start)
+    issued_end = _parse_datetime(issued_to, "开票结束时间")
+    if issued_end:
+        if len(issued_to or "") <= 10:
+            query = query.filter(FinanceInvoiceApplication.issued_at < issued_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceInvoiceApplication.issued_at <= issued_end)
     stats_query = query
     stats = {
         "totalCount": stats_query.count(),
@@ -4089,6 +4111,8 @@ def list_finance_receivables(
     keyword: str | None = None,
     receivable_type: str | None = None,
     status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -4113,6 +4137,15 @@ def list_finance_receivables(
         query = query.filter(FinanceReceivable.receivable_type == receivable_type)
     if status:
         query = query.filter(FinanceReceivable.status == status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceReceivable.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceReceivable.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceReceivable.created_at <= created_end)
     total = query.count()
     rows = query.order_by(FinanceReceivable.created_at.desc(), FinanceReceivable.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})

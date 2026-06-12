@@ -744,6 +744,12 @@ export async function fetchFinanceInvoiceApplications(params?: {
   sourceType?: string;
   status?: string;
   statuses?: string[];
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  issuedAtStart?: string;
+  issuedAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
