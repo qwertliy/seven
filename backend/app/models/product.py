@@ -203,6 +203,7 @@ class CourseProduct(AuditMixin, Base):
     legacy_class_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="旧系统class_class_id")
     sales_channel: Mapped[str] = mapped_column(String(32), nullable=False)
     sale_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
+    base_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
     original_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
     is_agreement_price: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     validity_type: Mapped[str | None] = mapped_column(String(32))
