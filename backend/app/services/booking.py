@@ -1418,11 +1418,32 @@ def _select_weighted_head_teacher(db: Session, rule: EducationClassRule) -> Educ
     return selected
 
 
-def _auto_class_name(order: COrder, rule: EducationClassRule) -> str:
-    """Return the name for an automatically created education class."""
-    base_name = order.certificate_name or order.product_name or rule.rule_name
-    return f"{base_name}自动班{date.today().strftime('%Y%m%d')}"
+def _resolve_auto_class_certificate_short_name(db: Session, order: COrder, rule: EducationClassRule) -> str:
+    """Return the certificate short name used by automatic class naming."""
+    certificate_short_name = None
+    certificate_id = order.certificate_id or rule.certificate_id
+    if certificate_id is not None:
+        certificate_short_name = (
+            db.query(Certificate.certificate_short_name)
+            .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+            .scalar()
+        )
+    return _normalize_text(certificate_short_name) or _normalize_text(rule.certificate_name_snapshot) or _normalize_text(order.certificate_name) or "班级"
 
+
+def _next_auto_class_name(db: Session, order: COrder, rule: EducationClassRule) -> str:
+    """Return the next automatic class name for one rule."""
+    locked_rule = (
+        db.query(EducationClassRule)
+        .filter(EducationClassRule.id == rule.id)
+        .with_for_update()
+        .one()
+    )
+    locked_rule.auto_class_sequence = (locked_rule.auto_class_sequence or 0) + 1
+    sequence = locked_rule.auto_class_sequence
+    db.add(locked_rule)
+    certificate_short_name = _resolve_auto_class_certificate_short_name(db, order, locked_rule)
+    return f"{certificate_short_name}{date.today().strftime('%Y%m')}-{sequence}班"
 
 def _find_or_create_auto_class(
     db: Session,
@@ -1447,6 +1468,7 @@ def _find_or_create_auto_class(
             EducationClass.rule_id == rule.id,
             EducationClass.product_id == order.product_id,
             EducationClass.generation_method == "SYSTEM",
+            EducationClass.head_teacher_id == teacher.teacher_id,
             EducationClass.auto_assign_enabled.is_(True),
             EducationClass.status == "ACTIVE",
             EducationClass.is_deleted.is_(False),
@@ -1458,7 +1480,7 @@ def _find_or_create_auto_class(
     if target_class is not None:
         return target_class, False
     target_class = EducationClass(
-        class_name=_auto_class_name(order, rule),
+        class_name=_next_auto_class_name(db, order, rule),
         class_no=_generate_class_no(db),
         generation_method="SYSTEM",
         rule_id=rule.id,

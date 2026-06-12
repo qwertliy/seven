@@ -12,6 +12,7 @@ from app.models.auth import (
     UnifiedRole,
     UnifiedRolePermission,
     UnifiedUser,
+    UnifiedUserWechatProfile,
     UnifiedUserRole,
 )
 from app.models.booking import EducationSite
@@ -37,6 +38,36 @@ def _normalize_text(value: str | None) -> str | None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+def _get_wechat_profile(db: Session, user_id: int) -> UnifiedUserWechatProfile | None:
+    """Return one user's WeChat profile row if it exists."""
+    return (
+        db.query(UnifiedUserWechatProfile)
+        .filter(
+            UnifiedUserWechatProfile.user_id == user_id,
+        )
+        .first()
+    )
+
+
+def _upsert_wechat_profile(db: Session, user_id: int, wechat: str | None, wechat_qr_code_url: str | None) -> None:
+    """Create or update one user's WeChat profile row."""
+    profile = _get_wechat_profile(db, user_id)
+    if profile is None:
+        profile = UnifiedUserWechatProfile(
+            user_id=user_id,
+            wechat=_normalize_text(wechat),
+            wechat_qr_code_url=_normalize_text(wechat_qr_code_url),
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(profile)
+        return
+    profile.wechat = _normalize_text(wechat)
+    profile.wechat_qr_code_url = _normalize_text(wechat_qr_code_url)
+    profile.updated_by = 1
+    db.add(profile)
 
 
 def _generate_unique_code(db: Session, model: type, prefix: str, start_from: int | None = None) -> str:
@@ -178,6 +209,7 @@ def create_user(db: Session, payload: UserCreateRequest) -> UnifiedUser:
     )
     db.add(user)
     db.flush()
+    _upsert_wechat_profile(db, user.id, payload.wechat, payload.wechat_qr_code_url)
     _replace_user_roles(db, user.id, payload.role_ids)
     db.commit()
     db.refresh(user)
@@ -264,9 +296,13 @@ def update_user(db: Session, user_id: int, payload: UserUpdateRequest) -> Unifie
     user.status = payload.status
     user.updated_by = 1
     db.add(user)
+    _upsert_wechat_profile(db, user.id, payload.wechat, payload.wechat_qr_code_url)
     _replace_user_roles(db, user.id, payload.role_ids)
     db.commit()
     db.refresh(user)
+    set_audit_target("auth_user", user.id, user.real_name)
+    set_audit_content(f"编辑用户【{user.real_name}】微信信息")
+    set_audit_diff({"after": {"wechat": payload.wechat, "wechatQrCodeUrl": payload.wechat_qr_code_url}})
     return user
 
 
@@ -279,6 +315,9 @@ def delete_user(db: Session, user_id: int) -> None:
     user.updated_by = 1
     db.add(user)
     db.commit()
+    set_audit_target("auth_user", user.id, user.real_name)
+    set_audit_content(f"删除用户【{user.real_name}】")
+    set_audit_diff({"after": {"isDeleted": True}})
 
 
 def reset_user_password(db: Session, user_id: int, new_password: str) -> None:
@@ -291,6 +330,9 @@ def reset_user_password(db: Session, user_id: int, new_password: str) -> None:
     user.updated_by = 1
     db.add(user)
     db.commit()
+    set_audit_target("auth_user", user.id, user.real_name)
+    set_audit_content(f"重置用户【{user.real_name}】密码")
+    set_audit_diff({"after": {"tokenVersion": user.token_version}})
 
 
 def create_role(db: Session, payload: RoleCreateRequest) -> UnifiedRole:

@@ -331,13 +331,32 @@ def list_finance_invoice_applications_route(
     source_type: str | None = Query(default=None, alias="sourceType"),
     status: str | None = Query(default=None),
     statuses: list[str] | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    issued_at_start: str | None = Query(default=None, alias="issuedAtStart"),
+    issued_at_end: str | None = Query(default=None, alias="issuedAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:menu")),
 ):
     """List finance invoice applications."""
-    items, total, stats = list_finance_invoice_applications(db, current_user, keyword=keyword, source_type=source_type, status=status, statuses=statuses, page=page, page_size=page_size)
+    items, total, stats = list_finance_invoice_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        source_type=source_type,
+        status=status,
+        statuses=statuses,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
+        issued_from=issued_at_start,
+        issued_to=issued_at_end,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -436,6 +455,10 @@ def list_finance_receivables_route(
     keyword: str | None = Query(default=None),
     receivable_type: str | None = Query(default=None, alias="receivableType"),
     status: str | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -448,6 +471,8 @@ def list_finance_receivables_route(
         keyword=keyword,
         receivable_type=receivable_type,
         status=status,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -532,6 +557,8 @@ def list_finance_refund_applications_route(
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     refund_status: str | None = Query(default=None, alias="refundStatus"),
     only_approved: bool = Query(default=True, alias="onlyApproved"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -545,6 +572,8 @@ def list_finance_refund_applications_route(
         approval_status=approval_status,
         refund_status=refund_status,
         only_approved=only_approved,
+        created_from=created_at_start,
+        created_to=created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -601,13 +630,24 @@ def fail_finance_refund_application_route(
 def list_finance_supplier_expenses_route(
     keyword: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
+    paid_at_end: str | None = Query(default=None, alias="paidAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:menu")),
 ):
     """List supplier expenses."""
-    items, total = list_finance_supplier_expenses(db, current_user, keyword=keyword, payment_status=payment_status, page=page, page_size=page_size)
+    items, total = list_finance_supplier_expenses(
+        db,
+        current_user,
+        keyword=keyword,
+        payment_status=payment_status,
+        paid_from=paid_at_start,
+        paid_to=paid_at_end,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
@@ -749,6 +789,8 @@ def list_finance_rebate_applications_route(
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     only_approved: bool = Query(default=True, alias="onlyApproved"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -762,6 +804,8 @@ def list_finance_rebate_applications_route(
         approval_status=approval_status,
         payment_status=payment_status,
         only_approved=only_approved,
+        created_from=created_at_start,
+        created_to=created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -854,6 +898,8 @@ def list_finance_appraisal_fee_applications_route(
     keyword: str | None = Query(default=None),
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -866,6 +912,8 @@ def list_finance_appraisal_fee_applications_route(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_at_start,
+        created_to=created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -878,6 +926,8 @@ def export_finance_appraisal_fee_applications_route(
     keyword: str | None = Query(default=None),
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:export")),
 ):
@@ -888,6 +938,8 @@ def export_finance_appraisal_fee_applications_route(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_at_start,
+        created_to=created_at_end,
     )
     return _csv_response("鉴定费支出列表.csv", rows)
 

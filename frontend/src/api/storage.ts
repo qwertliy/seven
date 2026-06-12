@@ -12,6 +12,7 @@ export type FileAsset = {
   name: string;
   key: string;
   url?: string;
+  previewUrl?: string;
   size?: number;
   type?: string;
   hash?: string;
@@ -119,6 +120,7 @@ export async function uploadFileToQiniu(
     name: result.name || file.name,
     key: result.key || credential.key,
     url: credential.visibility === "PUBLIC" ? credential.url : undefined,
+    previewUrl: undefined,
     size: result.size || file.size,
     type: result.mimeType || file.type,
     hash: result.hash,

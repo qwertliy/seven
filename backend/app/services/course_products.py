@@ -111,6 +111,7 @@ def _product_snapshot(item: CourseProduct) -> dict[str, object | None]:
         "certificate_id": item.certificate_id,
         "product_type": item.product_type,
         "class_tag": item.class_tag,
+        "legacy_class_id": item.legacy_class_id,
         "sales_channel": item.sales_channel,
         "sale_price": str(item.sale_price) if item.sale_price is not None else None,
         "base_price": str(item.base_price) if item.base_price is not None else None,
@@ -157,6 +158,7 @@ def _product_change_diff(before: dict[str, object | None], after: dict[str, obje
         ("certificate_id", "主证书", None),
         ("product_type", "产品类型", PRODUCT_TYPE_LABELS),
         ("class_tag", "班型标签", None),
+        ("legacy_class_id", "旧系统class_class_id", None),
         ("sales_channel", "销售渠道", SALES_CHANNEL_LABELS),
         ("sale_price", "销售价", None),
         ("base_price", "底价", None),
@@ -318,6 +320,7 @@ def serialize_product(
         "certificateName": certificate_name,
         "productType": item.product_type,
         "classTag": item.class_tag,
+        "legacyClassId": item.legacy_class_id,
         "salesChannel": item.sales_channel,
         "salePrice": money_to_str(item.sale_price),
         "basePrice": money_to_str(item.base_price),
@@ -731,6 +734,7 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     )
     db.add(item)
     db.flush()
+    item.legacy_class_id = item.id
     _set_product_code(db, item)
     _replace_product_skus(db, item.id, item.certificate_id, payload.sku_items, operator_id)
     fee_components = _replace_fee_components_without_commit(db, item, payload.fee_components, operator_id)
@@ -1004,6 +1008,7 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
     )
     db.add(copied)
     db.flush()
+    copied.legacy_class_id = copied.id
     _set_product_code(db, copied)
     rows = db.query(CourseProductSku).filter(CourseProductSku.product_id == source.id).all()
     for row in rows:

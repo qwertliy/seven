@@ -55,6 +55,7 @@ export type FinanceRebateApplicationItem = {
   orderNo: string;
   studentId?: number;
   personIdNo?: string;
+  idCardNo?: string;
   customerId?: number;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;
@@ -130,6 +131,8 @@ export async function fetchFinanceRebateApplications(params?: {
   approvalStatus?: string;
   paymentStatus?: string;
   onlyApproved?: boolean;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -392,6 +395,8 @@ export async function fetchFinanceSupplierExpenseApplicationDetail(id: number) {
 export async function fetchFinanceSupplierExpenses(params?: {
   keyword?: string;
   paymentStatus?: string;
+  paidAtStart?: string;
+  paidAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -555,6 +560,7 @@ export type FinanceInvoiceApplication = {
   voidedAt?: string;
   voidReason?: string;
   exceptionReason?: string;
+  remark?: string;
   relatedInvoices?: {
     blueInvoices: Array<{
       id: number;
@@ -692,6 +698,7 @@ export type FinanceInvoiceOrderApprovalPayload = {
     personIdNo?: string;
     invoiceType?: string;
     buyerMobile?: string;
+    remark?: string;
   }>;
 };
 
@@ -744,6 +751,12 @@ export async function fetchFinanceInvoiceApplications(params?: {
   sourceType?: string;
   status?: string;
   statuses?: string[];
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  issuedAtStart?: string;
+  issuedAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {

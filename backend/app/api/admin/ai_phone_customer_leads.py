@@ -22,12 +22,14 @@ from app.services.ai_phone_customer_leads import (
     update_ai_phone_customer_lead,
 )
 from app.services.ai_phone_customers import (
+    check_and_sync_ai_phone_customer_view_totals,
     get_ai_phone_customer_detail,
     list_ai_phone_customer_departments,
     list_ai_phone_customer_sync_logs,
     list_ai_phone_customers,
     run_ai_phone_customer_detail_repair_with_log,
     run_ai_phone_customer_sync_with_log,
+    sync_one_ai_phone_customer_detail,
 )
 
 
@@ -153,6 +155,44 @@ def sync_all_ai_phone_customers_route(
     set_audit_content(
         f"同步AI手机客户：三方{result.get('thirdPartyTotal', 0)}条，本地{result.get('localTotalAfter', 0)}条，"
         f"新增{result.get('createdCount', 0)}条，更新{result.get('updatedCount', 0)}条，失败{result.get('failedCount', 0)}条"
+    )
+    set_audit_diff(result)
+    return success_response(result, get_request_id())
+
+
+@router.post("/sync/consistency-check")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="SYNC",
+    action="crm:ai-phone-customer-lead:sync",
+    default_content="校验AI手机客户菜单数量并自动同步",
+    is_sensitive=True,
+)
+def check_customer_lead_view_totals_route(
+    payload: dict[str, object] | None = Body(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:sync")),
+):
+    """Check each customer lead menu count and sync mismatched views immediately."""
+    raw_payload = payload or {}
+    raw_views = raw_payload.get("views")
+    views = [str(item) for item in raw_views] if isinstance(raw_views, list) else None
+    result = check_and_sync_ai_phone_customer_view_totals(
+        db,
+        views=views,
+        page_size=int(raw_payload.get("pageSize") or 100),
+        max_pages=int(raw_payload.get("maxPages") or 200),
+        page_concurrency=int(raw_payload.get("pageConcurrency") or 5),
+        detail_concurrency=int(raw_payload.get("detailConcurrency") or 3),
+        operator=current_user,
+    )
+    db.commit()
+    synced_views = "、".join(result.get("syncedViews") or []) or "无"
+    set_audit_target("ai_phone_customer_sync", None, "AI手机客户菜单数量校验")
+    set_audit_content(
+        f"校验AI手机客户菜单数量：校验{result.get('checkedCount', 0)}个菜单，"
+        f"自动同步{result.get('syncedCount', 0)}个，视图：{synced_views}"
     )
     set_audit_diff(result)
     return success_response(result, get_request_id())
@@ -490,6 +530,36 @@ def update_customer_lead_route(
     """Update one AI phone customer lead."""
     result = update_ai_phone_customer_lead(db, customer_id, payload, current_user)
     db.commit()
+    return success_response(result, get_request_id())
+
+
+@router.post("/{customer_id}/sync-detail")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="SYNC",
+    action="crm:ai-phone-customer-lead:sync-detail",
+    default_content="同步AI手机单个客户详情和跟进记录",
+    is_sensitive=True,
+)
+def sync_customer_lead_detail_route(
+    customer_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-phone-customer-lead:sync-detail")),
+):
+    """Synchronize latest details and follow records for one AI phone customer."""
+    result = sync_one_ai_phone_customer_detail(customer_id)
+    if result.get("basicFailed") and result.get("followFailed"):
+        set_audit_content(f"同步AI手机客户详情失败：客户ID {customer_id}")
+    else:
+        set_audit_content(
+            f"同步AI手机客户详情：客户ID {customer_id}，"
+            f"基础资料{'成功' if result.get('basicSynced') else '失败'}，"
+            f"跟进记录{'成功' if result.get('followSynced') else '失败'}，"
+            f"新增跟进{result.get('followCreatedCount', 0)}条，更新跟进{result.get('followUpdatedCount', 0)}条"
+        )
+    set_audit_target("ai_phone_customer", customer_id, f"AI手机客户 {customer_id}")
+    set_audit_diff(result)
     return success_response(result, get_request_id())
 
 

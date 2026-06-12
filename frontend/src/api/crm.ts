@@ -479,6 +479,22 @@ export type COrderRefundable = {
   refundableAmount: number;
   refundSourceType: string;
   skuItems: COrderRefundSkuItem[];
+  hasRebate?: boolean;
+  rebateSummary?: COrderRebateSummary | null;
+};
+
+export type COrderRebateSummary = {
+  applicationId?: number;
+  applicationNo?: string;
+  rebateAmount?: number;
+  approvalStatus?: string;
+  paymentStatus?: string;
+  payeeId?: number;
+  payeeName?: string;
+  recoveryReceivableId?: number;
+  recoveryReceivableNo?: string;
+  recoveryReceivableAmount?: number;
+  recoveryReceivableStatus?: string;
 };
 
 export type COrderRefundApplicationPayload = {
@@ -487,6 +503,8 @@ export type COrderRefundApplicationPayload = {
   refundSkuItemIds?: number[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
   remark?: string;
 };
 
@@ -509,6 +527,9 @@ export type FinanceRefundApplicationItem = {
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
+  rebateSummary?: COrderRebateSummary | null;
   approvalStatus: string;
   refundStatus: string;
   approvalInstanceId?: number;
@@ -526,6 +547,7 @@ export type FinanceRefundApplicationItem = {
   supplierRefundActualAmount?: number;
   supplierRefundConfirmedAt?: string;
   supplierRefundProcessorId?: number;
+  rebateRecoveryReceivableId?: number;
   applicantName?: string;
   createdBy?: number;
   createdAt?: string;
@@ -649,6 +671,7 @@ export type FinanceReceivableItem = {
   paymentMethodLabel?: string;
   approvalInstanceId?: number;
   fundLedgerId?: number;
+  ledgerNo?: string;
   orderId?: number;
   supplierId?: number;
   supplierNameSnapshot?: string;
@@ -930,6 +953,61 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   failureReason?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type COrderStudentReplacementApplication = {
+  id: number;
+  applicationNo: string;
+  sourceOrderId: number;
+  sourceOrderNo: string;
+  sourceStudentId?: number;
+  sourceStudentName?: string;
+  sourcePhone?: string;
+  targetOrderId?: number;
+  targetStudentId?: number;
+  targetStudentName: string;
+  targetPhone: string;
+  targetIdCardNo: string;
+  targetGender: string;
+  applicationStatus: string;
+  approvalInstanceId?: number;
+  replacementReason: string;
+  conflictReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type COrderStudentReplacementCandidateResponse = {
+  sourceOrderId: number;
+  sourceOrderNo: string;
+  student?: {
+    studentId: number;
+    studentNo?: string;
+    studentName?: string;
+    phone?: string;
+  };
+  items: Array<COrderItem & {
+    replaceable?: boolean;
+    replacementBlockReason?: string;
+  }>;
+};
+
+export type COrderStudentReplacementPayload = {
+  sourceOrderId: number;
+  targetStudentName: string;
+  targetPhone: string;
+  targetIdCardNo: string;
+  targetGender: string;
+  targetAge?: number;
+  targetWechat?: string;
+  targetEducationLevel?: string;
+  targetRegion?: string;
+  targetIsEmployed?: boolean;
+  targetCompanyName?: string;
+  targetCompanyPost?: string;
+  targetContactAddress?: string;
+  replacementReason: string;
+  remark?: string;
 };
 
 export type CConfirmDealPayload = {
@@ -2465,6 +2543,8 @@ export async function fetchCFollowRecords(params?: {
   followWay?: string;
   resultStatus?: string;
   followDate?: string;
+  followDateFrom?: string;
+  followDateTo?: string;
   ownerId?: number;
   page?: number;
   pageSize?: number;
@@ -2645,6 +2725,28 @@ export async function fetchCOrderProductChangeApplications(id: number) {
   return response.data.data;
 }
 
+export async function fetchCOrderStudentReplacementCandidates(id: number) {
+  const response = await apiClient.get<ApiResponse<COrderStudentReplacementCandidateResponse>>(
+    `/api/admin/crm/c-deals/${id}/student-replacement/candidates`,
+  );
+  return response.data.data;
+}
+
+export async function createCOrderStudentReplacementApplication(payload: COrderStudentReplacementPayload) {
+  const response = await apiClient.post<ApiResponse<COrderStudentReplacementApplication>>(
+    "/api/admin/crm/c-deals/student-replacement-applications",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderStudentReplacementApplications(id: number) {
+  const response = await apiClient.get<ApiResponse<{ orderId: number; orderNo: string; items: COrderStudentReplacementApplication[] }>>(
+    `/api/admin/crm/c-deals/${id}/student-replacement-applications`,
+  );
+  return response.data.data;
+}
+
 export async function createProductChangePaymentQrCode(
   id: number,
   payload?: ChinaumsPaymentQrCodePayload,
@@ -2746,6 +2848,8 @@ export async function fetchCContracts(params?: {
   signStatus?: string;
   productId?: number;
   ownerId?: number;
+  createdFrom?: string;
+  createdTo?: string;
   sortField?: string;
   sortOrder?: "ascend" | "descend";
   page?: number;
@@ -2919,6 +3023,8 @@ export async function createPublicCContractPaymentQrCode(token: string) {
 export async function fetchCPayments(params?: {
   keyword?: string;
   status?: string;
+  paidFrom?: string;
+  paidTo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -2950,6 +3056,8 @@ export async function fetchFinanceRefundApplications(params?: {
   approvalStatus?: string;
   refundStatus?: string;
   onlyApproved?: boolean;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3089,6 +3197,10 @@ export async function fetchFinanceReceivables(params?: {
   keyword?: string;
   receivableType?: string;
   status?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3176,6 +3288,8 @@ export async function fetchFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3199,6 +3313,8 @@ export async function exportFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
 }) {
   const response = await apiClient.get<Blob>(
     "/api/admin/finance/payables/appraisal-fee-applications/export",

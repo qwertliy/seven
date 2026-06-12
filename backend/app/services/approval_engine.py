@@ -61,6 +61,7 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
     "crm_c_order_product_change": "产品变更审批",
+    "crm_c_order_student_replacement": "订单换人审批",
     "education_student_basic_change": "学员基础信息变更审批",
     "education_student_replacement": "学员换人审批",
     "finance_expense": "费用审批",
@@ -2721,6 +2722,11 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
 
         handle_product_change_approval_finished(db, instance, target_status, operator)
         return
+    if instance.biz_type == "crm_c_order_student_replacement":
+        from app.services.c_order_student_replacements import handle_student_replacement_approval_finished
+
+        handle_student_replacement_approval_finished(db, instance, target_status, operator)
+        return
     if instance.biz_type in {"education_student_basic_change", "education_student_replacement"}:
         from app.services.student_change_applications import handle_student_change_approval_finished
 
@@ -3166,6 +3172,8 @@ def approve_task(
     operator: UnifiedUser,
 ) -> ApprovalTask:
     """Approve one pending approval task."""
+    replacement_application_to_sync: int | None = None
+    product_change_application_to_sync: int | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -3223,6 +3231,10 @@ def approve_task(
     )
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
+        if instance.biz_type == "crm_c_order_student_replacement":
+            replacement_application_to_sync = instance.biz_id
+        if instance.biz_type == "crm_c_order_product_change":
+            product_change_application_to_sync = instance.biz_id
     else:
         _notify_pending_approval_tasks(
             db,
@@ -3233,6 +3245,14 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
+    if replacement_application_to_sync is not None:
+        from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
+
+        sync_student_replacement_application_to_hanlian_academy(db, replacement_application_to_sync, operator)
+    if product_change_application_to_sync is not None:
+        from app.services.c_order_product_changes import sync_applied_product_change_to_hanlian_academy
+
+        sync_applied_product_change_to_hanlian_academy(db, product_change_application_to_sync, operator)
     if is_feishu_approval_enabled():
         try:
             sync_feishu_approval_task_action(

@@ -31,6 +31,7 @@ from app.schemas.crm import (
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
     COrderProductChangeApplicationCreateRequest,
+    COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
     CPaymentRecordCreateRequest,
@@ -161,6 +162,11 @@ from app.services.c_order_product_changes import (
     preview_c_order_product_change,
     simulate_product_change_extra_payment,
     sync_product_change_payment_status,
+)
+from app.services.c_order_student_replacements import (
+    create_c_order_student_replacement_application,
+    list_c_order_student_replacement_applications,
+    list_student_replacement_candidate_orders,
 )
 from app.services.finance import (
     bind_fund_ledger_to_channel,
@@ -585,6 +591,8 @@ def list_c_follow_records_route(
     follow_way: str | None = Query(default=None, alias="followWay"),
     result_status: str | None = Query(default=None, alias="resultStatus"),
     follow_date: str | None = Query(default=None, alias="followDate"),
+    follow_date_from: str | None = Query(default=None, alias="followDateFrom"),
+    follow_date_to: str | None = Query(default=None, alias="followDateTo"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
@@ -600,6 +608,8 @@ def list_c_follow_records_route(
         follow_way=follow_way,
         result_status=result_status,
         follow_date=follow_date,
+        follow_date_from=follow_date_from,
+        follow_date_to=follow_date_to,
         owner_id=owner_id,
         page=page,
         page_size=page_size,
@@ -841,6 +851,37 @@ def list_c_order_product_change_applications_route(
     return success_response(list_c_order_product_change_applications(db, order_id, current_user), get_request_id())
 
 
+@router.get("/crm/c-deals/{order_id}/student-replacement/candidates")
+def list_student_replacement_candidate_orders_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement-apply")),
+):
+    """List candidate orders for a C-order student replacement application."""
+    return success_response(list_student_replacement_candidate_orders(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/student-replacement-applications")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:student-replacement-apply", default_content="提交订单换人申请")
+def create_c_order_student_replacement_application_route(
+    payload: COrderStudentReplacementApplicationCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement-apply")),
+):
+    """Create one student replacement application for a C-end order."""
+    return success_response(create_c_order_student_replacement_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/{order_id}/student-replacement-applications")
+def list_c_order_student_replacement_applications_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement:list")),
+):
+    """List student replacement applications for one C-end order."""
+    return success_response(list_c_order_student_replacement_applications(db, order_id, current_user), get_request_id())
+
+
 @router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/qrcode")
 @audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change:pay", default_content="生成产品变更补款支付码")
 def create_product_change_payment_qrcode_route(
@@ -998,6 +1039,8 @@ def list_c_contracts_route(
     sign_status: str | None = Query(default=None, alias="signStatus"),
     product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     sort_field: str | None = Query(default=None, alias="sortField"),
     sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
@@ -1014,6 +1057,8 @@ def list_c_contracts_route(
         sign_status=sign_status,
         product_id=product_id,
         owner_id=owner_id,
+        created_from=created_from,
+        created_to=created_to,
         sort_field=sort_field,
         sort_order=sort_order,
         page=page,
@@ -1180,13 +1225,24 @@ def sign_c_contract_route(
 def list_c_payment_records_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    paid_from: str | None = Query(default=None, alias="paidFrom"),
+    paid_to: str | None = Query(default=None, alias="paidTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-payment:list")),
 ):
     """List C-end payment records."""
-    items, total, stats = list_c_payment_records(db, current_user, keyword=keyword, status=status, page=page, page_size=page_size)
+    items, total, stats = list_c_payment_records(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        paid_from=paid_from,
+        paid_to=paid_to,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 

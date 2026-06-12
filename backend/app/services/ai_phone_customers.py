@@ -25,7 +25,6 @@ from app.models.ai_phone import (
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient
-from app.services.ai_phone_customer_crm_delivery import deliver_ai_phone_customers_to_crm
 
 AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS = 24
 AI_PHONE_CUSTOMER_TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -217,12 +216,13 @@ def sync_ai_phone_customers(
     detail_ttl_hours: int = 24,
     window_start: datetime | None = None,
     window_end: datetime | None = None,
-    deliver_to_crm: bool = True,
+    deliver_to_crm: bool = False,
     operator_id: int | None = None,
 ) -> dict[str, Any]:
     """Synchronize AI phone customers and complete details."""
     normalized_view = _normalize_customer_view(view)
     normalized_mode = str(mode or "INCREMENTAL").upper()
+    _ = deliver_to_crm
     normalized_page_size = min(max(1, int(page_size)), 200)
     normalized_max_pages = max(1, int(max_pages))
     window_end = window_end or _now()
@@ -298,21 +298,6 @@ def sync_ai_phone_customers(
     )
     basic_result = sync_customer_basic_details(basic_targets, detail_concurrency)
     follow_result = sync_customer_follow_details(follow_targets, follow_concurrency or detail_concurrency)
-    crm_delivery_result = (
-        deliver_ai_phone_customers_to_crm(db, customer_ids=upserted_ids, operator_id=operator_id)
-        if deliver_to_crm and upserted_ids
-        else {
-            "targetCount": 0,
-            "customerCreatedCount": 0,
-            "customerMatchedCount": 0,
-            "customerFilledCount": 0,
-            "customerFailedCount": 0,
-            "followCreatedCount": 0,
-            "followSkippedCount": 0,
-            "followFailedCount": 0,
-            "failedItems": [],
-        }
-    )
     local_total_after = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
     return {
         "mode": normalized_mode,
@@ -320,7 +305,7 @@ def sync_ai_phone_customers(
         "scannedCount": len(fetched_items),
         "queuedCount": len(queued_items),
         "successCount": len(queued_items) - len(failed_items),
-        "failedCount": len(failed_items) + len(page_fetch_failed_items) + basic_result["failedCount"] + follow_result["failedCount"] + crm_delivery_result["customerFailedCount"] + crm_delivery_result["followFailedCount"],
+        "failedCount": len(failed_items) + len(page_fetch_failed_items) + basic_result["failedCount"] + follow_result["failedCount"],
         "fetchedCount": len(fetched_items),
         "pageFetchSuccessCount": page_result["successPageCount"],
         "pageFetchFailedCount": len(page_fetch_failed_items),
@@ -340,14 +325,6 @@ def sync_ai_phone_customers(
         "followDetailTargetCount": len(follow_targets),
         "followDetailSyncedCount": follow_result["successCount"],
         "followDetailFailedCount": follow_result["failedCount"],
-        "crmDeliveryTargetCount": crm_delivery_result["targetCount"],
-        "crmCustomerCreatedCount": crm_delivery_result["customerCreatedCount"],
-        "crmCustomerMatchedCount": crm_delivery_result["customerMatchedCount"],
-        "crmCustomerFilledCount": crm_delivery_result["customerFilledCount"],
-        "crmCustomerFailedCount": crm_delivery_result["customerFailedCount"],
-        "crmFollowCreatedCount": crm_delivery_result["followCreatedCount"],
-        "crmFollowSkippedCount": crm_delivery_result["followSkippedCount"],
-        "crmFollowFailedCount": crm_delivery_result["followFailedCount"],
         "windowStart": _to_iso(window_start),
         "windowEnd": _to_iso(window_end),
         "snapshot": {
@@ -355,7 +332,6 @@ def sync_ai_phone_customers(
             "pageFetchFailedItems": page_fetch_failed_items[:20],
             "basicDetail": basic_result,
             "followDetail": follow_result,
-            "crmDelivery": crm_delivery_result,
         },
     }
 
@@ -500,6 +476,68 @@ def run_ai_phone_customer_sync_with_log(
             error_message=str(exc),
         )
         raise
+
+
+def check_and_sync_ai_phone_customer_view_totals(
+    db: Session,
+    *,
+    views: list[str] | None = None,
+    page_size: int = 100,
+    max_pages: int = 200,
+    page_concurrency: int = 5,
+    detail_concurrency: int = 3,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Check third-party totals for customer lead views and sync mismatched views."""
+    normalized_views = _normalize_customer_views(views)
+    items: list[dict[str, Any]] = []
+    synced_views: list[str] = []
+    for view in normalized_views:
+        third_party_total = _fetch_customer_view_total(view)
+        local_total_before = _local_customer_view_total(db, view)
+        needs_sync = third_party_total != local_total_before
+        sync_result: dict[str, Any] | None = None
+        local_total_after = local_total_before
+        if needs_sync:
+            sync_result = run_ai_phone_customer_sync_with_log(
+                db,
+                sync_type="CONSISTENCY_CHECK",
+                payload={
+                    "view": view,
+                    "pageSize": page_size,
+                    "maxPages": max_pages,
+                    "pageConcurrency": page_concurrency,
+                    "detailConcurrency": detail_concurrency,
+                    "basicDetailLimit": 0,
+                    "followDetailLimit": 0,
+                },
+                operator=operator,
+            )
+            local_total_after = _local_customer_view_total(db, view)
+            synced_views.append(view)
+        items.append(
+            {
+                "view": view,
+                "thirdPartyTotal": third_party_total,
+                "localTotalBefore": local_total_before,
+                "localTotalAfter": local_total_after,
+                "needsSync": needs_sync,
+                "synced": sync_result is not None,
+                "createdCount": int((sync_result or {}).get("createdCount") or 0),
+                "updatedCount": int((sync_result or {}).get("updatedCount") or 0),
+                "failedCount": int((sync_result or {}).get("failedCount") or 0),
+                "remainingDiffCount": max(0, third_party_total - local_total_after),
+                "totalCheckPassed": third_party_total == local_total_after,
+                "totalCheckMessage": _customer_total_check_message(local_total_after, third_party_total, []),
+            }
+        )
+    return {
+        "items": items,
+        "checkedCount": len(items),
+        "syncedCount": len(synced_views),
+        "syncedViews": synced_views,
+        "totalCheckPassed": all(item["totalCheckPassed"] for item in items),
+    }
 
 
 def sync_one_ai_phone_customer_detail(customer_id: int) -> dict[str, Any]:
@@ -843,6 +881,42 @@ def _fetch_customer_list_pages(*, view: str, page_size: int, max_pages: int, pag
         "failedItems": failed_items,
         "hasMore": has_more,
     }
+
+
+def _normalize_customer_views(values: list[str] | None) -> list[str]:
+    """Normalize a list of customer lead views, preserving the default menu order."""
+    default_views = ["pending", "assigned", "pool"]
+    if not values:
+        return default_views
+    normalized = []
+    for value in values:
+        view = _normalize_customer_view(value)
+        if view not in normalized:
+            normalized.append(view)
+    return normalized or default_views
+
+
+def _fetch_customer_view_total(view: str) -> int:
+    """Fetch only the first page of one third-party customer view to read total count."""
+    result = _fetch_customer_list_page(_normalize_customer_view(view), 1, 1)
+    return int(result.get("total") or len(result.get("items") or []))
+
+
+def _local_customer_view_total(db: Session, view: str) -> int:
+    """Return local customer count for one AI customer lead menu view."""
+    normalized_view = _normalize_customer_view(view)
+    query = (
+        db.query(AiPhoneCustomerLead)
+        .join(AiPhoneCustomer, AiPhoneCustomer.id == AiPhoneCustomerLead.ai_customer_id)
+        .filter(AiPhoneCustomer.is_deleted.is_(False), AiPhoneCustomerLead.is_deleted.is_(False))
+    )
+    if normalized_view == "assigned":
+        query = query.filter(AiPhoneCustomerLead.lead_status == "ASSIGNED")
+    elif normalized_view == "pool":
+        query = query.filter(AiPhoneCustomerLead.in_public_pool.is_(True))
+    else:
+        query = query.filter(AiPhoneCustomerLead.lead_status == "PENDING")
+    return int(query.count())
 
 
 def _fetch_customer_list_page(view: str, page_no: int, page_size: int) -> dict[str, Any]:

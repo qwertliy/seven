@@ -502,18 +502,6 @@ export type AiPhoneCustomerDetail = {
   };
 };
 
-export type AiPhoneCustomerCrmSyncResult = {
-  targetCount: number;
-  customerCreatedCount: number;
-  customerMatchedCount: number;
-  customerFilledCount: number;
-  customerFailedCount: number;
-  followCreatedCount: number;
-  followSkippedCount: number;
-  followFailedCount: number;
-  failedItems?: Array<Record<string, unknown>>;
-};
-
 export type AiPhoneCallRecordItem = {
   id?: number;
   externalId?: string;
@@ -802,6 +790,40 @@ export async function syncAiPhoneAllCustomersForLeads(payload?: {
   return response.data.data;
 }
 
+export type AiPhoneCustomerConsistencyCheckItem = {
+  view: AiPhoneCustomerLeadView;
+  thirdPartyTotal: number;
+  localTotalBefore: number;
+  localTotalAfter: number;
+  needsSync: boolean;
+  synced: boolean;
+  createdCount: number;
+  updatedCount: number;
+  failedCount: number;
+  remainingDiffCount: number;
+  totalCheckPassed: boolean;
+  totalCheckMessage?: string;
+};
+
+export async function checkAiPhoneCustomerLeadConsistency(payload?: {
+  views?: AiPhoneCustomerLeadView[];
+  pageSize?: number;
+  maxPages?: number;
+  pageConcurrency?: number;
+  detailConcurrency?: number;
+}) {
+  const response = await apiClient.post<
+    ApiResponse<{
+      items: AiPhoneCustomerConsistencyCheckItem[];
+      checkedCount: number;
+      syncedCount: number;
+      syncedViews: AiPhoneCustomerLeadView[];
+      totalCheckPassed: boolean;
+    }>
+  >("/api/admin/ai-phone/customer-leads/sync/consistency-check", payload || {});
+  return response.data.data;
+}
+
 export type AiPhoneCustomerSyncLogItem = {
   id: number;
   syncType: string;
@@ -985,6 +1007,23 @@ export async function fetchAiPhoneCustomerDetail(customerId: number) {
   const response = await apiClient.get<ApiResponse<AiPhoneCustomerDetail>>(
     `/api/admin/ai-phone/customer-leads/${customerId}`,
   );
+  return response.data.data;
+}
+
+export async function syncAiPhoneCustomerDetail(customerId: number) {
+  const response = await apiClient.post<
+    ApiResponse<{
+      customerId: number;
+      basicSynced: boolean;
+      basicFailed: boolean;
+      basicMessage?: string | null;
+      followSynced: boolean;
+      followFailed: boolean;
+      followMessage?: string | null;
+      followCreatedCount: number;
+      followUpdatedCount: number;
+    }>
+  >(`/api/admin/ai-phone/customer-leads/${customerId}/sync-detail`);
   return response.data.data;
 }
 

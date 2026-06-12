@@ -28,6 +28,7 @@ from app.models.business import (
     COrderFeeItem,
     COrderProductChangeApplication,
     COrderRefundApplication,
+    COrderStudentReplacementApplication,
     CPaymentOrder,
     CPaymentRecord,
     CPaymentRefund,
@@ -143,6 +144,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_service_first": "先服务后收费审批",
     "crm_c_order_fund_ledger": "订单流水确认审批",
     "crm_c_order_product_change": "产品变更审批",
+    "crm_c_order_student_replacement": "订单换人审批",
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
@@ -1764,6 +1766,20 @@ def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list
     ]
     related_pairs.update(("crm_c_order_product_change", application_id) for application_id in product_change_application_ids)
 
+    student_replacement_application_ids = [
+        row[0]
+        for row in db.query(COrderStudentReplacementApplication.id)
+        .filter(
+            or_(
+                COrderStudentReplacementApplication.source_order_id.in_(normalized_order_ids),
+                COrderStudentReplacementApplication.target_order_id.in_(normalized_order_ids),
+            ),
+            COrderStudentReplacementApplication.is_deleted.is_(False),
+        )
+        .all()
+    ]
+    related_pairs.update(("crm_c_order_student_replacement", application_id) for application_id in student_replacement_application_ids)
+
     if not related_pairs:
         return []
     return (
@@ -1830,6 +1846,26 @@ def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> d
     )
     for application_id, order_id in product_change_rows:
         order_lookup.setdefault(("crm_c_order_product_change", application_id), set()).add(order_id)
+
+    replacement_rows = (
+        db.query(
+            COrderStudentReplacementApplication.id,
+            COrderStudentReplacementApplication.source_order_id,
+            COrderStudentReplacementApplication.target_order_id,
+        )
+        .filter(
+            or_(
+                COrderStudentReplacementApplication.source_order_id.in_(normalized_order_ids),
+                COrderStudentReplacementApplication.target_order_id.in_(normalized_order_ids),
+            ),
+            COrderStudentReplacementApplication.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for application_id, source_order_id, target_order_id in replacement_rows:
+        for order_id in (source_order_id, target_order_id):
+            if order_id in normalized_order_ids:
+                order_lookup.setdefault(("crm_c_order_student_replacement", application_id), set()).add(order_id)
 
     summary_map: dict[int, dict | None] = {}
     for instance in instances:
@@ -3654,6 +3690,8 @@ def list_c_follow_records(
     follow_way: str | None = None,
     result_status: str | None = None,
     follow_date: str | None = None,
+    follow_date_from: str | None = None,
+    follow_date_to: str | None = None,
     owner_id: int | None = None,
     page: int = 1,
     page_size: int = 10,
@@ -3676,6 +3714,14 @@ def list_c_follow_records(
         query = query.filter(FollowRecord.record_type == result_status)
     if follow_date:
         query = query.filter(cast(FollowRecord.created_at, String).like(f"{follow_date}%"))
+    follow_start = _parse_datetime_text(follow_date_from)
+    if follow_start:
+        query = query.filter(FollowRecord.created_at >= follow_start)
+    follow_end = _parse_datetime_text(follow_date_to)
+    if follow_end:
+        if len(follow_date_to or "") <= 10:
+            follow_end = follow_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(FollowRecord.created_at <= follow_end)
     if owner_id:
         query = query.filter(FollowRecord.created_by == owner_id)
     if keyword:
@@ -6328,6 +6374,8 @@ def list_c_contracts(
     sign_status: str | None = None,
     product_id: int | None = None,
     owner_id: int | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     sort_field: str | None = None,
     sort_order: str | None = None,
     page: int = 1,
@@ -6354,6 +6402,16 @@ def list_c_contracts(
     if owner_id:
         query = query.filter(CContract.owner_id == owner_id)
         summary_query = summary_query.filter(CContract.owner_id == owner_id)
+    created_start = _parse_datetime_text(created_from)
+    if created_start:
+        query = query.filter(CContract.created_at >= created_start)
+        summary_query = summary_query.filter(CContract.created_at >= created_start)
+    created_end = _parse_datetime_text(created_to)
+    if created_end:
+        if len(created_to or "") <= 10:
+            created_end = created_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(CContract.created_at <= created_end)
+        summary_query = summary_query.filter(CContract.created_at <= created_end)
     total = query.count()
     if sort_field == "createdAt" and sort_order == "ascend":
         query = query.order_by(CContract.created_at.asc(), CContract.id.asc())
@@ -6622,6 +6680,8 @@ def list_c_payment_records(
     current_user: UnifiedUser,
     keyword: str | None = None,
     status: str | None = None,
+    paid_from: str | None = None,
+    paid_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
@@ -6637,6 +6697,16 @@ def list_c_payment_records(
     if status:
         query = query.filter(CPaymentRecord.status == status)
         summary_query = summary_query.filter(CPaymentRecord.status == status)
+    paid_start = _parse_datetime_text(paid_from)
+    if paid_start:
+        query = query.filter(CPaymentRecord.paid_at >= paid_start)
+        summary_query = summary_query.filter(CPaymentRecord.paid_at >= paid_start)
+    paid_end = _parse_datetime_text(paid_to)
+    if paid_end:
+        if len(paid_to or "") <= 10:
+            paid_end = paid_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(CPaymentRecord.paid_at <= paid_end)
+        summary_query = summary_query.filter(CPaymentRecord.paid_at <= paid_end)
     total = query.count()
     rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}

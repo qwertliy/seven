@@ -490,6 +490,9 @@ def finalize_paid_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+    from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
+
+    sync_paid_order_to_hanlian_academy(db, order, student, current_user)
     customer = _order_customer(db, order)
     return {
         "order": serialize_c_order(

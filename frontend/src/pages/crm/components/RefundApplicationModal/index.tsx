@@ -20,7 +20,9 @@ import {
   type COrderRefundSkuItem,
   type COrderRefundable,
 } from "@/api/crm";
+import type { FileAsset } from "@/api/storage";
 import { formatCurrency } from "@/components/crm/crmShared";
+import FileUploader from "@/components/FileUploader";
 
 type RefundApplicationModalProps = {
   open: boolean;
@@ -36,6 +38,8 @@ type RefundFormValues = {
   refundSkuItemIds?: number[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
 };
 
 const ACTIVE_REFUND_STATUSES = [
@@ -45,6 +49,22 @@ const ACTIVE_REFUND_STATUSES = [
   "REFUNDING",
   "FINANCE_PENDING",
 ];
+
+const rebateApprovalStatusLabels: Record<string, string> = {
+  PENDING_APPROVAL: "待审批",
+  APPROVING: "审批中",
+  APPROVED: "审批通过",
+  APPROVAL_REJECTED: "审批驳回",
+  CANCELLED: "已取消",
+};
+
+const rebatePaymentStatusLabels: Record<string, string> = {
+  PENDING_PAYMENT: "待付款",
+  PAYING: "付款中",
+  PAID: "已付款",
+  PAY_FAILED: "付款失败",
+  CANCELLED: "已取消",
+};
 
 function remainingAmount(order: COrderItem) {
   return Math.max(0, Number(order.paidAmount || 0) - Number(order.refundedAmount || 0));
@@ -77,6 +97,7 @@ function RefundApplicationModal({
   const [submitting, setSubmitting] = useState(false);
   const [refundable, setRefundable] = useState<COrderRefundable | null>(null);
   const refundMethod = Form.useWatch("refundMethod", form);
+  const unableRecoverRebate = Form.useWatch("unableRecoverRebate", form);
   const selectedSkuIds = Form.useWatch("refundSkuItemIds", form) || [];
   const isBatch = orders.length > 0;
   const batchRefundableOrders = useMemo(
@@ -96,6 +117,7 @@ function RefundApplicationModal({
     form.setFieldsValue({
       refundMethod: "FULL",
       convertToRefundStudent: true,
+      unableRecoverRebate: false,
       refundSkuItemIds: [],
     });
     if (isBatch) {
@@ -141,6 +163,12 @@ function RefundApplicationModal({
       form.setFieldValue("refundSkuItemIds", []);
     }
   }, [form, refundable, refundMethod, selectedSkuAmount]);
+
+  useEffect(() => {
+    if (!unableRecoverRebate) {
+      form.setFieldValue("unableRecoverRebateFiles", []);
+    }
+  }, [form, unableRecoverRebate]);
 
   const columns: ColumnsType<COrderRefundSkuItem> = [
     { title: "SKU", dataIndex: "skuName", width: 180 },
@@ -189,6 +217,8 @@ function RefundApplicationModal({
           refundSkuItemIds: values.refundSkuItemIds,
           refundReason: values.refundReason,
           convertToRefundStudent: values.convertToRefundStudent,
+          unableRecoverRebate: values.unableRecoverRebate,
+          unableRecoverRebateFiles: values.unableRecoverRebateFiles,
         });
         messageApi.success("退费申请已提交审批");
       }
@@ -245,6 +275,25 @@ function RefundApplicationModal({
               showIcon
               message={`订单 ${order.orderNo} 可退金额 ${formatCurrency(refundable.refundableAmount)}，${refundable.refundSourceType === "LEGACY_SYNC" ? "审批通过后进入财务手动退费" : "审批通过后将发起系统原路退费"}`}
             />
+            {refundable.hasRebate && refundable.rebateSummary ? (
+              <div className="rounded-[8px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <div className="mb-2 font-medium">反费信息</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>反费单号：{refundable.rebateSummary.applicationNo || "-"}</div>
+                  <div>反费金额：{formatCurrency(refundable.rebateSummary.rebateAmount)}</div>
+                  <div>审批状态：{rebateApprovalStatusLabels[refundable.rebateSummary.approvalStatus || ""] || "-"}</div>
+                  <div>付款状态：{rebatePaymentStatusLabels[refundable.rebateSummary.paymentStatus || ""] || "-"}</div>
+                  <div>收款对象：{refundable.rebateSummary.payeeName || "-"}</div>
+                  <div>追回应收：{refundable.rebateSummary.recoveryReceivableNo || "-"}</div>
+                </div>
+                <Alert
+                  className="mt-3"
+                  type="warning"
+                  showIcon
+                  message="当前订单已存在反费，申请退款时需要同步追回反费。退款审批通过后系统将自动生成对应应收账款。"
+                />
+              </div>
+            ) : null}
             <Form form={form} layout="vertical">
               <Form.Item
                 name="refundMethod"
@@ -330,6 +379,34 @@ function RefundApplicationModal({
               >
                 <Input.TextArea rows={4} placeholder="请填写退费原因" />
               </Form.Item>
+              {refundable.hasRebate ? (
+                <>
+                  <Form.Item name="unableRecoverRebate" valuePropName="checked">
+                    <Checkbox>无法追回反费</Checkbox>
+                  </Form.Item>
+                  {unableRecoverRebate ? (
+                    <Form.Item
+                      name="unableRecoverRebateFiles"
+                      label="特殊说明文件"
+                      rules={[
+                        {
+                          validator: (_, value: FileAsset[] | undefined) =>
+                            value && value.length > 0
+                              ? Promise.resolve()
+                              : Promise.reject(new Error("请上传特殊说明文件")),
+                        },
+                      ]}
+                    >
+                      <FileUploader
+                        bizType="crm/refund-rebate-recovery"
+                        buttonText="上传特殊说明"
+                        maxCount={5}
+                        visibility="PRIVATE"
+                      />
+                    </Form.Item>
+                  ) : null}
+                </>
+              ) : null}
               <Form.Item name="convertToRefundStudent" valuePropName="checked">
                 <Checkbox>转为退费学员并将订单标记为订单失效</Checkbox>
               </Form.Item>
