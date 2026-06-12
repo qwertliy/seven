@@ -3032,6 +3032,8 @@ export async function fetchFinanceRefundApplications(params?: {
   approvalStatus?: string;
   refundStatus?: string;
   onlyApproved?: boolean;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3262,6 +3264,8 @@ export async function fetchFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3285,6 +3289,8 @@ export async function exportFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
 }) {
   const response = await apiClient.get<Blob>(
     "/api/admin/finance/payables/appraisal-fee-applications/export",

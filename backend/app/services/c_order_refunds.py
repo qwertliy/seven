@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -41,6 +41,22 @@ def _to_cent(value: object | None) -> int:
 def _from_cent(value: int | None) -> Decimal:
     """Convert integer cents into Decimal yuan."""
     return (Decimal(str(value or 0)) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _parse_optional_datetime(value: str | None, field_name: str = "时间") -> datetime | None:
+    """Parse one optional frontend datetime string."""
+    if value is None:
+        return None
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AppError("FINANCE-REFUND-DATETIME-001", f"{field_name}格式不正确", 400) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
 
 
 def _refund_source_type(order: COrder, payment_order: CPaymentOrder | None) -> str:
@@ -819,6 +835,8 @@ def list_finance_refund_applications(
     approval_status: str | None,
     refund_status: str | None,
     only_approved: bool = True,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int,
     page_size: int,
 ) -> tuple[list[dict], int]:
@@ -838,6 +856,15 @@ def list_finance_refund_applications(
         query = query.filter(COrderRefundApplication.approval_status == approval_status)
     if refund_status:
         query = query.filter(COrderRefundApplication.refund_status == refund_status)
+    created_start = _parse_optional_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(COrderRefundApplication.created_at >= created_start)
+    created_end = _parse_optional_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(COrderRefundApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(COrderRefundApplication.created_at <= created_end)
     total = query.count()
     rows = query.order_by(COrderRefundApplication.created_at.desc(), COrderRefundApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     instance_ids = [item.approval_instance_id for item, _ in rows if item.approval_instance_id]
