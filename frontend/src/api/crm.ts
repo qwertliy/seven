@@ -2520,6 +2520,8 @@ export async function fetchCFollowRecords(params?: {
   followWay?: string;
   resultStatus?: string;
   followDate?: string;
+  followDateFrom?: string;
+  followDateTo?: string;
   ownerId?: number;
   page?: number;
   pageSize?: number;

@@ -3690,6 +3690,8 @@ def list_c_follow_records(
     follow_way: str | None = None,
     result_status: str | None = None,
     follow_date: str | None = None,
+    follow_date_from: str | None = None,
+    follow_date_to: str | None = None,
     owner_id: int | None = None,
     page: int = 1,
     page_size: int = 10,
@@ -3712,6 +3714,14 @@ def list_c_follow_records(
         query = query.filter(FollowRecord.record_type == result_status)
     if follow_date:
         query = query.filter(cast(FollowRecord.created_at, String).like(f"{follow_date}%"))
+    follow_start = _parse_datetime_text(follow_date_from)
+    if follow_start:
+        query = query.filter(FollowRecord.created_at >= follow_start)
+    follow_end = _parse_datetime_text(follow_date_to)
+    if follow_end:
+        if len(follow_date_to or "") <= 10:
+            follow_end = follow_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(FollowRecord.created_at <= follow_end)
     if owner_id:
         query = query.filter(FollowRecord.created_by == owner_id)
     if keyword:
