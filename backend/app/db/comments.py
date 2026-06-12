@@ -227,7 +227,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "auto_renew": "是否自动续约",
     "avatar": "头像地址",
     "after_snapshot": "变更后快照",
-    "base_price": "基础价格",
+    "base_price": "底价",
     "before_snapshot": "变更前快照",
     "channel_code": "渠道编码",
     "channel_name": "渠道名称",

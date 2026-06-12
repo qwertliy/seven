@@ -56,6 +56,7 @@ from app.models.business import (
     SystemTag,
     SystemTagGroup,
     SystemOrderChannel,
+    SystemOrderChannelProductPrice,
     SystemSupplier,
     SystemSupplierProductPrice,
 )
@@ -5358,15 +5359,13 @@ def _build_public_contract_payload(contract: CContract, order: COrder | None, cu
     }
 
 
-def _contract_requires_approval(payload: CConfirmDealRequest, product: CourseProduct) -> bool:
+def _contract_requires_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
     """Return whether one C-end contract must enter approval."""
-    has_special_terms = bool(_normalize_text(payload.special_terms))
-    price_changed = (
-        product.sale_price is not None
-        and not product.is_agreement_price
-        and float(payload.amount) != float(product.sale_price)
-    )
-    return has_special_terms or price_changed
+    threshold_base_price = _order_channel_base_price(db, product.id, payload.channel_id) if payload.channel_id else _as_float(product.base_price)
+    requires_approval = bool(_normalize_text(payload.special_terms))
+    if threshold_base_price is not None:
+        requires_approval = requires_approval or _money(payload.amount) < _money(threshold_base_price)
+    return requires_approval
 
 
 def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
@@ -5388,6 +5387,23 @@ def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[C
         .scalar()
     )
     return product, certificate_name
+
+
+def _order_channel_base_price(db: Session, product_id: int, channel_id: int | None) -> float | None:
+    """Return one channel product base price for deal approval checks."""
+    if channel_id is None:
+        return None
+    row = (
+        db.query(SystemOrderChannelProductPrice.base_price)
+        .filter(
+            SystemOrderChannelProductPrice.channel_id == channel_id,
+            SystemOrderChannelProductPrice.product_id == product_id,
+            SystemOrderChannelProductPrice.is_deleted.is_(False),
+            SystemOrderChannelProductPrice.status == "ACTIVE",
+        )
+        .first()
+    )
+    return _as_float(row[0]) if row else None
 
 
 def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50, student_id: int | None = None) -> list[dict]:
@@ -5424,6 +5440,7 @@ def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: 
             "certificateId": item.certificate_id,
             "certificateName": certificate_names.get(item.certificate_id),
             "salePrice": _as_float(item.sale_price),
+            "basePrice": _as_float(item.base_price),
             "isAgreementPrice": item.is_agreement_price,
             "status": item.status,
         }
@@ -5986,7 +6003,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     if template.status != "ACTIVE":
         raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
-    requires_approval = _contract_requires_approval(payload, product)
+    requires_approval = _contract_requires_approval(db, payload, product)
     if is_free_service or service_first:
         requires_approval = False
     contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
@@ -6038,6 +6055,19 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.commit()
     db.refresh(order)
     db.refresh(contract)
+    contract_approval_instance = None
+    if requires_approval:
+        from app.services.approval_engine import submit_c_contract_for_approval
+
+        contract_approval_instance = submit_c_contract_for_approval(
+            db,
+            contract_id=contract.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="C端成交后自动提交合同审批",
+            trigger_type="ON_CREATE",
+        )
+        db.refresh(contract)
     fund_allocation = None
     fund_ledger_approval_instance = None
     if payload.fund_ledger_id is not None:
@@ -6116,6 +6146,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         {
             "orderNo": order.order_no,
             "contractNo": contract.contract_no,
+            "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
             "amount": str(order.amount),
             "companyId": order.company_id,
             "companyName": order.company_name_snapshot,
