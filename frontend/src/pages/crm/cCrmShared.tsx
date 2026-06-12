@@ -344,8 +344,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     FREE_SERVICE: "免费服务订单",
   },
   C_INVOICE_STATUS: {
-    NONE: "未开票",
     NOT_INVOICED: "未开票",
+    NONE: "未开票",
     INVOICE_APPROVING: "开票审批中",
     PARTIAL_INVOICED: "部分开票",
     INVOICED: "已开票",

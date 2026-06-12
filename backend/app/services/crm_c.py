@@ -6182,6 +6182,7 @@ def list_c_orders(
     keyword: str | None = None,
     status: str | None = None,
     payment_status: str | None = None,
+    invoice_status: str | None = None,
     company_id: int | None = None,
     site_id: int | None = None,
     product_id: int | None = None,
@@ -6219,6 +6220,13 @@ def list_c_orders(
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
+    if invoice_status:
+        if invoice_status == "NOT_INVOICED":
+            invoice_filter = or_(COrder.invoice_status.is_(None), COrder.invoice_status.in_(["", "NONE", "NOT_INVOICED"]))
+        else:
+            invoice_filter = COrder.invoice_status == invoice_status
+        query = query.filter(invoice_filter)
+        summary_query = summary_query.filter(invoice_filter)
     if company_id:
         query = query.filter(COrder.company_id == company_id)
         summary_query = summary_query.filter(COrder.company_id == company_id)

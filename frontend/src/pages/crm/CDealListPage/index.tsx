@@ -60,6 +60,12 @@ const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "d
   PARTIAL_INVOICED: "warning",
   INVOICED: "success",
 };
+const INVOICE_STATUS_OPTIONS = [
+  { label: "未开票", value: "NOT_INVOICED" },
+  { label: "开票审批中", value: "INVOICE_APPROVING" },
+  { label: "部分开票", value: "PARTIAL_INVOICED" },
+  { label: "已开票", value: "INVOICED" },
+];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 type DealListLocationState = {
@@ -90,6 +96,7 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [invoiceStatus, setInvoiceStatus] = useState<string>();
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [productSelection, setProductSelection] = useState<ProductCascadeValue>();
@@ -199,6 +206,7 @@ function CDealListPage() {
         workTypeId: productSelection?.workTypeId,
         workLevelId: productSelection?.workLevelId,
         workDirectionId: productSelection?.workDirectionId,
+        invoiceStatus,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
         createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
@@ -307,18 +315,34 @@ function CDealListPage() {
           const statusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
-          return (
-            <div className="flex flex-col items-start gap-1">
+          const invoiceAmountTooltip =
+            issuedAmount > 0 || approvingAmount > 0 ? (
+              <div className="flex flex-col gap-1 px-1 py-0.5 text-xs leading-5 text-slate-600">
+                <div>已开 {formatCurrency(issuedAmount)}</div>
+                <div>审批中 {formatCurrency(approvingAmount)}</div>
+              </div>
+            ) : null;
+          const statusTag = (
+            <div className="inline-flex">
               <StatusTag
                 variant={approvingAmount > 0 && statusValue !== "INVOICED" ? "warning" : INVOICE_STATUS_VARIANT[statusValue] || "info"}
                 label={approvingAmount > 0 && statusValue === "NOT_INVOICED" ? "开票审批中" : enumLabel({}, "C_INVOICE_STATUS", statusValue)}
               />
-              {issuedAmount > 0 || approvingAmount > 0 ? (
-                <span className="text-xs leading-4 text-slate-500">
-                  已开 {formatCurrency(issuedAmount)} / 审批中 {formatCurrency(approvingAmount)}
-                </span>
-              ) : null}
             </div>
+          );
+          return (
+            invoiceAmountTooltip ? (
+              <Tooltip
+                placement="topLeft"
+                color="#ffffff"
+                overlayClassName="c-deal-invoice-tooltip"
+                title={invoiceAmountTooltip}
+              >
+                {statusTag}
+              </Tooltip>
+            ) : (
+              statusTag
+            )
           );
         },
       },
@@ -477,6 +501,7 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
+    setInvoiceStatus(undefined);
     setSiteId(undefined);
     setProductSelection(undefined);
     setCreatedAtRange(null);
@@ -570,6 +595,17 @@ function CDealListPage() {
               value={status}
               onChange={setStatus}
               options={orderStatusFilterOptions}
+            />
+          </div>
+          <div className="c-deal-filter-invoice-status">
+            <label className="prototype-filter-label">开票状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部开票状态"
+              value={invoiceStatus}
+              onChange={setInvoiceStatus}
+              options={INVOICE_STATUS_OPTIONS}
             />
           </div>
           <div className="c-deal-filter-site">
