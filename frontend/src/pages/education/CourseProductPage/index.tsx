@@ -65,6 +65,7 @@ type ProductFormValues = {
   productType: string;
   certificateId: number;
   salesChannel: string;
+  basePrice?: number;
   isAgreementPrice?: boolean;
   skuIds?: number[];
 };
@@ -179,6 +180,10 @@ function ProductCreateModal({
       message.warning("请填写大于0的产品价格");
       return;
     }
+    if (values.basePrice === undefined || values.basePrice < 0) {
+      message.warning("请填写底价");
+      return;
+    }
     if (trainingFeeAmount <= 0) {
       message.warning("产品价格必须大于其他费用合计，才能自动计算培训费");
       return;
@@ -195,6 +200,7 @@ function ProductCreateModal({
         productType: values.productType,
         salesChannel: values.salesChannel,
         salePrice: productPriceAmount,
+        basePrice: values.basePrice,
         isAgreementPrice: values.isAgreementPrice ?? false,
         saleScope: ["ADMIN"],
         status: "DRAFT",
@@ -308,6 +314,13 @@ function ProductCreateModal({
             <Select options={SALES_CHANNEL_OPTIONS} />
           </Form.Item>
           <Form.Item
+            name="basePrice"
+            label="底价"
+            rules={[{ required: true, message: "请输入底价" }]}
+          >
+            <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" placeholder="请输入底价" />
+          </Form.Item>
+          <Form.Item
             className="md:col-span-2"
             name="skuIds"
             label="默认SKU组合"
@@ -317,6 +330,7 @@ function ProductCreateModal({
               mode="multiple"
               maxTagCount="responsive"
               disabled={!certificateId}
+              size="large"
               placeholder={
                 certificateId ? "请选择当前证书下的SKU" : "请先选择主证书"
               }
@@ -386,87 +400,98 @@ function ProductCreateModal({
               <div className="space-y-3">
                 {extraFeeRows.map((row, index) => (
                   <div key={row.rowKey} className="product-create-fee-row">
-                    <div className="product-create-fee-name">
-                      <Input
-                        value={row.componentName}
-                        maxLength={24}
-                        placeholder="费用名称"
-                        onChange={(event) => updateFeeRow(index, { componentName: event.target.value })}
-                      />
-                    </div>
-                    <div className="product-create-fee-type">
-                      <Select
-                        value={row.componentType}
-                        options={FEE_COMPONENT_TYPE_OPTIONS.filter((item) => item.value !== "COURSE_FEE")}
-                        onChange={(value) => updateFeeRow(index, { componentType: value })}
-                      />
-                    </div>
-                    <div className="product-create-fee-amount">
-                      <InputNumber
-                        className="w-full"
-                        min={0}
-                        precision={2}
-                        addonBefore="¥"
-                        value={row.amount}
-                        onChange={(value) => updateFeeRow(index, { amount: value === null ? undefined : Number(value) })}
-                      />
-                    </div>
-                    <div className="product-create-fee-mode">
-                      <Select
-                        value={row.pricingMode}
-                        options={FEE_PRICING_MODE_OPTIONS}
-                        onChange={(value) => updateFeeRow(index, { pricingMode: value })}
-                      />
-                    </div>
-                    <div className="product-create-fee-commission">
-                      <Select
-                        value={row.commissionIncluded ? "YES" : "NO"}
-                        options={[
-                          { value: "NO", label: "不计提成" },
-                          { value: "YES", label: "计提成" },
-                        ]}
-                        onChange={(value) => updateFeeRow(index, { commissionIncluded: value === "YES" })}
-                      />
-                    </div>
-                    <div className="product-create-fee-payable">
-                      {row.componentType === "APPRAISAL_FEE" ? (
-                        <div className="product-create-fee-payout">
-                          <span>支</span>
-                          <InputNumber
-                            min={1}
-                            max={100}
-                            precision={0}
-                            controls={false}
-                            value={row.payoutLimit ?? 1}
-                            onChange={(value) => updateFeeRow(index, { payoutLimit: value === null ? 1 : Number(value) })}
-                          />
-                          <span>次</span>
-                        </div>
-                      ) : (
-                        <Select
-                          value={row.payableRequired ? "YES" : "NO"}
-                          options={[
-                            { value: "YES", label: "生成应付" },
-                            { value: "NO", label: "不生成" },
-                          ]}
-                          onChange={(value) =>
-                            updateFeeRow(index, {
-                              payableRequired: value === "YES",
-                              payableType: resolvePayableType(row.componentType, value === "YES"),
-                            })
-                          }
+                    <div className="product-create-fee-main">
+                      <div className="product-create-fee-name">
+                        <div className="mb-1 text-xs text-slate-500">费用名称</div>
+                        <Input
+                          value={row.componentName}
+                          maxLength={24}
+                          placeholder="费用名称"
+                          onChange={(event) => updateFeeRow(index, { componentName: event.target.value })}
                         />
-                      )}
+                      </div>
+                      <div className="product-create-fee-type">
+                        <div className="mb-1 text-xs text-slate-500">费用类型</div>
+                        <Select
+                          value={row.componentType}
+                          options={FEE_COMPONENT_TYPE_OPTIONS.filter((item) => item.value !== "COURSE_FEE")}
+                          onChange={(value) => updateFeeRow(index, { componentType: value })}
+                        />
+                      </div>
+                      <div className="product-create-fee-amount">
+                        <div className="mb-1 text-xs text-slate-500">费用金额</div>
+                        <InputNumber
+                          className="w-full"
+                          min={0}
+                          precision={2}
+                          addonBefore="¥"
+                          value={row.amount}
+                          onChange={(value) => updateFeeRow(index, { amount: value === null ? undefined : Number(value) })}
+                        />
+                      </div>
+                      <div className="product-create-fee-action">
+                        <div className="mb-1 text-xs text-transparent">操作</div>
+                        <Button
+                          className="w-full"
+                          color="danger"
+                          variant="filled"
+                          onClick={() => setExtraFeeRows((prev) => prev.filter((item) => item.rowKey !== row.rowKey))}
+                        >
+                          移除
+                        </Button>
+                      </div>
                     </div>
-                    <div className="product-create-fee-action">
-                      <Button
-                        className="w-full"
-                        color="danger"
-                        variant="filled"
-                        onClick={() => setExtraFeeRows((prev) => prev.filter((item) => item.rowKey !== row.rowKey))}
-                      >
-                        移除
-                      </Button>
+                    <div className="product-create-fee-secondary">
+                      <div className="product-create-fee-mode">
+                        <div className="mb-1 text-xs text-slate-500">计价方式</div>
+                        <Select
+                          value={row.pricingMode}
+                          options={FEE_PRICING_MODE_OPTIONS}
+                          onChange={(value) => updateFeeRow(index, { pricingMode: value })}
+                        />
+                      </div>
+                      <div className="product-create-fee-commission">
+                        <div className="mb-1 text-xs text-slate-500">提成口径</div>
+                        <Select
+                          value={row.commissionIncluded ? "YES" : "NO"}
+                          options={[
+                            { value: "NO", label: "不计提成" },
+                            { value: "YES", label: "计提成" },
+                          ]}
+                          onChange={(value) => updateFeeRow(index, { commissionIncluded: value === "YES" })}
+                        />
+                      </div>
+                      <div className="product-create-fee-payable">
+                        <div className="mb-1 text-xs text-slate-500">应付设置</div>
+                        {row.componentType === "APPRAISAL_FEE" ? (
+                          <div className="product-create-fee-payout">
+                            <span>支</span>
+                            <InputNumber
+                              min={1}
+                              max={100}
+                              precision={0}
+                              controls={false}
+                              value={row.payoutLimit ?? 1}
+                              onChange={(value) => updateFeeRow(index, { payoutLimit: value === null ? 1 : Number(value) })}
+                            />
+                            <span>次</span>
+                          </div>
+                        ) : (
+                          <Select
+                            value={row.payableRequired ? "YES" : "NO"}
+                            options={[
+                              { value: "YES", label: "生成应付" },
+                              { value: "NO", label: "不生成" },
+                            ]}
+                            onChange={(value) =>
+                              updateFeeRow(index, {
+                                payableRequired: value === "YES",
+                                payableType: resolvePayableType(row.componentType, value === "YES"),
+                              })
+                            }
+                          />
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -596,6 +621,15 @@ function CourseProductPage() {
           {record.isAgreementPrice
             ? "协议价"
             : `¥${record.salePrice ?? "0.00"}`}
+        </span>
+      ),
+    },
+    {
+      title: "底价",
+      width: 110,
+      render: (_, record) => (
+        <span className="font-semibold text-slate-700">
+          ¥{record.basePrice ?? "0.00"}
         </span>
       ),
     },

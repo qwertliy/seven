@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import {
@@ -36,12 +36,20 @@ import { fetchUsers, type UserListItem } from "@/api/auth";
 import {
   confirmCDeal,
   fetchCFieldOptions,
+  createCCustomer,
+  fetchCCrmMetaOptions,
   type CConfirmDealPayload,
+  type CCustomerFormPayload,
+  type CCustomerItem,
   type FieldOptionGroups,
+  fetchSystemTagOptions,
+  type SystemTagOptionGroup,
+  type CCrmMetaOptions,
 } from "@/api/crm";
 import {
   assignAiPhoneCustomerLeads,
   claimAiPhoneCustomerLeads,
+  checkAiPhoneCustomerLeadConsistency,
   createAiPhonePendingCustomer,
   deleteAiPhoneCustomerLeads,
   fetchAiPhoneEmployees,
@@ -79,6 +87,7 @@ import MetricCard from "@/components/crm/MetricCard";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
+import { CustomerFormModal } from "@/pages/crm/cCrmShared";
 import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
@@ -86,6 +95,7 @@ const { RangePicker } = DatePicker;
 
 type LeadView = "pending" | "assigned" | "pool";
 type ActionMode = "assign" | "recycle";
+type ConvertMode = "customer";
 type DateRangeValue = [Dayjs, Dayjs] | null;
 
 const CREATED_RANGE_OPTIONS = [
@@ -127,6 +137,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 const SYNC_TYPE_LABELS: Record<string, string> = {
   INCREMENTAL: "增量同步",
+  CONSISTENCY_CHECK: "数量校验同步",
   HISTORY_REPAIR: "历史补齐",
   DETAIL_REPAIR: "详情补齐",
 };
@@ -270,6 +281,9 @@ export default function AiPhoneCustomerLeadPage({
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
+  const [customerUsers, setCustomerUsers] = useState<CCrmMetaOptions["customerUsers"]>([]);
+  const [customerCurrentUser, setCustomerCurrentUser] = useState<CCrmMetaOptions["currentUser"] | null>(null);
+  const [customerOwnerScopeType, setCustomerOwnerScopeType] = useState("SELF");
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -277,6 +291,7 @@ export default function AiPhoneCustomerLeadPage({
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [consistencyChecking, setConsistencyChecking] = useState(false);
   const [repairSyncing, setRepairSyncing] = useState(false);
   const [detailRepairSyncing, setDetailRepairSyncing] = useState(false);
   const [syncLogOpen, setSyncLogOpen] = useState(false);
@@ -335,6 +350,11 @@ export default function AiPhoneCustomerLeadPage({
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
+  const [customerTagGroups, setCustomerTagGroups] = useState<SystemTagOptionGroup[]>([]);
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertSubmitting, setConvertSubmitting] = useState(false);
+  const [convertRecord, setConvertRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const consistencyCheckedRef = useRef(false);
   const can = (permission: string) => hasPermission(user, permission);
 
   const departmentOptions = useMemo(
@@ -527,6 +547,39 @@ export default function AiPhoneCustomerLeadPage({
     setDealOpen(true);
   }
 
+  function openConvertCustomer(record: AiPhoneCustomerLeadItem) {
+    setConvertRecord(record);
+    setConvertOpen(true);
+  }
+
+  function buildCustomerInitialValues(record: AiPhoneCustomerLeadItem): CCustomerItem {
+    return {
+      id: record.id,
+      customerName: record.customerName || "",
+      phone: record.customerPhone || undefined,
+      customerType: undefined,
+      ownerId: record.ownerId || undefined,
+      ownerName: record.ownerName || undefined,
+      sex: undefined,
+      age: undefined,
+      wechat: record.wechat || undefined,
+      city: record.city || undefined,
+      address: record.address || undefined,
+      email: undefined,
+      companyName: undefined,
+      education: undefined,
+      lifecycleStage: undefined,
+      sourceCode: record.source || undefined,
+      status: "ACTIVE",
+      tags: [],
+      lastFollowTime: record.lastFollowAt || undefined,
+      nextFollowTime: undefined,
+      remark: record.remark || undefined,
+      createdAt: record.thirdCreatedAt || undefined,
+      updatedAt: record.lastSyncedAt || undefined,
+    };
+  }
+
   async function submitAction() {
     if (!actionMode) return;
     const customerIds = actionRecord ? [actionRecord.id] : selectedCustomerIds();
@@ -668,6 +721,36 @@ export default function AiPhoneCustomerLeadPage({
       messageApi.error(error instanceof Error ? error.message : "同步客户失败");
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function checkCustomerMenuConsistency() {
+    if (consistencyCheckedRef.current || !can("crm:ai-phone-customer-lead:sync")) {
+      return;
+    }
+    consistencyCheckedRef.current = true;
+    setConsistencyChecking(true);
+    try {
+      const result = await checkAiPhoneCustomerLeadConsistency({
+        views: ["pending", "assigned", "pool"],
+        pageSize: 100,
+        maxPages: 200,
+        pageConcurrency: 5,
+        detailConcurrency: 3,
+      });
+      if (result.syncedCount > 0) {
+        const syncedLabels = result.items
+          .filter((item) => item.synced)
+          .map((item) => (item.view === "assigned" ? "已分配客户" : item.view === "pool" ? "公海池" : "待分配客户"));
+        messageApi.success(`客户数量不一致，已同步：${syncedLabels.join("、")}`);
+        setPage(1);
+        void loadData(1, pageSize);
+      }
+    } catch (error) {
+      consistencyCheckedRef.current = false;
+      messageApi.error(error instanceof Error ? error.message : "校验客户数量失败");
+    } finally {
+      setConsistencyChecking(false);
     }
   }
 
@@ -893,15 +976,46 @@ export default function AiPhoneCustomerLeadPage({
     }
   }
 
+  async function submitConvertCustomer(payload: CCustomerFormPayload) {
+    setConvertSubmitting(true);
+    try {
+      const result = await createCCustomer(payload);
+      messageApi.success(result.customerName ? `已转客户：${result.customerName}` : "已转客户");
+      setConvertOpen(false);
+      setConvertRecord(null);
+      void loadData(page, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "转客户失败");
+    } finally {
+      setConvertSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     void loadData();
   }, [view, page, pageSize, queryKey]);
+
+  useEffect(() => {
+    void checkCustomerMenuConsistency();
+  }, [user]);
 
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
     loadAiPhoneEmployeeOptions().catch(() => setAiPhoneEmployees([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
     fetchCFieldOptions().then(setDealFieldOptions).catch(() => setDealFieldOptions({}));
+    fetchCCrmMetaOptions()
+      .then((meta) => {
+        setCustomerUsers(meta.customerUsers || []);
+        setCustomerCurrentUser(meta.currentUser || null);
+        setCustomerOwnerScopeType(meta.customerOwnerScopeType || "SELF");
+      })
+      .catch(() => {
+        setCustomerUsers([]);
+        setCustomerCurrentUser(null);
+        setCustomerOwnerScopeType("SELF");
+      });
+    fetchSystemTagOptions("CUSTOMER").then(setCustomerTagGroups).catch(() => setCustomerTagGroups([]));
     void loadPendingFormOptions();
   }, []);
 
@@ -924,6 +1038,9 @@ export default function AiPhoneCustomerLeadPage({
       remark: editRecord.remark || "",
     });
   }, [editForm, editOpen, editRecord]);
+
+  const actionColumnWidth = view === "assigned" ? 260 : view === "pool" ? 360 : 430;
+  const tableScrollX = 1770 + actionColumnWidth;
 
   const columns: TableColumnsType<AiPhoneCustomerLeadItem> = [
     {
@@ -977,19 +1094,23 @@ export default function AiPhoneCustomerLeadPage({
     {
       title: "操作",
       key: "actions",
-      width: view === "assigned" ? 180 : 230,
+      width: actionColumnWidth,
       render: (_value, record) => {
-        const assignedMoreItems: MenuProps["items"] = [];
+        const moreItems: MenuProps["items"] = [];
+        if (can("crm:c-customer:create")) {
+          moreItems.push({ key: "convert-customer", label: "转客户", icon: <UserCheck size={14} /> });
+        }
         if (view === "assigned" && can("crm:ai-phone-customer-lead:update")) {
-          assignedMoreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
+          moreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
         }
         if (view === "assigned" && can("crm:ai-phone-customer-lead:assign")) {
-          assignedMoreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
+          moreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
         }
         if (view === "assigned" && can("crm:ai-phone-customer-lead:recycle")) {
-          assignedMoreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
+          moreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
         }
-        const onAssignedMoreClick: MenuProps["onClick"] = ({ key }) => {
+        const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+          if (key === "convert-customer") openConvertCustomer(record);
           if (key === "edit") openEdit(record);
           if (key === "assign") openAction("assign", record);
           if (key === "recycle") openAction("recycle", record);
@@ -1072,8 +1193,8 @@ export default function AiPhoneCustomerLeadPage({
                 </Button>
               </PermissionControl>
             ) : null}
-            {view === "assigned" && assignedMoreItems.length ? (
-              <Dropdown menu={{ items: assignedMoreItems, onClick: onAssignedMoreClick }} trigger={["hover"]}>
+            {moreItems.length ? (
+              <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
                 <Button
                   aria-label="更多操作"
                   title="更多操作"
@@ -1147,7 +1268,7 @@ export default function AiPhoneCustomerLeadPage({
       <div className="mb-4 rounded-lg bg-white px-4 py-3 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
         <div className="flex flex-wrap items-center gap-2">
           <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing || consistencyChecking} onClick={() => void syncAllCustomers()}>
               同步客户
             </Button>
           </PermissionControl>
@@ -1401,9 +1522,26 @@ export default function AiPhoneCustomerLeadPage({
               setPageSize(nextPageSize);
             },
           }}
-          scroll={{ x: view === "pool" ? 2050 : 2020 }}
+          scroll={{ x: tableScrollX }}
         />
       </div>
+
+      <CustomerFormModal
+        open={convertOpen}
+        loading={convertSubmitting}
+        initialValues={convertRecord ? buildCustomerInitialValues(convertRecord) : null}
+        title="转客户"
+        users={customerUsers}
+        currentUser={customerCurrentUser}
+        ownerScopeType={customerOwnerScopeType}
+        fieldOptions={dealFieldOptions}
+        tagOptionGroups={customerTagGroups}
+        onCancel={() => {
+          setConvertOpen(false);
+          setConvertRecord(null);
+        }}
+        onSubmit={submitConvertCustomer}
+      />
 
       <Modal
         open={Boolean(actionMode)}

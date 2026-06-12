@@ -216,10 +216,13 @@ def sync_ai_phone_customers(
     detail_ttl_hours: int = 24,
     window_start: datetime | None = None,
     window_end: datetime | None = None,
+    deliver_to_crm: bool = False,
+    operator_id: int | None = None,
 ) -> dict[str, Any]:
     """Synchronize AI phone customers and complete details."""
     normalized_view = _normalize_customer_view(view)
     normalized_mode = str(mode or "INCREMENTAL").upper()
+    _ = deliver_to_crm
     normalized_page_size = min(max(1, int(page_size)), 200)
     normalized_max_pages = max(1, int(max_pages))
     window_end = window_end or _now()
@@ -473,6 +476,68 @@ def run_ai_phone_customer_sync_with_log(
             error_message=str(exc),
         )
         raise
+
+
+def check_and_sync_ai_phone_customer_view_totals(
+    db: Session,
+    *,
+    views: list[str] | None = None,
+    page_size: int = 100,
+    max_pages: int = 200,
+    page_concurrency: int = 5,
+    detail_concurrency: int = 3,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Check third-party totals for customer lead views and sync mismatched views."""
+    normalized_views = _normalize_customer_views(views)
+    items: list[dict[str, Any]] = []
+    synced_views: list[str] = []
+    for view in normalized_views:
+        third_party_total = _fetch_customer_view_total(view)
+        local_total_before = _local_customer_view_total(db, view)
+        needs_sync = third_party_total != local_total_before
+        sync_result: dict[str, Any] | None = None
+        local_total_after = local_total_before
+        if needs_sync:
+            sync_result = run_ai_phone_customer_sync_with_log(
+                db,
+                sync_type="CONSISTENCY_CHECK",
+                payload={
+                    "view": view,
+                    "pageSize": page_size,
+                    "maxPages": max_pages,
+                    "pageConcurrency": page_concurrency,
+                    "detailConcurrency": detail_concurrency,
+                    "basicDetailLimit": 0,
+                    "followDetailLimit": 0,
+                },
+                operator=operator,
+            )
+            local_total_after = _local_customer_view_total(db, view)
+            synced_views.append(view)
+        items.append(
+            {
+                "view": view,
+                "thirdPartyTotal": third_party_total,
+                "localTotalBefore": local_total_before,
+                "localTotalAfter": local_total_after,
+                "needsSync": needs_sync,
+                "synced": sync_result is not None,
+                "createdCount": int((sync_result or {}).get("createdCount") or 0),
+                "updatedCount": int((sync_result or {}).get("updatedCount") or 0),
+                "failedCount": int((sync_result or {}).get("failedCount") or 0),
+                "remainingDiffCount": max(0, third_party_total - local_total_after),
+                "totalCheckPassed": third_party_total == local_total_after,
+                "totalCheckMessage": _customer_total_check_message(local_total_after, third_party_total, []),
+            }
+        )
+    return {
+        "items": items,
+        "checkedCount": len(items),
+        "syncedCount": len(synced_views),
+        "syncedViews": synced_views,
+        "totalCheckPassed": all(item["totalCheckPassed"] for item in items),
+    }
 
 
 def sync_one_ai_phone_customer_detail(customer_id: int) -> dict[str, Any]:
@@ -816,6 +881,42 @@ def _fetch_customer_list_pages(*, view: str, page_size: int, max_pages: int, pag
         "failedItems": failed_items,
         "hasMore": has_more,
     }
+
+
+def _normalize_customer_views(values: list[str] | None) -> list[str]:
+    """Normalize a list of customer lead views, preserving the default menu order."""
+    default_views = ["pending", "assigned", "pool"]
+    if not values:
+        return default_views
+    normalized = []
+    for value in values:
+        view = _normalize_customer_view(value)
+        if view not in normalized:
+            normalized.append(view)
+    return normalized or default_views
+
+
+def _fetch_customer_view_total(view: str) -> int:
+    """Fetch only the first page of one third-party customer view to read total count."""
+    result = _fetch_customer_list_page(_normalize_customer_view(view), 1, 1)
+    return int(result.get("total") or len(result.get("items") or []))
+
+
+def _local_customer_view_total(db: Session, view: str) -> int:
+    """Return local customer count for one AI customer lead menu view."""
+    normalized_view = _normalize_customer_view(view)
+    query = (
+        db.query(AiPhoneCustomerLead)
+        .join(AiPhoneCustomer, AiPhoneCustomer.id == AiPhoneCustomerLead.ai_customer_id)
+        .filter(AiPhoneCustomer.is_deleted.is_(False), AiPhoneCustomerLead.is_deleted.is_(False))
+    )
+    if normalized_view == "assigned":
+        query = query.filter(AiPhoneCustomerLead.lead_status == "ASSIGNED")
+    elif normalized_view == "pool":
+        query = query.filter(AiPhoneCustomerLead.in_public_pool.is_(True))
+    else:
+        query = query.filter(AiPhoneCustomerLead.lead_status == "PENDING")
+    return int(query.count())
 
 
 def _fetch_customer_list_page(view: str, page_no: int, page_size: int) -> dict[str, Any]:

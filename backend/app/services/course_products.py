@@ -55,6 +55,8 @@ def validate_product_payload(payload: CourseProductCreateRequest | CourseProduct
         raise AppError("COURSE-PRODUCT-STATUS-001", "产品状态不正确", 400)
     if payload.original_price is not None and payload.sale_price is not None and payload.original_price < payload.sale_price:
         raise AppError("COURSE-PRODUCT-PRICE-002", "划线价不能小于销售价", 400)
+    if payload.base_price is not None and payload.sale_price is not None and payload.base_price > payload.sale_price:
+        raise AppError("COURSE-PRODUCT-BASE-PRICE-001", "底价不能大于销售价", 400)
     if payload.sale_scope is not None and len(payload.sale_scope) == 0:
         raise AppError("COURSE-PRODUCT-SALE-SCOPE-001", "至少选择一个可售范围", 400)
 
@@ -112,6 +114,7 @@ def _product_snapshot(item: CourseProduct) -> dict[str, object | None]:
         "legacy_class_id": item.legacy_class_id,
         "sales_channel": item.sales_channel,
         "sale_price": str(item.sale_price) if item.sale_price is not None else None,
+        "base_price": str(item.base_price) if item.base_price is not None else None,
         "original_price": str(item.original_price) if item.original_price is not None else None,
         "is_agreement_price": item.is_agreement_price,
         "validity_type": item.validity_type,
@@ -158,6 +161,7 @@ def _product_change_diff(before: dict[str, object | None], after: dict[str, obje
         ("legacy_class_id", "旧系统class_class_id", None),
         ("sales_channel", "销售渠道", SALES_CHANNEL_LABELS),
         ("sale_price", "销售价", None),
+        ("base_price", "底价", None),
         ("original_price", "划线价", None),
         ("is_agreement_price", "是否协议价", None),
         ("validity_type", "有效期类型", None),
@@ -319,6 +323,7 @@ def serialize_product(
         "legacyClassId": item.legacy_class_id,
         "salesChannel": item.sales_channel,
         "salePrice": money_to_str(item.sale_price),
+        "basePrice": money_to_str(item.base_price),
         "originalPrice": money_to_str(item.original_price),
         "isAgreementPrice": item.is_agreement_price,
         "validityType": item.validity_type,
@@ -714,6 +719,7 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
         class_tag=normalize_text(payload.class_tag),
         sales_channel=payload.sales_channel,
         sale_price=payload.sale_price,
+        base_price=payload.base_price,
         original_price=payload.original_price,
         is_agreement_price=payload.is_agreement_price,
         validity_type=normalize_text(payload.validity_type),
@@ -907,6 +913,7 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.product_type = payload.product_type
     item.class_tag = normalize_text(payload.class_tag)
     item.sales_channel = payload.sales_channel
+    item.base_price = payload.base_price
     item.original_price = payload.original_price
     item.is_agreement_price = payload.is_agreement_price
     item.validity_type = normalize_text(payload.validity_type)
@@ -986,6 +993,7 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
         class_tag=source.class_tag,
         sales_channel=source.sales_channel,
         sale_price=source.sale_price,
+        base_price=source.base_price,
         original_price=source.original_price,
         is_agreement_price=source.is_agreement_price,
         validity_type=source.validity_type,

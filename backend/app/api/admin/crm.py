@@ -591,6 +591,8 @@ def list_c_follow_records_route(
     follow_way: str | None = Query(default=None, alias="followWay"),
     result_status: str | None = Query(default=None, alias="resultStatus"),
     follow_date: str | None = Query(default=None, alias="followDate"),
+    follow_date_from: str | None = Query(default=None, alias="followDateFrom"),
+    follow_date_to: str | None = Query(default=None, alias="followDateTo"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
@@ -606,6 +608,8 @@ def list_c_follow_records_route(
         follow_way=follow_way,
         result_status=result_status,
         follow_date=follow_date,
+        follow_date_from=follow_date_from,
+        follow_date_to=follow_date_to,
         owner_id=owner_id,
         page=page,
         page_size=page_size,
@@ -682,6 +686,10 @@ def list_c_orders_route(
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
     product_id: int | None = Query(default=None, alias="productId"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
     created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
@@ -704,6 +712,10 @@ def list_c_orders_route(
         company_id=company_id,
         site_id=site_id,
         product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
         owner_id=owner_id,
         created_at_start=created_at_start,
         created_at_end=created_at_end,
@@ -1025,6 +1037,8 @@ def list_c_contracts_route(
     sign_status: str | None = Query(default=None, alias="signStatus"),
     product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     sort_field: str | None = Query(default=None, alias="sortField"),
     sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
@@ -1041,6 +1055,8 @@ def list_c_contracts_route(
         sign_status=sign_status,
         product_id=product_id,
         owner_id=owner_id,
+        created_from=created_from,
+        created_to=created_to,
         sort_field=sort_field,
         sort_order=sort_order,
         page=page,
@@ -1207,13 +1223,24 @@ def sign_c_contract_route(
 def list_c_payment_records_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    paid_from: str | None = Query(default=None, alias="paidFrom"),
+    paid_to: str | None = Query(default=None, alias="paidTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-payment:list")),
 ):
     """List C-end payment records."""
-    items, total, stats = list_c_payment_records(db, current_user, keyword=keyword, status=status, page=page, page_size=page_size)
+    items, total, stats = list_c_payment_records(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        paid_from=paid_from,
+        paid_to=paid_to,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 

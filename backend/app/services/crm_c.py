@@ -57,6 +57,7 @@ from app.models.business import (
     SystemTag,
     SystemTagGroup,
     SystemOrderChannel,
+    SystemOrderChannelProductPrice,
     SystemSupplier,
     SystemSupplierProductPrice,
 )
@@ -971,6 +972,31 @@ def _certificate_map(db: Session, certificate_ids: set[int | None]) -> dict[int,
             Certificate.is_deleted.is_(False),
         ).all()
     }
+
+
+def _course_product_ids_by_certificate_filters(
+    db: Session,
+    *,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+) -> set[int]:
+    """Return course product ids matching certificate hierarchy filters."""
+    product_query = (
+        db.query(CourseProduct.id)
+        .join(Certificate, CourseProduct.certificate_id == Certificate.id)
+        .filter(CourseProduct.is_deleted.is_(False), Certificate.is_deleted.is_(False))
+    )
+    if certificate_id:
+        product_query = product_query.filter(CourseProduct.certificate_id == certificate_id)
+    if work_type_id:
+        product_query = product_query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id:
+        product_query = product_query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id:
+        product_query = product_query.filter(Certificate.work_direction_id == work_direction_id)
+    return {int(row[0]) for row in product_query.all()}
 
 
 def _latest_follow_map(db: Session, lead_ids: list[int]) -> dict[int, FollowRecord]:
@@ -3664,6 +3690,8 @@ def list_c_follow_records(
     follow_way: str | None = None,
     result_status: str | None = None,
     follow_date: str | None = None,
+    follow_date_from: str | None = None,
+    follow_date_to: str | None = None,
     owner_id: int | None = None,
     page: int = 1,
     page_size: int = 10,
@@ -3686,6 +3714,14 @@ def list_c_follow_records(
         query = query.filter(FollowRecord.record_type == result_status)
     if follow_date:
         query = query.filter(cast(FollowRecord.created_at, String).like(f"{follow_date}%"))
+    follow_start = _parse_datetime_text(follow_date_from)
+    if follow_start:
+        query = query.filter(FollowRecord.created_at >= follow_start)
+    follow_end = _parse_datetime_text(follow_date_to)
+    if follow_end:
+        if len(follow_date_to or "") <= 10:
+            follow_end = follow_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(FollowRecord.created_at <= follow_end)
     if owner_id:
         query = query.filter(FollowRecord.created_by == owner_id)
     if keyword:
@@ -5369,15 +5405,13 @@ def _build_public_contract_payload(contract: CContract, order: COrder | None, cu
     }
 
 
-def _contract_requires_approval(payload: CConfirmDealRequest, product: CourseProduct) -> bool:
+def _contract_requires_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
     """Return whether one C-end contract must enter approval."""
-    has_special_terms = bool(_normalize_text(payload.special_terms))
-    price_changed = (
-        product.sale_price is not None
-        and not product.is_agreement_price
-        and float(payload.amount) != float(product.sale_price)
-    )
-    return has_special_terms or price_changed
+    threshold_base_price = _order_channel_base_price(db, product.id, payload.channel_id) if payload.channel_id else _as_float(product.base_price)
+    requires_approval = bool(_normalize_text(payload.special_terms))
+    if threshold_base_price is not None:
+        requires_approval = requires_approval or _money(payload.amount) < _money(threshold_base_price)
+    return requires_approval
 
 
 def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
@@ -5399,6 +5433,23 @@ def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[C
         .scalar()
     )
     return product, certificate_name
+
+
+def _order_channel_base_price(db: Session, product_id: int, channel_id: int | None) -> float | None:
+    """Return one channel product base price for deal approval checks."""
+    if channel_id is None:
+        return None
+    row = (
+        db.query(SystemOrderChannelProductPrice.base_price)
+        .filter(
+            SystemOrderChannelProductPrice.channel_id == channel_id,
+            SystemOrderChannelProductPrice.product_id == product_id,
+            SystemOrderChannelProductPrice.is_deleted.is_(False),
+            SystemOrderChannelProductPrice.status == "ACTIVE",
+        )
+        .first()
+    )
+    return _as_float(row[0]) if row else None
 
 
 def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50, student_id: int | None = None) -> list[dict]:
@@ -5435,6 +5486,7 @@ def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: 
             "certificateId": item.certificate_id,
             "certificateName": certificate_names.get(item.certificate_id),
             "salePrice": _as_float(item.sale_price),
+            "basePrice": _as_float(item.base_price),
             "isAgreementPrice": item.is_agreement_price,
             "status": item.status,
         }
@@ -5811,8 +5863,6 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             )
             if receipt_account is None:
                 raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
-    if channel is None and payload.deal_pay_method:
-        raise AppError("CRM-C-DEAL-PAY-METHOD-002", "选择成交渠道后才能设置支付方式", 400)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -5843,11 +5893,11 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     if is_free_service and not _normalize_text(payload.remark):
         raise AppError("CRM-C-DEAL-FREE-SERVICE-REASON-001", "免费服务必须在备注中填写申请原因", 400)
     if service_first:
-        if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
-            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "先服务后收费仅支持在线支付或对公转账", 400)
+        if is_free_service:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and payload.fund_ledger_id is None:
+    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None:
         raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
         if deal_pay_method != "BANK_TRANSFER":
@@ -5999,7 +6049,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     if template.status != "ACTIVE":
         raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
-    requires_approval = _contract_requires_approval(payload, product)
+    requires_approval = _contract_requires_approval(db, payload, product)
     if is_free_service or service_first:
         requires_approval = False
     contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
@@ -6051,6 +6101,19 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.commit()
     db.refresh(order)
     db.refresh(contract)
+    contract_approval_instance = None
+    if requires_approval:
+        from app.services.approval_engine import submit_c_contract_for_approval
+
+        contract_approval_instance = submit_c_contract_for_approval(
+            db,
+            contract_id=contract.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="C端成交后自动提交合同审批",
+            trigger_type="ON_CREATE",
+        )
+        db.refresh(contract)
     fund_allocation = None
     fund_ledger_approval_instance = None
     if payload.fund_ledger_id is not None:
@@ -6129,6 +6192,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         {
             "orderNo": order.order_no,
             "contractNo": contract.contract_no,
+            "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
             "amount": str(order.amount),
             "companyId": order.company_id,
             "companyName": order.company_name_snapshot,
@@ -6167,6 +6231,10 @@ def list_c_orders(
     company_id: int | None = None,
     site_id: int | None = None,
     product_id: int | None = None,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
     owner_id: int | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -6206,6 +6274,16 @@ def list_c_orders(
     if product_id:
         query = query.filter(COrder.product_id == product_id)
         summary_query = summary_query.filter(COrder.product_id == product_id)
+    if certificate_id or work_type_id or work_level_id or work_direction_id:
+        hierarchy_product_ids = _course_product_ids_by_certificate_filters(
+            db,
+            certificate_id=certificate_id,
+            work_type_id=work_type_id,
+            work_level_id=work_level_id,
+            work_direction_id=work_direction_id,
+        )
+        query = query.filter(COrder.product_id.in_(sorted(hierarchy_product_ids) or [-1]))
+        summary_query = summary_query.filter(COrder.product_id.in_(sorted(hierarchy_product_ids) or [-1]))
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)
@@ -6288,6 +6366,8 @@ def list_c_contracts(
     sign_status: str | None = None,
     product_id: int | None = None,
     owner_id: int | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     sort_field: str | None = None,
     sort_order: str | None = None,
     page: int = 1,
@@ -6314,6 +6394,16 @@ def list_c_contracts(
     if owner_id:
         query = query.filter(CContract.owner_id == owner_id)
         summary_query = summary_query.filter(CContract.owner_id == owner_id)
+    created_start = _parse_datetime_text(created_from)
+    if created_start:
+        query = query.filter(CContract.created_at >= created_start)
+        summary_query = summary_query.filter(CContract.created_at >= created_start)
+    created_end = _parse_datetime_text(created_to)
+    if created_end:
+        if len(created_to or "") <= 10:
+            created_end = created_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(CContract.created_at <= created_end)
+        summary_query = summary_query.filter(CContract.created_at <= created_end)
     total = query.count()
     if sort_field == "createdAt" and sort_order == "ascend":
         query = query.order_by(CContract.created_at.asc(), CContract.id.asc())
@@ -6582,6 +6672,8 @@ def list_c_payment_records(
     current_user: UnifiedUser,
     keyword: str | None = None,
     status: str | None = None,
+    paid_from: str | None = None,
+    paid_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict], int, dict]:
@@ -6597,6 +6689,16 @@ def list_c_payment_records(
     if status:
         query = query.filter(CPaymentRecord.status == status)
         summary_query = summary_query.filter(CPaymentRecord.status == status)
+    paid_start = _parse_datetime_text(paid_from)
+    if paid_start:
+        query = query.filter(CPaymentRecord.paid_at >= paid_start)
+        summary_query = summary_query.filter(CPaymentRecord.paid_at >= paid_start)
+    paid_end = _parse_datetime_text(paid_to)
+    if paid_end:
+        if len(paid_to or "") <= 10:
+            paid_end = paid_end + timedelta(days=1) - timedelta(microseconds=1)
+        query = query.filter(CPaymentRecord.paid_at <= paid_end)
+        summary_query = summary_query.filter(CPaymentRecord.paid_at <= paid_end)
     total = query.count()
     rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}

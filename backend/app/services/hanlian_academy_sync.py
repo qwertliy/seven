@@ -10,13 +10,18 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.auth import UnifiedUser
-from app.models.business import COrder, HanlianAcademyStudentSyncRecord, Student
+from app.models.business import COrder, COrderProductChangeApplication, HanlianAcademyStudentSyncRecord, Student
 from app.models.booking import EducationClass
+from app.models.certificate import Certificate
 from app.models.product import CourseProduct
 
 
 SYNC_SCENE_PAID_ORDER = "PAID_ORDER"
-SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+SYNC_SCENE_STUDENT_REPLACEMENT = "STUDENT_REPLACEMENT"
+SYNC_SCENE_PRODUCT_CHANGE_PREFIX = "PRODUCT_CHANGE_"
+PAID_ORDER_SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+STUDENT_REPLACEMENT_SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/exchangeStudentSpecialSync"
+SPECIAL_SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/acceptSpecialSync"
 
 
 def _stable_json(value: dict[str, Any]) -> str:
@@ -50,6 +55,26 @@ def _configured_product_class_id(product_id: int | None) -> int | None:
     return _normalize_int(parsed.get(str(product_id)) or parsed.get(product_id))
 
 
+def _product_class_id(db: Session, product_id: int | None) -> int | None:
+    """Return the Hanlian Academy product class id for one local product."""
+    if not product_id:
+        return None
+    product = db.query(CourseProduct).filter(CourseProduct.id == product_id).first()
+    if product is None:
+        return None
+    if product.legacy_class_id is not None:
+        return int(product.legacy_class_id)
+    configured_value = _configured_product_class_id(product_id)
+    if configured_value is not None:
+        return configured_value
+    if not product.product_code:
+        return None
+    prefix = "LEGACY_CLASS_"
+    if product.product_code.startswith(prefix):
+        return _normalize_int(product.product_code[len(prefix) :])
+    return None
+
+
 def _student_gender_code(student: Student | None, order: COrder) -> int:
     """Return Hanlian Academy gender code from student or order snapshot."""
     raw_gender = student.gender if student is not None else None
@@ -71,20 +96,7 @@ def _legacy_class_id(db: Session, order: COrder) -> int | None:
         return legacy_value
     if not order.product_id:
         return None
-    product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
-    if product is None:
-        return None
-    if product.legacy_class_id is not None:
-        return int(product.legacy_class_id)
-    configured_value = _configured_product_class_id(order.product_id)
-    if configured_value is not None:
-        return configured_value
-    if not product.product_code:
-        return None
-    prefix = "LEGACY_CLASS_"
-    if product.product_code.startswith(prefix):
-        return _normalize_int(product.product_code[len(prefix) :])
-    return None
+    return _product_class_id(db, order.product_id)
 
 
 def _teacher_snapshot(db: Session, order: COrder) -> tuple[str | None, str | None]:
@@ -138,13 +150,143 @@ def build_paid_student_sync_payload(db: Session, order: COrder, student: Student
     }
 
 
-def _endpoint_url() -> str | None:
-    """Return configured Hanlian Academy paid-student sync URL."""
+def build_student_replacement_sync_payload(
+    db: Session,
+    source_order: COrder,
+    source_student: Student | None,
+    target_order: COrder,
+    target_student: Student | None,
+) -> dict[str, Any]:
+    """Build Hanlian Academy student-replacement synchronization payload."""
+    product_class_id = _legacy_class_id(db, source_order)
+    if product_class_id is None:
+        raise ValueError("订单缺少瀚联学苑课程映射 product_class_id")
+    old_name = source_student.student_name if source_student is not None else source_order.customer_name
+    old_student_num = source_student.student_no if source_student is not None else source_order.legacy_student_num
+    old_phone = source_student.phone if source_student is not None else source_order.phone
+    old_identity_num = source_student.id_card_no if source_student is not None else None
+    if old_identity_num is None and isinstance(source_order.student_material_snapshot, dict):
+        old_identity_num = source_order.student_material_snapshot.get("idCardNo")
+    new_name = target_student.student_name if target_student is not None else target_order.customer_name
+    new_phone = target_student.phone if target_student is not None else target_order.phone
+    new_identity_num = target_student.id_card_no if target_student is not None else None
+    if new_identity_num is None and isinstance(target_order.student_material_snapshot, dict):
+        new_identity_num = target_order.student_material_snapshot.get("idCardNo")
+    required_values = {
+        "旧学员姓名": old_name,
+        "旧学员学号": old_student_num,
+        "旧学员手机号": old_phone,
+        "旧学员身份证号": old_identity_num,
+        "新学员姓名": new_name,
+        "新学员手机号": new_phone,
+        "新学员身份证号": new_identity_num,
+    }
+    missing = [label for label, value in required_values.items() if value is None or str(value).strip() == ""]
+    if missing:
+        raise ValueError(f"换人同步缺少必填信息：{'、'.join(missing)}")
+    return {
+        "productClassId": product_class_id,
+        "oldStudentInfo": {
+            "name": old_name,
+            "student_num": old_student_num,
+            "phone_number": old_phone,
+            "identity_num": old_identity_num,
+        },
+        "newStudentInfo": {
+            "name": new_name,
+            "phone_number": new_phone,
+            "identity_num": new_identity_num,
+            "sex": _student_gender_code(target_student, target_order),
+        },
+    }
+
+
+def resolve_product_change_sync_context(db: Session, order: COrder, item: COrderProductChangeApplication) -> dict[str, Any]:
+    """Resolve Hanlian Academy class ids and operation type for one product change."""
+    old_product_class_id = _legacy_class_id(db, order)
+    new_product_class_id = _product_class_id(db, item.target_product_id)
+    operate_type = _product_change_operate_type(db, item)
+    return {
+        "oldProductClassId": old_product_class_id,
+        "newProductClassId": new_product_class_id,
+        "operateType": operate_type,
+    }
+
+
+def _certificate_dimension(db: Session, certificate_id: int | None) -> tuple[int | None, int | None, int | None]:
+    """Return work type, level and direction IDs for one certificate."""
+    if not certificate_id:
+        return None, None, None
+    row = db.query(Certificate).filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False)).first()
+    if row is None:
+        return None, None, None
+    return row.work_type_id, row.work_level_id, row.work_direction_id
+
+
+def _product_change_operate_type(db: Session, item: COrderProductChangeApplication) -> str:
+    """Return Hanlian Academy special-business operation type for one product change."""
+    source_work_type_id, source_work_level_id, source_work_direction_id = _certificate_dimension(db, item.source_certificate_id)
+    target_work_type_id, target_work_level_id, target_work_direction_id = _certificate_dimension(db, item.target_certificate_id)
+    if source_work_type_id != target_work_type_id:
+        return "ChangeWordClass"
+    if source_work_level_id != target_work_level_id:
+        return "ChangeLevel"
+    if source_work_direction_id != target_work_direction_id:
+        return "ChangeDirection"
+    return "UpGrade" if _normalize_number(item.total_diff_amount) >= 0 else "DownGrade"
+
+
+def _normalize_number(value: Any) -> float:
+    """Convert numeric-like values to float for operation routing."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def build_product_change_special_sync_payload(
+    db: Session,
+    order: COrder,
+    student: Student | None,
+    item: COrderProductChangeApplication,
+) -> dict[str, Any]:
+    """Build Hanlian Academy special-business payload for one product change."""
+    snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    academy_snapshot = snapshot.get("hanlianAcademy") if isinstance(snapshot.get("hanlianAcademy"), dict) else {}
+    old_product_class_id = _normalize_int(academy_snapshot.get("oldProductClassId"))
+    new_product_class_id = _normalize_int(academy_snapshot.get("newProductClassId"))
+    operate_type = str(academy_snapshot.get("operateType") or "").strip() or _product_change_operate_type(db, item)
+    if old_product_class_id is None:
+        raise ValueError("产品变更同步缺少原产品班级ID old_product_class_id")
+    if new_product_class_id is None:
+        raise ValueError("产品变更同步缺少新产品班级ID new_product_class_id")
+    if old_product_class_id == new_product_class_id:
+        raise ValueError("产品变更新旧产品班级ID相同，无需同步瀚联学苑特殊业务")
+    student_name = student.student_name if student is not None else order.customer_name
+    phone_number = student.phone if student is not None else order.phone
+    identity_num = student.id_card_no if student is not None else None
+    if identity_num is None and isinstance(order.student_material_snapshot, dict):
+        identity_num = order.student_material_snapshot.get("idCardNo")
+    if not phone_number:
+        raise ValueError("产品变更同步缺少学员手机号 phone_number")
+    return {
+        "name": student_name,
+        "student_num": student.student_no if student is not None else order.legacy_student_num,
+        "phone_number": phone_number,
+        "identity_num": identity_num,
+        "operate_type": operate_type,
+        "old_product_class_id": old_product_class_id,
+        "new_product_class_id": new_product_class_id,
+    }
+
+
+def _endpoint_url(path: str) -> str | None:
+    """Return configured Hanlian Academy sync URL for one endpoint path."""
     settings = get_settings()
     base_url = (settings.hanlian_academy_base_url or "").strip().rstrip("/")
     if not base_url:
         return None
-    return f"{base_url}{SYNC_ENDPOINT_PATH}"
+    return f"{base_url}{path}"
 
 
 def _post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -175,33 +317,31 @@ def _post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     return parsed
 
 
-def sync_paid_order_to_hanlian_academy(
+def _sync_record(
     db: Session,
+    *,
     order: COrder,
     student: Student | None,
-    current_user: UnifiedUser | None = None,
-) -> HanlianAcademyStudentSyncRecord | None:
-    """Synchronize one paid C-end order to Hanlian Academy without raising to callers."""
-    settings = get_settings()
-    if not settings.hanlian_academy_sync_enabled:
-        return None
-    endpoint_url = _endpoint_url()
-    if not endpoint_url:
-        return None
+    sync_scene: str,
+    endpoint_url: str,
+    operator_id: int,
+    payload_builder,
+    remark: str | None = None,
+) -> HanlianAcademyStudentSyncRecord:
+    """Create or update one Hanlian Academy sync record and never raise remote errors."""
     record = (
         db.query(HanlianAcademyStudentSyncRecord)
         .filter(
             HanlianAcademyStudentSyncRecord.order_id == order.id,
-            HanlianAcademyStudentSyncRecord.sync_scene == SYNC_SCENE_PAID_ORDER,
+            HanlianAcademyStudentSyncRecord.sync_scene == sync_scene,
         )
         .first()
     )
-    operator_id = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     if record is None:
         record = HanlianAcademyStudentSyncRecord(
             order_id=order.id,
             order_no=order.order_no,
-            sync_scene=SYNC_SCENE_PAID_ORDER,
+            sync_scene=sync_scene,
             created_by=operator_id,
         )
         db.add(record)
@@ -209,18 +349,18 @@ def sync_paid_order_to_hanlian_academy(
     if record.status == "SUCCESS":
         return record
     try:
-        request_payload = build_paid_student_sync_payload(db, order, student)
+        request_payload = payload_builder()
         response_payload = _post_json(endpoint_url, request_payload)
         record.status = "SUCCESS"
         record.response_code = str(response_payload.get("code") or "")
         record.response_message = str(response_payload.get("msg") or response_payload.get("message") or "成功")[:500]
         record.response_payload = response_payload
         record.last_error = None
-    except Exception as exc:  # pragma: no cover - caller must never lose paid order because of remote sync
+    except Exception as exc:  # pragma: no cover - callers must never lose business success because of remote sync
         request_payload = record.request_payload
         if request_payload is None:
             try:
-                request_payload = build_paid_student_sync_payload(db, order, student)
+                request_payload = payload_builder()
             except Exception:
                 request_payload = None
         record.status = "FAILED"
@@ -237,6 +377,105 @@ def sync_paid_order_to_hanlian_academy(
     record.attempt_count = (record.attempt_count or 0) + 1
     record.last_synced_at = datetime.now(UTC)
     record.updated_by = operator_id
+    record.remark = remark
     db.add(record)
     db.commit()
     return record
+
+
+def sync_paid_order_to_hanlian_academy(
+    db: Session,
+    order: COrder,
+    student: Student | None,
+    current_user: UnifiedUser | None = None,
+) -> HanlianAcademyStudentSyncRecord | None:
+    """Synchronize one paid C-end order to Hanlian Academy without raising to callers."""
+    settings = get_settings()
+    if not settings.hanlian_academy_sync_enabled:
+        return None
+    endpoint_url = _endpoint_url(PAID_ORDER_SYNC_ENDPOINT_PATH)
+    if not endpoint_url:
+        return None
+    operator_id = current_user.id if current_user else (order.updated_by or order.created_by or 1)
+    return _sync_record(
+        db,
+        order=order,
+        student=student,
+        sync_scene=SYNC_SCENE_PAID_ORDER,
+        endpoint_url=endpoint_url,
+        operator_id=operator_id,
+        payload_builder=lambda: build_paid_student_sync_payload(db, order, student),
+    )
+
+
+def sync_student_replacement_to_hanlian_academy(
+    db: Session,
+    source_order: COrder,
+    source_student: Student | None,
+    target_order: COrder,
+    target_student: Student | None,
+    current_user: UnifiedUser | None = None,
+) -> HanlianAcademyStudentSyncRecord | None:
+    """Synchronize one approved student replacement to Hanlian Academy without raising to callers."""
+    settings = get_settings()
+    if not settings.hanlian_academy_sync_enabled:
+        return None
+    endpoint_url = _endpoint_url(STUDENT_REPLACEMENT_SYNC_ENDPOINT_PATH)
+    if not endpoint_url:
+        return None
+    operator_id = current_user.id if current_user else (target_order.updated_by or target_order.created_by or 1)
+    return _sync_record(
+        db,
+        order=target_order,
+        student=target_student,
+        sync_scene=SYNC_SCENE_STUDENT_REPLACEMENT,
+        endpoint_url=endpoint_url,
+        operator_id=operator_id,
+        payload_builder=lambda: build_student_replacement_sync_payload(db, source_order, source_student, target_order, target_student),
+        remark=f"订单换人同步，原订单：{source_order.order_no}",
+    )
+
+
+def sync_product_change_to_hanlian_academy(
+    db: Session,
+    application_id: int,
+    current_user: UnifiedUser | None = None,
+) -> HanlianAcademyStudentSyncRecord | None:
+    """Synchronize one applied product change to Hanlian Academy without raising to callers."""
+    settings = get_settings()
+    if not settings.hanlian_academy_sync_enabled:
+        return None
+    endpoint_url = _endpoint_url(SPECIAL_SYNC_ENDPOINT_PATH)
+    if not endpoint_url:
+        return None
+    item = (
+        db.query(COrderProductChangeApplication)
+        .filter(COrderProductChangeApplication.id == application_id, COrderProductChangeApplication.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        return None
+    if item.change_status != "APPLIED":
+        return None
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        return None
+    student = db.query(Student).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first() if order.student_id else None
+    operator_id = current_user.id if current_user else (item.updated_by or order.updated_by or order.created_by or 1)
+    sync_paid_order_to_hanlian_academy(db, order, student, current_user)
+    snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    academy_snapshot = snapshot.get("hanlianAcademy") if isinstance(snapshot.get("hanlianAcademy"), dict) else {}
+    old_product_class_id = _normalize_int(academy_snapshot.get("oldProductClassId"))
+    new_product_class_id = _normalize_int(academy_snapshot.get("newProductClassId"))
+    if old_product_class_id is not None and old_product_class_id == new_product_class_id:
+        return None
+    return _sync_record(
+        db,
+        order=order,
+        student=student,
+        sync_scene=f"{SYNC_SCENE_PRODUCT_CHANGE_PREFIX}{item.id}",
+        endpoint_url=endpoint_url,
+        operator_id=operator_id,
+        payload_builder=lambda: build_product_change_special_sync_payload(db, order, student, item),
+        remark=f"订单产品变更同步，申请单：{item.application_no}",
+    )

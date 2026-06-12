@@ -50,6 +50,7 @@ class CourseProductBaseRequest(BaseModel):
     class_tag: str | None = Field(default=None, alias="classTag", max_length=32)
     sales_channel: str = Field(alias="salesChannel", min_length=1, max_length=32)
     sale_price: float | None = Field(default=None, alias="salePrice", ge=0)
+    base_price: float | None = Field(default=None, alias="basePrice", ge=0)
     original_price: float | None = Field(default=None, alias="originalPrice", ge=0)
     is_agreement_price: bool = Field(default=False, alias="isAgreementPrice")
     validity_type: str | None = Field(default=None, alias="validityType", max_length=32)

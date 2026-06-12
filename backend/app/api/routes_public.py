@@ -31,7 +31,7 @@ from app.services.feishu_approval_view import (
     decode_feishu_detail_token,
     decode_feishu_task_action_token,
 )
-from app.services.public_orders import list_public_latest_orders, list_public_student_exam_scores
+from app.services.public_orders import get_hanlian_product_class_sync_data, list_public_latest_orders, list_public_student_exam_scores
 
 router = APIRouter(prefix="/api/public", tags=["Public"])
 legacy_router = APIRouter(tags=["Public"])
@@ -151,6 +151,14 @@ def get_student_exam_score_legacy_route(
     """Return latest exam scores with the legacy old-system response shape."""
     items = [item.model_dump(by_alias=True, exclude_none=True) for item in payload]
     return list_public_student_exam_scores(db, items)
+
+
+@legacy_router.get("/api/get_class_data_new", include_in_schema=False)
+def get_hanlian_product_class_sync_data_legacy_route(
+    db: Session = Depends(db_dependency),
+):
+    """Return product class data in the legacy shape consumed by Hanlian Academy."""
+    return get_hanlian_product_class_sync_data(db)
 
 
 @router.get("/approval/feishu/detail")

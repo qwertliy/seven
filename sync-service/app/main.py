@@ -33,6 +33,7 @@ from app.reconciliation.runner import (
     run_legacy_course_learning_sync,
     run_course_sku_sync,
     run_order_student_link_sync,
+    run_student_order_clear,
     run_student_sync,
     print_class_product_summary,
 )
@@ -71,8 +72,29 @@ if __name__ == "__main__":
     elif command == "sync-students":
         parser = argparse.ArgumentParser()
         parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        parser.add_argument("--direct", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        run_student_sync(min_legacy_student_id=args.min_legacy_student_id)
+        run_student_sync(
+            min_legacy_student_id=args.min_legacy_student_id,
+            output_path=args.output,
+            direct=args.direct,
+        )
+    elif command == "clear-student-orders":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--confirm", action="store_true")
+        parser.add_argument("--include-practice", action="store_true")
+        parser.add_argument("--include-course-study", action="store_true")
+        parser.add_argument("--min-legacy-student-id", type=int, default=None)
+        parser.add_argument("--reset-sequence", action="store_true")
+        args = parser.parse_args(sys.argv[2:])
+        run_student_order_clear(
+            confirm=args.confirm,
+            include_practice=args.include_practice,
+            include_course_study=args.include_course_study,
+            min_legacy_student_id=args.min_legacy_student_id,
+            reset_sequence=args.reset_sequence,
+        )
     elif command == "summary-legacy-exams":
         print_legacy_exam_summary()
     elif command == "sync-legacy-exams":

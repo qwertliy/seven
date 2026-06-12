@@ -2,20 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
 import type { Dayjs } from "dayjs";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
-  fetchCDealProductOptions,
   fetchCDeals,
-  type CDealProductOption,
+  signCContract,
+  type CContractSignInitiation,
   type FieldOptionGroups,
   type COrderItem,
   type OptionItem,
 } from "@/api/crm";
 import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
-import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
@@ -28,12 +27,14 @@ import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/Supplie
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
 import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
+import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
@@ -48,6 +49,7 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
+import { canShowCOrderOnlinePay, canStartCOrderContractSign } from "../cOrderActions";
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
@@ -60,23 +62,43 @@ const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "d
 };
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
-type DealListLocationState = {
-  openOrder?: COrderItem;
-  openOrderId?: number;
-};
+
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
 
 /**
  * Render C-end deal order list. The list is the source of the deal module.
  */
 function CDealListPage() {
   const navigate = useNavigate();
-  const location = useLocation();
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
-  const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [stats, setStats] = useState({
@@ -89,9 +111,10 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
-  const [productId, setProductId] = useState<number>();
+  const [productSelection, setProductSelection] = useState<ProductCascadeValue>();
   const [ownerId, setOwnerId] = useState<number>();
   const [siteId, setSiteId] = useState<number>();
   const [createdAtSortOrder, setCreatedAtSortOrder] = useState<"ascend" | "descend" | undefined>();
@@ -99,7 +122,6 @@ function CDealListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
-  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
@@ -114,6 +136,8 @@ function CDealListPage() {
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
+  const [contractSigningOrderId, setContractSigningOrderId] = useState<number>();
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const orderStatusFilterOptions = useMemo(
     () => cOrderStatusOptions().filter((option) => !HIDDEN_DEAL_STATUS_FILTERS.has(String(option.value))),
     [],
@@ -157,30 +181,37 @@ function CDealListPage() {
   const canSelectForBatch = (record: COrderItem) =>
     record.paymentStatus !== "UNPAID" && (canApplyRefund(record) || canApplyInvoice(record));
 
+  const handleStartContractSign = async (record: COrderItem) => {
+    if (!record.contractId) return;
+    setContractSigningOrderId(record.id);
+    try {
+      const response = await signCContract(record.contractId);
+      setSignInitiation(response);
+      messageApi.success("签署链接已生成");
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "发起签署失败");
+    } finally {
+      setContractSigningOrderId(undefined);
+    }
+  };
+
   const loadMeta = async () => {
     try {
-      const [meta, options, sites, products] = await Promise.all([
+      const [meta, options, sites] = await Promise.all([
         fetchCCrmMetaOptions(),
         fetchCFieldOptions(),
         fetchOrganizationSiteOptions(),
-        fetchCDealProductOptions({ limit: 100 }),
       ]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
       setSiteOptions(sites);
-      setProductOptions(products);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
       );
     }
-  };
-
-  const searchProducts = (nextKeyword: string) => {
-    fetchCDealProductOptions({ keyword: nextKeyword || undefined, limit: 100 })
-      .then(setProductOptions)
-      .catch(() => setProductOptions([]));
   };
 
   const loadData = async () => {
@@ -190,7 +221,11 @@ function CDealListPage() {
         keyword: keyword || undefined,
         status,
         siteId,
-        productId,
+        productId: productSelection?.productId,
+        certificateId: productSelection?.certificateId,
+        workTypeId: productSelection?.workTypeId,
+        workLevelId: productSelection?.workLevelId,
+        workDirectionId: productSelection?.workDirectionId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
         createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
@@ -222,25 +257,6 @@ function CDealListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
-
-  useEffect(() => {
-    const state = location.state as DealListLocationState | null;
-    if (!state?.openOrder && !state?.openOrderId) return;
-    let opened = false;
-    if (state.openOrder) {
-      setDetailOrder(state.openOrder);
-      opened = true;
-    } else {
-      const order = items.find((item) => item.id === state.openOrderId);
-      if (order) {
-        setDetailOrder(order);
-        opened = true;
-      }
-    }
-    if (opened) {
-      navigate(location.pathname, { replace: true, state: null });
-    }
-  }, [items, location.pathname, location.state, navigate]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
     const can = (permission: string) => hasPermission(user, permission);
@@ -398,7 +414,14 @@ function CDealListPage() {
         fixed: "right",
         render: (_, record) => {
           const moreItems: MenuProps["items"] = [];
-          if (record.status === "PENDING_PAY" && can("crm:c-deal:pay")) {
+          if (canStartCOrderContractSign(record) && can("crm:c-contract:sign")) {
+            moreItems.push({
+              key: "sign",
+              label: "签署合同",
+              disabled: contractSigningOrderId === record.id,
+            });
+          }
+          if (canShowCOrderOnlinePay(record) && can("crm:c-deal:pay")) {
             moreItems.push({ key: "pay", label: "去支付" });
           }
           if (canApplyRefund(record) && can("crm:c-deal:refund-apply")) {
@@ -418,6 +441,7 @@ function CDealListPage() {
             moreItems.push({ key: "invoice", label: "开票" });
           }
           const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+            if (key === "sign") void handleStartContractSign(record);
             if (key === "pay") setPaymentOrder(record);
             if (key === "refund") setRefundOrder(record);
             if (key === "product-change") setProductChangeOrder(record);
@@ -434,7 +458,7 @@ function CDealListPage() {
                 size="small"
                 color="default"
                 variant="filled"
-                onClick={() => setDetailOrder(record)}
+                onClick={() => navigate(`/crm/deals/${record.id}`)}
               >
                 查看
               </Button>
@@ -457,7 +481,7 @@ function CDealListPage() {
         },
       },
     ];
-  }, [createdAtSortOrder, user]);
+  }, [createdAtSortOrder, navigate, user, contractSigningOrderId]);
 
   const search = () => {
     setPage(1);
@@ -468,7 +492,8 @@ function CDealListPage() {
     setKeyword("");
     setStatus(undefined);
     setSiteId(undefined);
-    setProductId(undefined);
+    setProductSelection(undefined);
+    setCreatedRangeKey("all");
     setCreatedAtRange(null);
     setPaidAtRange(null);
     setOwnerId(undefined);
@@ -482,6 +507,16 @@ function CDealListPage() {
     setPage(pagination.current || 1);
     setPageSize(pagination.pageSize || 10);
     setCreatedAtSortOrder(nextSorter?.field === "createdAt" ? nextSorter.order ?? undefined : undefined);
+  };
+
+  const applyCreatedRangeAll = () => {
+    setCreatedRangeKey("all");
+    setCreatedAtRange(null);
+  };
+
+  const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    setCreatedRangeKey(key);
+    setCreatedAtRange(createdRangeFor(key));
   };
 
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
@@ -501,27 +536,7 @@ function CDealListPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader
-        title="成交列表"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <PermissionControl permission="crm:c-deal:rebate-apply">
-              <Button onClick={() => setRebateOpen(true)}>申请反费</Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:supplier-expense-apply">
-              <Button onClick={() => setSupplierExpenseOpen(true)}>申请供应商支出</Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:create">
-              <Button type="primary" onClick={() => setDealOpen(true)}>
-                添加成交
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:c-deal:export">
-              <Button icon={<i className="bi bi-download" />}>导出</Button>
-            </PermissionControl>
-          </div>
-        }
-      />
+      <PageHeader title="成交列表" />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.total}`} label="成交订单" />
         <MetricCard
@@ -539,6 +554,28 @@ function CDealListPage() {
           label="待支付"
           accent="text-amber-600"
         />
+      </div>
+      <div className="c-deal-page-actions">
+        <PermissionControl permission="crm:c-deal:rebate-apply">
+          <Button className="c-deal-action-button c-deal-action-rebate" onClick={() => setRebateOpen(true)}>
+            申请反费
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:c-deal:supplier-expense-apply">
+          <Button className="c-deal-action-button c-deal-action-supplier" onClick={() => setSupplierExpenseOpen(true)}>
+            申请供应商支出
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:c-deal:create">
+          <Button className="c-deal-action-button c-deal-action-create" onClick={() => setDealOpen(true)}>
+            添加成交
+          </Button>
+        </PermissionControl>
+        <PermissionControl permission="crm:c-deal:export">
+          <Button className="c-deal-action-button c-deal-action-export" icon={<i className="bi bi-download" />}>
+            导出
+          </Button>
+        </PermissionControl>
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="c-deal-filter-grid">
@@ -575,25 +612,10 @@ function CDealListPage() {
           </div>
           <div className="c-deal-filter-product">
             <label className="prototype-filter-label">报名项目</label>
-            <Select
-              allowClear
-              searchMode="remote"
+            <ProductCascadeSelector
               placeholder="全部报名项目"
-              value={productId}
-              onChange={setProductId}
-              onSearch={searchProducts}
-              options={productOptions.map((item) => ({
-                value: item.id,
-                label: `${item.productName}（${item.productCode}）`,
-              }))}
-            />
-          </div>
-          <div className="c-deal-filter-date">
-            <label className="prototype-filter-label">创建时间</label>
-            <DatePicker.RangePicker
-              size="large"
-              value={createdAtRange}
-              onChange={(value) => setCreatedAtRange(value)}
+              value={productSelection}
+              onChange={setProductSelection}
             />
           </div>
           <div className="c-deal-filter-date">
@@ -616,12 +638,44 @@ function CDealListPage() {
               />
             </div>
           ) : null}
-          <div className="c-deal-filter-actions">
-            <Button type="primary" onClick={search}>
-              查询
+        </div>
+      </div>
+      <div className="c-deal-created-shortcut-bar">
+        <div className="c-deal-created-shortcut-left">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="small"
+              type={createdRangeKey === "all" ? "primary" : "default"}
+              onClick={applyCreatedRangeAll}
+            >
+              全部
             </Button>
-            <Button onClick={resetSearch}>重置</Button>
+            {CREATED_RANGE_OPTIONS.map((option) => (
+              <Button
+                key={option.key}
+                size="small"
+                type={createdRangeKey === option.key ? "primary" : "default"}
+                onClick={() => applyCreatedRangeShortcut(option.key)}
+              >
+                {option.label}
+              </Button>
+            ))}
           </div>
+          <DatePicker.RangePicker
+            className="c-deal-created-range-picker"
+            value={createdAtRange}
+            onChange={(value) => {
+              setCreatedRangeKey(value ? undefined : "all");
+              setCreatedAtRange(value as DateRangeValue);
+            }}
+            placeholder={["创建开始", "创建结束"]}
+          />
+        </div>
+        <div className="c-deal-created-shortcut-actions">
+          <Button type="primary" onClick={search}>
+            查询
+          </Button>
+          <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>
       <div className="prototype-table-card">
@@ -677,12 +731,6 @@ function CDealListPage() {
           onChange={handleTableChange}
         />
       </div>
-      <COrderDetailDrawer
-        open={Boolean(detailOrder)}
-        order={detailOrder}
-        onClose={() => setDetailOrder(null)}
-        onPay={(order) => setPaymentOrder(order)}
-      />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
@@ -690,9 +738,12 @@ function CDealListPage() {
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
-          setDetailOrder(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
       />
       <RefundApplicationModal
         open={Boolean(refundOrder)}
@@ -772,14 +823,7 @@ function CDealListPage() {
             const result = await confirmCDeal(payload);
             messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
             setDealOpen(false);
-            navigate("/crm/deals", {
-              replace: true,
-              state: { openOrder: result.order } satisfies DealListLocationState,
-            });
-            if (location.pathname === "/crm/deals") {
-              setDetailOrder(result.order);
-              await loadData();
-            }
+            navigate(`/crm/deals/${result.order.id}`);
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

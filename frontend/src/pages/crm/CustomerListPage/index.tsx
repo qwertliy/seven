@@ -10,8 +10,9 @@ import {
   type TableColumnsType,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
+  confirmCDeal,
   createCCustomer,
   createCCustomerFollowRecord,
   fetchCCrmMetaOptions,
@@ -20,6 +21,7 @@ import {
   fetchSystemTagOptions,
   syncCCustomersToAiPhone,
   updateCCustomer,
+  type CConfirmDealPayload,
   type CCustomerFormPayload,
   type CCustomerItem,
   type FieldOptionGroups,
@@ -38,6 +40,7 @@ import { submitOnEnter } from "@/utils/form";
 import { type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
 import {
+  ConfirmDealModal,
   CustomerFormModal,
   TagChecklistPicker,
   dateTimeOrDash,
@@ -77,6 +80,7 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 }
 
 function CustomerListPage() {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const { permissionCodes } = useAuth();
   const canSyncAiPhone = permissionCodes.includes("crm:c-customer:sync-ai-phone");
@@ -109,6 +113,7 @@ function CustomerListPage() {
   const [followCustomer, setFollowCustomer] = useState<CCustomerItem | null>(
     null
   );
+  const [dealCustomer, setDealCustomer] = useState<CCustomerItem | null>(null);
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
 
   const loadMeta = async () => {
@@ -220,7 +225,7 @@ function CustomerListPage() {
       {
         title: "操作",
         key: "actions",
-        width: 220,
+        width: 300,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
@@ -251,11 +256,37 @@ function CustomerListPage() {
                 编辑
               </Button>
             </PermissionControl>
+            <PermissionControl permission="crm:c-deal:create">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                onClick={() => setDealCustomer(record)}
+              >
+                发起成交
+              </Button>
+            </PermissionControl>
           </div>
         ),
       },
     ],
     [fieldOptions]
+  );
+
+  const dealInitialValues = useMemo<Partial<CConfirmDealPayload>>(
+    () =>
+      dealCustomer
+        ? {
+            customerName: dealCustomer.customerName,
+            phone: dealCustomer.phone,
+            sex: dealCustomer.sex,
+            wechat: dealCustomer.wechat,
+            education: dealCustomer.education,
+            city: dealCustomer.city,
+            address: dealCustomer.address,
+          }
+        : {},
+    [dealCustomer]
   );
 
   const submitForm = async (payload: CCustomerFormPayload) => {
@@ -481,7 +512,7 @@ function CustomerListPage() {
                 }
               : undefined
           }
-          scroll={{ x: 1280 }}
+          scroll={{ x: 1360 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -520,6 +551,35 @@ function CustomerListPage() {
           }
         }}
       />
+      {dealCustomer ? (
+        <ConfirmDealModal
+          open={Boolean(dealCustomer)}
+          loading={submitting}
+          title="发起成交"
+          sourceType="customer"
+          sourceId={dealCustomer.id}
+          fieldOptions={fieldOptions}
+          initialValues={dealInitialValues}
+          onCancel={() => setDealCustomer(null)}
+          onSubmit={async (payload) => {
+            setSubmitting(true);
+            try {
+              const result = await confirmCDeal(payload);
+              messageApi.success(
+                result.requiresApproval
+                  ? "成交已发起，合同待审批"
+                  : "成交已发起，电子合同已生成"
+              );
+              setDealCustomer(null);
+              navigate(`/crm/deals/${result.order.id}`);
+            } catch (error) {
+              messageApi.error(error instanceof Error ? error.message : "发起成交失败");
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

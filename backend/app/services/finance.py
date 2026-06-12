@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 import json
 
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import and_, case, exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -45,7 +45,7 @@ from app.models.business import (
     SystemSupplier,
     SystemSupplierPaymentAccount,
 )
-from app.models.education_lifecycle import EducationExamArrangement
+from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore
 from app.models.product import CourseProduct, CourseProductSku, CourseSku
 from app.services.approval_engine import (
     _create_action_log,
@@ -581,6 +581,109 @@ def _parse_datetime(value: str | None, field_name: str = "时间") -> datetime |
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed
+
+
+def _finance_fund_ledger_base_query(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    direction: str | None = None,
+    biz_type: str | None = None,
+    match_status: str | None = None,
+    occurred_at_start: str | None = None,
+    occurred_at_end: str | None = None,
+):
+    """Build the shared finance fund ledger query for list and statistics."""
+    query = db.query(FinanceFundLedger).filter(FinanceFundLedger.is_deleted.is_(False))
+    query = _apply_related_scope(
+        query,
+        FinanceFundLedger.owner_id,
+        FinanceFundLedger.created_by,
+        _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1],
+    )
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                FinanceFundLedger.ledger_no.ilike(pattern),
+                FinanceFundLedger.source_no.ilike(pattern),
+                FinanceFundLedger.counterparty_name.ilike(pattern),
+                FinanceFundLedger.transaction_no.ilike(pattern),
+            )
+        )
+    if direction:
+        query = query.filter(FinanceFundLedger.direction == direction)
+    if biz_type:
+        query = query.filter(FinanceFundLedger.biz_type == biz_type)
+    if match_status:
+        query = query.filter(FinanceFundLedger.match_status == match_status)
+    start_at = _parse_datetime(occurred_at_start, "交易开始时间")
+    end_at = _parse_datetime(occurred_at_end, "交易结束时间")
+    if start_at:
+        query = query.filter(FinanceFundLedger.occurred_at >= start_at)
+    if end_at:
+        query = query.filter(FinanceFundLedger.occurred_at <= end_at)
+    return query
+
+
+def _finance_fund_ledger_stats(db: Session, query) -> dict[str, float]:
+    """Calculate fund ledger statistics for the current filtered scope."""
+    ledger_scope = query.with_entities(FinanceFundLedger.id.label("id")).subquery()
+    scoped_query = db.query(FinanceFundLedger).join(ledger_scope, FinanceFundLedger.id == ledger_scope.c.id)
+    total_amount, total_income, total_expense = scoped_query.with_entities(
+        func.coalesce(func.sum(FinanceFundLedger.amount), 0),
+        func.coalesce(func.sum(case((FinanceFundLedger.direction == "INCOME", FinanceFundLedger.amount), else_=0)), 0),
+        func.coalesce(func.sum(case((FinanceFundLedger.direction == "EXPENSE", FinanceFundLedger.amount), else_=0)), 0),
+    ).one()
+    direct_order_has_exam = exists().where(
+        and_(
+            EducationExamScore.order_id == FinanceFundLedger.order_id,
+            EducationExamScore.order_id.isnot(None),
+        )
+    )
+    ledger_has_order_allocation = exists().where(
+        and_(
+            FinanceFundLedgerAllocation.fund_ledger_id == FinanceFundLedger.id,
+            FinanceFundLedgerAllocation.target_type == "C_ORDER",
+            FinanceFundLedgerAllocation.is_deleted.is_(False),
+        )
+    )
+    direct_confirmed_income = (
+        scoped_query.filter(
+            FinanceFundLedger.direction == "INCOME",
+            FinanceFundLedger.order_id.isnot(None),
+            direct_order_has_exam,
+            ~ledger_has_order_allocation,
+        )
+        .with_entities(func.coalesce(func.sum(FinanceFundLedger.amount), 0))
+        .scalar()
+    )
+    allocation_order_has_exam = exists().where(
+        and_(
+            EducationExamScore.order_id == FinanceFundLedgerAllocation.target_id,
+            EducationExamScore.order_id.isnot(None),
+        )
+    )
+    allocation_confirmed_income = (
+        db.query(func.coalesce(func.sum(FinanceFundLedgerAllocation.allocated_amount), 0))
+        .select_from(FinanceFundLedgerAllocation)
+        .join(FinanceFundLedger, FinanceFundLedger.id == FinanceFundLedgerAllocation.fund_ledger_id)
+        .join(ledger_scope, FinanceFundLedger.id == ledger_scope.c.id)
+        .filter(
+            FinanceFundLedger.direction == "INCOME",
+            FinanceFundLedgerAllocation.target_type == "C_ORDER",
+            FinanceFundLedgerAllocation.is_deleted.is_(False),
+            allocation_order_has_exam,
+        )
+        .scalar()
+    )
+    return {
+        "totalAmount": _to_float(total_amount),
+        "totalIncome": _to_float(total_income),
+        "totalExpense": _to_float(total_expense),
+        "confirmedIncome": _to_float(_to_decimal(direct_confirmed_income) + _to_decimal(allocation_confirmed_income)),
+    }
 
 
 def _receipt_account_or_404(db: Session, receipt_account_id: int) -> SystemReceiptAccount:
@@ -3012,6 +3115,10 @@ def list_finance_invoice_applications(
     source_type: str | None = None,
     status: str | None = None,
     statuses: list[str] | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    issued_from: str | None = None,
+    issued_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
@@ -3023,6 +3130,24 @@ def list_finance_invoice_applications(
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
     if source_type:
         query = query.filter(FinanceInvoiceApplication.source_type == source_type)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceInvoiceApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceInvoiceApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceInvoiceApplication.created_at <= created_end)
+    issued_start = _parse_datetime(issued_from, "开票开始时间")
+    if issued_start:
+        query = query.filter(FinanceInvoiceApplication.issued_at >= issued_start)
+    issued_end = _parse_datetime(issued_to, "开票结束时间")
+    if issued_end:
+        if len(issued_to or "") <= 10:
+            query = query.filter(FinanceInvoiceApplication.issued_at < issued_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceInvoiceApplication.issued_at <= issued_end)
     stats_query = query
     stats = {
         "totalCount": stats_query.count(),
@@ -3946,36 +4071,27 @@ def list_finance_fund_ledgers(
     direction: str | None = None,
     biz_type: str | None = None,
     match_status: str | None = None,
+    occurred_at_start: str | None = None,
+    occurred_at_end: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
     """List finance fund ledgers with related-data scope."""
-    query = db.query(FinanceFundLedger).filter(FinanceFundLedger.is_deleted.is_(False))
-    query = _apply_related_scope(
-        query,
-        FinanceFundLedger.owner_id,
-        FinanceFundLedger.created_by,
-        _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1],
+    query = _finance_fund_ledger_base_query(
+        db,
+        current_user,
+        keyword=keyword,
+        direction=direction,
+        biz_type=biz_type,
+        match_status=match_status,
+        occurred_at_start=occurred_at_start,
+        occurred_at_end=occurred_at_end,
     )
-    if keyword:
-        pattern = f"%{keyword.strip()}%"
-        query = query.filter(
-            or_(
-                FinanceFundLedger.ledger_no.ilike(pattern),
-                FinanceFundLedger.source_no.ilike(pattern),
-                FinanceFundLedger.counterparty_name.ilike(pattern),
-            )
-        )
-    if direction:
-        query = query.filter(FinanceFundLedger.direction == direction)
-    if biz_type:
-        query = query.filter(FinanceFundLedger.biz_type == biz_type)
-    if match_status:
-        query = query.filter(FinanceFundLedger.match_status == match_status)
+    stats = _finance_fund_ledger_stats(db, query)
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
-    return [_serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total
+    return [_serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name")) for row in rows], total, stats
 
 
 def get_finance_fund_ledger_detail(db: Session, ledger_id: int, current_user: UnifiedUser):
@@ -3995,6 +4111,8 @@ def list_finance_receivables(
     keyword: str | None = None,
     receivable_type: str | None = None,
     status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -4019,6 +4137,15 @@ def list_finance_receivables(
         query = query.filter(FinanceReceivable.receivable_type == receivable_type)
     if status:
         query = query.filter(FinanceReceivable.status == status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceReceivable.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceReceivable.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceReceivable.created_at <= created_end)
     total = query.count()
     rows = query.order_by(FinanceReceivable.created_at.desc(), FinanceReceivable.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -5747,6 +5874,8 @@ def list_finance_rebate_applications(
     approval_status: str | None = None,
     payment_status: str | None = None,
     only_approved: bool = True,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -5767,6 +5896,15 @@ def list_finance_rebate_applications(
         query = query.filter(FinanceRebateApplication.approval_status == approval_status)
     if payment_status:
         query = query.filter(FinanceRebateApplication.payment_status == payment_status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceRebateApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceRebateApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceRebateApplication.created_at <= created_end)
     total = query.count()
     rows = query.order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     item_map = {
@@ -5848,6 +5986,8 @@ def _build_appraisal_application_query(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
 ):
     """Build the scoped appraisal fee application query used by list and export."""
     query = db.query(FinanceAppraisalFeeApplication).filter(FinanceAppraisalFeeApplication.is_deleted.is_(False))
@@ -5888,6 +6028,15 @@ def _build_appraisal_application_query(
         query = query.filter(FinanceAppraisalFeeApplication.approval_status == approval_status)
     if payment_status:
         query = query.filter(FinanceAppraisalFeeApplication.payment_status == payment_status)
+    created_start = _parse_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(FinanceAppraisalFeeApplication.created_at >= created_start)
+    created_end = _parse_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(FinanceAppraisalFeeApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceAppraisalFeeApplication.created_at <= created_end)
     return query
 
 
@@ -5916,6 +6065,8 @@ def list_finance_appraisal_fee_applications(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ):
@@ -5926,6 +6077,8 @@ def list_finance_appraisal_fee_applications(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_from,
+        created_to=created_to,
     )
     total = query.count()
     rows = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
@@ -5961,6 +6114,8 @@ def export_finance_appraisal_fee_applications(
     keyword: str | None = None,
     approval_status: str | None = None,
     payment_status: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     limit: int = 50000,
 ) -> tuple[list[dict[str, Any]], int]:
     """Return appraisal fee application detail rows for CSV export."""
@@ -5970,6 +6125,8 @@ def export_finance_appraisal_fee_applications(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_from,
+        created_to=created_to,
     )
     applications = query.order_by(FinanceAppraisalFeeApplication.created_at.desc(), FinanceAppraisalFeeApplication.id.desc()).limit(limit).all()
     items = (
