@@ -11,7 +11,7 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedUser
-from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceFundLedger, Student
+from app.models.business import COrder, COrderProductChangeApplication, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceFundLedger, Student
 from app.models.product import CourseProductSku, CourseSku
 from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
@@ -968,6 +968,19 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     item.fund_ledger_id = ledger.id
     db.add(item)
     db.commit()
+    if item.refund_biz_type == "PRODUCT_CHANGE":
+        from app.services.c_order_product_changes import sync_applied_product_change_to_hanlian_academy
+
+        product_change = (
+            db.query(COrderProductChangeApplication)
+            .filter(
+                COrderProductChangeApplication.refund_application_id == item.id,
+                COrderProductChangeApplication.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if product_change is not None:
+            sync_applied_product_change_to_hanlian_academy(db, product_change.id, current_user)
     db.refresh(item)
     set_audit_target("c_order_refund_application", item.id, item.application_no)
     set_audit_content(f"财务确认订单【{order.order_no}】已完成手动退费，退费金额：¥{_money(item.refund_amount)}")

@@ -3173,6 +3173,7 @@ def approve_task(
 ) -> ApprovalTask:
     """Approve one pending approval task."""
     replacement_application_to_sync: int | None = None
+    product_change_application_to_sync: int | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -3232,6 +3233,8 @@ def approve_task(
         _finish_contract_instance(db, instance, "APPROVED", operator)
         if instance.biz_type == "crm_c_order_student_replacement":
             replacement_application_to_sync = instance.biz_id
+        if instance.biz_type == "crm_c_order_product_change":
+            product_change_application_to_sync = instance.biz_id
     else:
         _notify_pending_approval_tasks(
             db,
@@ -3246,6 +3249,10 @@ def approve_task(
         from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
 
         sync_student_replacement_application_to_hanlian_academy(db, replacement_application_to_sync, operator)
+    if product_change_application_to_sync is not None:
+        from app.services.c_order_product_changes import sync_applied_product_change_to_hanlian_academy
+
+        sync_applied_product_change_to_hanlian_academy(db, product_change_application_to_sync, operator)
     if is_feishu_approval_enabled():
         try:
             sync_feishu_approval_task_action(

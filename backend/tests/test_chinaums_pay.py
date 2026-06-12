@@ -14,7 +14,9 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student
+from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProduct
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay import (
     create_chinaums_payment_qrcode,
@@ -439,6 +441,404 @@ def test_student_replacement_syncs_to_hanlian_academy(monkeypatch) -> None:
                 "sex": 0,
             },
         }
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def _seed_product_change_dimension_data(db, user: UnifiedUser) -> dict[str, object]:
+    """Seed certificates and products for product-change Hanlian Academy tests."""
+    fire = WorkType(name="消防设施操作员", code="FIRE", legacy_id=1, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+    welder = WorkType(name="焊工", code="WELDER", legacy_id=2, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+    db.add_all([fire, welder])
+    db.flush()
+    junior = WorkLevel(name="初级", code="JUNIOR", work_type_id=fire.id, legacy_id=10, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+    middle = WorkLevel(name="中级", code="MIDDLE", work_type_id=fire.id, legacy_id=11, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+    db.add_all([junior, middle])
+    db.flush()
+    monitor = WorkDirection(name="监控方向", code="MONITOR", work_type_id=fire.id, work_level_id=junior.id, legacy_id=20, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+    maintain = WorkDirection(name="维保方向", code="MAINTAIN", work_type_id=fire.id, work_level_id=junior.id, legacy_id=21, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+    db.add_all([monitor, maintain])
+    db.flush()
+    source_certificate = Certificate(
+        certificate_name="初级监控",
+        certificate_code="CERT-SOURCE",
+        work_type_id=fire.id,
+        work_level_id=junior.id,
+        work_direction_id=monitor.id,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    direction_certificate = Certificate(
+        certificate_name="初级维保",
+        certificate_code="CERT-DIRECTION",
+        work_type_id=fire.id,
+        work_level_id=junior.id,
+        work_direction_id=maintain.id,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    level_certificate = Certificate(
+        certificate_name="中级监控",
+        certificate_code="CERT-LEVEL",
+        work_type_id=fire.id,
+        work_level_id=middle.id,
+        work_direction_id=monitor.id,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    word_certificate = Certificate(
+        certificate_name="焊工初级",
+        certificate_code="CERT-WORD",
+        work_type_id=welder.id,
+        work_level_id=None,
+        work_direction_id=None,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add_all([source_certificate, direction_certificate, level_certificate, word_certificate])
+    db.flush()
+    source_product = CourseProduct(
+        product_code="SOURCE",
+        product_name="初级监控班",
+        certificate_id=source_certificate.id,
+        product_type="STANDARD",
+        legacy_class_id=101,
+        sales_channel="C",
+        sale_price=1280,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    direction_product = CourseProduct(
+        product_code="DIRECTION",
+        product_name="初级维保班",
+        certificate_id=direction_certificate.id,
+        product_type="STANDARD",
+        legacy_class_id=202,
+        sales_channel="C",
+        sale_price=1280,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    level_product = CourseProduct(
+        product_code="LEVEL",
+        product_name="中级监控班",
+        certificate_id=level_certificate.id,
+        product_type="STANDARD",
+        legacy_class_id=303,
+        sales_channel="C",
+        sale_price=1680,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    word_product = CourseProduct(
+        product_code="WORD",
+        product_name="焊工班",
+        certificate_id=word_certificate.id,
+        product_type="STANDARD",
+        legacy_class_id=404,
+        sales_channel="C",
+        sale_price=1280,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add_all([source_product, direction_product, level_product, word_product])
+    db.commit()
+    return {
+        "source_certificate": source_certificate,
+        "direction_certificate": direction_certificate,
+        "level_certificate": level_certificate,
+        "word_certificate": word_certificate,
+        "source_product": source_product,
+        "direction_product": direction_product,
+        "level_product": level_product,
+        "word_product": word_product,
+    }
+
+
+def _seed_product_change_application(db, user: UnifiedUser, order: COrder, target_product: CourseProduct, target_certificate: Certificate, *, total_diff: float = 0) -> COrderProductChangeApplication:
+    """Seed one ready-to-apply product-change application."""
+    sequence = db.query(COrderProductChangeApplication).count() + 1
+    item = COrderProductChangeApplication(
+        application_no=f"PC20260611{sequence:04d}",
+        order_id=order.id,
+        order_no=order.order_no,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        source_product_id=order.product_id,
+        source_product_name=order.product_name,
+        source_certificate_id=order.certificate_id,
+        source_certificate_name=order.certificate_name,
+        target_product_id=target_product.id,
+        target_product_name=target_product.product_name,
+        target_certificate_id=target_certificate.id,
+        target_certificate_name=target_certificate.certificate_name,
+        source_total_amount=order.amount,
+        target_total_amount=target_product.sale_price,
+        deal_price=target_product.sale_price,
+        total_diff_amount=total_diff,
+        revenue_diff_amount=max(total_diff, 0),
+        commission_diff_amount=max(total_diff, 0),
+        refundable_diff_amount=0,
+        extra_payment_before_discount=max(total_diff, 0),
+        discount_amount=0,
+        extra_payment_amount=max(total_diff, 0),
+        refund_amount=max(-total_diff, 0),
+        actual_refundable_amount=max(-total_diff, 0),
+        blocked_refund_amount=0,
+        performance_base_amount=max(total_diff, 0),
+        internal_referrer_id=user.id,
+        internal_referrer_name_snapshot=user.real_name,
+        approval_status="APPROVED",
+        change_status="READY_TO_APPLY",
+        change_reason="测试产品变更",
+        owner_id=order.owner_id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(item)
+    db.commit()
+    return item
+
+
+def test_product_change_special_sync_uses_certificate_dimension_operation(monkeypatch) -> None:
+    """Verify product-change special sync routes operation type by certificate dimensions."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        student = Student(student_no="S20240101001", student_name="张三", phone="13800138000", id_card_no="510100199001010000", gender="1", student_status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
+        db.add(student)
+        db.flush()
+        order.student_id = student.id
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.legacy_class_id = 101
+        db.add(order)
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+        item = _seed_product_change_application(db, user, order, data["direction_product"], data["direction_certificate"])
+        from app.services.c_order_product_changes import _apply_product_change, sync_applied_product_change_to_hanlian_academy
+
+        _apply_product_change(db, item, user)
+        db.commit()
+        sync_applied_product_change_to_hanlian_academy(db, item.id, user)
+
+        db.refresh(order)
+        assert order.legacy_class_id == 202
+        assert [call[0] for call in calls] == [
+            "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync",
+            "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
+        ]
+        assert calls[0][1]["courses"][0]["class_class_id"] == 202
+        assert calls[1][1]["operate_type"] == "ChangeDirection"
+        assert calls[1][1]["old_product_class_id"] == 101
+        assert calls[1][1]["new_product_class_id"] == 202
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
+        assert record.status == "SUCCESS"
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("target_key", "target_cert_key", "total_diff", "expected_operate_type", "expected_new_class_id"),
+    [
+        ("word_product", "word_certificate", 0, "ChangeWordClass", 404),
+        ("level_product", "level_certificate", 400, "ChangeLevel", 303),
+        ("source_product", "source_certificate", 300, "UpGrade", 101),
+        ("source_product", "source_certificate", -200, "DownGrade", 101),
+    ],
+)
+def test_product_change_special_sync_operation_type_precedence(
+    target_key: str,
+    target_cert_key: str,
+    total_diff: float,
+    expected_operate_type: str,
+    expected_new_class_id: int,
+) -> None:
+    """Verify work type, level, direction and price-diff operation routing."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.legacy_class_id = 101
+        db.commit()
+        from app.services.hanlian_academy_sync import resolve_product_change_sync_context
+
+        item = _seed_product_change_application(
+            db,
+            user,
+            order,
+            data[target_key],
+            data[target_cert_key],
+            total_diff=total_diff,
+        )
+
+        context = resolve_product_change_sync_context(db, order, item)
+        assert context["operateType"] == expected_operate_type
+        assert context["oldProductClassId"] == 101
+        assert context["newProductClassId"] == expected_new_class_id
+    finally:
+        db.close()
+
+
+def test_product_change_special_sync_failure_records_without_rollback(monkeypatch) -> None:
+    """Verify Hanlian Academy special sync failure is recorded after local product change applies."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.legacy_class_id = 101
+        db.commit()
+
+        def fake_post_json(_url: str, _payload: dict) -> dict:
+            raise RuntimeError("special sync unavailable")
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=400)
+        from app.services.c_order_product_changes import _apply_product_change, sync_applied_product_change_to_hanlian_academy
+
+        _apply_product_change(db, item, user)
+        db.commit()
+        sync_applied_product_change_to_hanlian_academy(db, item.id, user)
+
+        db.refresh(item)
+        db.refresh(order)
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
+        assert item.change_status == "APPLIED"
+        assert order.legacy_class_id == 303
+        assert record.status == "FAILED"
+        assert "special sync unavailable" in (record.last_error or "")
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_product_change_special_sync_missing_target_mapping_records_failure(monkeypatch) -> None:
+    """Verify missing target Hanlian class mapping records a failed special sync."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        target_product = data["direction_product"]
+        target_product.legacy_class_id = None
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.legacy_class_id = 101
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+        item = _seed_product_change_application(db, user, order, target_product, data["direction_certificate"])
+        from app.services.c_order_product_changes import _apply_product_change, sync_applied_product_change_to_hanlian_academy
+
+        _apply_product_change(db, item, user)
+        db.commit()
+        sync_applied_product_change_to_hanlian_academy(db, item.id, user)
+
+        db.refresh(order)
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
+        assert item.change_status == "APPLIED"
+        assert order.legacy_class_id is None
+        assert calls == []
+        assert record.status == "FAILED"
+        assert "new_product_class_id" in (record.last_error or "")
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_product_change_special_sync_primes_paid_student_before_special_sync(monkeypatch) -> None:
+    """Verify product-change sync primes the paid-student record before special sync."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.legacy_class_id = 101
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+        item = _seed_product_change_application(db, user, order, data["direction_product"], data["direction_certificate"])
+        from app.services.c_order_product_changes import _apply_product_change, sync_applied_product_change_to_hanlian_academy
+
+        _apply_product_change(db, item, user)
+        db.commit()
+        sync_applied_product_change_to_hanlian_academy(db, item.id, user)
+
+        assert [call[0] for call in calls] == [
+            "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync",
+            "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
+        ]
+        assert calls[0][1]["courses"][0]["class_class_id"] == 202
+        assert calls[1][1]["old_product_class_id"] == 101
+        assert calls[1][1]["new_product_class_id"] == 202
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
+        assert record.status == "SUCCESS"
     finally:
         db.close()
         get_settings.cache_clear()
