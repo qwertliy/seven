@@ -166,6 +166,7 @@ def test_auto_issue_acceptance_keeps_application_processing(monkeypatch) -> None
             issued_amount=0,
             status="PENDING_ISSUE",
             external_status="NOT_SUBMITTED",
+            remark="发票备注展示在票面",
             invoice_subject_snapshot={
                 "sellerTaxNo": "913301008888888888",
                 "goodsCode": "3070201020000000000",
@@ -202,6 +203,7 @@ def test_auto_issue_acceptance_keeps_application_processing(monkeypatch) -> None
 
         assert captured["payload"]["orderNo"] == "KP202606020009"
         assert captured["payload"]["invoiceType"] == "1"
+        assert captured["payload"]["remark"] == "发票备注展示在票面"
         assert captured["payload"]["invoiceDetailList"][0]["goodsName"] == "*非学历教育服务*培训费"
         assert captured["payload"]["invoiceDetailList"][0]["goodsQuantity"] == "3"
         assert captured["payload"]["invoiceDetailList"][0]["goodsPrice"] == "33.33333333"
