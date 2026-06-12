@@ -256,6 +256,14 @@ export async function removeEducationClassStudent(classId: number, classStudentI
   return response.data.data;
 }
 
+export async function transferEducationClassStudent(classId: number, classStudentId: number, targetClassId: number) {
+  const response = await apiClient.post<ApiResponse<EducationClassDetail>>(
+    `/api/admin/education/classes/${classId}/students/${classStudentId}/transfer`,
+    { targetClassId },
+  );
+  return response.data.data;
+}
+
 export async function fetchEducationClassOperationLogs(classId: number, params?: { page?: number; pageSize?: number }) {
   const response = await apiClient.get<ApiResponse<OperationLogListResponse>>(
     `/api/admin/education/classes/${classId}/operation-logs`,

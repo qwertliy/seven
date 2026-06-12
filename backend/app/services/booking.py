@@ -42,6 +42,7 @@ from app.schemas.booking import (
     EducationClassAssignmentBackfillRequest,
     EducationClassAssignmentIgnoreRequest,
     EducationClassPullStudentsRequest,
+    EducationClassTransferStudentRequest,
     EducationClassRuleCreateRequest,
     EducationClassRuleUpdateRequest,
     EducationClassUpdateRequest,
@@ -1563,6 +1564,112 @@ def _assign_order_to_class(
     db.flush()
     db.refresh(target_class)
     return existing
+
+
+def transfer_class_student(
+    db: Session,
+    class_id: int,
+    class_student_id: int,
+    payload: EducationClassTransferStudentRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Move one active class student into another active class."""
+    source_class = _get_class_or_404(db, class_id)
+    if payload.target_class_id == class_id:
+        raise AppError("EDU-CLASS-TRANSFER-TARGET-SAME-001", "转出目标班级不能是当前班级", 400)
+    target_class = _get_class_or_404(db, payload.target_class_id)
+    if target_class.status != "ACTIVE":
+        raise AppError("EDU-CLASS-TRANSFER-TARGET-INACTIVE-001", "只能转出到启用状态的班级", 400)
+    source_row = (
+        db.query(EducationClassStudent)
+        .filter(
+            EducationClassStudent.id == class_student_id,
+            EducationClassStudent.class_id == class_id,
+            EducationClassStudent.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if source_row is None:
+        raise AppError("EDU-CLASS-STUDENT-NOT-FOUND-002", "班级学员不存在", 404)
+    if source_row.status != "ACTIVE":
+        raise AppError("EDU-CLASS-STUDENT-STATUS-001", "只能转出在班学员", 400)
+
+    student = db.query(Student).filter(Student.id == source_row.student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("EDU-CLASS-STUDENT-STUDENT-NOT-FOUND-001", "学员不存在", 404)
+
+    target_existing = (
+        db.query(EducationClassStudent)
+        .filter(EducationClassStudent.class_id == target_class.id, EducationClassStudent.student_id == student.id)
+        .first()
+    )
+    if target_existing is not None and not target_existing.is_deleted and target_existing.status == "ACTIVE":
+        raise AppError("EDU-CLASS-TRANSFER-DUPLICATE-001", "目标班级已存在该学员", 409)
+
+    before_source = serialize_class_student(source_row)
+    target_before = serialize_class_student(target_existing) if target_existing is not None else None
+    now = datetime.now()
+    source_row.is_deleted = True
+    source_row.status = "TRANSFERRED"
+    source_row.updated_by = operator_id
+    db.add(source_row)
+    if source_row.order_id is not None:
+        order = db.query(COrder).filter(COrder.id == source_row.order_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            order.teaching_class_id = target_class.id
+            order.teacher_id = target_class.head_teacher_id
+            order.updated_by = operator_id
+            db.add(order)
+
+    target_payload = {
+        "order_id": source_row.order_id,
+        "product_id": source_row.product_id,
+        "product_name_snapshot": source_row.product_name_snapshot,
+        "certificate_id": source_row.certificate_id,
+        "certificate_name_snapshot": source_row.certificate_name_snapshot,
+        "student_name_snapshot": source_row.student_name_snapshot,
+        "phone_snapshot": source_row.phone_snapshot,
+        "joined_at": now,
+        "join_method": "TRANSFER",
+        "status": "ACTIVE",
+        "is_deleted": False,
+        "updated_by": operator_id,
+        "remark": None,
+    }
+    if target_existing is None:
+        target_row = EducationClassStudent(class_id=target_class.id, student_id=student.id, created_by=operator_id, **target_payload)
+        db.add(target_row)
+        db.flush()
+    else:
+        target_row = target_existing
+        for key, value in target_payload.items():
+            setattr(target_row, key, value)
+        target_row.class_id = target_class.id
+        target_row.student_id = student.id
+        db.add(target_row)
+        db.flush()
+
+    _update_class_student_count(db, source_class.id)
+    _update_class_student_count(db, target_class.id)
+    db.commit()
+    db.refresh(source_class)
+    db.refresh(target_class)
+    db.refresh(source_row)
+    db.refresh(target_row)
+    set_audit_target("education_class_student", source_row.id, source_row.student_name_snapshot)
+    set_audit_content(f"将班级【{source_class.class_name}】学员【{source_row.student_name_snapshot}】转出到班级【{target_class.class_name}】")
+    set_audit_diff(
+        {
+            "sourceClassId": source_class.id,
+            "sourceClassName": source_class.class_name,
+            "targetClassId": target_class.id,
+            "targetClassName": target_class.class_name,
+            "before": before_source,
+            "targetBefore": target_before,
+            "after": serialize_class_student(target_row),
+        }
+    )
+    return get_class_detail(db, class_id)
 
 
 def _auto_pull_students_for_rule_class(
@@ -3415,8 +3522,28 @@ def update_class(db: Session, class_id: int, payload: EducationClassUpdateReques
     if payload.status not in CLASS_STATUSES:
         raise AppError("EDU-CLASS-STATUS-002", "班级状态不正确", 400)
     head_teacher = _get_user_or_404(db, payload.head_teacher_id)
+    rule: EducationClassRule | None = None
+    if payload.generation_method == "RULE":
+        if payload.rule_id is None:
+            raise AppError("EDU-CLASS-RULE-REQUIRED-002", "规则生成班级必须选择分班规则", 400)
+        rule = _get_class_rule_or_404(db, payload.rule_id)
+        if rule.status != "ACTIVE":
+            raise AppError("EDU-CLASS-RULE-INACTIVE-002", "请选择启用状态的分班规则", 400)
+        rule_teacher = (
+            db.query(EducationClassRuleTeacher)
+            .filter(EducationClassRuleTeacher.rule_id == rule.id, EducationClassRuleTeacher.teacher_id == head_teacher.id)
+            .first()
+        )
+        if rule_teacher is None:
+            raise AppError("EDU-CLASS-RULE-TEACHER-002", "班主任必须来自所选分班规则", 400)
+    elif payload.rule_id is not None:
+        raise AppError("EDU-CLASS-RULE-METHOD-002", "只有规则生成班级可以选择分班规则", 400)
     item.class_name = payload.class_name
     item.generation_method = payload.generation_method
+    item.rule_id = rule.id if rule is not None else None
+    item.certificate_id = rule.certificate_id if rule is not None else None
+    item.capacity = rule.default_capacity if rule is not None else item.capacity
+    item.auto_assign_enabled = rule is not None
     item.head_teacher_id = head_teacher.id
     item.head_teacher_name = head_teacher.real_name or head_teacher.username
     item.status = payload.status

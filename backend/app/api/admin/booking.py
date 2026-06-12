@@ -15,6 +15,7 @@ from app.schemas.booking import (
     EducationClassAssignmentIgnoreRequest,
     EducationClassCreateRequest,
     EducationClassPullStudentsRequest,
+    EducationClassTransferStudentRequest,
     EducationClassRuleCreateRequest,
     EducationClassRuleUpdateRequest,
     EducationClassUpdateRequest,
@@ -71,6 +72,7 @@ from app.services.booking import (
     pull_teaching_plan_students,
     pull_class_students,
     remove_class_student,
+    transfer_class_student,
     reset_auto_generated_pending_schedules,
     retry_class_assignment_record,
     serialize_auto_schedule_rule,
@@ -870,6 +872,19 @@ def remove_class_student_route(
 ):
     """Remove one student from an education class."""
     return success_response(remove_class_student(db, class_id, class_student_id, current_user.id), get_request_id())
+
+
+@router.post("/education/classes/{class_id}/students/{class_student_id}/transfer")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class:student:transfer", default_content="转出班级学员")
+def transfer_class_student_route(
+    class_id: int,
+    class_student_id: int,
+    payload: EducationClassTransferStudentRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:transfer")),
+):
+    """Transfer one student from one education class to another."""
+    return success_response(transfer_class_student(db, class_id, class_student_id, payload, current_user.id), get_request_id())
 
 
 @router.delete("/education/class-rules/{rule_id}")
