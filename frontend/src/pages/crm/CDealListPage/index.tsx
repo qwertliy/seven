@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
 import type { Dayjs } from "dayjs";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
@@ -15,7 +15,6 @@ import {
   type OptionItem,
 } from "@/api/crm";
 import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
-import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
@@ -63,10 +62,6 @@ const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "d
 };
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
-type DealListLocationState = {
-  openOrder?: COrderItem;
-  openOrderId?: number;
-};
 
 const CREATED_RANGE_OPTIONS = [
   { key: "today", label: "今日" },
@@ -99,7 +94,6 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
  */
 function CDealListPage() {
   const navigate = useNavigate();
-  const location = useLocation();
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
@@ -128,7 +122,6 @@ function CDealListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
-  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
@@ -264,25 +257,6 @@ function CDealListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
-
-  useEffect(() => {
-    const state = location.state as DealListLocationState | null;
-    if (!state?.openOrder && !state?.openOrderId) return;
-    let opened = false;
-    if (state.openOrder) {
-      setDetailOrder(state.openOrder);
-      opened = true;
-    } else {
-      const order = items.find((item) => item.id === state.openOrderId);
-      if (order) {
-        setDetailOrder(order);
-        opened = true;
-      }
-    }
-    if (opened) {
-      navigate(location.pathname, { replace: true, state: null });
-    }
-  }, [items, location.pathname, location.state, navigate]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
     const can = (permission: string) => hasPermission(user, permission);
@@ -484,7 +458,7 @@ function CDealListPage() {
                 size="small"
                 color="default"
                 variant="filled"
-                onClick={() => setDetailOrder(record)}
+                onClick={() => navigate(`/crm/deals/${record.id}`)}
               >
                 查看
               </Button>
@@ -507,7 +481,7 @@ function CDealListPage() {
         },
       },
     ];
-  }, [createdAtSortOrder, user, contractSigningOrderId]);
+  }, [createdAtSortOrder, navigate, user, contractSigningOrderId]);
 
   const search = () => {
     setPage(1);
@@ -757,12 +731,6 @@ function CDealListPage() {
           onChange={handleTableChange}
         />
       </div>
-      <COrderDetailDrawer
-        open={Boolean(detailOrder)}
-        order={detailOrder}
-        onClose={() => setDetailOrder(null)}
-        onPay={(order) => setPaymentOrder(order)}
-      />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
@@ -770,7 +738,6 @@ function CDealListPage() {
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
-          setDetailOrder(null);
           messageApi.success("订单支付成功");
         }}
       />
@@ -856,14 +823,7 @@ function CDealListPage() {
             const result = await confirmCDeal(payload);
             messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
             setDealOpen(false);
-            navigate("/crm/deals", {
-              replace: true,
-              state: { openOrder: result.order } satisfies DealListLocationState,
-            });
-            if (location.pathname === "/crm/deals") {
-              setDetailOrder(result.order);
-              await loadData();
-            }
+            navigate(`/crm/deals/${result.order.id}`);
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {
