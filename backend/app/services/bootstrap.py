@@ -1066,7 +1066,7 @@ def seed_initial_data(db: Session) -> None:
         ("system:scheduled-job:update", "编辑定时任务", "BUTTON", None, None, "system:scheduled-job", 3),
         ("system:scheduled-job:run", "执行定时任务", "BUTTON", None, None, "system:scheduled-job", 4),
         ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
-        ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
+        ("product:menu",       "课程管理",   "MENU",   None,                  None,          None,              40),
         (
             "education:course-system:menu",
             "课程体系",
