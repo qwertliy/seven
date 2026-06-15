@@ -11,6 +11,7 @@ type FileUploaderProps = {
   maxCount?: number;
   disabled?: boolean;
   buttonText?: string;
+  triggerVariant?: "button" | "image";
   showFileList?: boolean;
   accept?: string;
   visibility?: "PUBLIC" | "PRIVATE";
@@ -87,6 +88,7 @@ function FileUploader({
   maxCount = 10,
   disabled = false,
   buttonText = "上传文件",
+  triggerVariant = "button",
   showFileList = true,
   accept,
   visibility = "PRIVATE",
@@ -160,9 +162,39 @@ function FileUploader({
     <div className="space-y-3">
       {contextHolder}
       <Upload {...uploadProps}>
-        <Button disabled={uploadProps.disabled} icon={<i className="bi bi-cloud-arrow-up" />}>
-          {value.length && maxCount === 1 ? "更换图片" : buttonText}
-        </Button>
+        {triggerVariant === "image" ? (
+          <button
+            type="button"
+            disabled={uploadProps.disabled}
+            className="group relative flex w-full min-w-[140px] items-center justify-center overflow-hidden rounded-[8px] border border-dashed border-slate-300 bg-white text-left transition hover:border-blue-400 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            {value.length && maxCount === 1 && getFilePreviewUrl(value[0]) ? (
+              <>
+                <Image
+                  src={getFilePreviewUrl(value[0])}
+                  alt={value[0].name}
+                  width="100%"
+                  height={120}
+                  preview={false}
+                  className="h-[120px] w-full object-cover"
+                  fallback="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+                />
+                <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-sm font-medium text-white opacity-0 transition group-hover:opacity-100">
+                  点击修改
+                </span>
+              </>
+            ) : (
+              <span className="flex min-h-[120px] flex-col items-center justify-center gap-2 px-4 py-3 text-slate-500">
+                <i className="bi bi-image text-2xl" />
+                <span className="text-sm">{buttonText}</span>
+              </span>
+            )}
+          </button>
+        ) : (
+          <Button disabled={uploadProps.disabled} icon={<i className="bi bi-cloud-arrow-up" />}>
+            {value.length && maxCount === 1 ? "更换图片" : buttonText}
+          </Button>
+        )}
       </Upload>
       {progress > 0 ? <Progress percent={progress} size="small" /> : null}
       {showFileList ? (

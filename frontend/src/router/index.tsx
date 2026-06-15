@@ -2,6 +2,8 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Spin } from "antd";
 import { Navigate, useRoutes } from "react-router-dom";
 import RouteGuard from "@/components/auth/RouteGuard";
+import { findFirstAccessiblePath } from "@/components/auth/defaultRoute";
+import useAuth from "@/components/auth/useAuth";
 import AdminLayout from "@/layouts/AdminLayout";
 
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
@@ -40,6 +42,7 @@ const FeishuApprovalDetailPage = lazy(
 );
 const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
+const ProfilePage = lazy(() => import("@/pages/profile/ProfilePage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
 const PermissionPage = lazy(() => import("@/pages/auth/PermissionPage"));
 const PostPage = lazy(() => import("@/pages/auth/PostPage"));
@@ -204,12 +207,26 @@ const renderPage = (page: ReactNode) => (
   <Suspense fallback={pageLoadingFallback}>{page}</Suspense>
 );
 
+function DefaultHomeRedirect() {
+  const { accessToken, isBootstrapping, user } = useAuth();
+
+  if (isBootstrapping) {
+    return pageLoadingFallback;
+  }
+
+  if (!accessToken) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <Navigate to={findFirstAccessiblePath(user)} replace />;
+}
+
 /** 注册前端页面路由，页面组件使用懒加载降低首屏和构建压力。 */
 function AppRouter() {
   return useRoutes([
     {
       path: "/",
-      element: <Navigate to="/dashboard" replace />,
+      element: <DefaultHomeRedirect />,
     },
     {
       element: <RouteGuard requireAuth={false} />,
@@ -246,6 +263,10 @@ function AppRouter() {
             {
               path: "dashboard",
               element: renderPage(<DashboardPage />),
+            },
+            {
+              path: "profile",
+              element: renderPage(<ProfilePage />),
             },
             {
               path: "crm/leads",
@@ -580,7 +601,15 @@ function AppRouter() {
               element: renderPage(<TeachingPlanPage />),
             },
             {
+              path: "education/teaching-service/teaching-plans",
+              element: renderPage(<TeachingPlanPage />),
+            },
+            {
               path: "education/checkins",
+              element: renderPage(<CheckinRecordPage />),
+            },
+            {
+              path: "education/teaching-service/checkins",
               element: renderPage(<CheckinRecordPage />),
             },
             {

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import bindparam, create_engine, text
@@ -33,6 +35,344 @@ class ExamSyncSummary:
     score_rows_upserted: int = 0
     arrangement_rows_upserted: int = 0
     skipped_non_fire: int = 0
+
+
+ARRANGEMENT_STAGE_COLUMNS = [
+    "legacy_exam_id",
+    "order_id",
+    "student_id",
+    "round_no",
+    "payment_no",
+    "attempt_no",
+    "makeup_type",
+    "registration_status",
+    "pre_registration_no",
+    "preselected_exam_time",
+    "admission_exam_time",
+    "is_shortlisted",
+    "remark",
+]
+
+SCORE_STAGE_COLUMNS = [
+    "order_id",
+    "student_id",
+    "round_no",
+    "payment_no",
+    "attempt_no",
+    "rule_subject_id",
+    "subject_type",
+    "subject_name",
+    "score",
+    "pass_status",
+    "exam_time",
+    "exam_time_period",
+    "makeup_type",
+    "legacy_exam_id",
+    "legacy_student_id",
+    "raw_snapshot",
+]
+
+ORDER_STAGE_COLUMNS = [
+    "legacy_exam_id",
+    "order_id",
+    "exam_status",
+    "exam_next_action",
+    "certificate_status",
+    "certificate_receiver_type",
+    "certificate_received_at",
+    "certificate_receive_file",
+]
+
+STAGE_COLUMNS = {
+    "tmp_legacy_exam_migration_arrangements": ARRANGEMENT_STAGE_COLUMNS,
+    "tmp_legacy_exam_migration_scores": SCORE_STAGE_COLUMNS,
+    "tmp_legacy_exam_migration_orders": ORDER_STAGE_COLUMNS,
+}
+
+
+class LegacyExamSqlWriter:
+    """Write one PostgreSQL SQL file for legacy exam arrangement and score migration."""
+
+    def __init__(self, output_path: Path) -> None:
+        self.output_path = output_path
+        self._handle = output_path.open("w", encoding="utf-8", newline="\n")
+        self._current_table: str | None = None
+        self.counts: dict[str, int] = defaultdict(int)
+
+    def close(self) -> None:
+        """Close the SQL output handle."""
+        if self._current_table is not None:
+            self.end_copy()
+        self._handle.close()
+
+    def write_header(self, min_legacy_exam_id: int | None) -> None:
+        """Write SQL prelude and staging-table definitions."""
+        self._handle.write(
+            f"""-- 老系统考试成绩迁移离线导入 SQL
+-- 生成方式：PYTHONPATH=sync-service python sync-service/app/main.py sync-legacy-exams
+-- 生成时间：{datetime.now():%Y-%m-%d %H:%M:%S}
+-- 执行方式：psql -v ON_ERROR_STOP=1 -f {self.output_path.name}
+-- 注意：普通 SQL 编辑器通常不支持 COPY FROM stdin 数据段。
+
+BEGIN;
+SET LOCAL client_min_messages = warning;
+
+CREATE TEMP TABLE tmp_legacy_exam_migration_arrangements (
+    legacy_exam_id INTEGER,
+    order_id INTEGER,
+    student_id INTEGER,
+    round_no INTEGER,
+    payment_no INTEGER,
+    attempt_no INTEGER,
+    makeup_type VARCHAR(32),
+    registration_status VARCHAR(32),
+    pre_registration_no VARCHAR(100),
+    preselected_exam_time TIMESTAMPTZ,
+    admission_exam_time TIMESTAMPTZ,
+    is_shortlisted BOOLEAN,
+    remark TEXT
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE tmp_legacy_exam_migration_scores (
+    order_id INTEGER,
+    student_id INTEGER,
+    round_no INTEGER,
+    payment_no INTEGER,
+    attempt_no INTEGER,
+    rule_subject_id INTEGER,
+    subject_type VARCHAR(32),
+    subject_name VARCHAR(64),
+    score NUMERIC(6, 2),
+    pass_status VARCHAR(32),
+    exam_time TIMESTAMPTZ,
+    exam_time_period VARCHAR(20),
+    makeup_type VARCHAR(32),
+    legacy_exam_id INTEGER,
+    legacy_student_id INTEGER,
+    raw_snapshot JSONB
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE tmp_legacy_exam_migration_orders (
+    legacy_exam_id INTEGER,
+    order_id INTEGER,
+    exam_status VARCHAR(32),
+    exam_next_action VARCHAR(32),
+    certificate_status VARCHAR(32),
+    certificate_receiver_type VARCHAR(32),
+    certificate_received_at VARCHAR(64),
+    certificate_receive_file JSONB
+) ON COMMIT DROP;
+
+"""
+        )
+        if min_legacy_exam_id is not None:
+            self._handle.write(f"-- 本文件仅包含 legacy exams.id >= {min_legacy_exam_id} 的源数据。\n\n")
+
+    def start_copy(self, table: str) -> None:
+        """Start one COPY data section."""
+        if self._current_table is not None:
+            self.end_copy()
+        columns = ", ".join(STAGE_COLUMNS[table])
+        self._current_table = table
+        self._handle.write(f"COPY {table} ({columns}) FROM stdin;\n")
+
+    def end_copy(self) -> None:
+        """End the active COPY data section."""
+        self._handle.write("\\.\n\n")
+        self._current_table = None
+
+    def write_rows(self, table: str, rows: list[dict[str, Any]]) -> None:
+        """Write many staging rows in one COPY block."""
+        if not rows:
+            return
+        if self._current_table is not None and self._current_table != table:
+            self.end_copy()
+        if self._current_table != table:
+            self.start_copy(table)
+        for row in rows:
+            self.counts[table] += 1
+            self._handle.write("\t".join(_copy_value(row.get(column)) for column in STAGE_COLUMNS[table]))
+            self._handle.write("\n")
+
+    def write_footer(self) -> None:
+        """Write set-based upsert SQL and verification counts."""
+        if self._current_table is not None:
+            self.end_copy()
+        self._handle.write(
+            """
+CREATE INDEX tmp_legacy_exam_migration_arrangements_key_idx
+    ON tmp_legacy_exam_migration_arrangements (order_id, round_no, payment_no, attempt_no);
+CREATE INDEX tmp_legacy_exam_migration_scores_key_idx
+    ON tmp_legacy_exam_migration_scores (order_id, legacy_exam_id, round_no, attempt_no, subject_type);
+CREATE INDEX tmp_legacy_exam_migration_orders_order_idx
+    ON tmp_legacy_exam_migration_orders (order_id);
+ANALYZE tmp_legacy_exam_migration_arrangements;
+ANALYZE tmp_legacy_exam_migration_scores;
+ANALYZE tmp_legacy_exam_migration_orders;
+
+DELETE FROM education_exam_scores es
+USING (
+    SELECT DISTINCT order_id, legacy_exam_id
+    FROM tmp_legacy_exam_migration_orders
+) legacy
+WHERE es.order_id = legacy.order_id
+  AND es.legacy_exam_id = legacy.legacy_exam_id;
+
+DELETE FROM education_exam_arrangements a
+USING (
+    SELECT DISTINCT order_id
+    FROM tmp_legacy_exam_migration_arrangements
+) migrated_orders
+WHERE a.order_id = migrated_orders.order_id
+  AND NOT EXISTS (
+      SELECT 1 FROM education_exam_scores s WHERE s.arrangement_id = a.id
+  )
+  AND EXISTS (
+      SELECT 1
+      FROM education_exam_arrangements newer
+      WHERE newer.order_id = a.order_id
+        AND newer.round_no = a.round_no
+        AND newer.payment_no = a.payment_no
+        AND newer.attempt_no = a.attempt_no
+        AND newer.id > a.id
+  );
+
+CREATE TEMP TABLE tmp_legacy_exam_migration_arrangement_dedup AS
+SELECT DISTINCT ON (order_id, round_no, payment_no, attempt_no)
+    legacy_exam_id, order_id, student_id, round_no, payment_no, attempt_no,
+    makeup_type, registration_status, pre_registration_no, preselected_exam_time,
+    admission_exam_time, is_shortlisted, remark
+FROM tmp_legacy_exam_migration_arrangements
+ORDER BY order_id, round_no, payment_no, attempt_no, legacy_exam_id DESC;
+
+UPDATE education_exam_arrangements a
+SET student_id = t.student_id,
+    makeup_type = t.makeup_type,
+    registration_status = t.registration_status,
+    pre_registration_no = COALESCE(t.pre_registration_no, a.pre_registration_no),
+    is_shortlisted = t.is_shortlisted,
+    shortlisted_at = CASE
+        WHEN t.is_shortlisted AND a.shortlisted_at IS NULL THEN NOW()
+        WHEN NOT t.is_shortlisted THEN NULL
+        ELSE a.shortlisted_at
+    END,
+    preselected_exam_time = COALESCE(a.preselected_exam_time, t.preselected_exam_time),
+    admission_exam_time = t.admission_exam_time,
+    time_mismatch = FALSE,
+    updated_by = 1,
+    updated_at = NOW(),
+    remark = t.remark
+FROM tmp_legacy_exam_migration_arrangement_dedup t
+WHERE a.order_id = t.order_id
+  AND a.round_no = t.round_no
+  AND a.payment_no = t.payment_no
+  AND a.attempt_no = t.attempt_no;
+
+INSERT INTO education_exam_arrangements (
+    order_id, student_id, round_no, payment_no, attempt_no,
+    makeup_type, registration_status, pre_registration_no, is_shortlisted, shortlisted_at,
+    preselected_exam_time, admission_exam_time, time_mismatch, created_by, updated_by, remark
+)
+SELECT
+    t.order_id, t.student_id, t.round_no, t.payment_no, t.attempt_no,
+    t.makeup_type, t.registration_status, t.pre_registration_no, t.is_shortlisted,
+    CASE WHEN t.is_shortlisted THEN NOW() ELSE NULL END,
+    t.preselected_exam_time, t.admission_exam_time, FALSE, 1, 1, t.remark
+FROM tmp_legacy_exam_migration_arrangement_dedup t
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM education_exam_arrangements a
+    WHERE a.order_id = t.order_id
+      AND a.round_no = t.round_no
+      AND a.payment_no = t.payment_no
+      AND a.attempt_no = t.attempt_no
+);
+
+CREATE TEMP TABLE tmp_legacy_exam_migration_arrangement_resolved AS
+SELECT DISTINCT ON (t.order_id, t.round_no, t.payment_no, t.attempt_no)
+    t.order_id,
+    t.round_no,
+    t.payment_no,
+    t.attempt_no,
+    a.id AS arrangement_id
+FROM tmp_legacy_exam_migration_arrangement_dedup t
+JOIN education_exam_arrangements a
+  ON a.order_id = t.order_id
+ AND a.round_no = t.round_no
+ AND a.payment_no = t.payment_no
+ AND a.attempt_no = t.attempt_no
+ORDER BY t.order_id, t.round_no, t.payment_no, t.attempt_no, a.id DESC;
+
+INSERT INTO education_exam_scores (
+    order_id, student_id, round_no, payment_no, attempt_no,
+    arrangement_id, rule_subject_id, subject_type, subject_name, score, pass_status,
+    exam_time, exam_time_period, makeup_type, legacy_exam_id, legacy_student_id,
+    synced_at, raw_snapshot, created_by, updated_by
+)
+SELECT
+    s.order_id, s.student_id, s.round_no, s.payment_no, s.attempt_no,
+    ar.arrangement_id, s.rule_subject_id, s.subject_type, s.subject_name, s.score, s.pass_status,
+    s.exam_time, s.exam_time_period, s.makeup_type, s.legacy_exam_id, s.legacy_student_id,
+    NOW(), s.raw_snapshot, 1, 1
+FROM tmp_legacy_exam_migration_scores s
+LEFT JOIN tmp_legacy_exam_migration_arrangement_resolved ar
+  ON ar.order_id = s.order_id
+ AND ar.round_no = s.round_no
+ AND ar.payment_no = s.payment_no
+ AND ar.attempt_no = s.attempt_no
+ON CONFLICT (legacy_exam_id, order_id, round_no, attempt_no, subject_type)
+DO UPDATE SET
+    order_id = EXCLUDED.order_id,
+    student_id = EXCLUDED.student_id,
+    round_no = EXCLUDED.round_no,
+    payment_no = EXCLUDED.payment_no,
+    arrangement_id = EXCLUDED.arrangement_id,
+    rule_subject_id = EXCLUDED.rule_subject_id,
+    subject_name = EXCLUDED.subject_name,
+    score = EXCLUDED.score,
+    pass_status = EXCLUDED.pass_status,
+    exam_time = EXCLUDED.exam_time,
+    exam_time_period = EXCLUDED.exam_time_period,
+    makeup_type = EXCLUDED.makeup_type,
+    legacy_student_id = EXCLUDED.legacy_student_id,
+    synced_at = NOW(),
+    raw_snapshot = EXCLUDED.raw_snapshot,
+    updated_by = 1,
+    updated_at = NOW();
+
+WITH latest_order_snapshot AS (
+    SELECT DISTINCT ON (order_id)
+        order_id,
+        exam_status,
+        exam_next_action,
+        certificate_status,
+        certificate_receiver_type,
+        certificate_received_at,
+        certificate_receive_file
+    FROM tmp_legacy_exam_migration_orders
+    ORDER BY order_id, legacy_exam_id DESC
+)
+UPDATE c_orders co
+SET exam_status = t.exam_status,
+    exam_next_action = t.exam_next_action,
+    certificate_status = t.certificate_status,
+    certificate_receiver_type = t.certificate_receiver_type,
+    certificate_received_at = t.certificate_received_at,
+    certificate_receive_file = t.certificate_receive_file,
+    updated_at = NOW(),
+    updated_by = 1
+FROM latest_order_snapshot t
+WHERE co.id = t.order_id;
+
+SELECT 'legacy_exam_arrangement_stage_rows' AS metric, COUNT(*) AS value FROM tmp_legacy_exam_migration_arrangements
+UNION ALL
+SELECT 'legacy_exam_score_stage_rows' AS metric, COUNT(*) AS value FROM tmp_legacy_exam_migration_scores
+UNION ALL
+SELECT 'legacy_exam_order_stage_rows' AS metric, COUNT(*) AS value FROM tmp_legacy_exam_migration_orders;
+
+COMMIT;
+"""
+        )
 
 
 def _statement(query: str):
@@ -323,6 +663,87 @@ def sync_legacy_exams(min_legacy_exam_id: int | None = None) -> ExamSyncSummary:
             progress.advance()
         progress.finish()
     return summary
+
+
+def export_legacy_exam_sql(
+    output_path: str | None = None,
+    min_legacy_exam_id: int | None = None,
+) -> tuple[Path, ExamSyncSummary]:
+    """Export legacy fire operator exam migration SQL without writing target data."""
+    settings = get_settings()
+    source_engine = create_engine(_student_source_url(settings.source_mysql_url), future=True)
+    target_engine = create_engine(settings.target_postgres_url, future=True)
+    output = Path(output_path) if output_path else Path("rb_local") / f"legacy_exam_migration_{datetime.now():%Y%m%d_%H%M%S}.sql"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    writer = LegacyExamSqlWriter(output)
+    summary = ExamSyncSummary()
+    try:
+        with source_engine.connect() as source, target_engine.connect() as target:
+            with sync_stage("legacy exam schema check"):
+                _ensure_exam_sync_columns(target)
+            writer.write_header(min_legacy_exam_id)
+            _export_legacy_exam_sql(source, target, writer, summary, min_legacy_exam_id)
+            writer.write_footer()
+    finally:
+        writer.close()
+    return output, summary
+
+
+def _export_legacy_exam_sql(
+    source: Connection,
+    target: Connection,
+    writer: LegacyExamSqlWriter,
+    summary: ExamSyncSummary,
+    min_legacy_exam_id: int | None,
+) -> None:
+    """Write legacy exam staging rows and planned order snapshots."""
+    exam_filter = "WHERE deleted_at IS NULL AND id >= :min_id" if min_legacy_exam_id is not None else "WHERE deleted_at IS NULL"
+    params = {"min_id": min_legacy_exam_id} if min_legacy_exam_id is not None else None
+    with sync_stage("legacy exam source fetch"):
+        rows = _fetchall(source, f"SELECT * FROM exams {exam_filter} ORDER BY id", params)
+        apply_code_map = _legacy_apply_code_map(source)
+    summary.source_total = len(rows)
+    legacy_student_ids = {_safe_int(row.get("student_id")) for row in rows if _safe_int(row.get("student_id")) > 0}
+    with sync_stage("legacy exam mapping preload"):
+        order_map = _exam_order_map(target, legacy_student_ids)
+        subject_maps = _subject_maps_for_orders(target, order_map.values())
+        free_makeup_map = _free_makeup_count_map(target, (order.get("work_type_id") for order in order_map.values()))
+    arrangement_rows: list[dict[str, Any]] = []
+    score_rows: list[dict[str, Any]] = []
+    order_rows: list[dict[str, Any]] = []
+    progress = ProgressReporter("legacy exam SQL rows", len(rows))
+    for row in rows:
+        row["apply_code"] = apply_code_map.get(_safe_int(row.get("student_id")))
+        order = order_map.get(_safe_int(row.get("student_id")))
+        if order is None:
+            summary.unmatched_legacy_students += 1
+            progress.advance()
+            continue
+        if not _is_fire_operator(order):
+            summary.skipped_non_fire += 1
+            progress.advance()
+            continue
+        summary.matched_orders += 1
+        subject_map = subject_maps.get(_safe_int(order.get("work_type_id")), {})
+        assigned_scores = _assigned_exam_payloads_from_free_count(
+            order,
+            row,
+            subject_map,
+            free_makeup_map.get(_safe_int(order.get("work_type_id")), 0),
+        )
+        actual_scores = [payload for payload in assigned_scores if _has_real_score(payload)]
+        arrangements = _arrangement_stage_payloads(order, row, assigned_scores)
+        arrangement_rows.extend(arrangements)
+        score_rows.extend(actual_scores)
+        order_rows.append(_order_stage_payload(order["order_id"], row, actual_scores))
+        summary.arrangement_rows_upserted += len(arrangements)
+        summary.score_rows_upserted += len(actual_scores)
+        progress.advance()
+    progress.finish()
+    with sync_stage("legacy exam SQL COPY blocks"):
+        writer.write_rows("tmp_legacy_exam_migration_arrangements", arrangement_rows)
+        writer.write_rows("tmp_legacy_exam_migration_scores", score_rows)
+        writer.write_rows("tmp_legacy_exam_migration_orders", order_rows)
 
 
 def _ensure_exam_sync_columns(connection: Connection) -> None:
@@ -711,6 +1132,23 @@ def _free_makeup_count(connection: Connection, work_type_id: int | None) -> int:
     return int(value or 0)
 
 
+def _free_makeup_count_map(connection: Connection, work_type_ids: Any) -> dict[int, int]:
+    """Return configured free makeup counts keyed by work type id."""
+    ids = sorted({_safe_int(item) for item in work_type_ids if _safe_int(item) > 0})
+    if not ids:
+        return {}
+    rows = _fetchall(
+        connection,
+        """
+        SELECT work_type_id, COALESCE(free_makeup_count, 0) AS free_makeup_count
+        FROM education_exam_rules
+        WHERE work_type_id IN :ids AND status = 'ACTIVE' AND is_deleted = FALSE
+        """,
+        {"ids": ids},
+    )
+    return {_safe_int(row.get("work_type_id")): _safe_int(row.get("free_makeup_count")) for row in rows}
+
+
 def _delete_legacy_scores(connection: Connection, order_id: int, legacy_exam_id: int) -> None:
     """Delete score rows for one legacy exam before rebuilding them."""
     connection.execute(
@@ -847,12 +1285,73 @@ def _assigned_exam_payloads(
     subject_map: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Build assigned legacy exam score payloads with round and attempt numbers."""
+    return _assigned_exam_payloads_from_free_count(
+        order,
+        row,
+        subject_map,
+        _free_makeup_count(connection, order.get("work_type_id")),
+    )
+
+
+def _assigned_exam_payloads_from_free_count(
+    order: dict[str, Any],
+    row: dict[str, Any],
+    subject_map: dict[str, dict[str, Any]],
+    free_makeup_count: int,
+) -> list[dict[str, Any]]:
+    """Build assigned legacy exam score payloads using a preloaded free makeup count."""
     legacy_payloads = [
         _normal_subject_score("THEORY", row, order, subject_map),
         _normal_subject_score("PRACTICE", row, order, subject_map),
         *_makeup_score_payloads(row, order, subject_map),
     ]
-    return _assign_batches(legacy_payloads, _free_makeup_count(connection, order.get("work_type_id")))
+    return _assign_batches(legacy_payloads, free_makeup_count)
+
+
+def _arrangement_stage_payloads(order: dict[str, Any], row: dict[str, Any], payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build staging rows for exam arrangements."""
+    result: list[dict[str, Any]] = []
+    for key, attempt_payloads in _attempt_groups(payloads).items():
+        round_no, payment_no, attempt_no = key
+        admission_exam_time = _latest_datetime([item.get("exam_time") for item in attempt_payloads])
+        is_shortlisted = admission_exam_time is not None
+        result.append(
+            {
+                "legacy_exam_id": row["id"],
+                "order_id": order["order_id"],
+                "student_id": order["student_id"],
+                "round_no": round_no,
+                "payment_no": payment_no,
+                "attempt_no": attempt_no,
+                "makeup_type": str(attempt_payloads[0].get("makeup_type") or "NORMAL"),
+                "registration_status": _registration_status_for_attempt(attempt_payloads),
+                "pre_registration_no": _pre_registration_no_for_attempt(row, round_no, payment_no, attempt_no),
+                "preselected_exam_time": admission_exam_time,
+                "admission_exam_time": admission_exam_time,
+                "is_shortlisted": is_shortlisted,
+                "remark": _attempt_remark(attempt_payloads),
+            }
+        )
+    return result
+
+
+def _order_stage_payload(order_id: int, row: dict[str, Any], payloads: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build one staging row for the target order exam snapshot."""
+    exam_status = _derive_exam_status_from_payloads(payloads, row)
+    exam_next_action = _derive_exam_next_action(payloads, exam_status)
+    certificate_received_at = _clean_text(row.get("get_card_time"))
+    certificate_receive_file = _certificate_receive_files(row.get("get_card_file"))
+    has_certificate_receive_fact = bool(certificate_received_at or certificate_receive_file)
+    return {
+        "legacy_exam_id": row["id"],
+        "order_id": order_id,
+        "exam_status": exam_status,
+        "exam_next_action": exam_next_action,
+        "certificate_status": "CERTIFICATE_RECEIVED" if has_certificate_receive_fact else ("WAIT_CERTIFICATE" if exam_status == "PASSED" else "NONE"),
+        "certificate_receiver_type": _certificate_receiver_type(row.get("card_people")) if has_certificate_receive_fact else None,
+        "certificate_received_at": certificate_received_at if has_certificate_receive_fact else None,
+        "certificate_receive_file": certificate_receive_file,
+    }
 
 
 def _attach_arrangements_to_payloads(payloads: list[dict[str, Any]], arrangement_map: dict[tuple[int, int, int], int]) -> None:
@@ -943,3 +1442,17 @@ def _refresh_order_after_scores(connection: Connection, order_id: int, row: dict
             "certificate_receive_file": certificate_receive_file,
         },
     )
+
+
+def _copy_value(value: Any) -> str:
+    """Escape one value for PostgreSQL COPY text format."""
+    if value is None:
+        return r"\N"
+    if isinstance(value, bool):
+        return "t" if value else "f"
+    if isinstance(value, datetime):
+        value = value.isoformat(sep=" ")
+    if isinstance(value, Decimal):
+        value = str(value)
+    text_value = str(value)
+    return text_value.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
