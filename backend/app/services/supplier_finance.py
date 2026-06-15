@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -46,6 +46,22 @@ def _parse_datetime(value: str | None) -> datetime:
         raise AppError("SUPPLIER-FINANCE-DATETIME-001", "时间格式不正确", 400) from exc
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _parse_optional_datetime(value: str | None, field_name: str = "时间") -> datetime | None:
+    """Parse one optional frontend datetime string."""
+    if value is None:
+        return None
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AppError("FINANCE-SUPPLIER-DATETIME-001", f"{field_name}格式不正确", 400) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed
 
 
@@ -217,6 +233,8 @@ def list_finance_supplier_expenses(
     *,
     keyword: str | None,
     payment_status: str | None,
+    paid_from: str | None = None,
+    paid_to: str | None = None,
     page: int,
     page_size: int,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -246,6 +264,15 @@ def list_finance_supplier_expenses(
         )
     if payment_status:
         query = query.filter(FinanceSupplierExpense.payment_status == payment_status)
+    paid_start = _parse_optional_datetime(paid_from, "付款开始时间")
+    if paid_start:
+        query = query.filter(FinanceSupplierExpense.paid_at >= paid_start)
+    paid_end = _parse_optional_datetime(paid_to, "付款结束时间")
+    if paid_end:
+        if len(paid_to or "") <= 10:
+            query = query.filter(FinanceSupplierExpense.paid_at < paid_end + timedelta(days=1))
+        else:
+            query = query.filter(FinanceSupplierExpense.paid_at <= paid_end)
     total = query.count()
     rows = query.order_by(FinanceSupplierExpense.created_at.desc(), FinanceSupplierExpense.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     application_ids = [row.application_id for row in rows if row.application_id]

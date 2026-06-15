@@ -553,6 +553,31 @@ def _try_lock_product_change_order(db: Session, order_id: int) -> None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-LOCKED", "当前订单产品变更正在提交中，请稍后刷新查看", 409)
 
 
+def _prepare_hanlian_academy_product_change_snapshot(db: Session, order: COrder, item: COrderProductChangeApplication) -> None:
+    """Store Hanlian Academy product-change sync context before order product fields change."""
+    from app.services.hanlian_academy_sync import resolve_product_change_sync_context
+
+    context = resolve_product_change_sync_context(db, order, item)
+    source_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    source_snapshot["hanlianAcademy"] = {
+        **context,
+        "sourceProductId": item.source_product_id,
+        "targetProductId": item.target_product_id,
+        "sourceCertificateId": item.source_certificate_id,
+        "targetCertificateId": item.target_certificate_id,
+        "resolvedAt": _now_utc().isoformat(),
+    }
+    item.source_snapshot = source_snapshot
+    order.legacy_class_id = context.get("newProductClassId")
+
+
+def sync_applied_product_change_to_hanlian_academy(db: Session, application_id: int, operator: UnifiedUser | None = None) -> None:
+    """Synchronize an applied product change to Hanlian Academy and swallow remote errors."""
+    from app.services.hanlian_academy_sync import sync_product_change_to_hanlian_academy
+
+    sync_product_change_to_hanlian_academy(db, application_id, operator)
+
+
 def preview_c_order_product_change(db: Session, order_id: int, target_product_id: int, current_user: UnifiedUser) -> dict:
     """Preview product change fee differences for one order."""
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
@@ -762,6 +787,8 @@ def create_c_order_product_change_application(
         _route_after_approval(db, item, current_user)
         timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
     db.commit()
+    if item.change_status == "APPLIED":
+        sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
     timings["commitMs"] = int((perf_counter() - started_at) * 1000)
     db.refresh(item)
     set_audit_target("c_order_product_change_application", item.id, item.application_no)
@@ -1178,6 +1205,7 @@ def _finalize_product_change_extra_payment(
     db.add_all([payment_order, item])
     _apply_product_change(db, item, operator)
     db.commit()
+    sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
 
 
 def simulate_product_change_extra_payment(db: Session, application_id: int, current_user: UnifiedUser) -> dict:
@@ -1284,6 +1312,7 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
         db.add(item)
         return
     operator_id = _operator_id(operator, item.updated_by, order.updated_by, order.created_by)
+    _prepare_hanlian_academy_product_change_snapshot(db, order, item)
     old_fee_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
     for row in old_fee_rows:
         row.is_deleted = True

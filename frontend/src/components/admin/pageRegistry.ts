@@ -36,6 +36,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/crm/deals": {
     title: "成交列表",
   },
+  "/crm/deals/:id": {
+    title: "成交详情",
+  },
   "/crm/c-contracts": {
     title: "C端合同管理",
   },

@@ -1,6 +1,6 @@
 """add course intro and validity fields
 
-Revision ID: 20260604_0083
+Revision ID: 20260604_0084
 Revises: 20260604_0082
 Create Date: 2026-06-04 18:30:00.000000
 """
@@ -11,8 +11,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "20260604_0083"
-down_revision = "20260604_0082"
+revision = "20260604_0084"
+down_revision = "20260604_0083"
 branch_labels = None
 depends_on = None
 

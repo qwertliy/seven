@@ -577,6 +577,22 @@ export type COrderRefundable = {
   refundableAmount: number;
   refundSourceType: string;
   skuItems: COrderRefundSkuItem[];
+  hasRebate?: boolean;
+  rebateSummary?: COrderRebateSummary | null;
+};
+
+export type COrderRebateSummary = {
+  applicationId?: number;
+  applicationNo?: string;
+  rebateAmount?: number;
+  approvalStatus?: string;
+  paymentStatus?: string;
+  payeeId?: number;
+  payeeName?: string;
+  recoveryReceivableId?: number;
+  recoveryReceivableNo?: string;
+  recoveryReceivableAmount?: number;
+  recoveryReceivableStatus?: string;
 };
 
 export type COrderRefundApplicationPayload = {
@@ -585,6 +601,8 @@ export type COrderRefundApplicationPayload = {
   refundSkuItemIds?: number[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
   remark?: string;
 };
 
@@ -607,6 +625,9 @@ export type FinanceRefundApplicationItem = {
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
+  rebateSummary?: COrderRebateSummary | null;
   approvalStatus: string;
   refundStatus: string;
   approvalInstanceId?: number;
@@ -624,6 +645,7 @@ export type FinanceRefundApplicationItem = {
   supplierRefundActualAmount?: number;
   supplierRefundConfirmedAt?: string;
   supplierRefundProcessorId?: number;
+  rebateRecoveryReceivableId?: number;
   applicantName?: string;
   createdBy?: number;
   createdAt?: string;
@@ -662,6 +684,13 @@ export type FinanceFundLedgerItem = {
   channelId?: number;
   createdAt?: string;
   rawPayload?: Record<string, unknown>;
+};
+
+export type FinanceFundLedgerStats = {
+  totalAmount: number;
+  totalIncome: number;
+  totalExpense: number;
+  confirmedIncome: number;
 };
 
 export type FinanceFundLedgerAllocationItem = {
@@ -740,6 +769,7 @@ export type FinanceReceivableItem = {
   paymentMethodLabel?: string;
   approvalInstanceId?: number;
   fundLedgerId?: number;
+  ledgerNo?: string;
   orderId?: number;
   supplierId?: number;
   supplierNameSnapshot?: string;
@@ -1138,6 +1168,7 @@ export type CDealProductOption = {
   certificateId: number;
   certificateName?: string;
   salePrice?: number;
+  basePrice?: number;
   isAgreementPrice: boolean;
   status: string;
 };
@@ -2610,6 +2641,8 @@ export async function fetchCFollowRecords(params?: {
   followWay?: string;
   resultStatus?: string;
   followDate?: string;
+  followDateFrom?: string;
+  followDateTo?: string;
   ownerId?: number;
   page?: number;
   pageSize?: number;
@@ -2665,9 +2698,14 @@ export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
+  invoiceStatus?: string;
   companyId?: number;
   siteId?: number;
   productId?: number;
+  certificateId?: number;
+  workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
   ownerId?: number;
   createdAtStart?: string;
   createdAtEnd?: string;
@@ -2908,6 +2946,8 @@ export async function fetchCContracts(params?: {
   signStatus?: string;
   productId?: number;
   ownerId?: number;
+  createdFrom?: string;
+  createdTo?: string;
   sortField?: string;
   sortOrder?: "ascend" | "descend";
   page?: number;
@@ -3081,6 +3121,8 @@ export async function createPublicCContractPaymentQrCode(token: string) {
 export async function fetchCPayments(params?: {
   keyword?: string;
   status?: string;
+  paidFrom?: string;
+  paidTo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3112,6 +3154,8 @@ export async function fetchFinanceRefundApplications(params?: {
   approvalStatus?: string;
   refundStatus?: string;
   onlyApproved?: boolean;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3171,6 +3215,8 @@ export async function fetchFinanceFundLedgers(params?: {
   direction?: string;
   bizType?: string;
   matchStatus?: string;
+  occurredAtStart?: string;
+  occurredAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3179,6 +3225,7 @@ export async function fetchFinanceFundLedgers(params?: {
     page: number;
     pageSize: number;
     total: number;
+    stats: FinanceFundLedgerStats;
   }>>("/api/admin/finance/fund-ledgers", { params });
   return response.data.data;
 }
@@ -3248,6 +3295,10 @@ export async function fetchFinanceReceivables(params?: {
   keyword?: string;
   receivableType?: string;
   status?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3335,6 +3386,8 @@ export async function fetchFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3358,6 +3411,8 @@ export async function exportFinanceAppraisalFeeApplications(params?: {
   keyword?: string;
   approvalStatus?: string;
   paymentStatus?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
 }) {
   const response = await apiClient.get<Blob>(
     "/api/admin/finance/payables/appraisal-fee-applications/export",

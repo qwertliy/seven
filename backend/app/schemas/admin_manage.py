@@ -57,6 +57,7 @@ class FinanceInvoiceOrderRequestItem(BaseModel):
     buyer_bank_account: str | None = Field(default=None, alias="buyerBankAccount", max_length=128)
     buyer_email: str | None = Field(default=None, alias="buyerEmail", max_length=200)
     buyer_mobile: str | None = Field(default=None, alias="buyerMobile", max_length=64)
+    remark: str | None = Field(default=None, max_length=1000)
 
 
 class FinanceInvoiceContractLedgerRequestItem(BaseModel):

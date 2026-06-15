@@ -558,7 +558,7 @@ function CustomerDetailPage() {
               icon={<i className="bi bi-check-circle" />}
               onClick={() => setDealOpen(true)}
             >
-              添加成交
+              发起成交
             </Button>
           </PermissionControl>
         </div>
@@ -776,7 +776,7 @@ function CustomerDetailPage() {
         <ConfirmDealModal
           open={dealOpen}
           loading={submitting}
-          title="添加成交"
+          title="发起成交"
           sourceType="customer"
           sourceId={customer.id}
           fieldOptions={fieldOptions}
@@ -789,8 +789,8 @@ function CustomerDetailPage() {
               const result = await confirmCDeal(payload);
               messageApi.success(
                 result.requiresApproval
-                  ? "成交已添加，合同待审批"
-                  : "成交已添加，电子合同已生成"
+                  ? "成交已发起，合同待审批"
+                  : "成交已发起，电子合同已生成"
               );
               setDealOpen(false);
               navigate("/crm/deals", {
@@ -798,7 +798,7 @@ function CustomerDetailPage() {
               });
             } catch (error) {
               messageApi.error(
-                error instanceof Error ? error.message : "添加成交失败"
+                error instanceof Error ? error.message : "发起成交失败"
               );
             } finally {
               setSubmitting(false);

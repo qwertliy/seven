@@ -59,6 +59,7 @@ type ProductFormValues = {
   salesChannel: string;
   remark?: string;
   salePrice?: number;
+  basePrice?: number;
   originalPrice?: number;
   isAgreementPrice?: boolean;
   validityType?: string;
@@ -261,6 +262,7 @@ function CourseProductDetailPage() {
         salesChannel: detail.salesChannel,
         remark: detail.remark,
         salePrice: detail.salePrice ? Number(detail.salePrice) : undefined,
+        basePrice: detail.basePrice ? Number(detail.basePrice) : undefined,
         originalPrice: detail.originalPrice ? Number(detail.originalPrice) : undefined,
         isAgreementPrice: detail.isAgreementPrice,
         validityType: detail.validityType ?? "DAYS",
@@ -296,7 +298,8 @@ function CourseProductDetailPage() {
         productType: values.productType,
         classTag: values.classTag,
         salesChannel: values.salesChannel,
-        salePrice: product.salePrice ? Number(product.salePrice) : undefined,
+        salePrice: values.salePrice ?? (product.salePrice ? Number(product.salePrice) : undefined),
+        basePrice: values.basePrice ?? (product.basePrice ? Number(product.basePrice) : undefined),
         originalPrice: values.originalPrice ?? (product.originalPrice ? Number(product.originalPrice) : undefined),
         isAgreementPrice: values.isAgreementPrice ?? product.isAgreementPrice,
         validityType: values.validityType ?? product.validityType,
@@ -764,6 +767,7 @@ function CourseProductDetailPage() {
             {PRODUCT_TYPE_LABELS[product.productType as keyof typeof PRODUCT_TYPE_LABELS] ?? product.productType}
           </span>
           <span><i className="bi bi-currency-yen mr-1" />{product.isAgreementPrice ? "协议价" : `¥${product.salePrice ?? "0.00"}`}</span>
+          <span><i className="bi bi-graph-down mr-1" />底价 ¥{product.basePrice ?? "0.00"}</span>
           <span><i className="bi bi-boxes mr-1" />{skuItems.length} 个 SKU</span>
           <span>状态：{PRODUCT_STATUS_LABELS[product.status]}</span>
         </div>
@@ -809,6 +813,12 @@ function CourseProductDetailPage() {
                         </Form.Item>
                         <Form.Item name="salesChannel" label="销售渠道" rules={[{ required: true, message: "请选择销售渠道" }]}>
                           <Select options={SALES_CHANNEL_OPTIONS} />
+                        </Form.Item>
+                        <Form.Item name="salePrice" label="售价" rules={[{ required: true, message: "请输入售价" }]}>
+                          <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" />
+                        </Form.Item>
+                        <Form.Item name="basePrice" label="底价" rules={[{ required: true, message: "请输入底价" }]}>
+                          <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" />
                         </Form.Item>
                         <Form.Item className="md:col-span-2" name="remark" label="产品备注">
                           <Input.TextArea rows={4} maxLength={500} />

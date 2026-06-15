@@ -51,6 +51,7 @@ type InvoiceInfoValues = {
   personIdNo?: string;
   invoiceType?: string;
   buyerMobile?: string;
+  remark?: string;
 };
 
 const invoiceTypeOptions = [
@@ -200,6 +201,7 @@ function InvoiceApprovalSubmitDrawer({
                 invoiceType: "NORMAL",
                 personIdNo: item.personIdNo || "",
                 buyerMobile: item.phone || "",
+                remark: "",
               },
             ]),
           ),
@@ -369,6 +371,16 @@ function InvoiceApprovalSubmitDrawer({
         <label className="prototype-filter-label">接收手机号</label>
         <Input value={value.buyerMobile} maxLength={64} onChange={(event) => onChange({ buyerMobile: event.target.value })} />
       </div>
+      <div className={compact ? "md:col-span-5" : "md:col-span-3"}>
+        <label className="prototype-filter-label">发票备注</label>
+        <Input.TextArea
+          rows={2}
+          value={value.remark}
+          maxLength={1000}
+          placeholder="请输入该订单发票票面备注"
+          onChange={(event) => onChange({ remark: event.target.value })}
+        />
+      </div>
     </div>
   );
 
@@ -495,6 +507,7 @@ function InvoiceApprovalSubmitDrawer({
           ...values,
           invoiceTitle: independentMode ? undefined : values.invoiceTitle,
           invoiceType: independentMode ? undefined : values.invoiceType,
+          remark: independentMode ? undefined : values.remark,
           applicationMode: selectedOrders.length > 1 ? "BATCH" : "SINGLE",
           batchInvoiceMode: selectedOrders.length > 1 ? values.batchInvoiceMode || "UNIFIED" : undefined,
           items,
@@ -648,9 +661,11 @@ function InvoiceApprovalSubmitDrawer({
                 <Input.TextArea rows={3} placeholder="当前订单未支付，系统将自动提交提前开票审批" />
               </Form.Item>
             ) : null}
-            <Form.Item label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
-              <Input.TextArea rows={2} placeholder="可填写本次开票说明" />
-            </Form.Item>
+            {!independentMode ? (
+              <Form.Item label="发票备注" name="remark" rules={[{ max: 1000, message: "发票备注不能超过 1000 个字符" }]}>
+                <Input.TextArea rows={2} placeholder="请输入发票票面备注" />
+              </Form.Item>
+            ) : null}
           </Form>
 
           {isOrderMode ? (

@@ -178,6 +178,7 @@ def _build_issue_payload(db: Session, application: FinanceInvoiceApplication) ->
         "invoiceTypeCode": _invoice_type_code(application, snapshot),
         "invoiceSpecialMark": "00",
         "priceTaxMark": "1",
+        "remark": application.remark,
         "pushPhone": (application.buyer_mobile or application.student_mobile_snapshot) if snapshot.get("autoSendPdfToStudent") else None,
         "orderTotalAmount": _money_text(total),
         "invoiceDetailList": [

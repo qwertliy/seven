@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
+import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -71,6 +73,8 @@ function SupplierExpensePage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<string>();
+  const [applicationDateRangeKey, setApplicationDateRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [applicationDateRange, setApplicationDateRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -78,6 +82,8 @@ function SupplierExpensePage() {
   const [detail, setDetail] = useState<FinanceSupplierExpense | null>(null);
   const [payingId, setPayingId] = useState<number>();
   const [exportingDetailId, setExportingDetailId] = useState<number>();
+  const [payTarget, setPayTarget] = useState<FinanceSupplierExpense | null>(null);
+  const [payForm] = Form.useForm<{ actualPayableAmount?: number; paidAt?: Dayjs; remark?: string }>();
 
   async function loadData() {
     setLoading(true);
@@ -85,6 +91,8 @@ function SupplierExpensePage() {
       const response = await fetchFinanceSupplierExpenses({
         keyword: keyword || undefined,
         paymentStatus,
+        paidAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        paidAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -111,6 +119,14 @@ function SupplierExpensePage() {
   };
 
   const search = () => {
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+  const resetSearch = () => {
+    setKeyword("");
+    setPaymentStatus(undefined);
+    setApplicationDateRangeKey("all");
+    setApplicationDateRange(null);
     setPage(1);
     setQueryKey((value) => value + 1);
   };
@@ -143,25 +159,33 @@ function SupplierExpensePage() {
     }
   };
 
-  const confirmPay = (record: FinanceSupplierExpense) => {
-    Modal.confirm({
-      title: "确认供应商付款",
-      content: `确认将支出单 ${record.expenseNo} 标记为已付款吗？`,
-      okText: "确认付款",
-      cancelText: "取消",
-      onOk: async () => {
-        setPayingId(record.id);
-        try {
-          await payFinanceSupplierExpense(record.id, { actualPayableAmount: record.actualPayableAmount });
-          messageApi.success("供应商付款已确认");
-          notifyBadgeCountsRefresh();
-          await loadData();
-          setDetail(await fetchFinanceSupplierExpenseDetail(record.id));
-        } finally {
-          setPayingId(undefined);
-        }
-      },
+  const openPayModal = (record: FinanceSupplierExpense) => {
+    setPayTarget(record);
+    payForm.setFieldsValue({
+      actualPayableAmount: Number(record.actualPayableAmount || 0),
+      paidAt: dayjs(),
+      remark: "",
     });
+  };
+
+  const submitPay = async () => {
+    if (!payTarget) return;
+    const values = await payForm.validateFields();
+    setPayingId(payTarget.id);
+    try {
+      await payFinanceSupplierExpense(payTarget.id, {
+        actualPayableAmount: values.actualPayableAmount,
+        paidAt: values.paidAt?.toISOString(),
+        remark: values.remark,
+      });
+      messageApi.success("供应商付款已确认");
+      notifyBadgeCountsRefresh();
+      setPayTarget(null);
+      await loadData();
+      setDetail(await fetchFinanceSupplierExpenseDetail(payTarget.id));
+    } finally {
+      setPayingId(undefined);
+    }
   };
 
   const detailGroupMeta = useMemo(() => {
@@ -278,11 +302,17 @@ function SupplierExpensePage() {
             />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setPaymentStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
-        </div>
       </div>
+      <ApplicationDateShortcutBar
+        rangeKey={applicationDateRangeKey}
+        range={applicationDateRange}
+        startPlaceholder="付款开始"
+        endPlaceholder="付款结束"
+        onRangeKeyChange={setApplicationDateRangeKey}
+        onRangeChange={setApplicationDateRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
       <div className="prototype-table-card">
         <DataTable<FinanceSupplierExpense>
           rowKey="id"
@@ -311,7 +341,7 @@ function SupplierExpensePage() {
               </PermissionControl>
               {detail.paymentStatus !== "PAID" ? (
                 <PermissionControl permission="finance:supplier-expense:pay">
-                  <Button type="primary" loading={payingId === detail.id} onClick={() => confirmPay(detail)}>
+                  <Button type="primary" loading={payingId === detail.id} onClick={() => openPayModal(detail)}>
                     确认付款
                   </Button>
                 </PermissionControl>
@@ -345,6 +375,34 @@ function SupplierExpensePage() {
           </div>
         ) : null}
       </Drawer>
+      <Modal
+        title="确认供应商付款"
+        open={Boolean(payTarget)}
+        width={520}
+        okText="确认付款"
+        cancelText="取消"
+        confirmLoading={payingId === payTarget?.id}
+        onCancel={() => setPayTarget(null)}
+        onOk={() => void submitPay()}
+      >
+        <div className="mb-4 grid grid-cols-2 gap-3 text-sm">
+          <Info label="支出单号" value={payTarget?.expenseNo} />
+          <Info label="供应商" value={payTarget?.supplierNameSnapshot} />
+          <Info label="应付金额" value={formatCurrency(payTarget?.actualPayableAmount)} />
+          <Info label="付款状态" value={payTarget?.paymentStatusLabel || payTarget?.paymentStatus} />
+        </div>
+        <Form form={payForm} layout="vertical">
+          <Form.Item label="实际付款金额" name="actualPayableAmount" rules={[{ required: true, message: "请输入实际付款金额" }]}>
+            <InputNumber min={0} precision={2} className="w-full" />
+          </Form.Item>
+          <Form.Item label="付款时间" name="paidAt" rules={[{ required: true, message: "请选择付款时间" }]}>
+            <DatePicker showTime className="w-full" />
+          </Form.Item>
+          <Form.Item label="备注" name="remark">
+            <Input.TextArea rows={3} maxLength={200} showCount placeholder="请输入付款备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

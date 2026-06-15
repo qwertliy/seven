@@ -1,5 +1,5 @@
 .product-create-sku-select .ant-select-selector {
-  min-height: 36px !important;
+  min-height: 40px !important;
   align-items: center;
 }
 
@@ -8,32 +8,39 @@
 }
 
 .product-create-sku-select .ant-select-selection-overflow {
-  min-height: 28px;
+  min-height: 30px;
   align-items: center;
 }
 
 .product-create-fee-row {
-  display: grid;
-  grid-template-columns:
-    minmax(132px, 1.1fr)
-    minmax(112px, 0.8fr)
-    minmax(120px, 0.9fr)
-    minmax(120px, 0.85fr)
-    minmax(116px, 0.8fr)
-    minmax(96px, 0.75fr)
-    82px;
-  gap: 10px;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   border-radius: 6px;
   background: #f8fafc;
   padding: 12px;
+}
+
+.product-create-fee-main,
+.product-create-fee-secondary {
+  display: grid;
+  gap: 10px;
+}
+
+.product-create-fee-main {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.85fr) 96px;
+}
+
+.product-create-fee-secondary {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: start;
 }
 
 .product-create-fee-row .ant-input,
 .product-create-fee-row .ant-input-number,
 .product-create-fee-row .ant-select-selector,
 .product-create-fee-row .ant-btn {
-  min-height: 36px;
+  min-height: 40px;
 }
 
 .product-create-fee-row .ant-input-number-group-addon {
@@ -45,9 +52,17 @@
   width: 100%;
 }
 
+.product-create-fee-row .ant-form-item {
+  margin-bottom: 0;
+}
+
+.product-create-fee-row .ant-select {
+  width: 100%;
+}
+
 .product-create-fee-payout {
   display: grid;
-  grid-template-columns: 24px minmax(40px, 1fr) 24px;
+  grid-template-columns: 24px minmax(52px, 1fr) 24px;
   align-items: center;
   overflow: hidden;
   border: 1px solid #d9dfe8;
@@ -72,7 +87,8 @@
 }
 
 @media (max-width: 1024px) {
-  .product-create-fee-row {
+  .product-create-fee-main,
+  .product-create-fee-secondary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -82,7 +98,8 @@
 }
 
 @media (max-width: 640px) {
-  .product-create-fee-row {
+  .product-create-fee-main,
+  .product-create-fee-secondary {
     grid-template-columns: 1fr;
   }
 

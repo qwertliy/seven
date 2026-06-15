@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
@@ -69,6 +70,8 @@ function AppraisalFeeApplicationPage() {
   const [keyword, setKeyword] = useState("");
   const [approvalStatus, setApprovalStatus] = useState<string>();
   const [paymentStatus, setPaymentStatus] = useState<string>();
+  const [applicationDateRangeKey, setApplicationDateRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [applicationDateRange, setApplicationDateRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -86,6 +89,8 @@ function AppraisalFeeApplicationPage() {
         keyword: keyword || undefined,
         approvalStatus,
         paymentStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -127,6 +132,8 @@ function AppraisalFeeApplicationPage() {
         keyword: keyword || undefined,
         approvalStatus,
         paymentStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
       });
       downloadBlob(blob, `鉴定费支出列表-${new Date().toISOString().slice(0, 10)}.csv`);
       messageApi.success("鉴定费支出列表已导出");
@@ -214,6 +221,15 @@ function AppraisalFeeApplicationPage() {
     setPage(1);
     setQueryKey((value) => value + 1);
   };
+  const resetSearch = () => {
+    setKeyword("");
+    setApprovalStatus(undefined);
+    setPaymentStatus(undefined);
+    setApplicationDateRangeKey("all");
+    setApplicationDateRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
 
   const getConfirmPayDisabledReason = (record: FinanceAppraisalFeeApplicationItem) => {
     if (record.paymentStatus === "PAID") return "已确认支出";
@@ -272,11 +288,15 @@ function AppraisalFeeApplicationPage() {
             <Select allowClear searchMode="off" placeholder="全部付款状态" value={paymentStatus} onChange={setPaymentStatus} options={[{ label: "待付款", value: "PENDING_PAYMENT" }, { label: "付款中", value: "PAYING" }, { label: "已付款", value: "PAID" }, { label: "付款失败", value: "PAY_FAILED" }, { label: "已取消", value: "CANCELLED" }]} />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setApprovalStatus(undefined); setPaymentStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
-        </div>
       </div>
+      <ApplicationDateShortcutBar
+        rangeKey={applicationDateRangeKey}
+        range={applicationDateRange}
+        onRangeKeyChange={setApplicationDateRangeKey}
+        onRangeChange={setApplicationDateRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
       <div className="prototype-table-card">
         <DataTable<FinanceAppraisalFeeApplicationItem>
           rowKey="id"

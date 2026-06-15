@@ -61,6 +61,7 @@ const BiddingLibraryPage = lazy(() => import("@/pages/crm/BiddingLibraryPage"));
 const BiddingListPage = lazy(() => import("@/pages/crm/BiddingListPage"));
 const BusinessReportPage = lazy(() => import("@/pages/crm/BusinessReportPage"));
 const CContractListPage = lazy(() => import("@/pages/crm/CContractListPage"));
+const CDealDetailPage = lazy(() => import("@/pages/crm/CDealDetailPage"));
 const CDealListPage = lazy(() => import("@/pages/crm/CDealListPage"));
 const CPaymentListPage = lazy(() => import("@/pages/crm/CPaymentListPage"));
 const ContractDetailPage = lazy(() => import("@/pages/crm/ContractDetailPage"));
@@ -282,6 +283,10 @@ function AppRouter() {
             {
               path: "crm/deals",
               element: renderPage(<CDealListPage />),
+            },
+            {
+              path: "crm/deals/:id",
+              element: renderPage(<CDealDetailPage />),
             },
             {
               path: "crm/c-contracts",

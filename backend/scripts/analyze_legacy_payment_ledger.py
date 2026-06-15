@@ -3,9 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import urllib.parse
+import urllib.request
 import warnings
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -32,13 +34,23 @@ INVOICE_NOTE_KEYWORDS = ("作废", "红冲", "重开", "重开发票", "发票�
 BUSINESS_NOTE_KEYWORDS = REFUND_KEYWORDS + INVOICE_NOTE_KEYWORDS
 ID_CARD_RE = re.compile(r"^[1-9]\d{16}[\dXx]$")
 ID_CARD_BASE_RE = re.compile(r"([1-9]\d{16}[\dXx])")
+EXTRA_TRIM_CHARS = "\ufeff\u200b\u200c\u200d\u2060"
+OLD_IDENTITY_LOOKUP_URL = "http://localhost:81/api/get_student_by_old_identity"
+ID_CARD_CORRECTIONS = {
+    "5110231987070113991": "511023198707013991",
+    "51080219750222353": "510802197502223537",
+    "50010498608070820": "500104198608070820",
+    "4500223199106140621": "500223199106140621",
+    "50024199608294519": "500241199608294519",
+    "51230119720630026": "500232199002131882",
+}
 
 
 def normalize_text(value: Any) -> str:
     """Convert one worksheet cell value to a trimmed display string."""
     if value is None:
         return ""
-    return str(value).strip()
+    return str(value).strip().strip(EXTRA_TRIM_CHARS).strip()
 
 
 def normalize_header(value: Any) -> str:
@@ -55,6 +67,9 @@ def mask_id_card(value: Any) -> str:
 def split_id_card(value: Any) -> dict[str, str]:
     """Split a ledger ID card cell into raw text, base ID card, and suffix marker."""
     raw = normalize_text(value).upper()
+    corrected = ID_CARD_CORRECTIONS.get(raw)
+    if corrected:
+        return {"raw": raw, "base": corrected, "suffix": ""}
     match = ID_CARD_BASE_RE.search(raw)
     if not match:
         return {"raw": raw, "base": "", "suffix": raw}
@@ -87,6 +102,8 @@ def serializable(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat(sep=" ")
     if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, time):
         return value.isoformat()
     if isinstance(value, dict):
         return {key: serializable(item) for key, item in value.items()}
@@ -137,6 +154,23 @@ def build_headers(row: tuple[Any, ...]) -> dict[str, int]:
     return headers
 
 
+def original_row_values(header_row: tuple[Any, ...], row: tuple[Any, ...]) -> dict[str, Any]:
+    """Return original worksheet values keyed by visible headers, ignoring blank-header columns."""
+    values: dict[str, Any] = {}
+    header_counts: Counter[str] = Counter()
+    for index, header_value in enumerate(header_row):
+        if not isinstance(header_value, str):
+            continue
+        header = normalize_text(header_value)
+        if not header:
+            continue
+        header_counts[header] += 1
+        key = header if header_counts[header] == 1 else f"{header}#{header_counts[header]}"
+        cell_value = row[index] if index < len(row) else None
+        values[key] = serializable(cell_value)
+    return values
+
+
 def row_value(row: tuple[Any, ...], columns: dict[str, int], header: str) -> Any:
     """Read one row value by normalized header name."""
     index = columns.get(normalize_header(header))
@@ -175,6 +209,34 @@ def clean_business_note_text(value: Any) -> dict[str, Any]:
     return {"raw": raw, "cleaned": cleaned.strip(), "tags": tags}
 
 
+def extract_latest_date_text(value: Any) -> str:
+    """Extract the latest date-like text from one mixed ledger cell."""
+    raw = normalize_text(value)
+    if not raw:
+        return ""
+    cleaned = clean_business_note_text(raw)["cleaned"]
+    matches = re.findall(r"(?<!\d)(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)", cleaned)
+    dates: list[date] = []
+    for year, month, day in matches:
+        try:
+            dates.append(date(int(year), int(month), int(day)))
+        except ValueError:
+            continue
+    if not dates:
+        return ""
+    return max(dates).isoformat()
+
+
+def has_refund_marker(row: dict[str, Any]) -> bool:
+    """Return whether a normalized ledger row carries refund/dropout tags."""
+    return bool(row.get("refundTags"))
+
+
+def service_first_order_amount(row: dict[str, Any]) -> Decimal:
+    """Return the target order amount for a service-first ledger row."""
+    return Decimal(str(row.get("totalAmount") or "0.00")) + Decimal(str(row.get("examUnpaidAmount") or "0.00"))
+
+
 def detect_named_error_cells(row: tuple[Any, ...], headers: dict[str, int]) -> list[dict[str, Any]]:
     """Return Excel formula error cells that belong to named business columns."""
     errors: list[dict[str, Any]] = []
@@ -199,6 +261,11 @@ def summarize_id_card_suffixes(counter: Counter[str], examples: dict[str, str]) 
             row["身份证号码"] = examples.get(suffix, "")
         rows.append(row)
     return rows
+
+
+def is_numeric_id_card_suffix(value: str) -> bool:
+    """Return whether an ID card suffix is purely numeric and likely needs manual correction."""
+    return bool(value) and value.isdigit()
 
 
 def normalize_match_text(value: Any) -> str:
@@ -275,6 +342,7 @@ def analyze_payment_detail_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
     invoice_note_samples: list[dict[str, Any]] = []
     blank_value_samples: list[dict[str, Any]] = []
     unrecognized_id_samples: list[dict[str, Any]] = []
+    numeric_suffix_samples: list[dict[str, Any]] = []
     base_id_total_amounts: dict[str, Decimal] = {}
     rows = 0
     blank_rows = 0
@@ -296,8 +364,30 @@ def analyze_payment_detail_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
             if id_info["suffix"]:
                 id_card_suffix_counter[id_info["suffix"]] += 1
                 id_card_suffix_examples.setdefault(id_info["suffix"], id_card)
+                if is_numeric_id_card_suffix(id_info["suffix"]):
+                    numeric_suffix_samples.append(
+                        {
+                            "row": row_number,
+                            "缴款人": payer,
+                            "身份证号码": mask_id_card(id_card),
+                            "基础身份证号": mask_id_card(base_id_card),
+                            "身份证后缀": id_info["suffix"],
+                            "班级类型": normalize_text(row_value(row, columns, "班级类型")),
+                        }
+                    )
         elif id_card:
             unrecognized_id_rows += 1
+            if is_numeric_id_card_suffix(id_info["suffix"]):
+                numeric_suffix_samples.append(
+                    {
+                        "row": row_number,
+                        "缴款人": payer,
+                        "身份证号码": mask_id_card(id_card),
+                        "基础身份证号": "",
+                        "身份证后缀": id_info["suffix"],
+                        "班级类型": normalize_text(row_value(row, columns, "班级类型")),
+                    }
+                )
             append_sample(
                 unrecognized_id_samples,
                 {"row": row_number, "缴款人": payer, "身份证号码": mask_id_card(id_card)},
@@ -391,6 +481,7 @@ def analyze_payment_detail_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
         "duplicateBaseIdCardSamples": duplicate_id_cards,
         "idCardSuffixCounts": dict(id_card_suffix_counter),
         "idCardSuffixStats": summarize_id_card_suffixes(id_card_suffix_counter, id_card_suffix_examples),
+        "numericIdCardSuffixSamples": numeric_suffix_samples,
         "unrecognizedIdCardRows": unrecognized_id_rows,
         "unrecognizedIdCardSamples": unrecognized_id_samples,
         "moneyTotals": money_totals,
@@ -429,6 +520,7 @@ def analyze_payment_summary_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
     cleaned_note_samples: list[dict[str, Any]] = []
     blank_value_samples: list[dict[str, Any]] = []
     unrecognized_id_samples: list[dict[str, Any]] = []
+    numeric_suffix_samples: list[dict[str, Any]] = []
     zero_total_samples: list[dict[str, Any]] = []
     base_id_total_amounts: dict[str, Decimal] = {}
     rows = 0
@@ -455,8 +547,30 @@ def analyze_payment_summary_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
             if id_info["suffix"]:
                 id_card_suffix_counter[id_info["suffix"]] += 1
                 id_card_suffix_examples.setdefault(id_info["suffix"], id_card)
+                if is_numeric_id_card_suffix(id_info["suffix"]):
+                    numeric_suffix_samples.append(
+                        {
+                            "row": row_number,
+                            "缴款人": payer,
+                            "身份证号码": mask_id_card(id_card),
+                            "基础身份证号": mask_id_card(base_id_card),
+                            "身份证后缀": id_info["suffix"],
+                            "缴款项目": project,
+                        }
+                    )
         elif id_card:
             unrecognized_id_rows += 1
+            if is_numeric_id_card_suffix(id_info["suffix"]):
+                numeric_suffix_samples.append(
+                    {
+                        "row": row_number,
+                        "缴款人": payer,
+                        "身份证号码": mask_id_card(id_card),
+                        "基础身份证号": "",
+                        "身份证后缀": id_info["suffix"],
+                        "缴款项目": project,
+                    }
+                )
             append_sample(
                 unrecognized_id_samples,
                 {"row": row_number, "缴款人": payer, "身份证号码": mask_id_card(id_card), "缴款项目": project},
@@ -578,6 +692,7 @@ def analyze_payment_summary_sheet(ws: Any, sample_limit: int) -> dict[str, Any]:
         "duplicateBaseIdCardSamples": duplicate_id_cards,
         "idCardSuffixCounts": dict(id_card_suffix_counter),
         "idCardSuffixStats": summarize_id_card_suffixes(id_card_suffix_counter, id_card_suffix_examples),
+        "numericIdCardSuffixSamples": numeric_suffix_samples,
         "unrecognizedIdCardRows": unrecognized_id_rows,
         "unrecognizedIdCardSamples": unrecognized_id_samples,
         "moneyTotals": money_totals,
@@ -670,6 +785,9 @@ def merge_sheet_reports(sheet_name: str, reports: list[dict[str, Any]], sample_l
         merged[sample_key] = []
         for report in reports:
             append_samples(merged[sample_key], report.get(sample_key, []), sample_limit)
+    merged["numericIdCardSuffixSamples"] = []
+    for report in reports:
+        merged["numericIdCardSuffixSamples"].extend(report.get("numericIdCardSuffixSamples", []))
 
     if sheet_name == "收款明细":
         merged["topReceiptAccounts"] = summarize_top_rows(*(report.get("topReceiptAccounts", []) for report in reports))
@@ -896,7 +1014,8 @@ def collect_summary_ledger_rows(path: Path, summary_sheet_name: str | None = Non
         if not actual_summary_sheet_name:
             return []
         worksheet = workbook[actual_summary_sheet_name]
-        columns = build_headers(next(worksheet.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True)))
+        header_row = next(worksheet.iter_rows(min_row=2, max_row=2, max_col=80, values_only=True))
+        columns = build_headers(header_row)
         rows: list[dict[str, Any]] = []
         for row_number, row in enumerate(worksheet.iter_rows(min_row=3, max_col=80, values_only=True), start=3):
             if not row_has_data(row):
@@ -905,6 +1024,9 @@ def collect_summary_ledger_rows(path: Path, summary_sheet_name: str | None = Non
             total = money_value(row_value(row, columns, "合计")) or Decimal("0.00")
             classified = classify_business_note_tags(detect_business_note_tags(row))
             row_text = " ".join(normalize_text(value) for value in row if value not in (None, ""))
+            invoice_date_raw = row_value(row, columns, "开票日期")
+            rebate_date_raw = row_value(row, columns, "返费日期")
+            appraisal_fee_request_date_raw = row_value(row, columns, "鉴定费请款日期")
             rows.append(
                 {
                     "row": row_number,
@@ -915,13 +1037,26 @@ def collect_summary_ledger_rows(path: Path, summary_sheet_name: str | None = Non
                     "baseIdCard": id_info["base"],
                     "idCardSuffix": id_info["suffix"],
                     "paymentProject": normalize_text(row_value(row, columns, "缴款项目")),
+                    "salesperson": normalize_text(row_value(row, columns, "业务员") or row_value(row, columns, "业绩归属")),
+                    "channel": normalize_text(row_value(row, columns, "渠道")),
+                    "receiptAccount": normalize_text(row_value(row, columns, "到账账户")),
                     "courseFeeAmount": money_value(row_value(row, columns, "培训费")) or Decimal("0.00"),
                     "appraisalFeeAmount": money_value(row_value(row, columns, "鉴定费")) or Decimal("0.00"),
                     "otherAmount": money_value(row_value(row, columns, "其他")) or Decimal("0.00"),
                     "totalAmount": total,
+                    "examUnpaidAmount": money_value(row_value(row, columns, "已考未收")) or Decimal("0.00"),
+                    "invoiceDateRaw": normalize_text(invoice_date_raw),
+                    "invoiceDate": extract_latest_date_text(invoice_date_raw),
+                    "invoiceAmount": money_value(row_value(row, columns, "开票金额")) or Decimal("0.00"),
+                    "rebateDateRaw": normalize_text(rebate_date_raw),
+                    "rebateDate": extract_latest_date_text(rebate_date_raw),
+                    "rebateAmount": money_value(row_value(row, columns, "返费金额")) or Decimal("0.00"),
+                    "appraisalFeeRequestDateRaw": normalize_text(appraisal_fee_request_date_raw),
+                    "appraisalFeeRequestDate": extract_latest_date_text(appraisal_fee_request_date_raw),
                     "refundTags": classified["refundTags"],
                     "invoiceTags": classified["invoiceTags"],
                     "rowText": row_text[:500],
+                    "originalRow": original_row_values(header_row, row),
                 }
             )
         return rows
@@ -938,6 +1073,7 @@ def load_current_order_index() -> dict[str, Any]:
             text(
                 """
                 SELECT id, student_name, id_card_no
+                    , phone
                 FROM students
                 WHERE is_deleted = false
                   AND id_card_no IS NOT NULL
@@ -995,19 +1131,31 @@ def load_current_order_index() -> dict[str, Any]:
         base_id_card = id_info["base"]
         if not base_id_card:
             continue
-        students_by_id_card.setdefault(base_id_card, []).append(dict(row))
+        item = dict(row)
+        item["base_id_card_no"] = base_id_card
+        students_by_id_card.setdefault(base_id_card, []).append(item)
 
     orders_by_id_card: dict[str, list[dict[str, Any]]] = {}
+    orders_by_student_name: dict[str, list[dict[str, Any]]] = {}
     for row in order_rows:
         id_info = split_id_card(row["id_card_no"])
         base_id_card = id_info["base"]
-        if not base_id_card:
-            continue
         item = dict(row)
         for key in ["amount", "paid_amount", "fee_amount_sum", "fee_paid_sum", "legacy_fee_amount_sum", "legacy_fee_paid_sum"]:
             item[key] = Decimal(str(item.get(key) or "0.00")).quantize(Decimal("0.01"))
-        orders_by_id_card.setdefault(base_id_card, []).append(item)
-    return {"studentsByIdCard": students_by_id_card, "ordersByIdCard": orders_by_id_card}
+        if base_id_card:
+            orders_by_id_card.setdefault(base_id_card, []).append(item)
+        for name in {normalize_text(row["student_name"]), normalize_text(row["customer_name"])}:
+            if name:
+                orders_by_student_name.setdefault(name, []).append(item)
+    for name, rows in list(orders_by_student_name.items()):
+        deduped = {row["id"]: row for row in rows}
+        orders_by_student_name[name] = list(deduped.values())
+    return {
+        "studentsByIdCard": students_by_id_card,
+        "ordersByIdCard": orders_by_id_card,
+        "ordersByStudentName": orders_by_student_name,
+    }
 
 
 def order_amount_matches(ledger_amount: Decimal, order: dict[str, Any]) -> bool:
@@ -1036,6 +1184,173 @@ def best_order_match(ledger_row: dict[str, Any], orders: list[dict[str, Any]]) -
     return best
 
 
+def lookup_student_by_old_identity(identity_num: str, cache: dict[str, list[dict[str, str]]]) -> list[dict[str, str]]:
+    """Query old-system identity mapping API with a per-run cache."""
+    if identity_num in cache:
+        return cache[identity_num]
+    url = f"{OLD_IDENTITY_LOOKUP_URL}?{urllib.parse.urlencode({'identity_num': identity_num})}"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        cache[identity_num] = []
+        return []
+    if payload.get("code") != 200 or not isinstance(payload.get("data"), list):
+        cache[identity_num] = []
+        return []
+    rows: list[dict[str, str]] = []
+    for item in payload["data"]:
+        if not isinstance(item, dict):
+            continue
+        mapped_id = split_id_card(item.get("identity_num")).get("base", "")
+        if not mapped_id:
+            continue
+        rows.append(
+            {
+                "name": normalize_text(item.get("name")),
+                "identity_num": mapped_id,
+                "phone_number": normalize_text(item.get("phone_number")),
+            }
+        )
+    cache[identity_num] = rows
+    return rows
+
+
+def apply_old_identity_mapping(row: dict[str, Any], mapped: dict[str, str] | None) -> dict[str, Any]:
+    """Attach old identity mapping fields to one report row."""
+    if not mapped:
+        return row
+    return {
+        **row,
+        "oldIdentityBaseIdCard": row.get("baseIdCard", ""),
+        "mappedStudentName": mapped.get("name", ""),
+        "mappedBaseIdCard": mapped.get("identity_num", ""),
+        "mappedPhoneNumber": mapped.get("phone_number", ""),
+    }
+
+
+def apply_name_order_match(row: dict[str, Any], order: dict[str, Any] | None) -> dict[str, Any]:
+    """Attach name-only order matching fields to one report row."""
+    if not order:
+        return row
+    return {
+        **row,
+        "nameMatchKey": normalize_text(row.get("studentName")),
+        "nameMatchedStudentName": normalize_text(order.get("student_name")),
+        "nameMatchedCustomerName": normalize_text(order.get("customer_name")),
+    }
+
+
+def order_report_fields(order: dict[str, Any]) -> dict[str, Any]:
+    """Return common report fields for one matched order."""
+    return {
+        "orderId": order["id"],
+        "orderNo": order["order_no"],
+        "orderProductName": order["product_name"],
+        "orderAmount": order["amount"],
+        "orderPaidAmount": order["paid_amount"],
+        "legacyCostAmount": order["legacy_fee_amount_sum"],
+        "legacyCostPaidAmount": order["legacy_fee_paid_sum"],
+        "orderPaymentStatus": order["payment_status"],
+        "orderStatus": order["status"],
+    }
+
+
+def build_id_only_allocation_plan(row: dict[str, Any], orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Allocate one ID-only ledger amount across existing orders by current order amount."""
+    remaining = Decimal(str(row.get("totalAmount") or "0.00"))
+    plan: list[dict[str, Any]] = []
+    sorted_orders = sorted(orders, key=lambda item: Decimal(str(item.get("amount") or "0.00")), reverse=True)
+    for order in sorted_orders:
+        current_amount = Decimal(str(order.get("amount") or "0.00"))
+        if remaining <= 0:
+            allocated = Decimal("0.00")
+        elif current_amount <= 0:
+            allocated = remaining
+        else:
+            allocated = min(remaining, current_amount)
+        remaining -= allocated
+        plan.append(
+            {
+                "orderNo": order.get("order_no"),
+                "orderProductName": order.get("product_name"),
+                "currentOrderAmount": current_amount,
+                "allocatedLedgerAmount": allocated,
+                "targetOrderAmount": allocated,
+                "targetOrderType": "FREE_SERVICE" if allocated == 0 else "LEDGER_AMOUNT",
+            }
+        )
+    if remaining > 0 and plan:
+        plan[-1]["allocatedLedgerAmount"] = Decimal(str(plan[-1]["allocatedLedgerAmount"])) + remaining
+        plan[-1]["targetOrderAmount"] = Decimal(str(plan[-1]["targetOrderAmount"])) + remaining
+    return plan
+
+
+def append_invoice_and_rebate_candidates(
+    samples: dict[str, list[dict[str, Any]]],
+    sample: dict[str, Any],
+    sample_limit: int,
+) -> tuple[bool, bool]:
+    """Append invoice and rebate import candidates for a matched non-refund row."""
+    if has_refund_marker(sample):
+        return False, False
+    has_invoice = False
+    has_rebate = False
+    if sample.get("invoiceDate") and sample.get("invoiceAmount", Decimal("0.00")) > Decimal("0.00"):
+        append_sample(
+            samples["invoiceImportSamples"],
+            {**sample, "proposedAction": "IMPORT_INVOICE_RECORD"},
+            sample_limit,
+        )
+        has_invoice = True
+    if sample.get("rebateDate") and sample.get("rebateAmount", Decimal("0.00")) > Decimal("0.00"):
+        append_sample(
+            samples["rebateImportSamples"],
+            {**sample, "proposedAction": "IMPORT_REBATE_RECORD"},
+            sample_limit,
+        )
+        has_rebate = True
+    return has_invoice, has_rebate
+
+
+def build_database_students_missing_from_ledger_samples(
+    students_by_id: dict[str, list[dict[str, Any]]],
+    orders_by_id: dict[str, list[dict[str, Any]]],
+    ledger_id_cards: set[str],
+    sample_limit: int,
+) -> tuple[int, int, list[dict[str, Any]]]:
+    """Build current-system student rows whose ID cards are absent from the ledger summary."""
+    missing_base_ids = sorted(set(students_by_id) - ledger_id_cards)
+    rows: list[dict[str, Any]] = []
+    student_count = 0
+    for base_id_card in missing_base_ids:
+        for student in students_by_id[base_id_card]:
+            student_count += 1
+            orders = orders_by_id.get(base_id_card) or []
+            row = {
+                "studentId": student.get("id"),
+                "systemStudentName": student.get("student_name"),
+                "systemStudentPhone": student.get("phone"),
+                "systemIdCard": student.get("id_card_no"),
+                "baseIdCard": base_id_card,
+                "systemOrderCount": len(orders),
+            }
+            if orders:
+                row.update(
+                    {
+                        "orderId": orders[0]["id"],
+                        "orderNo": orders[0]["order_no"],
+                        "orderProductName": orders[0]["product_name"],
+                        "orderAmount": orders[0]["amount"],
+                        "orderPaidAmount": orders[0]["paid_amount"],
+                        "orderPaymentStatus": orders[0]["payment_status"],
+                        "orderStatus": orders[0]["status"],
+                    }
+                )
+            append_sample(rows, row, sample_limit)
+    return len(missing_base_ids), student_count, rows
+
+
 def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_limit: int) -> dict[str, Any]:
     """Compare ledger summary rows with current database students and orders."""
     base_totals: dict[str, Decimal] = {}
@@ -1046,34 +1361,99 @@ def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_lim
     index = load_current_order_index()
     students_by_id = index["studentsByIdCard"]
     orders_by_id = index["ordersByIdCard"]
+    orders_by_name = index["ordersByStudentName"]
     status_counter: Counter[str] = Counter()
     samples: dict[str, list[dict[str, Any]]] = {
         "strongMatchSamples": [],
+        "oldIdentityMappedMatchSamples": [],
+        "nameUniqueOrderMatchSamples": [],
+        "numericSuffixNameMatchSamples": [],
+        "noIdNameMatchSamples": [],
+        "specialLedgerSamples": [],
+        "singleOrderIdMatchSamples": [],
         "amountOnlyMatchSamples": [],
         "productOnlyMatchSamples": [],
-        "idOnlyNeedsReviewSamples": [],
+        "idOnlyAllocationSamples": [],
         "noOrderSamples": [],
-        "noStudentSamples": [],
         "skippedNoIdSamples": [],
         "skippedZeroNetSamples": [],
         "skippedZeroRefundSamples": [],
         "refundOrderCorrectionSamples": [],
         "freeServiceOrderCorrectionSamples": [],
-        "zeroAmountReviewSamples": [],
+        "zeroAmountServiceFirstSamples": [],
         "zeroAmountNoOrderSamples": [],
+        "receivableServiceFirstSamples": [],
+        "receivableNoOrderSamples": [],
+        "invoiceImportSamples": [],
+        "rebateImportSamples": [],
     }
     candidate_rows = 0
     skipped_rows = 0
     matched_rows = 0
     ledger_id_cards: set[str] = set()
     matched_order_ids: set[int] = set()
+    old_identity_cache: dict[str, list[dict[str, str]]] = {}
+    old_identity_mapped_rows = 0
+    old_identity_match_rows = 0
+    name_unique_order_match_rows = 0
+    numeric_suffix_name_match_rows = 0
+    no_id_name_match_rows = 0
+    special_ledger_rows = 0
+    id_only_allocation_rows = 0
+    invoice_import_rows = 0
+    rebate_import_rows = 0
 
     for row in ledger_rows:
         base_id_card = row["baseIdCard"]
         if not base_id_card:
-            skipped_rows += 1
-            status_counter["SKIP_NO_ID"] += 1
-            append_sample(samples["skippedNoIdSamples"], row, sample_limit)
+            candidate_rows += 1
+            name_orders = orders_by_name.get(normalize_text(row.get("studentName"))) or []
+            if len(name_orders) == 1:
+                order = name_orders[0]
+                matched_rows += 1
+                matched_order_ids.add(order["id"])
+                is_numeric_id_without_base = is_numeric_id_card_suffix(row.get("idCardSuffix", ""))
+                sample = {
+                    **apply_name_order_match(row, order),
+                    **order_report_fields(order),
+                    "proposedAction": (
+                        "MATCH_NUMERIC_SUFFIX_UNIQUE_NAME_ORDER_USE_SYSTEM"
+                        if is_numeric_id_without_base
+                        else "MATCH_NO_ID_UNIQUE_NAME_ORDER_ADJUST_TO_LEDGER"
+                    ),
+                }
+                if row.get("examUnpaidAmount", Decimal("0.00")) > Decimal("0.00"):
+                    append_sample(
+                        samples["receivableServiceFirstSamples"],
+                        {
+                            **sample,
+                            "targetOrderAmount": service_first_order_amount(row),
+                            "receivableAmount": row.get("examUnpaidAmount", Decimal("0.00")),
+                            "proposedAction": "CREATE_RECEIVABLE_AND_MARK_SERVICE_FIRST",
+                        },
+                        sample_limit,
+                    )
+                has_invoice, has_rebate = append_invoice_and_rebate_candidates(samples, sample, sample_limit)
+                if has_invoice:
+                    invoice_import_rows += 1
+                if has_rebate:
+                    rebate_import_rows += 1
+                if is_numeric_id_without_base:
+                    numeric_suffix_name_match_rows += 1
+                    append_sample(samples["numericSuffixNameMatchSamples"], sample, sample_limit)
+                    status_counter["NUMERIC_SUFFIX_NAME_MATCH"] += 1
+                else:
+                    no_id_name_match_rows += 1
+                    append_sample(samples["noIdNameMatchSamples"], sample, sample_limit)
+                    status_counter["NO_ID_NAME_MATCH"] += 1
+            else:
+                special_ledger_rows += 1
+                status_counter["CREATE_SPECIAL_LEDGER"] += 1
+                append_sample(
+                    samples["specialLedgerSamples"],
+                    {**row, "proposedAction": "CREATE_SPECIAL_LEDGER"},
+                    sample_limit,
+                )
             continue
         ledger_id_cards.add(base_id_card)
         is_zero_refund = row["totalAmount"] == Decimal("0.00") and row["refundTags"]
@@ -1090,38 +1470,90 @@ def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_lim
             continue
 
         candidate_rows += 1
-        orders = orders_by_id.get(base_id_card) or []
+        match_id_card = base_id_card
+        mapped_student: dict[str, str] | None = None
+        numeric_suffix_name_order: dict[str, Any] | None = None
+        if is_numeric_id_card_suffix(row.get("idCardSuffix", "")):
+            name_orders = orders_by_name.get(normalize_text(row.get("studentName"))) or []
+            if len(name_orders) == 1:
+                numeric_suffix_name_order = name_orders[0]
+        if not numeric_suffix_name_order and not students_by_id.get(match_id_card):
+            mapped_students = lookup_student_by_old_identity(match_id_card, old_identity_cache)
+            for mapped in mapped_students:
+                mapped_id_card = mapped["identity_num"]
+                if students_by_id.get(mapped_id_card) or orders_by_id.get(mapped_id_card):
+                    mapped_student = mapped
+                    match_id_card = mapped_id_card
+                    old_identity_mapped_rows += 1
+                    break
+
+        name_matched_order: dict[str, Any] | None = None
+        orders = [numeric_suffix_name_order] if numeric_suffix_name_order else (orders_by_id.get(match_id_card) or [])
+        if not orders and not mapped_student and not students_by_id.get(match_id_card):
+            name_orders = orders_by_name.get(normalize_text(row.get("studentName"))) or []
+            if len(name_orders) == 1:
+                name_matched_order = name_orders[0]
+                orders = name_orders
         if not orders:
-            if students_by_id.get(base_id_card):
+            row_with_mapping = apply_old_identity_mapping(row, mapped_student)
+            if students_by_id.get(match_id_card):
                 status_counter["NO_ORDER"] += 1
-                append_sample(samples["noOrderSamples"], row, sample_limit)
+                append_sample(samples["noOrderSamples"], row_with_mapping, sample_limit)
+                if row.get("examUnpaidAmount", Decimal("0.00")) > Decimal("0.00"):
+                    receivable_sample = {**row_with_mapping, "proposedAction": "CREATE_RECEIVABLE_NEEDS_ORDER"}
+                    append_sample(samples["receivableNoOrderSamples"], receivable_sample, sample_limit)
             else:
-                status_counter["NO_STUDENT"] += 1
-                append_sample(samples["noStudentSamples"], row, sample_limit)
+                status_counter["CREATE_SPECIAL_LEDGER_NO_STUDENT"] += 1
+                special_ledger_rows += 1
+                special_sample = {
+                    **row_with_mapping,
+                    "specialLedgerReason": "系统无学员，后续学员进入后人工创建关联流水",
+                    "proposedAction": "CREATE_SPECIAL_LEDGER_NO_STUDENT",
+                }
+                append_sample(samples["specialLedgerSamples"], special_sample, sample_limit)
             continue
 
         best = best_order_match(row, orders)
         if best is None:
             status_counter["NO_ORDER"] += 1
-            append_sample(samples["noOrderSamples"], row, sample_limit)
+            row_with_mapping = apply_old_identity_mapping(row, mapped_student)
+            append_sample(samples["noOrderSamples"], row_with_mapping, sample_limit)
+            if row.get("examUnpaidAmount", Decimal("0.00")) > Decimal("0.00"):
+                receivable_sample = {**row_with_mapping, "proposedAction": "CREATE_RECEIVABLE_NEEDS_ORDER"}
+                append_sample(samples["receivableNoOrderSamples"], receivable_sample, sample_limit)
             continue
         order = best["order"]
         matched_order_ids.add(order["id"])
         product_matched = best["productScore"] >= 2 or best["productScore"] >= 80
         sample = {
-            **row,
-            "orderId": order["id"],
-            "orderNo": order["order_no"],
-            "orderProductName": order["product_name"],
-            "orderAmount": order["amount"],
-            "orderPaidAmount": order["paid_amount"],
-            "legacyCostAmount": order["legacy_fee_amount_sum"],
-            "legacyCostPaidAmount": order["legacy_fee_paid_sum"],
-            "orderPaymentStatus": order["payment_status"],
-            "orderStatus": order["status"],
+            **apply_name_order_match(apply_old_identity_mapping(row, mapped_student), name_matched_order),
+            **order_report_fields(order),
             "productScore": best["productScore"],
             "amountMatch": best["amountMatch"],
         }
+        if mapped_student:
+            old_identity_match_rows += 1
+            append_sample(samples["oldIdentityMappedMatchSamples"], sample, sample_limit)
+        if name_matched_order:
+            name_unique_order_match_rows += 1
+            append_sample(samples["nameUniqueOrderMatchSamples"], sample, sample_limit)
+        if numeric_suffix_name_order:
+            numeric_suffix_name_match_rows += 1
+            sample["proposedAction"] = "MATCH_NUMERIC_SUFFIX_UNIQUE_NAME_ORDER_USE_SYSTEM"
+            append_sample(samples["numericSuffixNameMatchSamples"], sample, sample_limit)
+        if row.get("examUnpaidAmount", Decimal("0.00")) > Decimal("0.00"):
+            receivable_sample = {
+                **sample,
+                "targetOrderAmount": service_first_order_amount(row),
+                "receivableAmount": row.get("examUnpaidAmount", Decimal("0.00")),
+                "proposedAction": "CREATE_RECEIVABLE_AND_MARK_SERVICE_FIRST",
+            }
+            append_sample(samples["receivableServiceFirstSamples"], receivable_sample, sample_limit)
+        has_invoice, has_rebate = append_invoice_and_rebate_candidates(samples, sample, sample_limit)
+        if has_invoice:
+            invoice_import_rows += 1
+        if has_rebate:
+            rebate_import_rows += 1
         if is_zero_refund or is_zero_net or row["totalAmount"] == Decimal("0.00"):
             action = zero_amount_action(row)
             sample["proposedAction"] = action
@@ -1132,10 +1564,33 @@ def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_lim
             elif action == "MARK_FREE_SERVICE_ORDER":
                 matched_rows += 1
                 status_counter["ZERO_MARK_FREE_SERVICE_ORDER"] += 1
+                sample["targetOrderAmount"] = Decimal("0.00")
                 append_sample(samples["freeServiceOrderCorrectionSamples"], sample, sample_limit)
+            elif row.get("examUnpaidAmount", Decimal("0.00")) > Decimal("0.00"):
+                matched_rows += 1
+                status_counter["ZERO_SERVICE_FIRST_RECEIVABLE"] += 1
+                service_first_sample = {
+                    **sample,
+                    "targetOrderAmount": service_first_order_amount(row),
+                    "receivableAmount": row.get("examUnpaidAmount", Decimal("0.00")),
+                    "proposedAction": "MARK_SERVICE_FIRST_AND_CREATE_RECEIVABLE",
+                }
+                append_sample(samples["zeroAmountServiceFirstSamples"], service_first_sample, sample_limit)
             else:
-                status_counter["ZERO_AMOUNT_REVIEW"] += 1
-                append_sample(samples["zeroAmountReviewSamples"], sample, sample_limit)
+                matched_rows += 1
+                status_counter["ZERO_MARK_FREE_SERVICE_ORDER"] += 1
+                sample["targetOrderAmount"] = Decimal("0.00")
+                sample["proposedAction"] = "MARK_FREE_SERVICE_ORDER"
+                append_sample(samples["freeServiceOrderCorrectionSamples"], sample, sample_limit)
+            continue
+        if numeric_suffix_name_order:
+            matched_rows += 1
+            status_counter["NUMERIC_SUFFIX_NAME_MATCH"] += 1
+            continue
+        if name_matched_order:
+            matched_rows += 1
+            status_counter["NAME_UNIQUE_ORDER_MATCH"] += 1
+            sample["proposedAction"] = "MATCH_UNIQUE_NAME_ORDER_ADJUST_TO_LEDGER"
             continue
         if best["amountMatch"] and product_matched:
             matched_rows += 1
@@ -1144,15 +1599,34 @@ def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_lim
         elif best["amountMatch"]:
             matched_rows += 1
             status_counter["AMOUNT_ONLY_MATCH"] += 1
+            sample["proposedAction"] = "USE_SYSTEM_ORDER_PRODUCT"
             append_sample(samples["amountOnlyMatchSamples"], sample, sample_limit)
         elif product_matched:
+            matched_rows += 1
             status_counter["PRODUCT_ONLY_MATCH"] += 1
+            sample["proposedAction"] = "ADJUST_ORDER_AMOUNT_TO_LEDGER"
             append_sample(samples["productOnlyMatchSamples"], sample, sample_limit)
+        elif len(orders) == 1:
+            matched_rows += 1
+            status_counter["SINGLE_ORDER_ID_MATCH"] += 1
+            sample["proposedAction"] = "MATCH_UNIQUE_ID_ORDER_ADJUST_TO_LEDGER"
+            append_sample(samples["singleOrderIdMatchSamples"], sample, sample_limit)
         else:
-            status_counter["ID_ONLY_NEEDS_REVIEW"] += 1
-            append_sample(samples["idOnlyNeedsReviewSamples"], sample, sample_limit)
+            matched_rows += 1
+            id_only_allocation_rows += 1
+            status_counter["ID_ONLY_ALLOCATE_BY_ORDER_AMOUNT"] += 1
+            sample["allocationPlan"] = build_id_only_allocation_plan(row, orders)
+            sample["proposedAction"] = "ALLOCATE_ID_ONLY_BY_EXISTING_ORDER_AMOUNT"
+            append_sample(samples["idOnlyAllocationSamples"], sample, sample_limit)
 
     database_order_base_ids = set(orders_by_id.keys())
+    database_student_base_ids = set(students_by_id.keys())
+    missing_student_base_id_count, missing_student_count, missing_student_samples = build_database_students_missing_from_ledger_samples(
+        students_by_id,
+        orders_by_id,
+        ledger_id_cards,
+        sample_limit,
+    )
     return {
         "standard": "2021-2026收款汇总",
         "matchKeys": ["基础身份证号", "缴款项目/产品名", "合计金额"],
@@ -1163,8 +1637,21 @@ def analyze_current_database_match(ledger_rows: list[dict[str, Any]], sample_lim
         "statusCounts": dict(status_counter),
         "ledgerDistinctBaseIdCards": len(ledger_id_cards),
         "databaseDistinctOrderBaseIdCards": len(database_order_base_ids),
+        "databaseDistinctStudentBaseIdCards": len(database_student_base_ids),
         "databaseOrderBaseIdsNotInLedger": len(database_order_base_ids - ledger_id_cards),
+        "databaseStudentBaseIdsNotInLedger": missing_student_base_id_count,
+        "databaseStudentRowsNotInLedger": missing_student_count,
         "matchedOrderCount": len(matched_order_ids),
+        "oldIdentityMappedRows": old_identity_mapped_rows,
+        "oldIdentityMatchedRows": old_identity_match_rows,
+        "nameUniqueOrderMatchedRows": name_unique_order_match_rows,
+        "numericSuffixNameMatchedRows": numeric_suffix_name_match_rows,
+        "noIdNameMatchedRows": no_id_name_match_rows,
+        "specialLedgerRows": special_ledger_rows,
+        "idOnlyAllocationRows": id_only_allocation_rows,
+        "invoiceImportRows": invoice_import_rows,
+        "rebateImportRows": rebate_import_rows,
+        "databaseStudentsNotInLedgerSamples": missing_student_samples,
         **samples,
     }
 
