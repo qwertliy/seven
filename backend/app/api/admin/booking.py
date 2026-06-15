@@ -258,7 +258,9 @@ def list_teaching_plans_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:menu", "education:teaching-service-plan:menu")
+    ),
 ):
     """List teaching plans with schedule and attendance counters."""
     rows, total = list_teaching_plans(
@@ -281,7 +283,9 @@ def list_teaching_plans_route(
 def get_teaching_plan_detail_route(
     schedule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:menu", "education:teaching-service-plan:menu")
+    ),
 ):
     """Return one teaching plan detail."""
     return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
@@ -293,7 +297,9 @@ def list_teaching_plan_operation_logs_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:menu", "education:teaching-service-plan:menu")
+    ),
 ):
     """Return operation logs for one teaching plan course and all pulled students."""
     rows, total = list_teaching_plan_operation_logs(db, schedule_id, page=page, page_size=page_size)
@@ -312,7 +318,9 @@ def list_checkin_records_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:checkin:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:checkin:menu", "education:teaching-service-checkin:menu")
+    ),
 ):
     """List teaching plan check-in records with backend pagination."""
     rows, total, stats = list_checkin_records(
@@ -335,7 +343,9 @@ def list_checkin_records_route(
 def get_teaching_plan_print_preview_route(
     schedule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:print")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:print", "education:teaching-service-plan:print")
+    ),
 ):
     """Return one teaching plan print preview payload and record print preview audit log."""
     return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
@@ -743,7 +753,9 @@ def pull_teaching_plan_students_route(
     schedule_id: int,
     payload: EducationTeachingPlanPullStudentsRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:pull-students")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students")
+    ),
 ):
     """Pull students into one teaching plan."""
     return success_response(pull_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
@@ -756,7 +768,9 @@ def update_teaching_plan_student_attendance_route(
     schedule_student_id: int,
     payload: EducationTeachingPlanAttendanceRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:attendance")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:attendance", "education:teaching-service-plan:attendance")
+    ),
 ):
     """Update one teaching plan student's attendance."""
     return success_response(update_teaching_plan_student_attendance(db, schedule_id, schedule_student_id, payload, current_user.id), get_request_id())
@@ -768,7 +782,9 @@ def save_teaching_plan_paper_sheet_route(
     schedule_id: int,
     payload: EducationTeachingPlanPaperSheetRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:upload-sheet")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet")
+    ),
 ):
     """Save paper sign sheet attachments."""
     return success_response(save_teaching_plan_paper_sheet(db, schedule_id, payload, current_user.id), get_request_id())

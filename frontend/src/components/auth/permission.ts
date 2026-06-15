@@ -104,11 +104,11 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/question-banks", permission: "education:question-bank:menu" },
   {
     path: "/education/question-bank-subjects",
-    permission: "education:question-bank:menu",
+    permission: "education:question-bank-subject:menu",
   },
   {
     path: "/education/question-bank-chapters",
-    permission: "education:question-bank:menu",
+    permission: "education:question-bank-chapter:menu",
   },
   { path: "/education/exam-papers", permission: "education:exam-paper:menu" },
   {
@@ -121,6 +121,14 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/schedules", permission: "education:schedule:menu" },
   { path: "/education/teaching-plans", permission: "education:teaching-plan:menu" },
   { path: "/education/checkins", permission: "education:checkin:menu" },
+  {
+    path: "/education/teaching-service/teaching-plans",
+    permission: "education:teaching-service-plan:menu",
+  },
+  {
+    path: "/education/teaching-service/checkins",
+    permission: "education:teaching-service-checkin:menu",
+  },
   { path: "/education/auto-schedules", permission: "education:auto-schedule:menu" },
   { path: "/education/classes", permission: "education:class:menu" },
   { path: "/education/class-rules", permission: "education:class-rule:menu" },
