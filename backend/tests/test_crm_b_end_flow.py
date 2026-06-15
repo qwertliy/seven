@@ -1467,6 +1467,11 @@ def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses
     assert legacy_paid_order.order_no in order_nos
     legacy_paid_item = next(item for item in items if item["orderNo"] == legacy_paid_order.order_no)
     assert legacy_paid_item["effectiveAt"].startswith("2026-05-23")
+    assert legacy_paid_item["customerName"] == legacy_paid_order.customer_name
+    assert legacy_paid_item["refundedAmount"] == 0
+    assert legacy_paid_item["availableInvoiceAmount"] == legacy_paid_item["paidAmount"]
+    assert legacy_paid_item["hasActiveProductChange"] is False
+    assert legacy_paid_item["latestApproval"] is None
 
     filtered_items, filtered_total, _ = list_student_orders(db_session, user, effective_start="2026-05-21")
     filtered_order_nos = {item["orderNo"] for item in filtered_items}

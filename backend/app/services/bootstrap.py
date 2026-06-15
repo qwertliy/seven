@@ -1163,7 +1163,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "education:student-order:menu",
-            "订单管理",
+            "学员订单",
             "MENU",
             "/education/student-orders",
             "StudentOrderList",

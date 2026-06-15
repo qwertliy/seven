@@ -217,7 +217,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "学员列表",
   },
   "/education/student-orders": {
-    title: "订单管理",
+    title: "学员订单",
   },
   "/education/student-learning-records": {
     title: "学习记录",
