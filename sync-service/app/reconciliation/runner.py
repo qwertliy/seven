@@ -16,7 +16,7 @@ from app.reconciliation.c_crm_migrator import (
     sync_c_crm_leads,
     verify_c_crm_migration,
 )
-from app.reconciliation.exam_migrator import get_legacy_exam_source_counts, sync_legacy_exams
+from app.reconciliation.exam_migrator import export_legacy_exam_sql, get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
 from app.reconciliation.course_learning_migrator import (
     get_legacy_course_learning_source_counts,
@@ -371,18 +371,33 @@ def run_question_bank_sql_export(output_path: str | None = None, sample_limit: i
     print(f"- skipped questions: {result.skipped_questions}")
 
 
-def run_legacy_exam_sync(min_legacy_exam_id: int | None = None) -> None:
-    """Sync legacy fire operator exam time and score rows."""
-    result = sync_legacy_exams(min_legacy_exam_id=min_legacy_exam_id)
-    print("Legacy exam sync completed.")
+def run_legacy_exam_sync(
+    min_legacy_exam_id: int | None = None,
+    *,
+    output_path: str | None = None,
+    direct: bool = False,
+) -> None:
+    """Export or directly sync legacy fire operator exam time and score rows."""
+    if direct:
+        result = sync_legacy_exams(min_legacy_exam_id=min_legacy_exam_id)
+        print("Legacy exam sync completed.")
+    else:
+        output, result = export_legacy_exam_sql(
+            output_path=output_path,
+            min_legacy_exam_id=min_legacy_exam_id,
+        )
+        print("Legacy exam migration SQL exported.")
+        print(f"- output: {output}")
+        print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
     if min_legacy_exam_id is not None:
         print(f"- min legacy exam id: {min_legacy_exam_id}")
     print(f"- source exams: {result.source_total}")
     print(f"- matched orders: {result.matched_orders}")
     print(f"- unmatched legacy students: {result.unmatched_legacy_students}")
     print(f"- skipped non-fire orders: {result.skipped_non_fire}")
-    print(f"- arrangements upserted: {result.arrangement_rows_upserted}")
-    print(f"- score rows upserted: {result.score_rows_upserted}")
+    stat_label = "upserted" if direct else "planned"
+    print(f"- arrangements {stat_label}: {result.arrangement_rows_upserted}")
+    print(f"- score rows {stat_label}: {result.score_rows_upserted}")
 
 
 def run_legacy_cost_sync(
