@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, Input, message, type TableColumnsType } from "antd";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   createOpportunity,
   fetchCrmMetaOptions,
@@ -83,6 +83,8 @@ function buildOpportunityContractPath(record: OpportunityItem) {
 }
 
 function OpportunityListPage() {
+  const [searchParams] = useSearchParams();
+  const enterpriseIdFromUrl = searchParams.get("enterpriseId");
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -107,7 +109,9 @@ function OpportunityListPage() {
   const [total, setTotal] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [ownerId, setOwnerId] = useState<number>();
-  const [enterpriseId, setEnterpriseId] = useState<number>();
+  const [enterpriseId, setEnterpriseId] = useState<number | undefined>(
+    enterpriseIdFromUrl ? Number(enterpriseIdFromUrl) : undefined
+  );
   const [needBidding, setNeedBidding] = useState<boolean>();
   const [opportunityType, setOpportunityType] = useState<string>();
   const [amountRange, setAmountRange] = useState<string>("all");

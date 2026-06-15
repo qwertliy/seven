@@ -63,6 +63,18 @@ function buildFlowStepState(
 }
 
 /**
+ * Build enterprise-scoped list url for CRM drill-down links.
+ */
+function buildEnterpriseScopedListPath(
+  path: string,
+  enterpriseId: number
+) {
+  return `${path}?${new URLSearchParams({
+    enterpriseId: String(enterpriseId),
+  }).toString()}`;
+}
+
+/**
  * Return compact business label for one follow record row.
  */
 function getFollowRecordBizLabel(bizType: string) {
@@ -310,12 +322,21 @@ function EnterpriseDetailPage() {
               <div className="flex items-center gap-2">
                 <Link
                   className="prototype-link text-sm"
-                  to="/crm/opportunities"
+                  to={buildEnterpriseScopedListPath(
+                    "/crm/opportunities",
+                    enterprise.id
+                  )}
                 >
-                  商机列表
+                  关联商机
                 </Link>
-                <Link className="prototype-link text-sm" to="/crm/projects">
-                  项目列表
+                <Link
+                  className="prototype-link text-sm"
+                  to={buildEnterpriseScopedListPath(
+                    "/crm/projects",
+                    enterprise.id
+                  )}
+                >
+                  关联项目
                 </Link>
               </div>
             }
