@@ -8,7 +8,6 @@ import {
   Progress,
   Select,
   Space,
-  Statistic,
   Tag,
   message,
   type TableColumnsType,
@@ -23,6 +22,7 @@ import {
 import PermissionControl from "@/components/auth/PermissionControl";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
+import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
@@ -35,13 +35,8 @@ type FilterValues = {
   keyword?: string;
 };
 
-type ProductKey =
-  | "intermediateCount"
-  | "seniorCount"
-  | "registeredCount"
-  | "electricianCount"
-  | "venueCount";
-
+type MonthShortcutKey = "lastMonth" | "currentMonth" | "quarterStart" | "yearStart";
+type ProductKey = "intermediateCount" | "seniorCount" | "registeredCount" | "electricianCount" | "venueCount";
 type ProductTagRecord = Pick<BusinessReportTeacherItem, ProductKey>;
 
 const productFields: Array<{ key: ProductKey; label: string; color: string }> = [
@@ -61,6 +56,20 @@ const emptySummary = {
   targetAmount: 0,
   completionRate: 0,
 };
+
+const monthShortcutOptions: Array<{ key: MonthShortcutKey; label: string; getValue: () => Dayjs }> = [
+  { key: "lastMonth", label: "上月", getValue: () => dayjs().subtract(1, "month").startOf("month") },
+  { key: "currentMonth", label: "本月", getValue: () => dayjs().startOf("month") },
+  {
+    key: "quarterStart",
+    label: "本季度",
+    getValue: () => {
+      const now = dayjs();
+      return now.month(Math.floor(now.month() / 3) * 3).startOf("month");
+    },
+  },
+  { key: "yearStart", label: "今年", getValue: () => dayjs().startOf("year") },
+];
 
 function getDefaultMonth() {
   return dayjs().subtract(1, "month").startOf("month");
@@ -123,6 +132,7 @@ function BusinessReportPage() {
     departments: [],
     groups: [],
   });
+  const [monthShortcut, setMonthShortcut] = useState<MonthShortcutKey>("lastMonth");
   const [reportMonth, setReportMonth] = useState(getDefaultMonth().format("YYYY-MM"));
   const [lastSyncedAt, setLastSyncedAt] = useState<string | undefined>();
 
@@ -170,6 +180,17 @@ function BusinessReportPage() {
   const handleReset = () => {
     const month = getDefaultMonth();
     const values = { month };
+    form.setFieldsValue(values);
+    setMonthShortcut("lastMonth");
+    void loadReport(values);
+  };
+
+  const handleMonthShortcut = (key: MonthShortcutKey) => {
+    const option = monthShortcutOptions.find((item) => item.key === key);
+    if (!option) return;
+    const month = option.getValue();
+    const values = { ...form.getFieldsValue(), month };
+    setMonthShortcut(key);
     form.setFieldsValue(values);
     void loadReport(values);
   };
@@ -336,68 +357,42 @@ function BusinessReportPage() {
 
   return (
     <div className="prototype-page-shell business-report-page">
-      <PageHeader
-        title="业务报表"
-        actions={
+      <PageHeader title="业务报表" />
+
+      <div className="business-report-overview">
+        <MetricCard value={`${summary.studentCount}人`} label={`${reportMonth} 招生人数`} accent="text-blue-600" />
+        <MetricCard value={`${summary.teacherCount}人`} label="招生老师" accent="text-slate-900" />
+        <MetricCard value={`${summary.completionRate.toFixed(2)}%`} label="目标完成率" accent="text-emerald-600" />
+        <MetricCard value={formatCurrency(summary.performanceAmount)} label="业绩合计" accent="text-indigo-600" />
+        <MetricCard value={formatCurrency(summary.afterRefundAmount)} label="退费后业绩" accent="text-emerald-600" />
+        <MetricCard value={formatCurrency(summary.refundAmount)} label="当月退费" accent="text-red-600" />
+      </div>
+
+      <div className="business-report-product-strip">
+        <div className="business-report-product-header">
+          <div className="business-report-section-title">证书招生汇总</div>
+          <div className="business-report-section-subtitle">当前筛选范围内各证书品类招生人数</div>
+        </div>
+        <div className="business-report-product-list">
+          {productSummaries.map((item) => (
+            <div className="business-report-product-item" key={item.key}>
+              <Tag color={item.color}>{item.label}</Tag>
+              <span>{item.total}人</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="business-report-toolbar">
+        <div className="business-report-toolbar-main">
           <PermissionControl permission="crm:business-report:sync">
             <Button type="primary" icon={<SyncOutlined />} loading={syncing} onClick={handleSync}>
               开始统计（测试）
             </Button>
           </PermissionControl>
-        }
-      />
-
-      <div className="business-report-hero">
-        <div>
-          <div className="business-report-hero-title">{reportMonth} 招生经营概览</div>
-          <div className="business-report-hero-subtitle">
-            默认展示上个月数据，手动统计后从招生统计表读取最新结果。
-            {lastSyncedAt ? ` 最近统计：${formatDateTime(lastSyncedAt)}` : " 当前月份暂无统计记录。"}
-          </div>
         </div>
-        <div className="business-report-hero-metrics">
-          <Statistic title="招生人数" value={summary.studentCount} suffix="人" />
-          <Statistic title="招生老师" value={summary.teacherCount} suffix="人" />
-          <Statistic title="完成率" value={summary.completionRate} precision={2} suffix="%" />
-        </div>
-      </div>
-
-      <div className="business-report-metrics">
-        <div className="business-report-metric">
-          <Statistic title="业绩合计" value={formatCurrency(summary.performanceAmount)} />
-          <span className="business-report-metric-note">未扣除当月退费</span>
-        </div>
-        <div className="business-report-metric">
-          <Statistic title="退费后业绩" value={formatCurrency(summary.afterRefundAmount)} />
-          <span className="business-report-metric-note">用于目标完成率计算</span>
-        </div>
-        <div className="business-report-metric">
-          <Statistic title="当月退费" value={formatCurrency(summary.refundAmount)} valueStyle={{ color: "#b91c1c" }} />
-          <span className="business-report-metric-note">按订单已退金额统计</span>
-        </div>
-        <div className="business-report-metric">
-          <Statistic title="目标金额" value={formatCurrency(summary.targetAmount)} />
-          <span className="business-report-metric-note">当前预留，后续接目标配置</span>
-        </div>
-      </div>
-
-      <div className="prototype-table-card business-report-certificate-card">
-        <div className="business-report-section-header">
-          <div>
-            <div className="business-report-section-title">证书招生汇总</div>
-            <div className="business-report-section-subtitle">按证书品类统计当前筛选范围内的招生总人数。</div>
-          </div>
-        </div>
-        <div className="business-report-certificate-summary">
-          {productSummaries.map((item) => (
-            <div className="business-report-certificate-total" key={item.key}>
-              <div>
-                <Tag color={item.color}>{item.label}</Tag>
-                <div className="business-report-certificate-count">{item.total}人</div>
-              </div>
-              <div className="business-report-sub-text">当前筛选范围</div>
-            </div>
-          ))}
+        <div className="business-report-toolbar-meta">
+          {lastSyncedAt ? `最近统计：${formatDateTime(lastSyncedAt)}` : "当前月份暂无统计记录"}
         </div>
       </div>
 
@@ -416,18 +411,31 @@ function BusinessReportPage() {
             <Form.Item label="关键字" name="keyword" className="mb-0">
               <Input allowClear placeholder="招生老师/团队/小组" />
             </Form.Item>
-            <Form.Item label=" " className="mb-0">
-              <Space>
-                <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={loading}>
-                  查询
-                </Button>
-                <Button icon={<ReloadOutlined />} onClick={handleReset}>
-                  重置
-                </Button>
-              </Space>
-            </Form.Item>
           </div>
         </Form>
+      </div>
+
+      <div className="business-report-timebar">
+        <div className="business-report-timebar-label">月份快捷筛选</div>
+        <Space wrap>
+          {monthShortcutOptions.map((item) => (
+            <Button
+              key={item.key}
+              type={monthShortcut === item.key ? "primary" : "default"}
+              onClick={() => handleMonthShortcut(item.key)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </Space>
+        <div className="business-report-timebar-actions">
+          <Button type="primary" icon={<SearchOutlined />} loading={loading} onClick={() => form.submit()}>
+            查询
+          </Button>
+          <Button icon={<ReloadOutlined />} onClick={handleReset}>
+            重置
+          </Button>
+        </div>
       </div>
 
       <div className="prototype-table-card business-report-table-card">
