@@ -487,13 +487,14 @@ def run_student_order_clear(
     reset_sequence: bool = False,
 ) -> None:
     """Clear migrated legacy student/order data before a clean migration test run."""
+    effective_reset_sequence = reset_sequence or confirm
     result = clear_student_order_data(
         StudentOrderClearOptions(
             confirm=confirm,
             include_practice=include_practice,
             include_course_study=include_course_study,
             min_legacy_student_id=min_legacy_student_id,
-            reset_sequence=reset_sequence,
+            reset_sequence=effective_reset_sequence,
         )
     )
     print("Legacy student/order cleanup completed.")

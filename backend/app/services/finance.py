@@ -6057,28 +6057,27 @@ def _build_appraisal_application_query(
         normalized_keyword = keyword.strip()
         if normalized_keyword:
             like = f"%{normalized_keyword}%"
-            query = (
-                query.outerjoin(
-                    FinanceAppraisalFeeApplicationItem,
-                    and_(
-                        FinanceAppraisalFeeApplicationItem.application_id == FinanceAppraisalFeeApplication.id,
-                        FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
-                    ),
-                )
-                .filter(
+            detail_match = exists().where(
+                and_(
+                    FinanceAppraisalFeeApplicationItem.application_id == FinanceAppraisalFeeApplication.id,
+                    FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
                     or_(
-                        FinanceAppraisalFeeApplication.application_no.ilike(like),
-                        FinanceAppraisalFeeApplication.order_no.ilike(like),
-                        FinanceAppraisalFeeApplication.student_name.ilike(like),
-                        FinanceAppraisalFeeApplication.student_phone.ilike(like),
-                        FinanceAppraisalFeeApplication.payee_name.ilike(like),
                         FinanceAppraisalFeeApplicationItem.order_no.ilike(like),
                         FinanceAppraisalFeeApplicationItem.student_name_snapshot.ilike(like),
                         FinanceAppraisalFeeApplicationItem.phone_snapshot.ilike(like),
                         FinanceAppraisalFeeApplicationItem.product_name_snapshot.ilike(like),
-                    )
+                    ),
                 )
-                .distinct()
+            )
+            query = query.filter(
+                or_(
+                    FinanceAppraisalFeeApplication.application_no.ilike(like),
+                    FinanceAppraisalFeeApplication.order_no.ilike(like),
+                    FinanceAppraisalFeeApplication.student_name.ilike(like),
+                    FinanceAppraisalFeeApplication.student_phone.ilike(like),
+                    FinanceAppraisalFeeApplication.payee_name.ilike(like),
+                    detail_match,
+                )
             )
     if approval_status:
         query = query.filter(FinanceAppraisalFeeApplication.approval_status == approval_status)

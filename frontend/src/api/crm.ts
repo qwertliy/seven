@@ -2600,6 +2600,7 @@ export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
+  invoiceStatus?: string;
   companyId?: number;
   siteId?: number;
   productId?: number;

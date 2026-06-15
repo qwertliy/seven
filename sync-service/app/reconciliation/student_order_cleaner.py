@@ -311,6 +311,8 @@ def _cleanup_specs(options: StudentOrderClearOptions) -> list[_CleanupSpec]:
         _order_direct_spec("c_order_performance_attributions", "order_id"),
         _order_direct_spec("c_order_fee_items", "order_id"),
         _order_direct_spec("c_contracts", "order_id"),
+        _order_direct_spec("c_order_student_replacement_applications", "source_order_id"),
+        _order_direct_spec("hanlian_academy_student_sync_records", "order_id"),
     ]
     if options.include_course_study:
         specs.append(_student_direct_spec("education_course_study_records", "student_id"))
@@ -869,9 +871,15 @@ def _protected_counts(connection: Connection, options: StudentOrderClearOptions)
 
 
 def _reset_sequences(connection: Connection, result: StudentOrderClearResult) -> None:
-    """Reset serial sequences for tables touched by the cleanup when requested."""
+    """Reset serial sequences for tables that were fully cleared during cleanup."""
     for table_name, deleted_count in result.deleted.items():
         if deleted_count <= 0 or not _column_exists(connection, table_name, "id"):
+            continue
+        remaining_count = _count(
+            connection,
+            f"SELECT COUNT(*) FROM {table_name} WHERE TRUE",
+        )
+        if remaining_count > 0:
             continue
         sequence_name = connection.execute(text("SELECT pg_get_serial_sequence(:table_name, 'id')"), {"table_name": table_name}).scalar_one_or_none()
         if not sequence_name:
@@ -881,8 +889,8 @@ def _reset_sequences(connection: Connection, result: StudentOrderClearResult) ->
                 """
                 SELECT setval(
                     :sequence_name,
-                    GREATEST(COALESCE((SELECT MAX(id) FROM public.""" + table_name + """), 0), 1),
-                    COALESCE((SELECT MAX(id) FROM public.""" + table_name + """), 0) > 0
+                    1,
+                    FALSE
                 )
                 """
             ),

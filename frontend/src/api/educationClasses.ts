@@ -23,6 +23,7 @@ export type EducationClassItem = {
   productId?: number;
   headTeacherId: number;
   headTeacherName: string;
+  headTeacherWechatQrCodeUrl?: string;
   studentCount: number;
   capacity?: number;
   autoAssignEnabled?: boolean;
@@ -59,6 +60,7 @@ export type EducationClassDetail = EducationClassItem & {
 
 export type EducationClassPayload = {
   className: string;
+  ruleId?: number;
   generationMethod: EducationClassGenerationMethod;
   headTeacherId: number;
   status: EducationClassStatus;
@@ -250,6 +252,14 @@ export async function pullEducationClassStudents(classId: number, orderIds: numb
 export async function removeEducationClassStudent(classId: number, classStudentId: number) {
   const response = await apiClient.delete<ApiResponse<EducationClassDetail>>(
     `/api/admin/education/classes/${classId}/students/${classStudentId}`,
+  );
+  return response.data.data;
+}
+
+export async function transferEducationClassStudent(classId: number, classStudentId: number, targetClassId: number) {
+  const response = await apiClient.post<ApiResponse<EducationClassDetail>>(
+    `/api/admin/education/classes/${classId}/students/${classStudentId}/transfer`,
+    { targetClassId },
   );
   return response.data.data;
 }

@@ -49,6 +49,8 @@ from app.reconciliation.student_migrator import (
     _target_reserved_student_phones,
     _latest_row,
     _legacy_education_level,
+    LEGACY_ORDER_DEFAULT_SITE_ID,
+    LEGACY_ORDER_DEFAULT_SITE_NAME,
 )
 
 
@@ -168,6 +170,8 @@ class StudentOrderSqlWriter:
 
     def write_header(self, min_legacy_student_id: int | None) -> None:
         """Write SQL prelude, schema guards and staging-table definitions."""
+        default_site_name = LEGACY_ORDER_DEFAULT_SITE_NAME.replace("'", "''")
+        default_site_id = LEGACY_ORDER_DEFAULT_SITE_ID
         self._handle.write(
             f"""-- 学员与订单迁移离线导入 SQL
 -- 生成方式：PYTHONPATH=sync-service python sync-service/app/main.py sync-students
@@ -239,6 +243,11 @@ ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS apply_time VARCHAR(64);
 ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS certificate_number VARCHAR(100);
 ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS student_material_snapshot JSONB;
 ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS legacy_payload JSONB;
+ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS channel_id INTEGER;
+ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS channel_assigned_at TIMESTAMPTZ;
+ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS channel_assigned_by INTEGER;
+ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS site_id INTEGER;
+ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS site_name_snapshot VARCHAR(128);
 
 CREATE INDEX IF NOT EXISTS ix_students_student_status ON students (student_status);
 CREATE INDEX IF NOT EXISTS ix_students_created_at ON students (created_at);
@@ -246,6 +255,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_c_orders_legacy_student_id ON c_orders (leg
 CREATE INDEX IF NOT EXISTS ix_c_orders_student_id ON c_orders (student_id);
 CREATE INDEX IF NOT EXISTS ix_c_orders_legacy_class_id ON c_orders (legacy_class_id);
 CREATE INDEX IF NOT EXISTS ix_c_orders_exam_next_action ON c_orders (exam_next_action);
+CREATE INDEX IF NOT EXISTS ix_c_orders_channel_id ON c_orders (channel_id);
+CREATE INDEX IF NOT EXISTS ix_c_orders_site_id ON c_orders (site_id);
+
+CREATE TEMP TABLE tmp_legacy_student_migration_default_site AS
+SELECT
+    COALESCE((
+        SELECT id
+        FROM education_sites
+        WHERE site_name = '{default_site_name}' AND is_deleted = FALSE
+        ORDER BY id
+        LIMIT 1
+    ), {default_site_id})::integer AS site_id,
+    '{default_site_name}'::varchar(128) AS site_name_snapshot;
 
 """
         )
@@ -608,6 +630,8 @@ SET order_no = r.order_no,
     teaching_class_id = r.teaching_class_id,
     apply_time = r.apply_time,
     certificate_number = co.certificate_number,
+    site_id = ds.site_id,
+    site_name_snapshot = ds.site_name_snapshot,
     student_material_snapshot = r.student_material_snapshot,
     legacy_payload = r.legacy_payload,
     is_deleted = FALSE,
@@ -615,6 +639,7 @@ SET order_no = r.order_no,
     remark = r.remark,
     updated_at = r.updated_at
 FROM tmp_legacy_student_migration_order_resolved r
+JOIN tmp_legacy_student_migration_default_site ds ON TRUE
 WHERE co.legacy_student_id = r.legacy_student_id;
 
 INSERT INTO c_orders (
@@ -626,7 +651,7 @@ INSERT INTO c_orders (
     student_order_type, exam_status, exam_next_action, certificate_status, receivable_amount,
     unpaid_amount, paid_at, invoice_status, refund_status, teacher_id,
     recruiter_id, teaching_class_id, apply_time, certificate_number,
-    student_material_snapshot, legacy_payload, is_deleted, created_by,
+    site_id, site_name_snapshot, student_material_snapshot, legacy_payload, is_deleted, created_by,
     updated_by, remark, created_at, updated_at
 )
 SELECT
@@ -638,9 +663,11 @@ SELECT
     r.student_order_type, r.exam_status, r.exam_next_action, r.certificate_status, r.receivable_amount,
     r.unpaid_amount, r.paid_at, r.invoice_status, r.refund_status, r.teacher_id,
     r.recruiter_id, r.teaching_class_id, r.apply_time, r.certificate_number,
+    ds.site_id, ds.site_name_snapshot,
     r.student_material_snapshot, r.legacy_payload, FALSE, 1,
     1, r.remark, r.created_at, r.updated_at
 FROM tmp_legacy_student_migration_order_resolved r
+JOIN tmp_legacy_student_migration_default_site ds ON TRUE
 WHERE NOT EXISTS (
     SELECT 1
     FROM c_orders co
@@ -673,6 +700,32 @@ DO UPDATE SET
     updated_by = 1,
     remark = EXCLUDED.remark,
     updated_at = EXCLUDED.updated_at;
+
+WITH channel_updates AS (
+    UPDATE c_orders co
+    SET channel_id = ch.id,
+        channel_assigned_at = COALESCE(co.channel_assigned_at, NOW()),
+        channel_assigned_by = COALESCE(co.channel_assigned_by, 1),
+        legacy_payload = (
+            COALESCE(co.legacy_payload::jsonb, '{{}}'::jsonb)
+            || jsonb_build_object('ditch_class_id', NULLIF(r.legacy_payload->>'ditch_class_id', '')::integer)
+        )::json,
+        updated_at = NOW(),
+        updated_by = 1
+    FROM tmp_legacy_student_migration_order_resolved r
+    JOIN system_order_channels ch
+      ON ch.legacy_id = NULLIF(r.legacy_payload->>'ditch_class_id', '')::integer
+     AND ch.is_deleted = FALSE
+    WHERE co.legacy_student_id = r.legacy_student_id
+      AND co.source_type = 'legacy_student'
+      AND co.is_deleted = FALSE
+      AND r.legacy_payload ? 'ditch_class_id'
+      AND NULLIF(r.legacy_payload->>'ditch_class_id', '') IS NOT NULL
+      AND co.channel_id IS NULL
+    RETURNING co.id
+)
+SELECT 'legacy_student_order_channels' AS migration_step, COUNT(*) AS linked_count
+FROM channel_updates;
 
 WITH updated AS (
     UPDATE c_orders co

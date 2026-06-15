@@ -67,6 +67,8 @@ EXAM_NEXT_ACTION_MAP = {
 }
 
 LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn"
+LEGACY_ORDER_DEFAULT_SITE_ID = 2
+LEGACY_ORDER_DEFAULT_SITE_NAME = "重庆奥体中心"
 
 LEGACY_MATERIAL_FIELD_CONFIGS = [
     {"code": "data_card_front", "name": "身份证正面", "type": "IMAGE", "sort": 10},
@@ -655,6 +657,7 @@ def sync_students_and_orders(min_legacy_student_id: int | None = None) -> Studen
             product_map = _product_map(target)
             customer_map = _customer_map(target)
             student_groups = _legacy_student_groups(rows, reserved_phones=_target_reserved_student_phones(target))
+            default_site_id, default_site_name = _legacy_order_default_site(target)
         order_sample: list[dict[str, Any]] = []
         affected_student_ids: set[int] = set()
 
@@ -726,6 +729,8 @@ def sync_students_and_orders(min_legacy_student_id: int | None = None) -> Studen
                     owner_id,
                     source_owner_id,
                     teacher_id,
+                    default_site_id,
+                    default_site_name,
                 )
                 order_ids.append(order_id)
                 _sync_legacy_student_materials(target, row, student_id, order_id, legacy_material_field_ids)
@@ -838,6 +843,8 @@ def _ensure_student_columns(connection: Connection) -> None:
         "certificate_number": "VARCHAR(100)",
         "student_material_snapshot": "JSONB",
         "legacy_payload": "JSONB",
+        "site_id": "INTEGER",
+        "site_name_snapshot": "VARCHAR(128)",
     }
     for column_name, definition in c_order_columns.items():
         connection.execute(text(f"ALTER TABLE c_orders ADD COLUMN IF NOT EXISTS {column_name} {definition}"))
@@ -847,6 +854,24 @@ def _ensure_student_columns(connection: Connection) -> None:
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_student_id ON c_orders (student_id)"))
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_legacy_class_id ON c_orders (legacy_class_id)"))
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_exam_next_action ON c_orders (exam_next_action)"))
+    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_site_id ON c_orders (site_id)"))
+
+
+def _legacy_order_default_site(connection: Connection) -> tuple[int, str]:
+    """Return the fixed site used by legacy student order migration."""
+    site_id = connection.execute(
+        text(
+            """
+            SELECT id
+            FROM education_sites
+            WHERE site_name = :site_name AND is_deleted = FALSE
+            ORDER BY id
+            LIMIT 1
+            """
+        ),
+        {"site_name": LEGACY_ORDER_DEFAULT_SITE_NAME},
+    ).scalar_one_or_none()
+    return int(site_id or LEGACY_ORDER_DEFAULT_SITE_ID), LEGACY_ORDER_DEFAULT_SITE_NAME
 
 
 def _ensure_legacy_material_fields(connection: Connection) -> dict[str, int]:
@@ -1097,6 +1122,8 @@ def _upsert_student_order(
     owner_id: int | None,
     source_owner_id: int | None,
     teacher_id: int | None,
+    site_id: int,
+    site_name: str,
 ) -> tuple[int, dict[str, str]]:
     """Create or update one unified order from one legacy student row."""
     enrollment_status = ENROLLMENT_STATUS_MAP.get(row.get("status"), "UNKNOWN")
@@ -1143,6 +1170,8 @@ def _upsert_student_order(
         "teaching_class_id": row.get("teaching_class_id"),
         "apply_time": _dt_text(row.get("apply_time")),
         "certificate_number": None,
+        "site_id": site_id,
+        "site_name_snapshot": site_name,
         "student_material_snapshot": _json_dumps(_material_snapshot(row)),
         "legacy_payload": _json_dumps(_legacy_payload(row)),
         "remark": _clean_text(row.get("remark")),
@@ -1445,7 +1474,7 @@ INSERT INTO c_orders (
     student_order_type, exam_status, exam_next_action, certificate_status, receivable_amount,
     unpaid_amount, paid_at, invoice_status, refund_status, teacher_id,
     recruiter_id, teaching_class_id, apply_time, certificate_number,
-    student_material_snapshot, legacy_payload, is_deleted, created_by,
+    site_id, site_name_snapshot, student_material_snapshot, legacy_payload, is_deleted, created_by,
     updated_by, remark, created_at, updated_at
 )
 VALUES (
@@ -1457,6 +1486,7 @@ VALUES (
     :student_order_type, :exam_status, :exam_next_action, :certificate_status, :receivable_amount,
     :unpaid_amount, :paid_at, :invoice_status, :refund_status, :teacher_id,
     :recruiter_id, :teaching_class_id, :apply_time, :certificate_number,
+    :site_id, :site_name_snapshot,
     CAST(:student_material_snapshot AS JSONB), CAST(:legacy_payload AS JSONB), FALSE, 1,
     1, :remark, :created_at, :updated_at
 )
@@ -1509,6 +1539,8 @@ SET order_no = :order_no,
     teaching_class_id = :teaching_class_id,
     apply_time = :apply_time,
     certificate_number = c_orders.certificate_number,
+    site_id = :site_id,
+    site_name_snapshot = :site_name_snapshot,
     student_material_snapshot = CAST(:student_material_snapshot AS JSONB),
     legacy_payload = CAST(:legacy_payload AS JSONB),
     is_deleted = FALSE,

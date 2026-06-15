@@ -8,6 +8,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Switch,
   Tag,
   message,
   type TableColumnsType,
@@ -77,6 +78,7 @@ function ClassRulePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedCertificateId, setSelectedCertificateId] = useState<number | undefined>();
+  const [statusUpdatingIds, setStatusUpdatingIds] = useState<Set<number>>(new Set());
 
   async function loadRules(nextPage = page, nextPageSize = pageSize) {
     setLoading(true);
@@ -165,6 +167,30 @@ function ClassRulePage() {
     void loadRules(page, pageSize);
   }
 
+  async function toggleRuleStatus(record: EducationClassRuleItem, checked: boolean) {
+    const nextStatus: EducationClassStatus = checked ? "ACTIVE" : "DISABLED";
+    setStatusUpdatingIds((prev) => new Set(prev).add(record.id));
+    try {
+      await updateEducationClassRule(record.id, {
+        ruleName: record.ruleName,
+        certificateId: record.certificateId,
+        productIds: record.productIds,
+        teachers: record.teachers.map((item) => ({ teacherId: item.teacherId, weight: item.weight })),
+        defaultCapacity: record.defaultCapacity,
+        status: nextStatus,
+        remark: record.remark,
+      });
+      messageApi.success(nextStatus === "ACTIVE" ? "分班规则已启用" : "分班规则已停用");
+      setItems((prev) => prev.map((item) => (item.id === record.id ? { ...item, status: nextStatus } : item)));
+    } finally {
+      setStatusUpdatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(record.id);
+        return next;
+      });
+    }
+  }
+
   useEffect(() => {
     void fetchCertificateOptions().then(setCertificates);
     void loadRules(1, 10);
@@ -192,7 +218,22 @@ function ClassRulePage() {
     { title: "适用产品数", dataIndex: "productCount", width: 110, render: (value) => `${value || 0}个` },
     { title: "班主任配置", dataIndex: "teachers", width: 260, render: (value: EducationClassRuleTeacher[]) => teacherSummary(value) },
     { title: "默认容量", dataIndex: "defaultCapacity", width: 100 },
-    { title: "状态", dataIndex: "status", width: 90, render: (value: EducationClassStatus) => statusTag(value) },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: EducationClassStatus, record) => (
+        <PermissionControl permission="education:class-rule:update" fallback={statusTag(value)}>
+          <Switch
+            checked={value === "ACTIVE"}
+            checkedChildren="启用"
+            unCheckedChildren="停用"
+            loading={statusUpdatingIds.has(record.id)}
+            onChange={(checked) => toggleRuleStatus(record, checked)}
+          />
+        </PermissionControl>
+      ),
+    },
     { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value) },
     {
       title: "操作",

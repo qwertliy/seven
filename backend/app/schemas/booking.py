@@ -171,6 +171,7 @@ class EducationTeacherUpdateRequest(EducationTeacherBaseRequest):
 class EducationClassBaseRequest(BaseModel):
     class_name: str = Field(alias="className", min_length=1, max_length=128)
     generation_method: str = Field(default="MANUAL", alias="generationMethod", max_length=32)
+    rule_id: int | None = Field(default=None, alias="ruleId")
     head_teacher_id: int = Field(alias="headTeacherId")
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = Field(default=None, max_length=1000)
@@ -201,6 +202,10 @@ class EducationClassPullStudentsRequest(BaseModel):
     def normalize_order_ids(cls, value: list[int]) -> list[int]:
         """Normalize selected order IDs."""
         return list(dict.fromkeys(value))
+
+
+class EducationClassTransferStudentRequest(BaseModel):
+    target_class_id: int = Field(alias="targetClassId", gt=0)
 
 
 class EducationClassRuleTeacherRequest(BaseModel):
