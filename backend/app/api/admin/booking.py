@@ -570,6 +570,7 @@ def list_class_assignment_records_route(
     product_id: int | None = Query(default=None, alias="productId"),
     rule_id: int | None = Query(default=None, alias="ruleId"),
     status: str | None = Query(default=None),
+    assignment_scope: str | None = Query(default=None, alias="assignmentScope"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -582,6 +583,7 @@ def list_class_assignment_records_route(
         product_id=product_id,
         rule_id=rule_id,
         status=status,
+        assignment_scope=assignment_scope,
         page=page,
         page_size=page_size,
     )

@@ -91,7 +91,7 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
     ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
     ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
-    ("education:class-assignment:menu", "自动分班记录", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
+    ("education:class-assignment:menu", "分班管理", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
     ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
     ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
     ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
@@ -2379,6 +2379,7 @@ def list_class_assignment_records(
     product_id: int | None = None,
     rule_id: int | None = None,
     status: str | None = None,
+    assignment_scope: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationClassAssignmentRecord], int]:
@@ -2403,6 +2404,10 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.rule_id == rule_id)
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
+    elif assignment_scope == "PENDING":
+        query = query.filter(EducationClassAssignmentRecord.status == "FAILED")
+    elif assignment_scope == "ASSIGNED":
+        query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
     total = query.count()
     rows = (
         query.order_by(EducationClassAssignmentRecord.created_at.desc(), EducationClassAssignmentRecord.id.desc())
@@ -2441,16 +2446,31 @@ def batch_assign_class_assignment_records(
     skipped_count = 0
     for record in rows:
         try:
-            if record.status == "SUCCESS":
-                results.append({"recordId": record.id, "orderId": record.order_id, "status": "SKIPPED", "failureReason": "已自动分班记录无需重复分配"})
-                skipped_count += 1
-                continue
             order = db.query(COrder).filter(COrder.id == record.order_id, COrder.is_deleted.is_(False)).first()
             student = db.query(Student).filter(Student.id == record.student_id, Student.is_deleted.is_(False)).first() if record.student_id else None
             if order is None:
                 raise AppError("EDU-CLASS-ASSIGNMENT-ORDER-NOT-FOUND-002", "关联订单不存在", 404)
             if student is None:
                 raise AppError("EDU-CLASS-ASSIGNMENT-STUDENT-NOT-FOUND-001", "关联学员不存在", 404)
+            source_class_id = order.teaching_class_id or record.class_id
+            if source_class_id and source_class_id != class_item.id:
+                old_rows = (
+                    db.query(EducationClassStudent)
+                    .filter(
+                        EducationClassStudent.class_id == source_class_id,
+                        EducationClassStudent.student_id == student.id,
+                        EducationClassStudent.is_deleted.is_(False),
+                        EducationClassStudent.status == "ACTIVE",
+                    )
+                    .all()
+                )
+                for old_row in old_rows:
+                    old_row.is_deleted = True
+                    old_row.status = "REMOVED"
+                    old_row.updated_by = operator.id
+                    old_row.remark = f"重新分班至【{class_item.class_name}】"
+                    db.add(old_row)
+                _update_class_student_count(db, source_class_id)
             class_student = _assign_order_to_class(db, order, student, class_item, operator_id=operator.id)
             record.class_id = class_item.id
             record.class_name_snapshot = class_item.class_name
@@ -2473,6 +2493,7 @@ def batch_assign_class_assignment_records(
                     "className": class_item.class_name,
                     "headTeacherId": class_item.head_teacher_id,
                     "headTeacherName": class_item.head_teacher_name,
+                    "sourceClassId": source_class_id,
                     "status": "SUCCESS",
                 }
             )
@@ -2490,7 +2511,7 @@ def batch_assign_class_assignment_records(
             )
     db.commit()
     set_audit_target("education_class_assignment_record", record_ids[0], f"班主任分配{len(record_ids)}条")
-    set_audit_content(f"班主任分配自动分班记录{len(record_ids)}条")
+    set_audit_content(f"班主任分配或重新分班{len(record_ids)}条")
     set_audit_diff({"recordIds": record_ids, "classId": class_item.id, "results": results})
     return {
         "items": results,

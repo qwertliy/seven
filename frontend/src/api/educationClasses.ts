@@ -354,6 +354,7 @@ export async function fetchEducationClassAssignments(params?: {
   productId?: number;
   ruleId?: number;
   status?: EducationClassAssignmentStatus;
+  assignmentScope?: "PENDING" | "ASSIGNED";
   page?: number;
   pageSize?: number;
 }) {

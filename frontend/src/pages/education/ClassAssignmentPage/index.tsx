@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type Key } from "react";
-import { Button, Card, Form, Input, Modal, Select, Space, Tag, message, type TableColumnsType } from "antd";
+import { Button, Card, Form, Input, Modal, Select, Space, Tabs, Tag, message, type TableColumnsType } from "antd";
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
@@ -24,24 +24,25 @@ import { fetchCourseProductOptions, type CourseProductOption } from "@/api/cours
 import { formatDateTimeSecond } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 
-const STATUS_LABELS: Record<EducationClassAssignmentStatus | "PENDING", string> = {
+const STATUS_LABELS: Record<EducationClassAssignmentStatus, string> = {
   SUCCESS: "已自动分班",
   FAILED: "待分班",
   IGNORED: "已手动分班",
-  PENDING: "待分班",
 };
 
-const STATUS_OPTIONS = [
+const PENDING_STATUS_OPTIONS = [{ label: "待分班", value: "FAILED" }];
+const ASSIGNED_STATUS_OPTIONS = [
   { label: "已自动分班", value: "SUCCESS" },
-  { label: "待分班", value: "FAILED" },
   { label: "已手动分班", value: "IGNORED" },
 ];
 
 const STATS_META = [
-  { key: "pendingCount", label: "待分班", color: "red" },
-  { key: "autoAssignedCount", label: "已自动分班", color: "green" },
-  { key: "manualAssignedCount", label: "已手动分班", color: "blue" },
+  { key: "pendingCount", label: "待分班" },
+  { key: "autoAssignedCount", label: "已自动分班" },
+  { key: "manualAssignedCount", label: "已手动分班" },
 ] as const;
+
+type TabKey = "pending" | "assigned";
 
 type ClassAssignmentStats = {
   pendingCount: number;
@@ -50,6 +51,21 @@ type ClassAssignmentStats = {
   totalCount: number;
 };
 
+type ListState = {
+  items: EducationClassAssignmentRecord[];
+  loading: boolean;
+  page: number;
+  pageSize: number;
+  total: number;
+  selectedRowKeys: Key[];
+};
+
+type AssignMode = "assign" | "reassign";
+
+function createListState(): ListState {
+  return { items: [], loading: false, page: 1, pageSize: 10, total: 0, selectedRowKeys: [] };
+}
+
 function statusTag(status: EducationClassAssignmentStatus) {
   const color = status === "SUCCESS" ? "green" : status === "FAILED" ? "red" : "blue";
   return <Tag color={color}>{STATUS_LABELS[status] || status}</Tag>;
@@ -57,24 +73,24 @@ function statusTag(status: EducationClassAssignmentStatus) {
 
 function ClassAssignmentPage() {
   const [messageApi, contextHolder] = message.useMessage();
-  const [filterForm] = Form.useForm();
+  const [pendingFilterForm] = Form.useForm();
+  const [assignedFilterForm] = Form.useForm();
   const [batchAssignForm] = Form.useForm<{ classId?: number }>();
-  const [items, setItems] = useState<EducationClassAssignmentRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabKey>("pending");
+  const [pendingState, setPendingState] = useState<ListState>(() => createListState());
+  const [assignedState, setAssignedState] = useState<ListState>(() => createListState());
   const [statsLoading, setStatsLoading] = useState(false);
   const [stats, setStats] = useState<ClassAssignmentStats>({ pendingCount: 0, autoAssignedCount: 0, manualAssignedCount: 0, totalCount: 0 });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [total, setTotal] = useState(0);
   const [productOptions, setProductOptions] = useState<CourseProductOption[]>([]);
   const [ruleOptions, setRuleOptions] = useState<EducationClassRuleItem[]>([]);
   const [classOptions, setClassOptions] = useState<EducationClassItem[]>([]);
-  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [batchRetrying, setBatchRetrying] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
   const [retryingRecordId, setRetryingRecordId] = useState<number | null>(null);
   const [batchAssigning, setBatchAssigning] = useState(false);
-  const [batchAssignOpen, setBatchAssignOpen] = useState(false);
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignMode, setAssignMode] = useState<AssignMode>("assign");
+  const [assignRecordIds, setAssignRecordIds] = useState<number[]>([]);
 
   const loadProducts = useCallback(async (keyword?: string) => {
     const data = await fetchCourseProductOptions({ keyword, page: 1, pageSize: 50 });
@@ -100,53 +116,84 @@ function ClassAssignmentPage() {
     }
   }, []);
 
-  const loadRecords = useCallback(async (nextPage = page, nextPageSize = pageSize) => {
-    setLoading(true);
-    try {
-      const values = filterForm.getFieldsValue();
-      const data = await fetchEducationClassAssignments({
-        keyword: values.keyword,
-        productId: values.productId,
-        ruleId: values.ruleId,
-        status: values.status,
-        page: nextPage,
-        pageSize: nextPageSize,
-      });
-      setItems(data.items);
-      setPage(data.page);
-      setPageSize(data.pageSize);
-      setTotal(data.total);
-    } finally {
-      setLoading(false);
-    }
-  }, [filterForm, page, pageSize]);
+  const loadRecords = useCallback(
+    async (tab: TabKey, nextPage = 1, nextPageSize = 10) => {
+      const isPending = tab === "pending";
+      const form = isPending ? pendingFilterForm : assignedFilterForm;
+      const updateState = isPending ? setPendingState : setAssignedState;
+      updateState((state) => ({ ...state, loading: true }));
+      try {
+        const values = form.getFieldsValue();
+        const data = await fetchEducationClassAssignments({
+          keyword: values.keyword,
+          productId: values.productId,
+          ruleId: values.ruleId,
+          status: values.status,
+          assignmentScope: isPending ? "PENDING" : "ASSIGNED",
+          page: nextPage,
+          pageSize: nextPageSize,
+        });
+        updateState((state) => ({
+          ...state,
+          items: data.items,
+          page: data.page,
+          pageSize: data.pageSize,
+          total: data.total,
+          loading: false,
+        }));
+      } catch (error) {
+        updateState((state) => ({ ...state, loading: false }));
+        throw error;
+      }
+    },
+    [assignedFilterForm, pendingFilterForm],
+  );
 
-  const refreshAll = useCallback(async (nextPage = page, nextPageSize = pageSize) => {
-    await Promise.all([loadStats(), loadRecords(nextPage, nextPageSize)]);
-  }, [loadStats, loadRecords, page, pageSize]);
+  const refreshTab = useCallback(
+    async (tab: TabKey, nextPage?: number, nextPageSize?: number) => {
+      await Promise.all([loadStats(), loadRecords(tab, nextPage, nextPageSize)]);
+    },
+    [loadRecords, loadStats],
+  );
 
-  const retryRecord = useCallback(async (record: EducationClassAssignmentRecord) => {
-    setRetryingRecordId(record.id);
-    try {
-      await retryEducationClassAssignment(record.id);
-      messageApi.success("已重试自动分班记录");
-      await refreshAll(page, pageSize);
-    } finally {
-      setRetryingRecordId(null);
-    }
-  }, [messageApi, page, pageSize, refreshAll]);
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadStats(), loadRecords("pending", 1, 10), loadRecords("assigned", 1, 10)]);
+  }, [loadRecords, loadStats]);
+
+  const updateSelectedKeys = useCallback((tab: TabKey, keys: Key[]) => {
+    const updateState = tab === "pending" ? setPendingState : setAssignedState;
+    updateState((state) => ({ ...state, selectedRowKeys: keys }));
+  }, []);
+
+  const clearSelectedKeys = useCallback((tab: TabKey) => {
+    updateSelectedKeys(tab, []);
+  }, [updateSelectedKeys]);
+
+  const retryRecord = useCallback(
+    async (record: EducationClassAssignmentRecord) => {
+      setRetryingRecordId(record.id);
+      try {
+        await retryEducationClassAssignment(record.id);
+        messageApi.success("已重试自动分班记录");
+        await refreshTab("pending", pendingState.page, pendingState.pageSize);
+      } finally {
+        setRetryingRecordId(null);
+      }
+    },
+    [messageApi, pendingState.page, pendingState.pageSize, refreshTab],
+  );
 
   async function batchRetry() {
-    if (!selectedRowKeys.length) {
-      messageApi.warning("请选择记录");
+    if (!pendingState.selectedRowKeys.length) {
+      messageApi.warning("请选择待分班记录");
       return;
     }
     setBatchRetrying(true);
     try {
-      const result = await batchRetryEducationClassAssignments(selectedRowKeys.map(Number));
+      const result = await batchRetryEducationClassAssignments(pendingState.selectedRowKeys.map(Number));
       messageApi.success(`批量重试完成，成功${result.successCount}条`);
-      setSelectedRowKeys([]);
-      await refreshAll(page, pageSize);
+      clearSelectedKeys("pending");
+      await refreshTab("pending", pendingState.page, pendingState.pageSize);
     } finally {
       setBatchRetrying(false);
     }
@@ -156,34 +203,43 @@ function ClassAssignmentPage() {
     setBackfilling(true);
     try {
       const result = await backfillEducationClassAssignments();
-      messageApi.success(`补偿完成，成功${result.successCount}条，待处理${result.failedCount}条`);
-      await refreshAll(1, pageSize);
+      messageApi.success(`补偿完成，成功${result.successCount}条，待分班${result.failedCount}条`);
+      await refreshTab("pending", 1, pendingState.pageSize);
     } finally {
       setBackfilling(false);
     }
   }
 
-  const openBatchAssign = useCallback((recordIds?: Key[]) => {
-    const nextSelected = (recordIds && recordIds.length ? recordIds : selectedRowKeys).map(Number);
-    if (!nextSelected.length) {
-      messageApi.warning("请选择要分班的记录");
-      return;
-    }
-    setSelectedRowKeys(nextSelected);
-    batchAssignForm.resetFields();
-    setBatchAssignOpen(true);
-    void loadClasses();
-  }, [batchAssignForm, loadClasses, messageApi, selectedRowKeys]);
+  const openAssignModal = useCallback(
+    (mode: AssignMode, recordIds: Key[]) => {
+      const nextSelected = recordIds.map(Number);
+      if (!nextSelected.length) {
+        messageApi.warning(mode === "assign" ? "请选择要分班的记录" : "请选择要重新分班的记录");
+        return;
+      }
+      setAssignMode(mode);
+      setAssignRecordIds(nextSelected);
+      batchAssignForm.resetFields();
+      setAssignModalOpen(true);
+      void loadClasses();
+    },
+    [batchAssignForm, loadClasses, messageApi],
+  );
 
-  async function submitBatchAssign() {
+  async function submitAssign() {
     const values = await batchAssignForm.validateFields();
     setBatchAssigning(true);
     try {
-      const result = await batchAssignEducationClassStudents({ classId: values.classId!, recordIds: selectedRowKeys.map(Number) });
-      messageApi.success(`批量分班完成，成功${result.successCount}条，失败${result.failedCount}条`);
-      setSelectedRowKeys([]);
-      setBatchAssignOpen(false);
-      await refreshAll(1, pageSize);
+      const result = await batchAssignEducationClassStudents({ classId: values.classId!, recordIds: assignRecordIds });
+      messageApi.success(`${assignMode === "assign" ? "分班" : "重新分班"}完成，成功${result.successCount}条，失败${result.failedCount}条`);
+      setAssignModalOpen(false);
+      setAssignRecordIds([]);
+      clearSelectedKeys(assignMode === "assign" ? "pending" : "assigned");
+      await Promise.all([
+        loadStats(),
+        loadRecords("pending", pendingState.page, pendingState.pageSize),
+        loadRecords("assigned", assignedState.page, assignedState.pageSize),
+      ]);
     } finally {
       setBatchAssigning(false);
     }
@@ -192,10 +248,10 @@ function ClassAssignmentPage() {
   useEffect(() => {
     void loadProducts();
     void loadRules();
-    void refreshAll(1, 10);
+    void refreshAll();
   }, [loadProducts, loadRules, refreshAll]);
 
-  const columns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
+  const baseColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
     () => [
       { title: "状态", dataIndex: "status", width: 120, render: (value: EducationClassAssignmentStatus) => statusTag(value) },
       { title: "订单号", dataIndex: "orderNo", width: 170, render: (value) => value || "" },
@@ -224,78 +280,63 @@ function ClassAssignmentPage() {
       { title: "重试次数", dataIndex: "retryCount", width: 100, render: (value) => value || 0 },
       { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value, "") },
       { title: "处理时间", dataIndex: "handledAt", width: 170, render: (value) => formatDateTimeSecond(value, "") },
+    ],
+    [],
+  );
+
+  const pendingColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
+    () => [
+      ...baseColumns,
       {
         title: "操作",
         key: "actions",
         width: 220,
         render: (_, record) => (
           <div className="prototype-table-actions">
-            {record.status === "FAILED" ? (
-              <>
-                <PermissionControl permission="education:class-assignment:retry">
-                  <Button
-                    size="small"
-                    color="default"
-                    variant="filled"
-                    loading={retryingRecordId === record.id}
-                    onClick={() => void retryRecord(record)}
-                  >
-                    重试
-                  </Button>
-                </PermissionControl>
-                <PermissionControl permission="education:class-assignment:batch-assign">
-                  <Button size="small" color="default" variant="filled" onClick={() => void openBatchAssign([record.id])}>
-                    班主任分配
-                  </Button>
-                </PermissionControl>
-              </>
-            ) : null}
+            <PermissionControl permission="education:class-assignment:retry">
+              <Button size="small" color="default" variant="filled" loading={retryingRecordId === record.id} onClick={() => void retryRecord(record)}>
+                重试
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="education:class-assignment:batch-assign">
+              <Button size="small" color="default" variant="filled" onClick={() => openAssignModal("assign", [record.id])}>
+                班主任分配
+              </Button>
+            </PermissionControl>
           </div>
         ),
       },
     ],
-    [openBatchAssign, retryRecord, retryingRecordId],
+    [baseColumns, openAssignModal, retryRecord, retryingRecordId],
   );
 
-  return (
-    <div className="prototype-page-shell">
-      {contextHolder}
-      <PageHeader
-        title="自动分班记录"
-        actions={
-          <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={() => refreshAll(page, pageSize)}>
-              刷新
-            </Button>
+  const assignedColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
+    () => [
+      ...baseColumns,
+      {
+        title: "操作",
+        key: "actions",
+        width: 150,
+        render: (_, record) => (
+          <div className="prototype-table-actions">
             <PermissionControl permission="education:class-assignment:batch-assign">
-              <Button type="primary" onClick={() => void openBatchAssign()} disabled={!selectedRowKeys.length}>
-                批量分班
+              <Button size="small" color="default" variant="filled" onClick={() => openAssignModal("reassign", [record.id])}>
+                重新分班
               </Button>
             </PermissionControl>
-            <PermissionControl permission="education:class-assignment:retry">
-              <Button type="primary" loading={batchRetrying} onClick={batchRetry} disabled={!selectedRowKeys.length}>
-                批量重试
-              </Button>
-            </PermissionControl>
-            <PermissionControl permission="education:class-assignment:backfill">
-              <Button type="primary" loading={backfilling} onClick={backfillAssignments}>
-                补偿未分班订单
-              </Button>
-            </PermissionControl>
-          </Space>
-        }
-      />
+          </div>
+        ),
+      },
+    ],
+    [baseColumns, openAssignModal],
+  );
 
-      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
-        {STATS_META.map((item) => (
-          <Card key={item.key} size="small" loading={statsLoading}>
-            <div className="text-sm text-slate-500">{item.label}</div>
-            <div className="mt-2 text-2xl font-semibold text-slate-900">{stats[item.key]}</div>
-          </Card>
-        ))}
-      </div>
-
-      <Form form={filterForm} className="prototype-filter-card" onKeyDown={submitOnEnter(() => refreshAll(1, pageSize))}>
+  function filterFormNode(tab: TabKey) {
+    const form = tab === "pending" ? pendingFilterForm : assignedFilterForm;
+    const current = tab === "pending" ? pendingState : assignedState;
+    const statusOptions = tab === "pending" ? PENDING_STATUS_OPTIONS : ASSIGNED_STATUS_OPTIONS;
+    return (
+      <Form form={form} className="prototype-filter-card" onKeyDown={submitOnEnter(() => refreshTab(tab, 1, current.pageSize))}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
           <Form.Item name="keyword" label="关键词" className="mb-0">
             <Input allowClear placeholder="订单号 / 学员 / 手机号" />
@@ -321,17 +362,17 @@ function ClassAssignmentPage() {
             />
           </Form.Item>
           <Form.Item name="status" label="状态" className="mb-0">
-            <Select allowClear options={STATUS_OPTIONS} placeholder="全部状态" />
+            <Select allowClear options={statusOptions} placeholder="全部状态" />
           </Form.Item>
           <div className="flex items-end justify-end gap-3">
-            <Button type="primary" icon={<SearchOutlined />} onClick={() => refreshAll(1, pageSize)}>
+            <Button type="primary" icon={<SearchOutlined />} onClick={() => refreshTab(tab, 1, current.pageSize)}>
               查询
             </Button>
             <Button
               icon={<ReloadOutlined />}
               onClick={() => {
-                filterForm.resetFields();
-                void refreshAll(1, pageSize);
+                form.resetFields();
+                void refreshTab(tab, 1, current.pageSize);
               }}
             >
               重置
@@ -339,33 +380,120 @@ function ClassAssignmentPage() {
           </div>
         </div>
       </Form>
+    );
+  }
 
+  function tableNode(tab: TabKey) {
+    const current = tab === "pending" ? pendingState : assignedState;
+    return (
       <div className="prototype-table-card">
         <DataTable<EducationClassAssignmentRecord>
           rowKey="id"
-          columns={columns}
-          dataSource={items}
-          loading={loading}
+          columns={tab === "pending" ? pendingColumns : assignedColumns}
+          dataSource={current.items}
+          loading={current.loading}
           rowSelection={{
-            selectedRowKeys,
+            selectedRowKeys: current.selectedRowKeys,
             preserveSelectedRowKeys: true,
-            onChange: setSelectedRowKeys,
-            getCheckboxProps: (record) => ({ disabled: record.status !== "FAILED" }),
+            onChange: (keys) => updateSelectedKeys(tab, keys),
+            getCheckboxProps: (record) => ({ disabled: tab === "pending" ? record.status !== "FAILED" : record.status === "FAILED" }),
           }}
-          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          onChange={(pagination) => refreshAll(pagination.current || 1, pagination.pageSize || 10)}
+          pagination={{ current: current.page, pageSize: current.pageSize, total: current.total, showSizeChanger: true }}
+          onChange={(pagination) => refreshTab(tab, pagination.current || 1, pagination.pageSize || 10)}
         />
       </div>
+    );
+  }
+
+  function tabActions() {
+    if (activeTab === "pending") {
+      return (
+        <Space wrap>
+          <Button icon={<ReloadOutlined />} onClick={() => refreshTab("pending", pendingState.page, pendingState.pageSize)}>
+            刷新
+          </Button>
+          <PermissionControl permission="education:class-assignment:batch-assign">
+            <Button type="primary" onClick={() => openAssignModal("assign", pendingState.selectedRowKeys)} disabled={!pendingState.selectedRowKeys.length}>
+              批量分班
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="education:class-assignment:retry">
+            <Button type="primary" loading={batchRetrying} onClick={batchRetry} disabled={!pendingState.selectedRowKeys.length}>
+              批量重试
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="education:class-assignment:backfill">
+            <Button type="primary" loading={backfilling} onClick={backfillAssignments}>
+              补偿未分班订单
+            </Button>
+          </PermissionControl>
+        </Space>
+      );
+    }
+    return (
+      <Space wrap>
+        <Button icon={<ReloadOutlined />} onClick={() => refreshTab("assigned", assignedState.page, assignedState.pageSize)}>
+          刷新
+        </Button>
+        <PermissionControl permission="education:class-assignment:batch-assign">
+          <Button type="primary" onClick={() => openAssignModal("reassign", assignedState.selectedRowKeys)} disabled={!assignedState.selectedRowKeys.length}>
+            批量重新分班
+          </Button>
+        </PermissionControl>
+      </Space>
+    );
+  }
+
+  return (
+    <div className="prototype-page-shell">
+      {contextHolder}
+      <PageHeader title="分班管理" actions={tabActions()} />
+
+      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
+        {STATS_META.map((item) => (
+          <Card key={item.key} size="small" loading={statsLoading}>
+            <div className="text-sm text-slate-500">{item.label}</div>
+            <div className="mt-2 text-2xl font-semibold text-slate-900">{stats[item.key]}</div>
+          </Card>
+        ))}
+      </div>
+
+      <Tabs
+        activeKey={activeTab}
+        onChange={(key) => setActiveTab(key as TabKey)}
+        items={[
+          {
+            key: "pending",
+            label: "待分班管理",
+            children: (
+              <>
+                {filterFormNode("pending")}
+                {tableNode("pending")}
+              </>
+            ),
+          },
+          {
+            key: "assigned",
+            label: "已分班记录",
+            children: (
+              <>
+                {filterFormNode("assigned")}
+                {tableNode("assigned")}
+              </>
+            ),
+          },
+        ]}
+      />
 
       <Modal
-        title="批量分班"
-        open={batchAssignOpen}
+        title={assignMode === "assign" ? "批量分班" : "重新分班"}
+        open={assignModalOpen}
         confirmLoading={batchAssigning}
-        onOk={() => void submitBatchAssign()}
-        onCancel={() => setBatchAssignOpen(false)}
+        onOk={() => void submitAssign()}
+        onCancel={() => setAssignModalOpen(false)}
         destroyOnHidden
       >
-        <Form form={batchAssignForm} layout="vertical" onKeyDown={submitOnEnter(submitBatchAssign)}>
+        <Form form={batchAssignForm} layout="vertical" onKeyDown={submitOnEnter(submitAssign)}>
           <Form.Item name="classId" label="班主任班级" rules={[{ required: true, message: "请选择班主任班级" }]}>
             <Select
               showSearch

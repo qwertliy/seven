@@ -1247,7 +1247,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "education:class-assignment:menu",
-            "自动分班记录",
+            "分班管理",
             "MENU",
             "/education/class-assignments",
             "EducationClassAssignmentList",

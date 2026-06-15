@@ -130,7 +130,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "分班规则",
   },
   "/education/class-assignments": {
-    title: "自动分班记录",
+    title: "分班管理",
   },
   "/education/teachers": {
     title: "讲师列表",
