@@ -1,9 +1,24 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
 class BusinessEnrollmentStatisticSyncRequest(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
+    work_types: list[dict[str, Any]] | None = Field(default=None, alias="workTypes")
+
+
+class RecruitmentTargetItemPayload(BaseModel):
+    user_id: int = Field(alias="userId")
+    target_amount: float = Field(default=0, alias="targetAmount", ge=0)
+    remark: str | None = None
+
+
+class RecruitmentTargetSaveRequest(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    items: list[RecruitmentTargetItemPayload] = Field(default_factory=list)
 
 
 class EnterpriseCreateRequest(BaseModel):

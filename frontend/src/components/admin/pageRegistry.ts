@@ -46,7 +46,10 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "收款记录",
   },
   "/crm/business-reports": {
-    title: "业务报表",
+    title: "招生看板",
+  },
+  "/crm/recruitment-targets": {
+    title: "招生指标",
   },
   "/crm/enterprises": {
     title: "企业档案",

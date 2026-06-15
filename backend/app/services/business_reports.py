@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -11,7 +12,9 @@ from sqlalchemy.orm import Session, aliased
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedDepartment, UnifiedUser
-from app.models.business import COrder, CrmBusinessEnrollmentStatistic
+from app.models.business import COrder
+from app.models.certificate import Certificate, WorkLevel, WorkType
+from app.services.recruitment_targets import get_user_target_amount_map
 
 
 PRODUCT_FIELDS = [
@@ -21,6 +24,23 @@ PRODUCT_FIELDS = [
     ("electrician_count", "电工", "cyan"),
     ("venue_count", "合场", "green"),
 ]
+
+PRODUCT_KEY_MAP = {
+    "intermediateCount": "intermediate_count",
+    "seniorCount": "senior_count",
+    "registeredCount": "registered_count",
+    "electricianCount": "electrician_count",
+    "venueCount": "venue_count",
+}
+
+DEFAULT_KEYWORDS = {
+    "intermediate_count": [],
+    "senior_count": ["高级", "高消"],
+    "registered_count": ["注册", "注消", "注销"],
+    "electrician_count": ["电工"],
+    "venue_count": ["合场", "场地", "实训"],
+}
+DEFAULT_BUCKET = "intermediate_count"
 
 
 def _month_bounds(year: int, month: int) -> tuple[str, str, str]:
@@ -43,17 +63,89 @@ def _float_money(value: object | None) -> float:
     return float(value or 0)
 
 
-def _classify_certificate(order: COrder) -> str:
-    """Classify one order into the fixed certificate buckets used by the report."""
-    text = "".join([order.certificate_name or "", order.certificate_type or "", order.product_name or "", order.course_name or ""])
-    if "电工" in text:
-        return "electrician_count"
-    if "注册" in text or "注消" in text:
-        return "registered_count"
-    if "高" in text or "高级" in text or "高消" in text:
-        return "senior_count"
+def _split_keywords(value: object | None) -> list[str]:
+    """Split configured keyword text into non-empty keywords."""
+    if not isinstance(value, str):
+        return []
+    return [item.strip() for item in value.replace("，", "/").replace(",", "/").split("/") if item.strip()]
+
+
+def _normalize_work_type_settings(work_types: object | None = None) -> list[dict[str, Any]]:
+    """Normalize frontend work-type settings for report classification and summaries."""
+    raw_items: list[Any] = []
+    if isinstance(work_types, str) and work_types.strip():
+        try:
+            parsed = json.loads(work_types)
+            raw_items = parsed if isinstance(parsed, list) else []
+        except json.JSONDecodeError:
+            raw_items = []
+    elif isinstance(work_types, list):
+        raw_items = work_types
+
+    fallback_by_key = {
+        key: {"key": key, "label": label, "color": color, "keywords": DEFAULT_KEYWORDS.get(key, [])}
+        for key, label, color in PRODUCT_FIELDS
+    }
+    normalized_by_key = fallback_by_key.copy()
+    for raw_item in raw_items:
+        if not isinstance(raw_item, dict):
+            continue
+        raw_key = raw_item.get("key")
+        backend_key = PRODUCT_KEY_MAP.get(raw_key, raw_key)
+        if backend_key not in fallback_by_key:
+            continue
+        fallback = fallback_by_key[backend_key]
+        normalized_by_key[backend_key] = {
+            "key": backend_key,
+            "label": raw_item.get("label") or fallback["label"],
+            "color": raw_item.get("color") or fallback["color"],
+            "keywords": _split_keywords(raw_item.get("keywords")) or fallback["keywords"],
+        }
+
+    ordered: list[dict[str, Any]] = []
+    for key, _label, _color in PRODUCT_FIELDS:
+        item = normalized_by_key[key]
+        if key == DEFAULT_BUCKET:
+            item = {**item, "keywords": []}
+        ordered.append(item)
+    return ordered
+
+
+def _classify_order_work_type(
+    order: COrder,
+    work_type_name: str | None = None,
+    work_level_name: str | None = None,
+    work_type_settings: list[dict[str, Any]] | None = None,
+) -> str:
+    """Classify one order into the report buckets by work type and level."""
+    text = "".join(
+        [
+            work_type_name or "",
+            work_level_name or "",
+            order.certificate_name or "",
+            order.certificate_type or "",
+            order.product_name or "",
+            order.course_name or "",
+        ]
+    )
+    if work_type_settings:
+        for item in work_type_settings:
+            key = item["key"]
+            if key == DEFAULT_BUCKET:
+                continue
+            if any(keyword and keyword in text for keyword in item.get("keywords", [])):
+                return key
+        return DEFAULT_BUCKET
     if "合场" in text or "场地" in text or "实训" in text:
         return "venue_count"
+    if "电工" in text:
+        return "electrician_count"
+    if "注册" in text or "注消" in text or "注销" in text:
+        return "registered_count"
+    if "消防设施操作员" in text and ("高级" in text or "高消" in text):
+        return "senior_count"
+    if "高级" in text or "高消" in text:
+        return "senior_count"
     return "intermediate_count"
 
 
@@ -62,33 +154,34 @@ def _order_performance_amount(order: COrder) -> Decimal:
     return _money(order.revenue_amount if order.revenue_amount is not None else order.paid_amount if order.paid_amount is not None else order.amount)
 
 
-def _serialize_teacher_row(row: CrmBusinessEnrollmentStatistic) -> dict[str, Any]:
-    """Serialize one teacher-level statistic row."""
-    after_refund = _float_money(row.after_refund_amount)
-    target = _float_money(row.target_amount)
+def _serialize_teacher_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Serialize one teacher-level dynamic statistic row."""
+    after_refund = _float_money(row["after_refund_amount"])
+    target = _float_money(row["target_amount"])
+    teacher_id = row["teacher_id"]
     return {
-        "key": f"teacher-{row.id}",
-        "id": row.id,
-        "department": row.department_name,
-        "departmentId": row.department_id,
-        "groupName": row.group_name,
-        "groupId": row.group_id,
-        "teacherId": row.teacher_id,
-        "teacherName": row.teacher_name,
-        "intermediateCount": row.intermediate_count,
-        "seniorCount": row.senior_count,
-        "registeredCount": row.registered_count,
-        "electricianCount": row.electrician_count,
-        "venueCount": row.venue_count,
-        "venueAmount": _float_money(row.venue_amount),
-        "studentCount": row.student_count,
-        "orderCount": row.order_count,
-        "performanceAmount": _float_money(row.performance_amount),
-        "refundAmount": _float_money(row.refund_amount),
+        "key": f"teacher-{teacher_id}",
+        "id": teacher_id,
+        "department": row["department_name"],
+        "departmentId": row["department_id"],
+        "groupName": row["group_name"],
+        "groupId": row["group_id"],
+        "teacherId": teacher_id,
+        "teacherName": row["teacher_name"],
+        "intermediateCount": row["intermediate_count"],
+        "seniorCount": row["senior_count"],
+        "registeredCount": row["registered_count"],
+        "electricianCount": row["electrician_count"],
+        "venueCount": row["venue_count"],
+        "venueAmount": _float_money(row["venue_amount"]),
+        "studentCount": row["student_count"],
+        "orderCount": row["order_count"],
+        "performanceAmount": _float_money(row["performance_amount"]),
+        "refundAmount": _float_money(row["refund_amount"]),
         "afterRefundAmount": after_refund,
         "targetAmount": target,
         "completionRate": (after_refund / target * 100) if target > 0 else 0,
-        "syncedAt": row.synced_at.isoformat() if row.synced_at else None,
+        "syncedAt": None,
     }
 
 
@@ -97,11 +190,11 @@ def _sum(items: list[dict[str, Any]], key: str) -> float:
     return float(sum(float(item.get(key) or 0) for item in items))
 
 
-def _build_group_rows(rows: list[CrmBusinessEnrollmentStatistic]) -> list[dict[str, Any]]:
+def _build_group_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build group-level rows from teacher-level statistic rows."""
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        grouped[(row.department_name, row.group_name)].append(_serialize_teacher_row(row))
+        grouped[(row["department_name"], row["group_name"])].append(_serialize_teacher_row(row))
 
     payload: list[dict[str, Any]] = []
     for (department_name, group_name), teachers in grouped.items():
@@ -140,65 +233,22 @@ def get_business_enrollment_report(
     department: str | None = None,
     group_name: str | None = None,
     keyword: str | None = None,
+    work_types: object | None = None,
 ) -> dict[str, Any]:
-    """Return monthly business enrollment report from persisted statistics."""
-    statistic_month, _, _ = _month_bounds(year, month)
-    query = db.query(CrmBusinessEnrollmentStatistic).filter(
-        CrmBusinessEnrollmentStatistic.stat_year == year,
-        CrmBusinessEnrollmentStatistic.stat_month == month,
-        CrmBusinessEnrollmentStatistic.is_deleted.is_(False),
-    )
-    if department:
-        query = query.filter(CrmBusinessEnrollmentStatistic.department_name == department)
-    if group_name:
-        query = query.filter(CrmBusinessEnrollmentStatistic.group_name == group_name)
-    if keyword:
-        like = f"%{keyword.strip()}%"
-        query = query.filter(
-            (CrmBusinessEnrollmentStatistic.teacher_name.ilike(like))
-            | (CrmBusinessEnrollmentStatistic.department_name.ilike(like))
-            | (CrmBusinessEnrollmentStatistic.group_name.ilike(like))
-        )
-
-    rows = query.order_by(CrmBusinessEnrollmentStatistic.after_refund_amount.desc(), CrmBusinessEnrollmentStatistic.id.asc()).all()
-    groups = _build_group_rows(rows)
-    summary = {
-        "studentCount": int(_sum(groups, "studentCount")),
-        "teacherCount": sum(int(item["teacherCount"]) for item in groups),
-        "performanceAmount": _sum(groups, "performanceAmount"),
-        "refundAmount": _sum(groups, "refundAmount"),
-        "afterRefundAmount": _sum(groups, "afterRefundAmount"),
-        "targetAmount": _sum(groups, "targetAmount"),
-    }
-    summary["completionRate"] = (summary["afterRefundAmount"] / summary["targetAmount"] * 100) if summary["targetAmount"] > 0 else 0
-    product_summaries = [
-        {"key": key.replace("_count", "Count"), "label": label, "color": color, "total": int(_sum(groups, key.replace("_count", "Count")))}
-        for key, label, color in PRODUCT_FIELDS
-    ]
-    last_synced_at = max((row.synced_at for row in rows if row.synced_at), default=None)
-    return {
-        "month": statistic_month,
-        "summary": summary,
-        "productSummaries": product_summaries,
-        "groups": groups,
-        "filterOptions": {
-            "departments": sorted({row.department_name for row in rows if row.department_name}),
-            "groups": sorted({row.group_name for row in rows if row.group_name}),
-        },
-        "lastSyncedAt": last_synced_at.isoformat() if last_synced_at else None,
-    }
-
-
-def sync_business_enrollment_statistics(db: Session, year: int, month: int, current_user: UnifiedUser) -> dict[str, Any]:
-    """Synchronize monthly business enrollment statistics from C orders."""
+    """Return monthly business enrollment report by calculating orders in real time."""
     statistic_month, start, end = _month_bounds(year, month)
+    work_type_settings = _normalize_work_type_settings(work_types)
+    target_amount_map = get_user_target_amount_map(db, year, month)
     parent_department = aliased(UnifiedDepartment)
     teacher_id_expr = func.coalesce(COrder.recruiter_id, COrder.owner_id, COrder.created_by, 0)
-    rows = (
-        db.query(COrder, UnifiedUser, UnifiedDepartment, parent_department)
+    query = (
+        db.query(COrder, UnifiedUser, UnifiedDepartment, parent_department, Certificate, WorkType, WorkLevel)
         .outerjoin(UnifiedUser, UnifiedUser.id == teacher_id_expr)
         .outerjoin(UnifiedDepartment, UnifiedDepartment.id == UnifiedUser.department_id)
         .outerjoin(parent_department, parent_department.id == UnifiedDepartment.parent_id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .outerjoin(WorkType, WorkType.id == Certificate.work_type_id)
+        .outerjoin(WorkLevel, WorkLevel.id == Certificate.work_level_id)
         .filter(
             COrder.is_deleted.is_(False),
             COrder.order_effect_status == "VALID",
@@ -206,26 +256,24 @@ def sync_business_enrollment_statistics(db: Session, year: int, month: int, curr
             COrder.paid_at >= start,
             COrder.paid_at < end,
         )
-        .all()
     )
-
-    now = datetime.now(UTC)
+    rows = query.all()
     grouped: dict[int, dict[str, Any]] = {}
-    for order, user, department, parent in rows:
+    for order, user, group, parent_department_row, _certificate, work_type, work_level in rows:
         teacher_id = order.recruiter_id or order.owner_id or order.created_by or 0
         teacher_name = user.real_name if user else "未分配"
-        group_id = department.id if department else None
-        group_name = department.name if department else "未分组"
-        department_id = parent.id if parent else group_id
-        department_name = parent.name if parent else group_name
+        group_id = group.id if group else None
+        group_name_value = group.name if group else "未分组"
+        department_id = parent_department_row.id if parent_department_row else group_id
+        department_name = parent_department_row.name if parent_department_row else group_name_value
         item = grouped.setdefault(
-            teacher_id,
+            int(teacher_id),
             {
                 "department_id": department_id,
                 "department_name": department_name,
                 "group_id": group_id,
-                "group_name": group_name,
-                "teacher_id": teacher_id,
+                "group_name": group_name_value,
+                "teacher_id": int(teacher_id),
                 "teacher_name": teacher_name,
                 "intermediate_count": 0,
                 "senior_count": 0,
@@ -237,10 +285,16 @@ def sync_business_enrollment_statistics(db: Session, year: int, month: int, curr
                 "order_count": 0,
                 "performance_amount": Decimal("0.00"),
                 "refund_amount": Decimal("0.00"),
-                "source_order_ids": [],
+                "after_refund_amount": Decimal("0.00"),
+                "target_amount": target_amount_map.get(int(teacher_id), Decimal("0.00")),
             },
         )
-        bucket = _classify_certificate(order)
+        bucket = _classify_order_work_type(
+            order,
+            work_type.name if work_type else None,
+            work_level.name if work_level else None,
+            work_type_settings,
+        )
         performance_amount = _order_performance_amount(order)
         refund_amount = -_money(order.refunded_amount)
         item[bucket] += 1
@@ -250,55 +304,72 @@ def sync_business_enrollment_statistics(db: Session, year: int, month: int, curr
         item["order_count"] += 1
         item["performance_amount"] += performance_amount
         item["refund_amount"] += refund_amount
-        item["source_order_ids"].append(order.id)
+        item["after_refund_amount"] = item["performance_amount"] + item["refund_amount"]
 
-    existing = {
-        int(row.teacher_id or 0): row
-        for row in db.query(CrmBusinessEnrollmentStatistic).filter(
-            CrmBusinessEnrollmentStatistic.stat_year == year,
-            CrmBusinessEnrollmentStatistic.stat_month == month,
-        )
+    teacher_rows = list(grouped.values())
+    if department:
+        teacher_rows = [row for row in teacher_rows if row["department_name"] == department]
+    if group_name:
+        teacher_rows = [row for row in teacher_rows if row["group_name"] == group_name]
+    if keyword:
+        search_text = keyword.strip()
+        teacher_rows = [
+            row
+            for row in teacher_rows
+            if search_text in row["teacher_name"] or search_text in row["department_name"] or search_text in row["group_name"]
+        ]
+
+    groups = _build_group_rows(teacher_rows)
+    summary = {
+        "studentCount": int(_sum(groups, "studentCount")),
+        "teacherCount": sum(int(item["teacherCount"]) for item in groups),
+        "performanceAmount": _sum(groups, "performanceAmount"),
+        "refundAmount": _sum(groups, "refundAmount"),
+        "afterRefundAmount": _sum(groups, "afterRefundAmount"),
+        "targetAmount": _sum(groups, "targetAmount"),
     }
-    touched_ids: set[int] = set()
-    for teacher_id, item in grouped.items():
-        row = existing.get(teacher_id) or CrmBusinessEnrollmentStatistic(stat_year=year, stat_month=month, statistic_month=statistic_month)
-        row.department_id = item["department_id"]
-        row.department_name = item["department_name"]
-        row.group_id = item["group_id"]
-        row.group_name = item["group_name"]
-        row.teacher_id = item["teacher_id"]
-        row.teacher_name = item["teacher_name"]
-        row.intermediate_count = item["intermediate_count"]
-        row.senior_count = item["senior_count"]
-        row.registered_count = item["registered_count"]
-        row.electrician_count = item["electrician_count"]
-        row.venue_count = item["venue_count"]
-        row.venue_amount = item["venue_amount"]
-        row.student_count = item["student_count"]
-        row.order_count = item["order_count"]
-        row.performance_amount = item["performance_amount"]
-        row.refund_amount = item["refund_amount"]
-        row.after_refund_amount = item["performance_amount"] + item["refund_amount"]
-        row.target_amount = row.target_amount or Decimal("0.00")
-        row.source_order_ids = item["source_order_ids"]
-        row.synced_at = now
-        row.synced_by = current_user.id
-        row.is_deleted = False
-        row.updated_by = current_user.id
-        if row.id is None:
-            row.created_by = current_user.id
-        db.add(row)
-        db.flush()
-        touched_ids.add(row.id)
+    summary["completionRate"] = (summary["afterRefundAmount"] / summary["targetAmount"] * 100) if summary["targetAmount"] > 0 else 0
+    product_summaries = [
+        {
+            "key": item["key"].replace("_count", "Count"),
+            "label": item["label"],
+            "color": item["color"],
+            "total": int(_sum(groups, item["key"].replace("_count", "Count"))),
+        }
+        for item in work_type_settings
+    ]
+    return {
+        "month": statistic_month,
+        "summary": summary,
+        "productSummaries": product_summaries,
+        "groups": groups,
+        "filterOptions": {
+            "departments": sorted({row["department_name"] for row in teacher_rows if row["department_name"]}),
+            "groups": sorted({row["group_name"] for row in teacher_rows if row["group_name"]}),
+        },
+        "lastSyncedAt": datetime.now(UTC).isoformat(),
+    }
 
-    for row in existing.values():
-        if row.id not in touched_ids:
-            row.is_deleted = True
-            row.updated_by = current_user.id
-            db.add(row)
 
-    db.commit()
+def sync_business_enrollment_statistics(
+    db: Session,
+    year: int,
+    month: int,
+    current_user: UnifiedUser,
+    work_types: object | None = None,
+) -> dict[str, Any]:
+    """Refresh monthly business enrollment report without persisting statistic rows."""
+    statistic_month, _start, _end = _month_bounds(year, month)
+    report = get_business_enrollment_report(db, year, month, work_types=work_types)
     set_audit_target("crm_business_enrollment_statistics", None, statistic_month)
-    set_audit_content(f"手动统计业务报表【{statistic_month}】，来源订单{len(rows)}单，生成{len(grouped)}行招生统计")
-    set_audit_diff({"month": statistic_month, "sourceOrderCount": len(rows), "statisticRowCount": len(grouped)})
-    return get_business_enrollment_report(db, year, month)
+    set_audit_content(f"手动刷新业务报表【{statistic_month}】，按订单实时计算招生看板数据")
+    set_audit_diff(
+        {
+            "month": statistic_month,
+            "source": "REALTIME_ORDER",
+            "groupCount": len(report.get("groups", [])),
+            "studentCount": report.get("summary", {}).get("studentCount", 0),
+        }
+    )
+    _ = current_user
+    return report

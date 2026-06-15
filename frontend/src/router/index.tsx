@@ -86,6 +86,7 @@ const OpportunityDetailPage = lazy(
 const OpportunityListPage = lazy(() => import("@/pages/crm/OpportunityListPage"));
 const ProjectDetailPage = lazy(() => import("@/pages/crm/ProjectDetailPage"));
 const ProjectListPage = lazy(() => import("@/pages/crm/ProjectListPage"));
+const RecruitmentTargetPage = lazy(() => import("@/pages/crm/RecruitmentTargetPage"));
 const CertificateBasicConfigPage = lazy(
   () => import("@/pages/education/CertificateBasicConfigPage")
 );
@@ -299,6 +300,10 @@ function AppRouter() {
             {
               path: "crm/business-reports",
               element: renderPage(<BusinessReportPage />),
+            },
+            {
+              path: "crm/recruitment-targets",
+              element: renderPage(<RecruitmentTargetPage />),
             },
             {
               path: "crm/enterprises",

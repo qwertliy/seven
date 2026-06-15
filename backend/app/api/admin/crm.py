@@ -57,6 +57,7 @@ from app.schemas.crm import (
     ProjectCreateRequest,
     ProjectStageChangeRequest,
     ProjectUpdateRequest,
+    RecruitmentTargetSaveRequest,
     SystemReceiptAccountCreateRequest,
     SystemReceiptAccountStatusRequest,
     SystemReceiptAccountUpdateRequest,
@@ -146,6 +147,7 @@ from app.services.crm_c import (
     serialize_c_lead,
 )
 from app.services.business_reports import get_business_enrollment_report, sync_business_enrollment_statistics
+from app.services.recruitment_targets import get_recruitment_targets, save_recruitment_targets
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
@@ -238,13 +240,22 @@ def get_business_enrollment_report_route(
     department: str | None = Query(default=None),
     group_name: str | None = Query(default=None, alias="groupName"),
     keyword: str | None = Query(default=None),
+    work_types: str | None = Query(default=None, alias="workTypes"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:business-report:menu")),
 ):
     """Return the monthly business enrollment report."""
     _ = current_user
     return success_response(
-        get_business_enrollment_report(db, year, month, department=department, group_name=group_name, keyword=keyword),
+        get_business_enrollment_report(
+            db,
+            year,
+            month,
+            department=department,
+            group_name=group_name,
+            keyword=keyword,
+            work_types=work_types,
+        ),
         get_request_id(),
     )
 
@@ -263,7 +274,39 @@ def sync_business_enrollment_report_route(
     current_user: UnifiedUser = Depends(require_permission("crm:business-report:sync")),
 ):
     """Synchronize monthly business enrollment statistics from orders."""
-    return success_response(sync_business_enrollment_statistics(db, payload.year, payload.month, current_user), get_request_id())
+    return success_response(
+        sync_business_enrollment_statistics(db, payload.year, payload.month, current_user, work_types=payload.work_types),
+        get_request_id(),
+    )
+
+
+@router.get("/crm/recruitment-targets")
+def get_recruitment_targets_route(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:recruitment-target:menu")),
+):
+    """Return monthly recruitment target settings."""
+    _ = current_user
+    return success_response(get_recruitment_targets(db, year, month), get_request_id())
+
+
+@router.put("/crm/recruitment-targets")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="UPDATE",
+    action="crm:recruitment-target:save",
+    default_content="保存招生指标",
+)
+def save_recruitment_targets_route(
+    payload: RecruitmentTargetSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:recruitment-target:save")),
+):
+    """Save monthly recruitment target settings."""
+    return success_response(save_recruitment_targets(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-leads/options")

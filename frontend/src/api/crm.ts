@@ -82,6 +82,13 @@ export type BusinessReportProductSummary = {
   total: number;
 };
 
+export type BusinessReportWorkTypeSetting = {
+  key: string;
+  label: string;
+  color: string;
+  keywords: string;
+};
+
 export type BusinessReportSummary = {
   studentCount: number;
   teacherCount: number;
@@ -104,6 +111,37 @@ export type BusinessReportResponse = {
   lastSyncedAt?: string;
 };
 
+export type RecruitmentTargetItem = {
+  id?: number;
+  userId: number;
+  userName: string;
+  departmentId?: number;
+  departmentName?: string;
+  groupId?: number;
+  groupName?: string;
+  targetAmount: number;
+  remark?: string;
+  updatedAt?: string;
+};
+
+export type RecruitmentTargetDepartmentSummary = {
+  departmentId?: number;
+  departmentName: string;
+  targetAmount: number;
+  userCount: number;
+  configuredUserCount: number;
+};
+
+export type RecruitmentTargetResponse = {
+  month: string;
+  marketTargetAmount: number;
+  userTargetAmount: number;
+  differenceAmount: number;
+  departmentSummaries: RecruitmentTargetDepartmentSummary[];
+  items: RecruitmentTargetItem[];
+  updatedAt?: string;
+};
+
 export type CCrmMetaOptions = {
   currentUser: OptionItem;
   leadOwnerScopeType: string;
@@ -118,17 +156,43 @@ export async function fetchBusinessEnrollmentReport(params: {
   department?: string;
   groupName?: string;
   keyword?: string;
+  workTypes?: BusinessReportWorkTypeSetting[];
 }) {
+  const { workTypes, ...queryParams } = params;
   const response = await apiClient.get<ApiResponse<BusinessReportResponse>>(
     "/api/admin/crm/business-reports/enrollment",
+    { params: { ...queryParams, workTypes: workTypes ? JSON.stringify(workTypes) : undefined } },
+  );
+  return response.data.data;
+}
+
+export async function syncBusinessEnrollmentReport(payload: {
+  year: number;
+  month: number;
+  workTypes?: BusinessReportWorkTypeSetting[];
+}) {
+  const response = await apiClient.post<ApiResponse<BusinessReportResponse>>(
+    "/api/admin/crm/business-reports/enrollment/sync",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchRecruitmentTargets(params: { year: number; month: number }) {
+  const response = await apiClient.get<ApiResponse<RecruitmentTargetResponse>>(
+    "/api/admin/crm/recruitment-targets",
     { params },
   );
   return response.data.data;
 }
 
-export async function syncBusinessEnrollmentReport(payload: { year: number; month: number }) {
-  const response = await apiClient.post<ApiResponse<BusinessReportResponse>>(
-    "/api/admin/crm/business-reports/enrollment/sync",
+export async function saveRecruitmentTargets(payload: {
+  year: number;
+  month: number;
+  items: Array<{ userId: number; targetAmount: number; remark?: string }>;
+}) {
+  const response = await apiClient.put<ApiResponse<RecruitmentTargetResponse>>(
+    "/api/admin/crm/recruitment-targets",
     payload,
   );
   return response.data.data;
