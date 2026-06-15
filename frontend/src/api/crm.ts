@@ -478,6 +478,8 @@ export type COrderRefundable = {
   refundedAmount: number;
   refundableAmount: number;
   refundSourceType: string;
+  needsOriginalInvoiceNo?: boolean;
+  originalInvoiceNo?: string;
   skuItems: COrderRefundSkuItem[];
   hasRebate?: boolean;
   rebateSummary?: COrderRebateSummary | null;
@@ -502,6 +504,7 @@ export type COrderRefundApplicationPayload = {
   refundAmount?: number;
   refundSkuItemIds?: number[];
   refundReason: string;
+  originalInvoiceNo?: string;
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -526,6 +529,7 @@ export type FinanceRefundApplicationItem = {
   paidAmount: number;
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
+  originalInvoiceNo?: string;
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -2602,12 +2606,14 @@ export async function fetchCDeals(params?: {
   paymentStatus?: string;
   companyId?: number;
   siteId?: number;
+  channelId?: number;
   productId?: number;
   certificateId?: number;
   workTypeId?: number;
   workLevelId?: number;
   workDirectionId?: number;
   ownerId?: number;
+  hasInvoice?: boolean;
   createdAtStart?: string;
   createdAtEnd?: string;
   paidAtStart?: string;
@@ -2784,7 +2790,7 @@ export async function createCOrderRefundApplication(
 }
 
 export async function batchCreateCOrderRefundApplications(payload: {
-  orderIds: number[];
+  items: Array<{ orderId: number; originalInvoiceNo?: string }>;
   refundReason: string;
   convertToRefundStudent: boolean;
   remark?: string;

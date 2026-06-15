@@ -4919,6 +4919,32 @@ def _c_order_channel_map(db: Session, rows: list[COrder]) -> dict[int, SystemOrd
     }
 
 
+def _c_order_has_invoice_condition(db: Session, has_invoice: bool):
+    """Return a query condition that reflects real invoice occupancy for C-end orders."""
+    issued_order_ids = (
+        db.query(FinanceInvoiceApplicationItem.order_id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id.is_not(None),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+        )
+        .distinct()
+    )
+    approving_order_ids = (
+        db.query(FinanceInvoiceApprovalRequest.order_id)
+        .filter(
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.order_id.is_not(None),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+        )
+        .distinct()
+    )
+    has_invoice_condition = or_(COrder.id.in_(issued_order_ids), COrder.id.in_(approving_order_ids))
+    return has_invoice_condition if has_invoice else not_(has_invoice_condition)
+
+
 def _visible_related_customer_for_lead(
     db: Session,
     lead: Lead,
@@ -6230,12 +6256,14 @@ def list_c_orders(
     payment_status: str | None = None,
     company_id: int | None = None,
     site_id: int | None = None,
+    channel_id: int | None = None,
     product_id: int | None = None,
     certificate_id: int | None = None,
     work_type_id: int | None = None,
     work_level_id: int | None = None,
     work_direction_id: int | None = None,
     owner_id: int | None = None,
+    has_invoice: bool | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
     paid_at_start: str | None = None,
@@ -6271,6 +6299,9 @@ def list_c_orders(
     if site_id:
         query = query.filter(COrder.site_id == site_id)
         summary_query = summary_query.filter(COrder.site_id == site_id)
+    if channel_id:
+        query = query.filter(COrder.channel_id == channel_id)
+        summary_query = summary_query.filter(COrder.channel_id == channel_id)
     if product_id:
         query = query.filter(COrder.product_id == product_id)
         summary_query = summary_query.filter(COrder.product_id == product_id)
@@ -6287,6 +6318,14 @@ def list_c_orders(
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)
+    if has_invoice is True:
+        invoice_condition = _c_order_has_invoice_condition(db, True)
+        query = query.filter(invoice_condition)
+        summary_query = summary_query.filter(invoice_condition)
+    elif has_invoice is False:
+        invoice_condition = _c_order_has_invoice_condition(db, False)
+        query = query.filter(invoice_condition)
+        summary_query = summary_query.filter(invoice_condition)
     created_start = _parse_datetime_text(created_at_start)
     if created_start:
         query = query.filter(COrder.created_at >= created_start)

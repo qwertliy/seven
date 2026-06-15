@@ -16,6 +16,7 @@ import {
   type OptionItem,
 } from "@/api/crm";
 import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
+import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
@@ -75,6 +76,18 @@ const CREATED_RANGE_OPTIONS = [
 type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
 type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
 
+type DealSearchFilters = {
+  keyword?: string;
+  status?: string;
+  siteId?: number;
+  channelId?: number;
+  hasInvoice?: boolean;
+  productSelection?: ProductCascadeValue;
+  ownerId?: number;
+  createdAtRange: DateRangeValue;
+  paidAtRange: DateRangeValue;
+};
+
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
   if (key === "today") return [now.startOf("day"), now.endOf("day")];
@@ -101,8 +114,20 @@ function CDealListPage() {
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
+  const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
+  const [submittedFilters, setSubmittedFilters] = useState<DealSearchFilters>({
+    keyword: undefined,
+    status: undefined,
+    siteId: undefined,
+    channelId: undefined,
+    hasInvoice: undefined,
+    productSelection: undefined,
+    ownerId: undefined,
+    createdAtRange: null,
+    paidAtRange: null,
+  });
   const [stats, setStats] = useState({
     total: 0,
     paidCount: 0,
@@ -113,6 +138,8 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [channelId, setChannelId] = useState<number>();
+  const [hasInvoice, setHasInvoice] = useState<boolean | undefined>();
   const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
@@ -201,15 +228,17 @@ function CDealListPage() {
 
   const loadMeta = async () => {
     try {
-      const [meta, options, sites] = await Promise.all([
+      const [meta, options, sites, channels] = await Promise.all([
         fetchCCrmMetaOptions(),
         fetchCFieldOptions(),
         fetchOrganizationSiteOptions(),
+        fetchSystemOrderChannelOptions(),
       ]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
       setSiteOptions(sites);
+      setChannelOptions(channels);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
@@ -221,19 +250,21 @@ function CDealListPage() {
     setLoading(true);
     try {
       const response = await fetchCDeals({
-        keyword: keyword || undefined,
-        status,
-        siteId,
-        productId: productSelection?.productId,
-        certificateId: productSelection?.certificateId,
-        workTypeId: productSelection?.workTypeId,
-        workLevelId: productSelection?.workLevelId,
-        workDirectionId: productSelection?.workDirectionId,
-        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
-        createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
-        createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
-        paidAtStart: paidAtRange?.[0]?.startOf("day").toISOString(),
-        paidAtEnd: paidAtRange?.[1]?.endOf("day").toISOString(),
+        keyword: submittedFilters.keyword || undefined,
+        status: submittedFilters.status,
+        siteId: submittedFilters.siteId,
+        channelId: submittedFilters.channelId,
+        hasInvoice: submittedFilters.hasInvoice,
+        productId: submittedFilters.productSelection?.productId,
+        certificateId: submittedFilters.productSelection?.certificateId,
+        workTypeId: submittedFilters.productSelection?.workTypeId,
+        workLevelId: submittedFilters.productSelection?.workLevelId,
+        workDirectionId: submittedFilters.productSelection?.workDirectionId,
+        ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
+        createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
+        createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
+        paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
+        paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
         sortField: createdAtSortOrder ? "createdAt" : undefined,
         sortOrder: createdAtSortOrder,
         page,
@@ -259,7 +290,7 @@ function CDealListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder, submittedFilters]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
     const can = (permission: string) => hasPermission(user, permission);
@@ -497,14 +528,26 @@ function CDealListPage() {
   }, [createdAtSortOrder, navigate, user, contractSigningOrderId]);
 
   const search = () => {
+    setSubmittedFilters({
+      keyword: keyword || undefined,
+      status,
+      siteId,
+      channelId,
+      hasInvoice,
+      productSelection,
+      ownerId,
+      createdAtRange,
+      paidAtRange,
+    });
     setPage(1);
-    setQueryKey((previous) => previous + 1);
   };
 
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
     setSiteId(undefined);
+    setChannelId(undefined);
+    setHasInvoice(undefined);
     setProductSelection(undefined);
     setCreatedRangeKey("all");
     setCreatedAtRange(null);
@@ -512,7 +555,17 @@ function CDealListPage() {
     setOwnerId(undefined);
     setCreatedAtSortOrder(undefined);
     setPage(1);
-    setQueryKey((previous) => previous + 1);
+    setSubmittedFilters({
+      keyword: undefined,
+      status: undefined,
+      siteId: undefined,
+      channelId: undefined,
+      hasInvoice: undefined,
+      productSelection: undefined,
+      ownerId: undefined,
+      createdAtRange: null,
+      paidAtRange: null,
+    });
   };
 
   const handleTableChange: TableProps<COrderItem>["onChange"] = (pagination, _filters, sorter) => {
@@ -621,6 +674,31 @@ function CDealListPage() {
               value={siteId}
               onChange={setSiteId}
               options={siteOptions.map((item) => ({ value: item.id, label: item.siteName }))}
+            />
+          </div>
+          <div className="c-deal-filter-channel">
+            <label className="prototype-filter-label">成交渠道</label>
+            <Select
+              allowClear
+              showSearch
+              placeholder="全部成交渠道"
+              value={channelId}
+              onChange={setChannelId}
+              options={channelOptions.map((item) => ({ value: item.value, label: item.label }))}
+            />
+          </div>
+          <div className="c-deal-filter-invoice">
+            <label className="prototype-filter-label">是否开票</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部"
+              value={hasInvoice}
+              onChange={setHasInvoice}
+              options={[
+                { value: true, label: "是" },
+                { value: false, label: "否" },
+              ]}
             />
           </div>
           <div className="c-deal-filter-product">
