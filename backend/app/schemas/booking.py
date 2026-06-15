@@ -260,6 +260,17 @@ class EducationClassAssignmentIgnoreRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class EducationClassAssignmentBatchAssignRequest(BaseModel):
+    record_ids: list[int] = Field(alias="recordIds", min_length=1, max_length=100)
+    class_id: int = Field(alias="classId", gt=0)
+
+    @field_validator("record_ids")
+    @classmethod
+    def normalize_record_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected automatic assignment record IDs."""
+        return list(dict.fromkeys(value))
+
+
 class EducationClassAssignmentBackfillRequest(BaseModel):
     limit: int = Field(default=100, ge=1, le=1000)
     order_ids: list[int] | None = Field(default=None, alias="orderIds", max_length=1000)

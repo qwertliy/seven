@@ -20,7 +20,7 @@ depends_on = None
 PERMISSIONS = [
     ("education:class-assignment:menu", "自动分班记录", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
     ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
-    ("education:class-assignment:ignore", "忽略自动分班", "BUTTON", None, None, "education:class-assignment:menu", 2),
+    ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
 ]
 
 

@@ -164,6 +164,31 @@ export type EducationClassAssignmentBackfillResult = {
   skippedCount: number;
 };
 
+export type EducationClassAssignmentStats = {
+  pendingCount: number;
+  autoAssignedCount: number;
+  manualAssignedCount: number;
+  totalCount: number;
+};
+
+export type EducationClassAssignmentBatchAssignResult = {
+  items: {
+    orderId: number;
+    orderNo?: string;
+    recordId?: number;
+    classId?: number;
+    className?: string;
+    headTeacherId?: number;
+    headTeacherName?: string;
+    status: string;
+    failureReason?: string;
+  }[];
+  totalCount: number;
+  successCount: number;
+  failedCount: number;
+  skippedCount: number;
+};
+
 export type SystemUserOption = {
   id: number;
   realName?: string;
@@ -339,6 +364,13 @@ export async function fetchEducationClassAssignments(params?: {
   return response.data.data;
 }
 
+export async function fetchEducationClassAssignmentStats() {
+  const response = await apiClient.get<ApiResponse<EducationClassAssignmentStats>>(
+    "/api/admin/education/class-assignments/stats",
+  );
+  return response.data.data;
+}
+
 export async function retryEducationClassAssignment(recordId: number) {
   const response = await apiClient.post<ApiResponse<EducationClassAssignmentRecord>>(
     `/api/admin/education/class-assignments/${recordId}/retry`,
@@ -362,10 +394,13 @@ export async function backfillEducationClassAssignments(limit = 100) {
   return response.data.data;
 }
 
-export async function ignoreEducationClassAssignment(recordId: number, remark?: string) {
-  const response = await apiClient.post<ApiResponse<EducationClassAssignmentRecord>>(
-    `/api/admin/education/class-assignments/${recordId}/ignore`,
-    { remark },
+export async function batchAssignEducationClassStudents(payload: {
+  classId: number;
+  recordIds: number[];
+}) {
+  const response = await apiClient.post<ApiResponse<EducationClassAssignmentBatchAssignResult>>(
+    "/api/admin/education/class-assignments/batch-assign",
+    payload,
   );
   return response.data.data;
 }

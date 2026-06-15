@@ -10,9 +10,9 @@ from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
+    EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
-    EducationClassAssignmentIgnoreRequest,
     EducationClassCreateRequest,
     EducationClassPullStudentsRequest,
     EducationClassTransferStudentRequest,
@@ -34,6 +34,7 @@ from app.schemas.booking import (
 from app.services.booking import (
     confirm_schedules,
     backfill_unassigned_effective_orders,
+    batch_assign_class_assignment_records,
     create_auto_schedule_rule,
     create_class,
     create_class_rule,
@@ -53,8 +54,8 @@ from app.services.booking import (
     get_teacher_sites,
     get_teacher_stats,
     get_teaching_plan_detail,
-    ignore_class_assignment_record,
     batch_retry_class_assignment_records,
+    get_class_assignment_stats,
     list_teaching_plan_operation_logs,
     list_class_assignment_records,
     list_class_eligible_students,
@@ -587,6 +588,15 @@ def list_class_assignment_records_route(
     return success_response({"items": [serialize_class_assignment_record(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
+@router.get("/education/class-assignments/stats")
+def get_class_assignment_stats_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:menu")),
+):
+    """Return automatic education class assignment stats."""
+    return success_response(get_class_assignment_stats(db), get_request_id())
+
+
 @router.post("/education/schedules")
 @audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:schedule:create", default_content="新增排课")
 def create_schedule_route(
@@ -669,6 +679,17 @@ def batch_retry_class_assignment_records_route(
     return success_response(batch_retry_class_assignment_records(db, payload, current_user), get_request_id())
 
 
+@router.post("/education/class-assignments/batch-assign")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:batch-assign", default_content="班主任分配自动分班")
+def batch_assign_class_assignment_records_route(
+    payload: EducationClassAssignmentBatchAssignRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:batch-assign")),
+):
+    """Assign multiple automatic class assignment records to one class."""
+    return success_response(batch_assign_class_assignment_records(db, payload, current_user), get_request_id())
+
+
 @router.post("/education/class-assignments/backfill")
 @audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:backfill", default_content="补偿未分班订单")
 def backfill_class_assignment_records_route(
@@ -678,18 +699,6 @@ def backfill_class_assignment_records_route(
 ):
     """Backfill paid effective C-end orders that have not joined a class."""
     return success_response(backfill_unassigned_effective_orders(db, payload, current_user), get_request_id())
-
-
-@router.post("/education/class-assignments/{record_id}/ignore")
-@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:ignore", default_content="忽略自动分班")
-def ignore_class_assignment_record_route(
-    record_id: int,
-    payload: EducationClassAssignmentIgnoreRequest,
-    db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:ignore")),
-):
-    """Ignore one failed automatic class assignment record."""
-    return success_response(serialize_class_assignment_record(ignore_class_assignment_record(db, record_id, payload, current_user)), get_request_id())
 
 
 @router.post("/education/teachers")
