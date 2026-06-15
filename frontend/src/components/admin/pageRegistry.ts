@@ -6,6 +6,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/dashboard": {
     title: "数据看板",
   },
+  "/profile": {
+    title: "个人中心",
+  },
   "/crm/leads": {
     title: "线索列表",
   },
