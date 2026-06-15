@@ -12,6 +12,7 @@ from app.schemas.crm import (
     BiddingLibraryCreateRequest,
     BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
+    BusinessEnrollmentStatisticSyncRequest,
     ContractCreateRequest,
     ContractEntityPayload,
     ContractUpdateRequest,
@@ -144,6 +145,7 @@ from app.services.crm_c import (
     serialize_c_customer,
     serialize_c_lead,
 )
+from app.services.business_reports import get_business_enrollment_report, sync_business_enrollment_statistics
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
@@ -227,6 +229,41 @@ from app.services.crm import (
 )
 
 router = APIRouter()
+
+
+@router.get("/crm/business-reports/enrollment")
+def get_business_enrollment_report_route(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    department: str | None = Query(default=None),
+    group_name: str | None = Query(default=None, alias="groupName"),
+    keyword: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:menu")),
+):
+    """Return the monthly business enrollment report."""
+    _ = current_user
+    return success_response(
+        get_business_enrollment_report(db, year, month, department=department, group_name=group_name, keyword=keyword),
+        get_request_id(),
+    )
+
+
+@router.post("/crm/business-reports/enrollment/sync")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="SYNC",
+    action="crm:business-report:sync",
+    default_content="手动统计业务报表",
+)
+def sync_business_enrollment_report_route(
+    payload: BusinessEnrollmentStatisticSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:sync")),
+):
+    """Synchronize monthly business enrollment statistics from orders."""
+    return success_response(sync_business_enrollment_statistics(db, payload.year, payload.month, current_user), get_request_id())
 
 
 @router.get("/crm/c-leads/options")

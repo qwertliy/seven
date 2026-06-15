@@ -64,6 +64,7 @@ export const navigationSections: NavigationSection[] = [
           { label: "成交列表", path: "/crm/deals" },
           { label: "C端合同", path: "/crm/c-contracts" },
           { label: "收款记录", path: "/crm/c-payments" },
+          { label: "业务报表", path: "/crm/business-reports" },
         ],
       },
       {

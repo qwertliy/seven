@@ -606,6 +606,15 @@ def seed_initial_data(db: Session) -> None:
             "crm:c-deal",
             3,
         ),
+        (
+            "crm:business-report:menu",
+            "业务报表",
+            "MENU",
+            "/crm/business-reports",
+            "CrmBusinessReport",
+            "crm:c-deal",
+            4,
+        ),
         ("crm:b-enterprise",   "B端企业",   "MENU",   None,                  None,          None,              15),
         (
             "crm:enterprise",
@@ -1403,6 +1412,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-order:product-change:process", "处理产品变更", "BUTTON", None, None, "crm:c-deal:list", 13),
         ("crm:c-order:student-replacement-apply", "申请订单换人", "BUTTON", None, None, "crm:c-deal:list", 14),
         ("crm:c-order:student-replacement:list", "查看订单换人记录", "BUTTON", None, None, "crm:c-deal:list", 15),
+        ("crm:business-report:sync", "手动统计业务报表", "BUTTON", None, None, "crm:business-report:menu", 1),
         ("crm:c-deal:invoice-apply", "成交订单申请开票", "BUTTON", None, None, "crm:c-deal:list", 20),
         ("crm:c-deal:invoice-apply-batch", "成交订单批量开票", "BUTTON", None, None, "crm:c-deal:list", 21),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),

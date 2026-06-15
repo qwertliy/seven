@@ -1,6 +1,11 @@
 from pydantic import BaseModel, Field
 
 
+class BusinessEnrollmentStatisticSyncRequest(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+
+
 class EnterpriseCreateRequest(BaseModel):
     enterprise_name: str = Field(alias="enterpriseName", min_length=1, max_length=128)
     unified_social_credit_code: str | None = Field(

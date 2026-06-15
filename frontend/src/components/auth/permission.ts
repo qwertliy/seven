@@ -30,6 +30,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/crm/deals", permission: "crm:c-deal:list" },
   { path: "/crm/c-contracts", permission: "crm:c-contract:list" },
   { path: "/crm/c-payments", permission: "crm:c-payment:list" },
+  { path: "/crm/business-reports", permission: "crm:business-report:menu" },
   { path: "/crm/enterprises", permission: "crm:enterprise" },
   { path: "/crm/opportunities", permission: "crm:opportunity" },
   { path: "/crm/projects", permission: "crm:project" },
