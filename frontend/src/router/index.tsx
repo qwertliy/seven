@@ -40,6 +40,7 @@ const FeishuApprovalDetailPage = lazy(
 );
 const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
+const ProfilePage = lazy(() => import("@/pages/profile/ProfilePage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
 const PermissionPage = lazy(() => import("@/pages/auth/PermissionPage"));
 const PostPage = lazy(() => import("@/pages/auth/PostPage"));
@@ -246,6 +247,10 @@ function AppRouter() {
             {
               path: "dashboard",
               element: renderPage(<DashboardPage />),
+            },
+            {
+              path: "profile",
+              element: renderPage(<ProfilePage />),
             },
             {
               path: "crm/leads",

@@ -18,9 +18,23 @@ export type LoginUser = {
   username: string;
   realName: string;
   avatar?: string;
+  phone?: string;
+  email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
+  companyId?: number;
+  companyName?: string;
+  departmentId?: number;
+  departmentName?: string;
+  postId?: number;
+  postName?: string;
   status: string;
+  lastLoginAt?: string;
   roleCodes: string[];
+  roleNames?: string[];
   permissionCodes: string[];
+  feishuBindingStatus?: string;
+  feishuLastSyncedAt?: string;
 };
 
 export type LoginResponse = {
@@ -32,6 +46,17 @@ export type LoginResponse = {
     refreshExpiresIn: number;
   };
   user: LoginUser;
+};
+
+export type ProfileUpdatePayload = {
+  email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
+};
+
+export type PasswordChangePayload = {
+  oldPassword: string;
+  newPassword: string;
 };
 
 export type UserFormPayload = {
@@ -324,6 +349,22 @@ export async function fetchCurrentUser() {
   }
 
   return currentUserRequest;
+}
+
+export async function updateCurrentUserProfile(payload: ProfileUpdatePayload) {
+  const response = await apiClient.patch<ApiResponse<LoginUser>>(
+    "/api/auth/me/profile",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function changeCurrentUserPassword(payload: PasswordChangePayload) {
+  const response = await apiClient.patch<ApiResponse<{ changed: boolean }>>(
+    "/api/auth/me/password",
+    payload,
+  );
+  return response.data.data;
 }
 
 export async function fetchUsers() {

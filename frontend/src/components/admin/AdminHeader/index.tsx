@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Dropdown, type MenuProps } from "antd";
 import { logout } from "../../../api/auth";
 import { clearAuthSession } from "../../auth/authStorage";
 import useAuth from "../../auth/useAuth";
@@ -42,6 +43,34 @@ function AdminHeader({ title, onToggleSidebar }: AdminHeaderProps) {
     }
   };
 
+  const userMenuItems: MenuProps["items"] = [
+    {
+      key: "profile",
+      icon: <i className="bi bi-person-circle" />,
+      label: "个人中心",
+    },
+    {
+      type: "divider",
+    },
+    {
+      key: "logout",
+      icon: <i className="bi bi-box-arrow-right" />,
+      label: isLoggingOut ? "退出中..." : "退出登录",
+      disabled: isLoggingOut,
+      danger: true,
+    },
+  ];
+
+  const handleUserMenuClick: MenuProps["onClick"] = ({ key }) => {
+    if (key === "profile") {
+      navigate("/profile");
+      return;
+    }
+    if (key === "logout") {
+      void handleLogout();
+    }
+  };
+
   return (
     <header className="prototype-top-header">
       <div className="prototype-header-left">
@@ -61,30 +90,28 @@ function AdminHeader({ title, onToggleSidebar }: AdminHeaderProps) {
       </div>
       <div className="prototype-user-info">
         <NotificationBell />
-        <div className="prototype-user-summary">
-          <div className="prototype-user-avatar">
-            {user?.avatar ? (
-              <img src={user.avatar} alt={user.realName ?? user.username ?? "用户头像"} />
-            ) : (
-              avatarText
-            )}
-          </div>
-          <div>
-            <div className="prototype-user-name">
-              {user?.realName ?? user?.username ?? "未登录"}
-            </div>
-            <div className="prototype-user-role">{roleLabel}</div>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="btn btn-outline-secondary btn-sm prototype-header-logout"
-          onClick={handleLogout}
-          disabled={isLoggingOut}
+        <Dropdown
+          menu={{ items: userMenuItems, onClick: handleUserMenuClick }}
+          placement="bottomRight"
+          trigger={["hover", "click"]}
         >
-          <i className="bi bi-box-arrow-right" />{" "}
-          {isLoggingOut ? "退出中..." : "退出登录"}
-        </button>
+          <button type="button" className="prototype-user-summary">
+            <div className="prototype-user-avatar">
+              {user?.avatar ? (
+                <img src={user.avatar} alt={user.realName ?? user.username ?? "用户头像"} />
+              ) : (
+                avatarText
+              )}
+            </div>
+            <div className="prototype-user-summary-text">
+              <div className="prototype-user-name">
+                {user?.realName ?? user?.username ?? "未登录"}
+              </div>
+              <div className="prototype-user-role">{roleLabel}</div>
+            </div>
+            <i className="bi bi-chevron-down prototype-user-menu-arrow" />
+          </button>
+        </Dropdown>
       </div>
     </header>
   );

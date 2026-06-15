@@ -7,9 +7,23 @@ export type AuthUser = {
   username: string;
   realName: string;
   avatar?: string;
+  phone?: string;
+  email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
+  companyId?: number;
+  companyName?: string;
+  departmentId?: number;
+  departmentName?: string;
+  postId?: number;
+  postName?: string;
   status: string;
+  lastLoginAt?: string;
   roleCodes: string[];
+  roleNames?: string[];
   permissionCodes: string[];
+  feishuBindingStatus?: string;
+  feishuLastSyncedAt?: string;
 };
 
 type AuthSnapshot = {
