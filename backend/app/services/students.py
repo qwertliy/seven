@@ -253,6 +253,7 @@ def _apply_student_scope(query, visible_user_ids: set[int] | None):
                 COrder.created_by.in_(sorted_ids),
                 COrder.recruiter_id.in_(sorted_ids),
                 COrder.source_owner_id.in_(sorted_ids),
+                COrder.teacher_id.in_(sorted_ids),
             ),
         )
         .distinct()
@@ -300,6 +301,7 @@ def _can_access_student_by_related_order(db: Session, student_id: int, visible_u
                 COrder.created_by.in_(sorted_ids),
                 COrder.recruiter_id.in_(sorted_ids),
                 COrder.source_owner_id.in_(sorted_ids),
+                COrder.teacher_id.in_(sorted_ids),
             ),
         )
         .first()

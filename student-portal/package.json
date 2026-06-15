@@ -15,7 +15,7 @@
     "antd-mobile": "^5.42.3",
     "axios": "^1.15.0",
     "china-division": "^2.7.0",
-    "lucide-react": "^1.8.0",
+    "lucide-react": "^1.18.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.14.1",
