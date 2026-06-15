@@ -179,6 +179,12 @@ const BUSINESS_MODULES = [
     icon: "bi-building-gear",
     color: "#475569",
   },
+  {
+    code: "approval:instance",
+    name: "审批实例",
+    icon: "bi-list-check",
+    color: "#2563eb",
+  },
 ];
 
 const GROUP_COLORS: Array<{ icon: string; color: string }> = [
