@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import {
   Button,
-  DatePicker,
   Form,
   Input,
   Space,
   message,
   type TableColumnsType,
 } from "antd";
-import { DownloadOutlined, PlusOutlined, SearchOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import DataTable from "@/components/DataTable";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
   type ProductCascadeValue,
@@ -29,7 +29,6 @@ import "@/styles/common.css";
 type FilterValues = {
   keyword?: string;
   productSelection?: ProductCascadeValue;
-  enrolledRange?: [unknown, unknown];
 };
 
 /**
@@ -42,15 +41,14 @@ function StudentListPage() {
   const [editingStudent, setEditingStudent] = useState<StudentListItem | null>(null);
   const [creatingStudent, setCreatingStudent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [enrolledRangeKey, setEnrolledRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [enrolledRange, setEnrolledRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
 
-  async function loadStudents(nextPage = page, nextPageSize = pageSize) {
+  async function loadStudents(nextPage = page, nextPageSize = pageSize, nextEnrolledRange = enrolledRange) {
     const values = form.getFieldsValue();
-    const range = values.enrolledRange as
-      | [{ format: (pattern: string) => string }, { format: (pattern: string) => string }]
-      | undefined;
     setLoading(true);
     try {
       const data = await fetchStudents({
@@ -60,8 +58,8 @@ function StudentListPage() {
         workTypeId: values.productSelection?.workTypeId,
         workLevelId: values.productSelection?.workLevelId,
         workDirectionId: values.productSelection?.workDirectionId,
-        enrolledStart: range?.[0]?.format("YYYY-MM-DD"),
-        enrolledEnd: range?.[1]?.format("YYYY-MM-DD"),
+        enrolledStart: nextEnrolledRange?.[0]?.format("YYYY-MM-DD"),
+        enrolledEnd: nextEnrolledRange?.[1]?.format("YYYY-MM-DD"),
         page: nextPage,
         pageSize: nextPageSize,
       });
@@ -79,6 +77,17 @@ function StudentListPage() {
   useEffect(() => {
     loadStudents(1, pageSize);
   }, []);
+
+  const search = (nextRange = enrolledRange) => {
+    void loadStudents(1, pageSize, nextRange);
+  };
+
+  const resetSearch = () => {
+    form.resetFields();
+    setEnrolledRangeKey("all");
+    setEnrolledRange(null);
+    void loadStudents(1, pageSize, null);
+  };
 
   const columns: TableColumnsType<StudentListItem> = [
     {
@@ -186,36 +195,26 @@ function StudentListPage() {
       />
 
       <div className="prototype-filter-card">
-        <Form form={form} layout="vertical" onFinish={() => loadStudents(1, pageSize)}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+        <Form form={form} layout="vertical" onFinish={() => search()}>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Form.Item label="关键词" name="keyword" className="mb-0">
               <Input allowClear placeholder="姓名/电话/身份证/编号" />
             </Form.Item>
             <Form.Item label="报名产品" name="productSelection" className="mb-0">
               <ProductCascadeSelector placeholder="工种/等级/方向/证书/产品" />
             </Form.Item>
-            <Form.Item label="注册时间" name="enrolledRange" className="mb-0">
-              <DatePicker.RangePicker className="w-full" />
-            </Form.Item>
-            <Form.Item label=" " className="mb-0">
-              <Space>
-                <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
-                  查询
-                </Button>
-                <Button
-                  icon={<ReloadOutlined />}
-                  onClick={() => {
-                    form.resetFields();
-                    loadStudents(1, pageSize);
-                  }}
-                >
-                  重置
-                </Button>
-              </Space>
-            </Form.Item>
           </div>
         </Form>
       </div>
+
+      <ApplicationDateShortcutBar
+        rangeKey={enrolledRangeKey}
+        range={enrolledRange}
+        onRangeKeyChange={setEnrolledRangeKey}
+        onRangeChange={setEnrolledRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
 
       <div className="prototype-table-card">
         <DataTable<StudentListItem>
