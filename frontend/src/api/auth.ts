@@ -153,6 +153,18 @@ export type UserListResponse = {
   total: number;
 };
 
+export type UserPageQuery = {
+  username?: string;
+  realName?: string;
+  phone?: string;
+  companyId?: number;
+  departmentId?: number;
+  postId?: number;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+};
+
 export type RoleListItem = {
   id: number;
   code: string;
@@ -370,6 +382,14 @@ export async function changeCurrentUserPassword(payload: PasswordChangePayload) 
 export async function fetchUsers() {
   const response =
     await apiClient.get<ApiResponse<UserListResponse>>("/api/admin/users");
+  return response.data.data;
+}
+
+export async function fetchUserPage(params: UserPageQuery) {
+  const response = await apiClient.get<ApiResponse<UserListResponse>>(
+    "/api/admin/users/page",
+    { params },
+  );
   return response.data.data;
 }
 
