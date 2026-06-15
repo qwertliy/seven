@@ -185,8 +185,26 @@ def _replace_user_roles(db: Session, user_id: int, role_ids: list[int]) -> None:
 
 
 def replace_role_permissions(db: Session, role_id: int, permission_ids: list[int]) -> None:
+    normalized_ids = sorted(set(permission_ids))
+    if normalized_ids:
+        existing_ids = {
+            row.id
+            for row in db.query(UnifiedPermission.id)
+            .filter(
+                UnifiedPermission.id.in_(normalized_ids),
+                UnifiedPermission.is_deleted.is_(False),
+            )
+            .all()
+        }
+        invalid_ids = [permission_id for permission_id in normalized_ids if permission_id not in existing_ids]
+        if invalid_ids:
+            raise AppError(
+                "ROLE-PERMISSION-INVALID-001",
+                f"权限项不存在或已删除：{','.join(str(item) for item in invalid_ids)}",
+                400,
+            )
     db.query(UnifiedRolePermission).filter(UnifiedRolePermission.role_id == role_id).delete()
-    for permission_id in sorted(set(permission_ids)):
+    for permission_id in normalized_ids:
         db.add(UnifiedRolePermission(role_id=role_id, permission_id=permission_id, created_by=1))
 
 

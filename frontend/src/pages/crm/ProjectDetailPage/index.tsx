@@ -60,6 +60,27 @@ function buildServiceTypeSummary(items: string[]) {
   return items.length ? items.join(" / ") : "未设置服务类型";
 }
 
+const clickableStageCodes = new Set([
+  "project_init",
+  "preparation",
+  "delivery_execution",
+  "stage_acceptance",
+  "project_closure",
+]);
+
+/**
+ * Build localized stage transition description.
+ */
+function buildStageTransitionText(
+  fromStage: string,
+  toStage: string
+) {
+  return `阶段由 ${getCrmStageLabel(fromStage, "project")} 变更为 ${getCrmStageLabel(
+    toStage,
+    "project"
+  )}`;
+}
+
 /**
  * Return compact business label for one follow record.
  */
@@ -227,6 +248,16 @@ function ProjectDetailPage() {
     }
   };
 
+  const handleStageCardClick = (toStage: string) => {
+    if (toStage === project.projectStage) {
+      return;
+    }
+    void submitStageChange({
+      toStage,
+      changeReason: buildStageTransitionText(project.projectStage, toStage),
+    });
+  };
+
   const submitProject = async (payload: ProjectFormPayload) => {
     if (!detail) {
       return;
@@ -272,9 +303,6 @@ function ProjectDetailPage() {
               <Button type="primary" onClick={() => setStageModalOpen(true)}>
                 推进阶段
               </Button>
-            </PermissionControl>
-            <PermissionControl permission="crm:follow:create">
-              <Button onClick={() => setFollowModalOpen(true)}>新增跟进</Button>
             </PermissionControl>
           </Space>
         }
@@ -349,6 +377,7 @@ function ProjectDetailPage() {
               );
               const isDone = currentIndex > index;
               const isCurrent = item.code === project.projectStage;
+              const isClickable = clickableStageCodes.has(item.code);
               const statusLabel = isCurrent
                 ? "当前阶段"
                 : isDone
@@ -357,7 +386,28 @@ function ProjectDetailPage() {
               return (
                 <div
                   key={item.code}
+                  role={isClickable ? "button" : undefined}
+                  tabIndex={isClickable ? 0 : undefined}
+                  onClick={
+                    isClickable
+                      ? () => handleStageCardClick(item.code)
+                      : undefined
+                  }
+                  onKeyDown={
+                    isClickable
+                      ? (event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            handleStageCardClick(item.code);
+                          }
+                        }
+                      : undefined
+                  }
                   className={`min-w-[calc(50%-6px)] flex-1 rounded-[12px] border px-4 py-3 md:min-w-0 ${
+                    isClickable
+                      ? "cursor-pointer transition-colors hover:border-blue-300 hover:bg-blue-50/60"
+                      : ""
+                  } ${
                     isCurrent
                       ? "border-blue-200 bg-blue-50 shadow-[0_4px_12px_rgba(74,144,226,0.12)]"
                       : isDone
@@ -397,6 +447,8 @@ function ProjectDetailPage() {
                       ? "当前正在推进的阶段"
                       : isDone
                       ? "该阶段已完成"
+                      : isClickable
+                      ? "点击可直接推进到该阶段"
                       : "后续可推进到该阶段"}
                   </div>
                 </div>
@@ -408,7 +460,17 @@ function ProjectDetailPage() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-4">
-          <Card title="阶段跟进" className="rounded-[8px]">
+          <Card
+            title="阶段跟进"
+            extra={
+              <PermissionControl permission="crm:follow:create">
+                <Button type="primary" onClick={() => setFollowModalOpen(true)}>
+                  新增跟进
+                </Button>
+              </PermissionControl>
+            }
+            className="rounded-[8px]"
+          >
             <div className="crm-project-stage-tabs mb-4">
               {followStageTabs.map((item) => (
                 <button

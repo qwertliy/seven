@@ -8,7 +8,6 @@ import {
   Form,
   Input,
   Modal,
-  Select,
   Spin,
   Tabs,
   Tag,
@@ -80,11 +79,13 @@ import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
+import Select from "@/components/Select";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
 import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import { buildSearchText } from "@/components/Select/search";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
 import { CustomerFormModal } from "@/pages/crm/cCrmShared";
@@ -160,6 +161,76 @@ function statusLabel(value?: string | null) {
 function sourceLabel(value?: string | null) {
   if (!value) return "-";
   return SOURCE_LABELS[value] || value;
+}
+
+function optionText(value?: string | number | null) {
+  return value === undefined || value === null ? "" : String(value).trim();
+}
+
+function optionFieldText(source: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === "string" || typeof value === "number") {
+      const text = optionText(value);
+      if (text) return text;
+    }
+  }
+  return "";
+}
+
+function normalizeInterestOption(item: unknown) {
+  if (typeof item === "string" || typeof item === "number") {
+    const text = optionText(item);
+    return text ? { value: text, label: text, searchText: buildSearchText(text, text) } : null;
+  }
+
+  if (!item || typeof item !== "object") {
+    return null;
+  }
+
+  const source = item as Record<string, unknown>;
+  const label = optionFieldText(source, [
+    "label",
+    "name",
+    "text",
+    "title",
+    "optionName",
+    "itemName",
+    "dictLabel",
+    "projectName",
+    "value",
+    "id",
+    "autoId",
+  ]);
+  const value = optionFieldText(source, [
+    "value",
+    "id",
+    "autoId",
+    "optionValue",
+    "code",
+    "key",
+    "optionName",
+    "name",
+    "label",
+  ]) || label;
+
+  if (!value || !label) return null;
+
+  const searchText = buildSearchText(
+    [
+      label,
+      value,
+      optionFieldText(source, ["pinyin", "py", "shortName", "projectCode", "code"]),
+    ].filter(Boolean).join(" "),
+    value,
+  );
+  return { value, label, searchText };
+}
+
+function preferReadableStatusValue(currentValue: string, nextValue: string, label: string) {
+  if (nextValue === label && currentValue !== label) return nextValue;
+  if (/^[\u4e00-\u9fa5]+$/.test(nextValue) && !/^[\u4e00-\u9fa5]+$/.test(currentValue)) return nextValue;
+  return currentValue;
 }
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
@@ -406,23 +477,91 @@ export default function AiPhoneCustomerLeadPage({
     [formOptions.tags],
   );
 
+  const customerStatusOptions = useMemo(() => {
+    const optionMap = new Map<string, { value: string; label: string; searchText: string }>();
+    Object.entries(STATUS_LABELS).forEach(([rawValue, rawLabel]) => {
+      const value = optionText(rawValue);
+      const label = optionText(rawLabel || rawValue);
+      if (!value || !label) return;
+
+      const existing = optionMap.get(label);
+      const resolvedValue = existing
+        ? preferReadableStatusValue(existing.value, value, label)
+        : value;
+      optionMap.set(label, {
+        value: resolvedValue,
+        label,
+        searchText: buildSearchText([label, value].filter(Boolean).join(" "), resolvedValue),
+      });
+    });
+    return Array.from(optionMap.values());
+  }, []);
+
   const followStatusOptions = useMemo(
-    () =>
-      formOptions.followStatuses.map((item) => ({
-        value: item.id,
-        label: item.groupName ? `${item.groupName} / ${item.name || item.id}` : item.name || String(item.id),
-      })),
+    () => {
+      const seen = new Set<string>();
+      return formOptions.followStatuses
+        .map((item) => {
+          const value = item.id;
+          const valueKey = optionText(value);
+          const name = optionText(item.name);
+          const groupName = optionText(item.groupName);
+          return {
+            value,
+            label: name || valueKey,
+            searchText: buildSearchText([name, groupName, valueKey].filter(Boolean).join(" "), valueKey),
+          };
+        })
+        .filter((item) => {
+          const key = optionText(item.value);
+          if (!key || seen.has(key)) {
+            return false;
+          }
+          seen.add(key);
+          return true;
+        });
+    },
     [formOptions.followStatuses],
   );
 
   const interestField = formOptions.interestFields[0];
   const interestOptions = useMemo(
-    () =>
-      (interestField?.options || []).map((item) => ({
-        value: item.value || item.label || "",
-        label: item.label || item.value || "",
-      })),
+    () => {
+      const seen = new Set<string>();
+      return (interestField?.options || [])
+        .map(normalizeInterestOption)
+        .filter((item): item is { value: string; label: string; searchText: string } => {
+          if (!item) return false;
+          if (!item.value || seen.has(item.value)) {
+            return false;
+          }
+          seen.add(item.value);
+          return true;
+        });
+    },
     [interestField],
+  );
+  const interestFilterOptions = useMemo(
+    () => {
+      const seen = new Set<string>();
+      return interestOptions
+        .map((item) => {
+          const value = item.label || item.value;
+          return {
+            ...item,
+            value,
+            searchText: buildSearchText([item.label, item.value].filter(Boolean).join(" "), value),
+          };
+        })
+        .filter((item) => {
+          if (!item.value || seen.has(item.value)) {
+            return false;
+          }
+          seen.add(item.value);
+          return true;
+        });
+    },
+    [interestOptions],
   );
 
   const ownerEmployeeOptions = useMemo(
@@ -1412,7 +1551,7 @@ export default function AiPhoneCustomerLeadPage({
                 placeholder="全部状态"
                 value={customerStatus}
                 onChange={setCustomerStatus}
-                options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+                options={customerStatusOptions}
               />
             </div>
             <div className="min-w-[176px] flex-[1_1_176px]">
@@ -1436,7 +1575,7 @@ export default function AiPhoneCustomerLeadPage({
                 value={selectedInterest}
                 optionFilterProp="label"
                 onChange={setSelectedInterest}
-                options={interestOptions}
+                options={interestFilterOptions}
               />
             </div>
             <div className="min-w-[176px] flex-[1_1_176px]">

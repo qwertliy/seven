@@ -618,7 +618,7 @@ function TeachingPlanPage() {
           <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
             详情
           </Button>
-          <PermissionControl permission="education:teaching-plan:pull-students">
+          <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
             <Button size="small" color="default" variant="filled" icon={<UserAddOutlined />} onClick={() => openPullStudentModal(record)}>
               拉取学员
             </Button>
@@ -626,12 +626,12 @@ function TeachingPlanPage() {
           <Button size="small" color="default" variant="filled" icon={<QrcodeOutlined />} onClick={() => setQrPlan(record)}>
             二维码
           </Button>
-          <PermissionControl permission="education:teaching-plan:upload-sheet">
+          <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
             <Button size="small" color="default" variant="filled" icon={<UploadOutlined />} onClick={() => openPaperSheetModal(record)}>
               上传
             </Button>
           </PermissionControl>
-          <PermissionControl permission="education:teaching-plan:print">
+          <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
             <Button size="small" color="default" variant="filled" icon={<PrinterOutlined />} loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
               打印
             </Button>
@@ -662,7 +662,7 @@ function TeachingPlanPage() {
       width: 110,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <PermissionControl permission="education:teaching-plan:attendance">
+          <PermissionControl anyOf={["education:teaching-plan:attendance", "education:teaching-service-plan:attendance"]}>
             <Button size="small" color="default" variant="filled" onClick={() => openAttendanceModal(record)}>
               登记
             </Button>
@@ -777,7 +777,7 @@ function TeachingPlanPage() {
         extra={
           activePlan ? (
             <Space wrap>
-              <PermissionControl permission="education:teaching-plan:pull-students">
+              <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
                 <Button icon={<UserAddOutlined />} onClick={() => openPullStudentModal(activePlan)}>
                   拉取学员
                 </Button>
@@ -788,12 +788,12 @@ function TeachingPlanPage() {
               <Button onClick={() => openOperationLogs(activePlan)}>
                 操作日志
               </Button>
-              <PermissionControl permission="education:teaching-plan:upload-sheet">
+              <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
                 <Button icon={<UploadOutlined />} onClick={() => openPaperSheetModal(activePlan)}>
                   上传纸质签到表
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="education:teaching-plan:print">
+              <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
                 <Button icon={<PrinterOutlined />} loading={printLoadingId === activePlan.id} onClick={() => openPrintPreview(activePlan)}>
                   打印签到表
                 </Button>

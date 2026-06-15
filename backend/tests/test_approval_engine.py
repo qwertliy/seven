@@ -6,15 +6,19 @@ from sqlalchemy.orm import sessionmaker
 import app.models.approval  # noqa: F401
 from app.db.base import Base
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalSyncLog, ApprovalTask
-from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.auth import DataPermissionRule, UnifiedCompany, UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Contract, ContractProduct, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, Notification
 from app.services import feishu_approval
 from app.services.approval_engine import (
     approve_task,
+    get_approval_instance_detail,
+    get_approval_instance_stats,
+    list_approval_instances,
     publish_approval_definition_version,
     submit_c_order_fund_ledger_for_approval,
     submit_contract_for_approval,
 )
+from app.core.exceptions import AppError
 from app.services.feishu_approval import _looks_like_feishu_not_found, resolve_feishu_approval_group
 
 
@@ -511,6 +515,116 @@ def test_condition_branch_without_edge_can_continue_after_approval(monkeypatch) 
         assert next_task.node_key == "approve_general_manager"
         assert instance.current_node_key == "approve_general_manager"
         assert db.query(Notification).filter(Notification.biz_id == next_task.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_approval_instance_data_scope_filters_related_records(monkeypatch) -> None:
+    """Verify approval instance data permission includes applicant and approver relations."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, manager, _general_manager = _seed_approval_contract_flow(db)
+        other_department = UnifiedDepartment(
+            id=2,
+            company_id=1,
+            code="D002",
+            name="其他部门",
+            leader_user_id=3,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        other_applicant = UnifiedUser(
+            id=4,
+            username="other_applicant",
+            password_hash="hashed",
+            real_name="其他申请人",
+            department_id=2,
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        role = UnifiedRole(
+            id=10,
+            code="APPROVAL_SELF",
+            name="审批本人相关角色",
+            data_scope="ALL",
+            status="ACTIVE",
+            is_system=False,
+            is_deleted=False,
+        )
+        db.add_all(
+            [
+                other_department,
+                other_applicant,
+                role,
+                UnifiedUserRole(user_id=manager.id, role_id=role.id),
+                DataPermissionRule(
+                    role_id=role.id,
+                    module="approval:instance",
+                    scope_type="SELF",
+                    status="ACTIVE",
+                ),
+                Contract(
+                    id=2,
+                    contract_no="HT-2026-002",
+                    contract_name="其他合同",
+                    contract_type="培训合同",
+                    amount=30000,
+                    status="ACTIVE",
+                    owner_id=4,
+                    is_deleted=False,
+                ),
+                ContractProduct(
+                    id=2,
+                    contract_id=2,
+                    product_id=1,
+                    product_name_snapshot="测试产品",
+                    contract_price=30000,
+                    channel_base_price=20000,
+                    is_deleted=False,
+                ),
+            ]
+        )
+        db.commit()
+
+        visible_instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+        hidden_instance = submit_contract_for_approval(
+            db,
+            contract_id=2,
+            operator=other_applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        items, total = list_approval_instances(
+            db,
+            biz_type=None,
+            status=None,
+            applicant_id=None,
+            keyword=None,
+            page=1,
+            page_size=10,
+            current_user=manager,
+        )
+        stats = get_approval_instance_stats(db, manager)
+        detail = get_approval_instance_detail(db, visible_instance.id, manager)
+
+        assert total == 1
+        assert [item["id"] for item in items] == [visible_instance.id]
+        assert stats["total"] == 1
+        assert detail["instance"]["id"] == visible_instance.id
+        try:
+            get_approval_instance_detail(db, hidden_instance.id, manager)
+            assert False, "Expected hidden approval instance to be rejected"
+        except AppError as exc:
+            assert exc.status_code == 403
     finally:
         db.close()
 

@@ -687,7 +687,8 @@ function UserPage() {
     {
       title: "头像",
       dataIndex: "avatar",
-      width: 88,
+      width: 80,
+      fixed: "left",
       render: (value: string | undefined, row) => (
         <Avatar src={value} className="user-table-avatar">
           {row.realName?.slice(0, 1) ?? row.username?.slice(0, 1) ?? "用"}
@@ -695,19 +696,12 @@ function UserPage() {
       ),
     },
     { title: "用户名", dataIndex: "username", width: 140, fixed: "left" },
-    { title: "姓名", dataIndex: "realName", width: 120 },
+    { title: "姓名", dataIndex: "realName", width: 96, fixed: "left" },
     {
       title: "手机号",
       dataIndex: "phone",
       width: 140,
       render: (value?: string) => value ?? "-",
-    },
-    {
-      title: "公司",
-      dataIndex: "companyId",
-      width: 160,
-      render: (value?: number, row?: UserListItem) =>
-        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
     },
     {
       title: "所属部门",
@@ -733,6 +727,13 @@ function UserPage() {
           .filter(Boolean) as string[];
         return roleNames.join("、") || "-";
       },
+    },
+    {
+      title: "公司",
+      dataIndex: "companyId",
+      width: 240,
+      render: (value?: number, row?: UserListItem) =>
+        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
     },
     {
       title: "微信号",
@@ -1090,7 +1091,7 @@ function UserPage() {
           columns={columns}
           dataSource={users}
           loading={isLoading}
-          scroll={{ x: 2260 }}
+          scroll={{ x: 2440 }}
           pagination={{
             current: page,
             pageSize,

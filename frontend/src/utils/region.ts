@@ -29,6 +29,20 @@ function buildOptions(nodes: RegionNode[]): RegionOption[] {
 
 export const regionOptions = buildOptions(regionTree as RegionNode[]);
 
+function normalizeRegionCode(code: string) {
+  const trimmed = code.trim();
+  if (!/^\d+$/.test(trimmed) || regionNameMap.has(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.length === 6 && trimmed.endsWith("0000")) {
+    return trimmed.slice(0, 2);
+  }
+  if (trimmed.length === 6 && trimmed.endsWith("00")) {
+    return trimmed.slice(0, 4);
+  }
+  return trimmed;
+}
+
 /**
  * 统一把接口、旧数据或表单里的地区值整理成地区码路径。
  */
@@ -38,7 +52,9 @@ export function normalizeRegionCodes(value?: unknown): RegionCodePath | undefine
   }
 
   if (Array.isArray(value)) {
-    const codes = value.map((item) => String(item).trim()).filter(Boolean);
+    const codes = value
+      .map((item) => normalizeRegionCode(String(item)))
+      .filter(Boolean);
     return codes.length ? codes : undefined;
   }
 
