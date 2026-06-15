@@ -479,6 +479,22 @@ export type COrderRefundable = {
   refundableAmount: number;
   refundSourceType: string;
   skuItems: COrderRefundSkuItem[];
+  hasRebate?: boolean;
+  rebateSummary?: COrderRebateSummary | null;
+};
+
+export type COrderRebateSummary = {
+  applicationId?: number;
+  applicationNo?: string;
+  rebateAmount?: number;
+  approvalStatus?: string;
+  paymentStatus?: string;
+  payeeId?: number;
+  payeeName?: string;
+  recoveryReceivableId?: number;
+  recoveryReceivableNo?: string;
+  recoveryReceivableAmount?: number;
+  recoveryReceivableStatus?: string;
 };
 
 export type COrderRefundApplicationPayload = {
@@ -487,6 +503,8 @@ export type COrderRefundApplicationPayload = {
   refundSkuItemIds?: number[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
   remark?: string;
 };
 
@@ -509,6 +527,9 @@ export type FinanceRefundApplicationItem = {
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
   convertToRefundStudent: boolean;
+  unableRecoverRebate?: boolean;
+  unableRecoverRebateFiles?: FileAsset[];
+  rebateSummary?: COrderRebateSummary | null;
   approvalStatus: string;
   refundStatus: string;
   approvalInstanceId?: number;
@@ -526,6 +547,7 @@ export type FinanceRefundApplicationItem = {
   supplierRefundActualAmount?: number;
   supplierRefundConfirmedAt?: string;
   supplierRefundProcessorId?: number;
+  rebateRecoveryReceivableId?: number;
   applicantName?: string;
   createdBy?: number;
   createdAt?: string;
@@ -649,6 +671,7 @@ export type FinanceReceivableItem = {
   paymentMethodLabel?: string;
   approvalInstanceId?: number;
   fundLedgerId?: number;
+  ledgerNo?: string;
   orderId?: number;
   supplierId?: number;
   supplierNameSnapshot?: string;
@@ -2577,6 +2600,7 @@ export async function fetchCDeals(params?: {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
+  invoiceStatus?: string;
   companyId?: number;
   siteId?: number;
   productId?: number;

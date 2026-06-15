@@ -1,0 +1,119 @@
+import { Button, Dropdown, type MenuProps } from "antd";
+import type { COrderItem } from "@/api/crm";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
+import {
+  canApplyCOrderAnyInvoice,
+  canApplyCOrderProductChange,
+  canApplyCOrderRefund,
+  canApplyCOrderStudentReplacement,
+  canShowCOrderOnlinePay,
+  canStartCOrderContractSign,
+} from "@/pages/crm/cOrderActions";
+
+type COrderActionsProps = {
+  order: COrderItem;
+  contractSigningOrderId?: number;
+  onView: (order: COrderItem) => void;
+  onSign?: (order: COrderItem) => void;
+  onContractPreview?: (order: COrderItem) => void;
+  onPay?: (order: COrderItem) => void;
+  onRefund?: (order: COrderItem) => void;
+  onProductChange?: (order: COrderItem) => void;
+  onStudentReplacement?: (order: COrderItem) => void;
+  onLedger?: (order: COrderItem) => void;
+  onInvoice?: (order: COrderItem) => void;
+};
+
+/**
+ * Render the shared C-end order operation buttons used by deal and student order lists.
+ */
+function COrderActions({
+  order,
+  contractSigningOrderId,
+  onView,
+  onSign,
+  onContractPreview,
+  onPay,
+  onRefund,
+  onProductChange,
+  onStudentReplacement,
+  onLedger,
+  onInvoice,
+}: COrderActionsProps) {
+  const { user } = useAuth();
+  const can = (permission: string) => hasPermission(user, permission);
+  const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
+  const moreItems: MenuProps["items"] = [];
+
+  if (onSign && canStartCOrderContractSign(order) && can("crm:c-contract:sign")) {
+    moreItems.push({
+      key: "sign",
+      label: "签署合同",
+      disabled: contractSigningOrderId === order.id,
+    });
+  }
+  if (onContractPreview && order.contractId && can("crm:c-contract:list")) {
+    moreItems.push({
+      key: "contract-preview",
+      label: "合同预览",
+    });
+  }
+  if (onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
+    moreItems.push({ key: "pay", label: "去支付" });
+  }
+  if (onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
+    moreItems.push({ key: "refund", label: "申请退款" });
+  }
+  if (onProductChange && canApplyCOrderProductChange(order) && can("crm:c-order:product-change-apply")) {
+    moreItems.push({ key: "product-change", label: "变更产品" });
+  }
+  if (
+    onStudentReplacement &&
+    canApplyCOrderStudentReplacement(order) &&
+    canAsSuperAdmin("crm:c-order:student-replacement-apply")
+  ) {
+    moreItems.push({ key: "student-replacement", label: "换人申请" });
+  }
+  if (onLedger && can("crm:c-deal:ledger-records")) {
+    moreItems.push({ key: "ledger", label: "订单流水" });
+  }
+  if (onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
+    moreItems.push({ key: "invoice", label: "开票" });
+  }
+
+  const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+    if (key === "sign") onSign?.(order);
+    if (key === "contract-preview") onContractPreview?.(order);
+    if (key === "pay") onPay?.(order);
+    if (key === "refund") onRefund?.(order);
+    if (key === "product-change") onProductChange?.(order);
+    if (key === "student-replacement") onStudentReplacement?.(order);
+    if (key === "ledger") onLedger?.(order);
+    if (key === "invoice") onInvoice?.(order);
+  };
+
+  return (
+    <div className="prototype-table-actions pr-2">
+      <Button size="small" color="default" variant="filled" onClick={() => onView(order)}>
+        查看
+      </Button>
+      {moreItems.length ? (
+        <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
+          <Button
+            aria-label="更多操作"
+            title="更多操作"
+            size="small"
+            color="default"
+            variant="filled"
+            icon={<i className="bi bi-three-dots" />}
+          >
+            <span className="sr-only">更多操作</span>
+          </Button>
+        </Dropdown>
+      ) : null}
+    </div>
+  );
+}
+
+export default COrderActions;

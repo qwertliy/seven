@@ -41,6 +41,8 @@ export type UserFormPayload = {
   avatar?: string;
   phone?: string;
   email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
   departmentId?: number;
   postId?: number;
   status: string;
@@ -79,6 +81,8 @@ export type UserListItem = {
   avatar?: string;
   phone?: string;
   email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
   companyId?: number;
   companyName?: string;
   departmentId?: number;

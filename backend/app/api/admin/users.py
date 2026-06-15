@@ -8,7 +8,7 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.approval import UserFeishuBinding
-from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser
+from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, UnifiedUser, UnifiedUserWechatProfile
 from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
 from app.services.admin import create_user, delete_user, reset_user_password, update_user
 from app.services.ai_phone import get_bound_user_detail
@@ -46,6 +46,12 @@ def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
         .filter(UnifiedPost.is_deleted.is_(False))
         .all()
     }
+    wechat_profile_map = {
+        item.user_id: item
+        for item in db.query(UnifiedUserWechatProfile)
+        .filter(UnifiedUserWechatProfile.user_id.in_([item.id for item in users]))
+        .all()
+    }
     user_ids = [item.id for item in users]
     binding_map: dict[int, UserFeishuBinding] = {}
     if user_ids:
@@ -68,6 +74,8 @@ def _build_user_payloads(db: Session, users: list[UnifiedUser]) -> list[dict]:
             "avatar": item.avatar,
             "phone": item.phone,
             "email": item.email,
+            "wechat": wechat_profile_map.get(item.id).wechat if wechat_profile_map.get(item.id) else None,
+            "wechatQrCodeUrl": wechat_profile_map.get(item.id).wechat_qr_code_url if wechat_profile_map.get(item.id) else None,
             "companyId": department_company_map.get(item.department_id),
             "companyName": company_name_map.get(department_company_map.get(item.department_id)),
             "departmentId": item.department_id,

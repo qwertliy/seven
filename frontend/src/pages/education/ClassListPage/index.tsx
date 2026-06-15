@@ -5,11 +5,13 @@ import {
   Drawer,
   Empty,
   Form,
+  Image,
   Input,
   Modal,
   Popconfirm,
   Select,
   Space,
+  Switch,
   Tag,
   message,
   type TableColumnsType,
@@ -34,14 +36,17 @@ import {
   fetchClassEligibleStudents,
   fetchEducationClass,
   fetchEducationClassOperationLogs,
+  fetchEducationClassRules,
   fetchEducationClasses,
   pullEducationClassStudents,
   removeEducationClassStudent,
+  transferEducationClassStudent,
   updateEducationClass,
   type EducationClassDetail,
   type EducationClassGenerationMethod,
   type EducationClassItem,
   type EducationClassPayload,
+  type EducationClassRuleItem,
   type EducationClassStatus,
   type EducationClassStudent,
   type EligibleClassStudent,
@@ -72,6 +77,20 @@ const GENERATION_METHOD_OPTIONS = [
 
 function statusTag(value: EducationClassStatus) {
   return <Tag color={value === "ACTIVE" ? "green" : "default"}>{STATUS_LABELS[value] || value}</Tag>;
+}
+
+function renderHeadTeacherWechatQrCode(value?: string) {
+  return value ? (
+    <Image
+      src={value}
+      alt="班主任微信二维码"
+      width={44}
+      height={44}
+      className="rounded-[8px] object-cover"
+    />
+  ) : (
+    <span className="text-slate-400">-</span>
+  );
 }
 
 function operationLogList(loading: boolean, records: OperationLogItem[]) {
@@ -112,6 +131,7 @@ function ClassListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [productOptions, setProductOptions] = useState<CourseProductOption[]>([]);
+  const [classRuleOptions, setClassRuleOptions] = useState<EducationClassRuleItem[]>([]);
   const [editingClass, setEditingClass] = useState<EducationClassItem | null>(null);
   const [classModalOpen, setClassModalOpen] = useState(false);
   const [classSaving, setClassSaving] = useState(false);
@@ -126,13 +146,25 @@ function ClassListPage() {
   const [studentTotal, setStudentTotal] = useState(0);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Key[]>([]);
   const [pulling, setPulling] = useState(false);
+  const [transferForm] = Form.useForm<{ targetClassId: number }>();
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferringStudent, setTransferringStudent] = useState<EducationClassStudent | null>(null);
+  const [transferring, setTransferring] = useState(false);
+  const [transferClassOptions, setTransferClassOptions] = useState<EducationClassItem[]>([]);
+  const [transferClassLoading, setTransferClassLoading] = useState(false);
   const [operationLogOpen, setOperationLogOpen] = useState(false);
   const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
   const [operationLogLoading, setOperationLogLoading] = useState(false);
+  const [statusUpdatingIds, setStatusUpdatingIds] = useState<Set<number>>(new Set());
 
   async function loadProducts(keyword?: string) {
     const data = await fetchCourseProductOptions({ keyword, page: 1, pageSize: 50 });
     setProductOptions(data.items);
+  }
+
+  async function loadClassRules(keyword?: string) {
+    const data = await fetchEducationClassRules({ keyword, status: "ACTIVE", page: 1, pageSize: 50 });
+    setClassRuleOptions(data.items);
   }
 
   async function loadClasses(nextPage = page, nextPageSize = pageSize) {
@@ -152,6 +184,19 @@ function ClassListPage() {
       setTotal(data.total);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadTransferClassOptions(keyword?: string) {
+    if (!activeClass) {
+      return;
+    }
+    setTransferClassLoading(true);
+    try {
+      const data = await fetchEducationClasses({ keyword, status: "ACTIVE", page: 1, pageSize: 50 });
+      setTransferClassOptions(data.items.filter((item) => item.id !== activeClass.id));
+    } finally {
+      setTransferClassLoading(false);
     }
   }
 
@@ -175,7 +220,9 @@ function ClassListPage() {
 
   function openCreateModal() {
     setEditingClass(null);
+    classForm.resetFields();
     classForm.setFieldsValue({ generationMethod: "MANUAL", status: "ACTIVE" } as EducationClassPayload);
+    void loadClassRules();
     setClassModalOpen(true);
   }
 
@@ -184,11 +231,41 @@ function ClassListPage() {
     classForm.setFieldsValue({
       className: record.className,
       generationMethod: record.generationMethod,
+      ruleId: record.ruleId,
       headTeacherId: record.headTeacherId,
       status: record.status,
       remark: record.remark,
     });
+    if (record.generationMethod === "RULE") {
+      void loadClassRules();
+    }
     setClassModalOpen(true);
+  }
+
+  async function toggleClassStatus(record: EducationClassItem, checked: boolean) {
+    const nextStatus: EducationClassStatus = checked ? "ACTIVE" : "DISABLED";
+    setStatusUpdatingIds((prev) => new Set(prev).add(record.id));
+    try {
+      await updateEducationClass(record.id, {
+        className: record.className,
+        generationMethod: record.generationMethod,
+        ruleId: record.generationMethod === "RULE" ? record.ruleId : undefined,
+        headTeacherId: record.headTeacherId,
+        status: nextStatus,
+        remark: record.remark,
+      });
+      messageApi.success(nextStatus === "ACTIVE" ? "班级已启用" : "班级已停用");
+      setItems((prev) => prev.map((item) => (item.id === record.id ? { ...item, status: nextStatus } : item)));
+      if (activeClass?.id === record.id) {
+        setActiveClass({ ...activeClass, status: nextStatus });
+      }
+    } finally {
+      setStatusUpdatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(record.id);
+        return next;
+      });
+    }
   }
 
   async function submitClass() {
@@ -264,6 +341,31 @@ function ClassListPage() {
     void loadClasses(page, pageSize);
   }
 
+  async function openTransferModal(record: EducationClassStudent) {
+    setTransferringStudent(record);
+    transferForm.resetFields();
+    setTransferModalOpen(true);
+    await loadTransferClassOptions();
+  }
+
+  async function submitTransferStudent() {
+    if (!activeClass || !transferringStudent) {
+      return;
+    }
+    const values = await transferForm.validateFields();
+    setTransferring(true);
+    try {
+      const detail = await transferEducationClassStudent(activeClass.id, transferringStudent.id, values.targetClassId);
+      setActiveClass(detail);
+      setTransferModalOpen(false);
+      setTransferringStudent(null);
+      messageApi.success("学员已转出到目标班级");
+      void loadClasses(page, pageSize);
+    } finally {
+      setTransferring(false);
+    }
+  }
+
   async function openOperationLogs() {
     if (!activeClass) {
       return;
@@ -280,11 +382,26 @@ function ClassListPage() {
 
   useEffect(() => {
     void loadProducts();
+    void loadClassRules();
     void loadClasses(1, 10);
   }, []);
   const productSelectOptions = productOptions.map((item) => ({
     label: item.productName,
     value: item.id,
+  }));
+  const classRuleSelectOptions = classRuleOptions.map((item) => ({
+    label: item.ruleName,
+    value: item.id,
+  }));
+  const watchedGenerationMethod = Form.useWatch("generationMethod", classForm);
+  const watchedRuleId = Form.useWatch("ruleId", classForm);
+  const selectedRule = useMemo(
+    () => classRuleOptions.find((item) => item.id === watchedRuleId),
+    [classRuleOptions, watchedRuleId],
+  );
+  const selectedRuleTeacherOptions = (selectedRule?.teachers || []).map((item) => ({
+    label: item.teacherName || `用户${item.teacherId}`,
+    value: item.teacherId,
   }));
 
   const columns: TableColumnsType<EducationClassItem> = [
@@ -292,9 +409,25 @@ function ClassListPage() {
     { title: "班级号", dataIndex: "classNo", width: 170 },
     { title: "生成方式", dataIndex: "generationMethod", width: 110, render: (value: EducationClassGenerationMethod) => GENERATION_METHOD_LABELS[value] || value },
     { title: "班主任", dataIndex: "headTeacherName", width: 150, render: (_, record) => <UserProfilePopover userId={record.headTeacherId} name={record.headTeacherName} /> },
+    { title: "微信二维码", dataIndex: "headTeacherWechatQrCodeUrl", width: 120, render: renderHeadTeacherWechatQrCode },
     { title: "学员总数", dataIndex: "studentCount", width: 100, render: (value) => `${value || 0}人` },
     { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value) },
-    { title: "状态", dataIndex: "status", width: 90, render: (value: EducationClassStatus) => statusTag(value) },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 120,
+      render: (value: EducationClassStatus, record) => (
+        <PermissionControl permission="education:class:update" fallback={statusTag(value)}>
+          <Switch
+            checked={value === "ACTIVE"}
+            checkedChildren="启用"
+            unCheckedChildren="停用"
+            loading={statusUpdatingIds.has(record.id)}
+            onChange={(checked) => toggleClassStatus(record, checked)}
+          />
+        </PermissionControl>
+      ),
+    },
     {
       title: "操作",
       key: "actions",
@@ -329,9 +462,14 @@ function ClassListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 110,
+      width: 150,
       render: (_, record) => (
         <div className="prototype-table-actions">
+          <PermissionControl permission="education:class:student:transfer">
+            <Button size="small" color="default" variant="filled" onClick={() => openTransferModal(record)}>
+              转出
+            </Button>
+          </PermissionControl>
           <PermissionControl permission="education:class:student:remove">
             <Popconfirm title="确认移除该学员？" okText="移除" cancelText="取消" onConfirm={() => removeStudent(record)}>
               <Button size="small" color="danger" variant="filled">
@@ -426,14 +564,70 @@ function ClassListPage() {
         destroyOnHidden
       >
         <Form form={classForm} layout="vertical" onKeyDown={submitOnEnter(submitClass)}>
-          <Form.Item name="className" label="班级名称" rules={[{ required: true, message: "请输入班级名称" }, { max: 128, message: "班级名称不能超过128个字符" }]}>
-            <Input allowClear placeholder="请输入班级名称" />
+          <Form.Item
+            name="className"
+            label="班级名称"
+            extra="建议格式：证书简称_202602_1班，其中年月请填写 6 位数字"
+            rules={[{ required: true, message: "请输入班级名称" }, { max: 128, message: "班级名称不能超过128个字符" }]}
+          >
+            <Input allowClear placeholder="例如：消操初级_202602_1班" />
           </Form.Item>
-          <Form.Item name="generationMethod" label="生成方式" rules={[{ required: true, message: "请选择生成方式" }]}>
-            <Select options={GENERATION_METHOD_OPTIONS} />
+          <Form.Item
+            name="generationMethod"
+            label="生成方式"
+            extra={
+              <div className="mt-1 rounded-md border border-slate-100 bg-slate-50 p-3">
+                <div className="grid grid-cols-1 gap-2">
+                  <div className="flex items-start gap-3 rounded-md border border-amber-100 bg-amber-50 px-3 py-2">
+                    <span className="mt-0.5 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-medium text-white">手动</span>
+                    <div className="min-w-0 text-xs leading-5 text-amber-900">
+                      需在班级详情内，完成学员手动添加。
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 rounded-md border border-blue-100 bg-blue-50 px-3 py-2">
+                    <span className="mt-0.5 rounded bg-blue-500 px-1.5 py-0.5 text-xs font-medium text-white">规则</span>
+                    <div className="min-w-0 text-xs leading-5 text-blue-900">
+                      可参与智能分班，由规则匹配并分配。
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
+            rules={[{ required: true, message: "请选择生成方式" }]}
+          >
+            <Select
+              options={GENERATION_METHOD_OPTIONS}
+              onChange={(value) => {
+                if (value === "RULE") {
+                  void loadClassRules();
+                }
+                classForm.setFieldsValue({ ruleId: undefined, headTeacherId: undefined } as Partial<EducationClassPayload>);
+              }}
+            />
           </Form.Item>
+          {watchedGenerationMethod === "RULE" ? (
+            <Form.Item name="ruleId" label="分班规则" rules={[{ required: true, message: "请选择分班规则" }]}>
+              <Select
+                allowClear
+                showSearch
+                filterOption={false}
+                options={classRuleSelectOptions}
+                placeholder="搜索并选择分班规则"
+                onSearch={(value) => loadClassRules(value)}
+                onChange={() => classForm.setFieldsValue({ headTeacherId: undefined } as Partial<EducationClassPayload>)}
+              />
+            </Form.Item>
+          ) : null}
           <Form.Item name="headTeacherId" label="班主任" rules={[{ required: true, message: "请选择班主任" }]}>
-            <AcademicTeacherSelect placeholder="请选择班主任" />
+            {watchedGenerationMethod === "RULE" ? (
+              <Select
+                disabled={!selectedRule}
+                options={selectedRuleTeacherOptions}
+                placeholder={selectedRule ? "请选择规则关联班主任" : "请先选择分班规则"}
+              />
+            ) : (
+              <AcademicTeacherSelect placeholder="请选择班主任" />
+            )}
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
             <Select options={STATUS_OPTIONS} />
@@ -473,6 +667,7 @@ function ClassListPage() {
               <Descriptions.Item label="班级号">{activeClass.classNo}</Descriptions.Item>
               <Descriptions.Item label="生成方式">{GENERATION_METHOD_LABELS[activeClass.generationMethod]}</Descriptions.Item>
               <Descriptions.Item label="班主任"><UserProfilePopover userId={activeClass.headTeacherId} name={activeClass.headTeacherName} /></Descriptions.Item>
+              <Descriptions.Item label="微信二维码">{renderHeadTeacherWechatQrCode(activeClass.headTeacherWechatQrCodeUrl)}</Descriptions.Item>
               <Descriptions.Item label="学员总数">{activeClass.studentCount || 0}人</Descriptions.Item>
               <Descriptions.Item label="创建时间">{formatDateTimeSecond(activeClass.createdAt)}</Descriptions.Item>
               <Descriptions.Item label="状态">{statusTag(activeClass.status)}</Descriptions.Item>
@@ -546,6 +741,43 @@ function ClassListPage() {
           pagination={{ current: studentPage, pageSize: studentPageSize, total: studentTotal, showSizeChanger: true }}
           onChange={(pagination) => loadEligibleStudents(pagination.current || 1, pagination.pageSize || 10)}
         />
+      </Modal>
+
+      <Modal
+        title="转出学员"
+        open={transferModalOpen}
+        confirmLoading={transferring}
+        onOk={submitTransferStudent}
+        onCancel={() => {
+          setTransferModalOpen(false);
+          setTransferringStudent(null);
+        }}
+        destroyOnHidden
+      >
+        <Form form={transferForm} layout="vertical" onKeyDown={submitOnEnter(submitTransferStudent)}>
+          <div className="mb-4 rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3 text-sm text-slate-700">
+            当前学员：{transferringStudent?.studentName || "-"}
+          </div>
+          <Form.Item name="targetClassId" label="目标班级" rules={[{ required: true, message: "请选择目标班级" }]}>
+            <Select
+              allowClear
+              showSearch
+              filterOption={false}
+              loading={transferClassLoading}
+              options={transferClassOptions.map((item) => ({
+                label: `${item.className}（${item.headTeacherName || "-"}，${item.studentCount || 0}人）`,
+                value: item.id,
+              }))}
+              placeholder="搜索并选择目标班级"
+              onSearch={(value) => loadTransferClassOptions(value)}
+              onDropdownVisibleChange={(open) => {
+                if (open) {
+                  void loadTransferClassOptions();
+                }
+              }}
+            />
+          </Form.Item>
+        </Form>
       </Modal>
 
       <Modal title="操作日志" open={operationLogOpen} footer={null} width={860} destroyOnHidden onCancel={() => setOperationLogOpen(false)}>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
+import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
+import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useNavigate } from "react-router-dom";
 import {
@@ -21,6 +22,8 @@ import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
+import COrderActions from "@/pages/crm/components/COrderActions";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
@@ -30,8 +33,6 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
-import useAuth from "@/components/auth/useAuth";
-import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
@@ -49,9 +50,8 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
-import { canShowCOrderOnlinePay, canStartCOrderContractSign } from "../cOrderActions";
+import { canApplyCOrderInvoice, canApplyCOrderRefund, canSelectCOrderForBatch } from "../cOrderActions";
 
-const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
   NONE: "info",
@@ -60,6 +60,12 @@ const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "d
   PARTIAL_INVOICED: "warning",
   INVOICED: "success",
 };
+const INVOICE_STATUS_OPTIONS = [
+  { label: "未开票", value: "NOT_INVOICED" },
+  { label: "开票审批中", value: "INVOICE_APPROVING" },
+  { label: "部分开票", value: "PARTIAL_INVOICED" },
+  { label: "已开票", value: "INVOICED" },
+];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
 
@@ -95,7 +101,6 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 function CDealListPage() {
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
-  const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
@@ -111,6 +116,7 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [invoiceStatus, setInvoiceStatus] = useState<string>();
   const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
@@ -128,6 +134,7 @@ function CDealListPage() {
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
+  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
@@ -142,44 +149,6 @@ function CDealListPage() {
     () => cOrderStatusOptions().filter((option) => !HIDDEN_DEAL_STATUS_FILTERS.has(String(option.value))),
     [],
   );
-
-  const remainingRefundAmount = (record: COrderItem) =>
-    Math.max(0, Number(record.paidAmount || 0) - Number(record.refundedAmount || 0));
-  const canApplyRefund = (record: COrderItem) =>
-    record.status !== "PENDING_PAY" &&
-    record.status !== "CANCELLED" &&
-    record.status !== "CANCELED" &&
-    Number(record.paidAmount || 0) > 0 &&
-    remainingRefundAmount(record) > 0 &&
-    !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "");
-  const canApplyProductChange = (record: COrderItem) =>
-    record.paymentStatus === "PAID" &&
-    record.orderEffectStatus !== "INVALID" &&
-    !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "") &&
-    !record.hasActiveProductChange;
-  const canApplyStudentReplacement = (record: COrderItem) =>
-    Boolean(record.studentId) &&
-    Boolean(record.channelId) &&
-    record.orderEffectStatus !== "INVALID" &&
-    (record.paymentStatus === "PAID" || record.status === "FREE_SERVICE" || record.status === "EFFECTIVE_PENDING_PAYMENT");
-  const availableInvoiceAmount = (record: COrderItem) =>
-    Math.max(0, Number(record.availableInvoiceAmount ?? record.paidAmount ?? 0));
-  const canApplyInvoice = (record: COrderItem) =>
-    record.paymentStatus === "PAID" &&
-    record.status !== "CANCELLED" &&
-    record.status !== "CANCELED" &&
-    record.orderEffectStatus !== "INVALID" &&
-    availableInvoiceAmount(record) > 0;
-  const canApplyAdvanceInvoice = (record: COrderItem) =>
-    record.paymentStatus === "UNPAID" &&
-    record.status !== "CANCELLED" &&
-    record.status !== "CANCELED" &&
-    record.orderEffectStatus !== "INVALID" &&
-    Number(record.amount || 0) > 0;
-  const canApplyOrderInvoice = (record: COrderItem) =>
-    canApplyInvoice(record) || canApplyAdvanceInvoice(record);
-  const canSelectForBatch = (record: COrderItem) =>
-    record.paymentStatus !== "UNPAID" && (canApplyRefund(record) || canApplyInvoice(record));
 
   const handleStartContractSign = async (record: COrderItem) => {
     if (!record.contractId) return;
@@ -226,6 +195,7 @@ function CDealListPage() {
         workTypeId: productSelection?.workTypeId,
         workLevelId: productSelection?.workLevelId,
         workDirectionId: productSelection?.workDirectionId,
+        invoiceStatus,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
         createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
@@ -259,11 +229,18 @@ function CDealListPage() {
   }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
-    const can = (permission: string) => hasPermission(user, permission);
-    const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
-
     return [
-      { title: "订单编号", dataIndex: "orderNo", fixed: "left", width: 240 },
+      {
+        title: "订单编号",
+        dataIndex: "orderNo",
+        fixed: "left",
+        width: 240,
+        render: (value: string | undefined, record) => (
+          <Button type="link" size="small" className="h-auto px-0 text-left" onClick={() => navigate(`/crm/deals/${record.id}`)}>
+            {value || "-"}
+          </Button>
+        ),
+      },
       {
         title: "客户姓名",
         dataIndex: "customerName",
@@ -316,18 +293,34 @@ function CDealListPage() {
           const statusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
-          return (
-            <div className="flex flex-col items-start gap-1">
+          const invoiceAmountTooltip =
+            issuedAmount > 0 || approvingAmount > 0 ? (
+              <div className="flex flex-col gap-1 px-1 py-0.5 text-xs leading-5 text-slate-600">
+                <div>已开 {formatCurrency(issuedAmount)}</div>
+                <div>审批中 {formatCurrency(approvingAmount)}</div>
+              </div>
+            ) : null;
+          const statusTag = (
+            <div className="inline-flex">
               <StatusTag
                 variant={approvingAmount > 0 && statusValue !== "INVOICED" ? "warning" : INVOICE_STATUS_VARIANT[statusValue] || "info"}
                 label={approvingAmount > 0 && statusValue === "NOT_INVOICED" ? "开票审批中" : enumLabel({}, "C_INVOICE_STATUS", statusValue)}
               />
-              {issuedAmount > 0 || approvingAmount > 0 ? (
-                <span className="text-xs leading-4 text-slate-500">
-                  已开 {formatCurrency(issuedAmount)} / 审批中 {formatCurrency(approvingAmount)}
-                </span>
-              ) : null}
             </div>
+          );
+          return (
+            invoiceAmountTooltip ? (
+              <Tooltip
+                placement="topLeft"
+                color="#ffffff"
+                overlayClassName="c-deal-invoice-tooltip"
+                title={invoiceAmountTooltip}
+              >
+                {statusTag}
+              </Tooltip>
+            ) : (
+              statusTag
+            )
           );
         },
       },
@@ -412,76 +405,26 @@ function CDealListPage() {
         key: "actions",
         width: 150,
         fixed: "right",
-        render: (_, record) => {
-          const moreItems: MenuProps["items"] = [];
-          if (canStartCOrderContractSign(record) && can("crm:c-contract:sign")) {
-            moreItems.push({
-              key: "sign",
-              label: "签署合同",
-              disabled: contractSigningOrderId === record.id,
-            });
-          }
-          if (canShowCOrderOnlinePay(record) && can("crm:c-deal:pay")) {
-            moreItems.push({ key: "pay", label: "去支付" });
-          }
-          if (canApplyRefund(record) && can("crm:c-deal:refund-apply")) {
-            moreItems.push({ key: "refund", label: "申请退款" });
-          }
-          if (canApplyProductChange(record) && can("crm:c-order:product-change-apply")) {
-            moreItems.push({ key: "product-change", label: "变更产品" });
-          }
-          const showStudentReplacement = canApplyStudentReplacement(record) && canAsSuperAdmin("crm:c-order:student-replacement-apply");
-          if (showStudentReplacement) {
-            moreItems.push({ key: "student-replacement", label: "换人申请" });
-          }
-          if (can("crm:c-deal:ledger-records")) {
-            moreItems.push({ key: "ledger", label: "订单流水" });
-          }
-          if (canApplyOrderInvoice(record) && can("crm:c-deal:invoice-apply")) {
-            moreItems.push({ key: "invoice", label: "开票" });
-          }
-          const onMoreClick: MenuProps["onClick"] = ({ key }) => {
-            if (key === "sign") void handleStartContractSign(record);
-            if (key === "pay") setPaymentOrder(record);
-            if (key === "refund") setRefundOrder(record);
-            if (key === "product-change") setProductChangeOrder(record);
-            if (key === "student-replacement") setStudentReplacementOrder(record);
-            if (key === "ledger") setLedgerOrder(record);
-            if (key === "invoice") {
-              setInvoiceOrders([record]);
+        render: (_, record) => (
+          <COrderActions
+            order={record}
+            contractSigningOrderId={contractSigningOrderId}
+            onView={setDetailOrder}
+            onSign={(order) => void handleStartContractSign(order)}
+            onPay={setPaymentOrder}
+            onRefund={setRefundOrder}
+            onProductChange={setProductChangeOrder}
+            onStudentReplacement={setStudentReplacementOrder}
+            onLedger={setLedgerOrder}
+            onInvoice={(order) => {
+              setInvoiceOrders([order]);
               setInvoiceOpen(true);
-            }
-          };
-          return (
-            <div className="prototype-table-actions pr-2">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                onClick={() => navigate(`/crm/deals/${record.id}`)}
-              >
-                查看
-              </Button>
-              {moreItems.length ? (
-                <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
-                  <Button
-                    aria-label="更多操作"
-                    title="更多操作"
-                    size="small"
-                    color="default"
-                    variant="filled"
-                    icon={<i className="bi bi-three-dots" />}
-                  >
-                    <span className="sr-only">更多操作</span>
-                  </Button>
-                </Dropdown>
-              ) : null}
-            </div>
-          );
-        },
+            }}
+          />
+        ),
       },
     ];
-  }, [createdAtSortOrder, navigate, user, contractSigningOrderId]);
+  }, [createdAtSortOrder, navigate, contractSigningOrderId]);
 
   const search = () => {
     setPage(1);
@@ -491,6 +434,7 @@ function CDealListPage() {
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
+    setInvoiceStatus(undefined);
     setSiteId(undefined);
     setProductSelection(undefined);
     setCreatedRangeKey("all");
@@ -525,11 +469,11 @@ function CDealListPage() {
     [items, selectedOrderIdSet],
   );
   const selectedOrdersCanRefund = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyRefund),
+    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderRefund),
     [selectedOrders],
   );
   const selectedOrdersCanInvoice = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyInvoice),
+    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderInvoice),
     [selectedOrders],
   );
 
@@ -597,6 +541,17 @@ function CDealListPage() {
               value={status}
               onChange={setStatus}
               options={orderStatusFilterOptions}
+            />
+          </div>
+          <div className="c-deal-filter-invoice-status">
+            <label className="prototype-filter-label">开票状态</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部开票状态"
+              value={invoiceStatus}
+              onChange={setInvoiceStatus}
+              options={INVOICE_STATUS_OPTIONS}
             />
           </div>
           <div className="c-deal-filter-site">
@@ -724,7 +679,7 @@ function CDealListPage() {
             selectedRowKeys: selectedOrderIds,
             onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
             getCheckboxProps: (record) => ({
-              disabled: !canSelectForBatch(record),
+              disabled: !canSelectCOrderForBatch(record),
             }),
           }}
           scroll={{ x: 2180 }}
@@ -782,6 +737,11 @@ function CDealListPage() {
         order={studentReplacementOrder}
         onClose={() => setStudentReplacementOrder(null)}
         onSubmitted={loadData}
+      />
+      <COrderDetailDrawer
+        open={Boolean(detailOrder)}
+        order={detailOrder}
+        onClose={() => setDetailOrder(null)}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}

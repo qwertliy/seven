@@ -369,6 +369,7 @@ def list_approval_instances_route(
         keyword=keyword,
         page=page,
         page_size=page_size,
+        current_user=current_user,
     )
     return success_response(
         {"items": items, "page": page, "pageSize": page_size, "total": total},
@@ -382,7 +383,7 @@ def get_approval_instance_stats_route(
     current_user: UnifiedUser = Depends(require_permission("approval:instance")),
 ):
     """Get approval instance status stats."""
-    return success_response(get_approval_instance_stats(db), get_request_id())
+    return success_response(get_approval_instance_stats(db, current_user), get_request_id())
 
 
 @router.get("/approval/instances/{instance_id}")
@@ -392,7 +393,7 @@ def get_approval_instance_detail_route(
     current_user: UnifiedUser = Depends(require_permission("approval:instance")),
 ):
     """Get one approval instance detail."""
-    return success_response(get_approval_instance_detail(db, instance_id), get_request_id())
+    return success_response(get_approval_instance_detail(db, instance_id, current_user), get_request_id())
 
 
 @router.post("/approval/instances/{instance_id}/cancel")

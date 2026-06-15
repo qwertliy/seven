@@ -6,7 +6,9 @@ from sqlalchemy.orm import sessionmaker
 import app.models.approval  # noqa: F401
 from app.core.exceptions import AppError
 from app.db.base import Base
-from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
+from app.models.auth import UnifiedCompany, UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.booking import EducationSite
 from app.models.business import BiddingLibrary, CContractTemplate, COrder, Contract, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, OpportunityBidding, Student, SystemOrderChannel, SystemOrderChannelProductPrice
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
@@ -66,7 +68,28 @@ def _seed_user(db_session) -> UnifiedUser:
         token_version=0,
         is_deleted=False,
     )
-    db_session.add_all([role, user, UnifiedUserRole(user_id=1, role_id=1)])
+    company = UnifiedCompany(
+        id=1,
+        code="COMP001",
+        name="默认公司",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    site = EducationSite(
+        id=1,
+        company_id=1,
+        company_name_snapshot="默认公司",
+        site_code="SITE001",
+        site_name="默认站点",
+        status="ACTIVE",
+        is_default=True,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([company, role, user, UnifiedUserRole(user_id=1, role_id=1), site])
     db_session.commit()
     return user
 
@@ -209,6 +232,110 @@ def _seed_certificate_product(db_session):
     )
     db_session.flush()
     return certificate, product
+
+
+def _seed_c_contract_approval_definition(db_session) -> None:
+    """Seed the minimal C-end contract approval definition for deal confirmation tests."""
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CRM_C_CONTRACT_APPROVAL",
+            "version": 1,
+            "bizType": "crm_c_contract",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_1",
+                "type": "approval",
+                "name": "主管审批",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_1"},
+            {"source": "approve_1", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "合同金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        id=5002,
+        code="CRM_C_CONTRACT_APPROVAL",
+        name="C端合同审批",
+        biz_type="crm_c_contract",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=5002,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=5002,
+        definition_id=5002,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([definition, version])
+    db_session.flush()
+
+
+def _seed_service_first_approval_definition(db_session) -> None:
+    """Seed the minimal service-first approval definition for deal confirmation tests."""
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CRM_C_SERVICE_FIRST_APPROVAL",
+            "version": 1,
+            "bizType": "crm_c_service_first",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_1",
+                "type": "approval",
+                "name": "主管审批",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_1"},
+            {"source": "approve_1", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "订单金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        id=5001,
+        code="CRM_C_SERVICE_FIRST_APPROVAL",
+        name="先服务后收费审批",
+        biz_type="crm_c_service_first",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=5001,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=5001,
+        definition_id=5001,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([definition, version])
+    db_session.flush()
 
 
 def _seed_extra_course_product(db_session, product_id: int, name: str) -> CourseProduct:
@@ -952,6 +1079,111 @@ def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_ses
     assert result["order"]["phone"] == student.phone
 
 
+def test_confirm_c_deal_allows_service_first_without_channel(db_session, monkeypatch) -> None:
+    """Verify service-first applications are available even when no deal channel is selected."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_service_first_approval_definition(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606110001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "先服务客户",
+                "phone": "13500135000",
+                "idCardNo": "110101199505053456",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+                "serviceFirst": True,
+                "serviceFirstReason": "客户需要先培训后付款",
+            }
+        ),
+        user,
+    )
+
+    assert result["requiresApproval"] is False
+    assert result["order"]["channelId"] is None
+    assert result["order"]["serviceFirst"] is True
+    assert result["order"]["serviceFirstApprovalStatus"] == "APPROVING"
+    assert result["order"]["serviceFirstApprovalInstanceId"] is not None
+
+
+def test_confirm_c_deal_creates_contract_approval_instance_when_required(db_session, monkeypatch) -> None:
+    """Verify a low-price deal creates a real C-end contract approval instance."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_c_contract_approval_definition(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606110002",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "需审批客户",
+                "phone": "13500135001",
+                "idCardNo": "110101199505053457",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 500.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    contract = db_session.query(CContract).filter(CContract.order_id == result["order"]["id"]).one()
+    instance = db_session.query(ApprovalInstance).filter(ApprovalInstance.biz_type == "crm_c_contract", ApprovalInstance.biz_id == contract.id).one()
+    assert result["requiresApproval"] is True
+    assert contract.status == "PENDING_REVIEW"
+    assert instance.status == "RUNNING"
+    assert result["contract"]["status"] == "PENDING_REVIEW"
+    assert result["contract"]["approval"]["instance"]["id"] == instance.id
+
+
 def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> None:
     """Verify a manual deal for an existing student is owned by the operator, not the reused customer owner."""
     previous_owner = UnifiedUser(
@@ -1235,6 +1467,11 @@ def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses
     assert legacy_paid_order.order_no in order_nos
     legacy_paid_item = next(item for item in items if item["orderNo"] == legacy_paid_order.order_no)
     assert legacy_paid_item["effectiveAt"].startswith("2026-05-23")
+    assert legacy_paid_item["customerName"] == legacy_paid_order.customer_name
+    assert legacy_paid_item["refundedAmount"] == 0
+    assert legacy_paid_item["availableInvoiceAmount"] == legacy_paid_item["paidAmount"]
+    assert legacy_paid_item["hasActiveProductChange"] is False
+    assert legacy_paid_item["latestApproval"] is None
 
     filtered_items, filtered_total, _ = list_student_orders(db_session, user, effective_start="2026-05-21")
     filtered_order_nos = {item["orderNo"] for item in filtered_items}

@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { COrderItem } from "./crm";
 import type { MaterialSubmissionItemPayload, WorkMaterialTemplate } from "./educationLifecycle";
 
 type ApiResponse<T> = {
@@ -194,9 +195,7 @@ export type StudentListStats = {
   refundedCount: number;
 };
 
-export type StudentOrderListItem = {
-  id: number;
-  orderNo: string;
+export type StudentOrderListItem = COrderItem & {
   studentId?: number;
   studentName?: string;
   phone?: string;

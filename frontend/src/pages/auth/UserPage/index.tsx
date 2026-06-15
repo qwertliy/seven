@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Avatar,
@@ -8,6 +8,7 @@ import {
   Descriptions,
   Empty,
   Form,
+  Image,
   Input,
   Modal,
   Row,
@@ -15,6 +16,7 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
+import type { FileAsset } from "@/api/storage";
 import {
   createUser,
   deleteUser,
@@ -42,6 +44,7 @@ import {
   canResetUserPassword,
 } from "@/components/auth/permission";
 import PageHeader from "@/components/PageHeader";
+import ImageUploadField from "@/components/ImageUploadField";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
@@ -60,11 +63,33 @@ type UserFormValues = {
   avatar: string;
   phone: string;
   email: string;
+  wechat: string;
+  wechatQrCodeUrl: FileAsset[];
   departmentId: string | undefined;
   postId: string | undefined;
   status: string;
   roleIds: number[];
 };
+
+const TEACHER_POST_NAME = "教学老师";
+
+function WechatQrCodeUploadField(props: {
+  value?: FileAsset[];
+  onChange?: (files: FileAsset[]) => void;
+}) {
+  return (
+    <div className="user-wechat-qr-uploader">
+      <ImageUploadField
+        value={props.value}
+        onChange={props.onChange}
+        bizType="auth/user/wechat-qr"
+        label={props.value?.length ? "更换二维码图片" : "上传二维码图片"}
+        imageSize={112}
+        visibility="PUBLIC"
+      />
+    </div>
+  );
+}
 
 function UserFormModal({
   mode,
@@ -99,6 +124,8 @@ function UserFormModal({
           avatar: values.avatar?.trim() || undefined,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
+          wechat: values.wechat?.trim() || undefined,
+          wechatQrCodeUrl: values.wechatQrCodeUrl?.[0]?.url || values.wechatQrCodeUrl?.[0]?.key || undefined,
           departmentId: values.departmentId
             ? Number(values.departmentId)
             : undefined,
@@ -114,6 +141,8 @@ function UserFormModal({
           avatar: created.avatar,
           phone: payload.phone,
           email: payload.email,
+          wechat: payload.wechat,
+          wechatQrCodeUrl: payload.wechatQrCodeUrl,
           companyId: created.companyId,
           companyName: created.companyName,
           departmentId: payload.departmentId,
@@ -129,6 +158,8 @@ function UserFormModal({
           avatar: values.avatar?.trim() || undefined,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
+          wechat: values.wechat?.trim() || undefined,
+          wechatQrCodeUrl: values.wechatQrCodeUrl?.[0]?.url || values.wechatQrCodeUrl?.[0]?.key || undefined,
           departmentId: values.departmentId
             ? Number(values.departmentId)
             : undefined,
@@ -143,6 +174,8 @@ function UserFormModal({
           avatar: updated.avatar,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
+          wechat: values.wechat?.trim() || undefined,
+          wechatQrCodeUrl: values.wechatQrCodeUrl?.[0]?.url || values.wechatQrCodeUrl?.[0]?.key || undefined,
           companyId: updated.companyId,
           companyName: updated.companyName,
           departmentId: values.departmentId
@@ -178,13 +211,40 @@ function UserFormModal({
     value: String(p.id),
     label: p.name,
   }));
+  const postIdValue = Form.useWatch("postId", form);
+  const selectedPostName = useMemo(() => {
+    const matchedPost = posts.find((item) => String(item.id) === postIdValue);
+    return matchedPost?.name ?? "";
+  }, [postIdValue, posts]);
+  const isTeachingTeacher = selectedPostName === TEACHER_POST_NAME;
+  useEffect(() => {
+    form.validateFields(["wechat", "wechatQrCodeUrl"]).catch(() => undefined);
+  }, [form, isTeachingTeacher]);
+  const validateTeacherWechat = (_: unknown, value: string | undefined) => {
+    if (!isTeachingTeacher) {
+      return Promise.resolve();
+    }
+    if (!value?.trim()) {
+      return Promise.reject(new Error("教学老师必须填写微信号"));
+    }
+    return Promise.resolve();
+  };
+  const validateTeacherQrCode = (_: unknown, value: FileAsset[] | undefined) => {
+    if (!isTeachingTeacher) {
+      return Promise.resolve();
+    }
+    if (!value?.[0]?.url && !value?.[0]?.key) {
+      return Promise.reject(new Error("教学老师必须上传微信二维码"));
+    }
+    return Promise.resolve();
+  };
 
   return (
     <Modal
       open
       title={mode === "create" ? "新增用户" : "编辑用户"}
       onCancel={onClose}
-      width={600}
+      width={820}
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
@@ -204,6 +264,10 @@ function UserFormModal({
           avatar: user?.avatar ?? "",
           phone: user?.phone ?? "",
           email: user?.email ?? "",
+          wechat: user?.wechat ?? "",
+          wechatQrCodeUrl: user?.wechatQrCodeUrl
+            ? [{ name: "微信二维码", key: user.wechatQrCodeUrl, url: user.wechatQrCodeUrl }]
+            : [],
           departmentId: user?.departmentId?.toString() ?? undefined,
           postId: user?.postId?.toString() ?? undefined,
           status: user?.status ?? "ACTIVE",
@@ -255,6 +319,40 @@ function UserFormModal({
               <Input placeholder="请输入邮箱" />
             </Form.Item>
           </Col>
+          <Col xs={24}>
+            <div className="user-form-section">
+              <div className="user-form-section-header">
+                <div>
+                  <div className="user-form-section-title">微信信息</div>
+                  <div className="user-form-section-desc">用于学员联系教学老师；岗位为教学老师时必填微信号和二维码图片</div>
+                </div>
+              </div>
+              <Row gutter={12}>
+                <Col xs={24}>
+                  <Form.Item
+                    name="wechat"
+                    label="微信号"
+                    rules={[
+                      { max: 100, message: "微信号不能超过100个字符" },
+                      { validator: validateTeacherWechat },
+                    ]}
+                  >
+                    <Input placeholder="请输入微信号" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24}>
+                  <Form.Item
+                    name="wechatQrCodeUrl"
+                    label="微信二维码图片"
+                    rules={[{ validator: validateTeacherQrCode }]}
+                    className="mb-0"
+                  >
+                    <WechatQrCodeUploadField />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </div>
+          </Col>
           <Col xs={24} md={12}>
             <Form.Item name="avatar" label="头像地址">
               <Input placeholder="请输入头像 URL" />
@@ -283,9 +381,9 @@ function UserFormModal({
           </Col>
         </Row>
         <Form.Item name="roleIds" label="角色">
-          <Checkbox.Group>
+          <Checkbox.Group className="user-role-checkboxes">
             {roles.map((r) => (
-              <Checkbox key={r.id} value={r.id}>
+              <Checkbox key={r.id} value={r.id} className="user-role-checkbox-item">
                 {r.name}
               </Checkbox>
             ))}
@@ -609,7 +707,8 @@ function UserPage() {
     {
       title: "头像",
       dataIndex: "avatar",
-      width: 88,
+      width: 80,
+      fixed: "left",
       render: (value: string | undefined, row) => (
         <Avatar src={value} className="user-table-avatar">
           {row.realName?.slice(0, 1) ?? row.username?.slice(0, 1) ?? "用"}
@@ -617,19 +716,12 @@ function UserPage() {
       ),
     },
     { title: "用户名", dataIndex: "username", width: 140, fixed: "left" },
-    { title: "姓名", dataIndex: "realName", width: 120 },
+    { title: "姓名", dataIndex: "realName", width: 96, fixed: "left" },
     {
       title: "手机号",
       dataIndex: "phone",
       width: 140,
       render: (value?: string) => value ?? "-",
-    },
-    {
-      title: "公司",
-      dataIndex: "companyId",
-      width: 160,
-      render: (value?: number, row?: UserListItem) =>
-        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
     },
     {
       title: "所属部门",
@@ -655,6 +747,36 @@ function UserPage() {
           .filter(Boolean) as string[];
         return roleNames.join("、") || "-";
       },
+    },
+    {
+      title: "公司",
+      dataIndex: "companyId",
+      width: 240,
+      render: (value?: number, row?: UserListItem) =>
+        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
+    },
+    {
+      title: "微信号",
+      dataIndex: "wechat",
+      width: 150,
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "微信二维码",
+      dataIndex: "wechatQrCodeUrl",
+      width: 120,
+      render: (value?: string) =>
+        value ? (
+          <Image
+            src={value}
+            alt="微信二维码"
+            width={44}
+            height={44}
+            className="rounded-[8px] object-cover"
+          />
+        ) : (
+          "-"
+        ),
     },
     {
       title: "状态",
@@ -981,7 +1103,7 @@ function UserPage() {
           columns={columns}
           dataSource={filteredUsers}
           loading={isLoading}
-          scroll={{ x: 2260 }}
+          scroll={{ x: 2440 }}
           pagination={{
             current: page,
             pageSize: 10,

@@ -7,6 +7,7 @@
 
 .c-deal-filter-keyword,
 .c-deal-filter-status,
+.c-deal-filter-invoice-status,
 .c-deal-filter-site,
 .c-deal-filter-product,
 .c-deal-filter-date,
@@ -19,6 +20,10 @@
   gap: 12px;
   white-space: nowrap;
   justify-self: end;
+}
+
+.c-deal-invoice-tooltip .ant-tooltip-inner {
+  color: #0f172a;
 }
 
 .c-deal-page-actions {
