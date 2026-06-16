@@ -571,7 +571,9 @@ function CustomerListPage() {
                   : "成交已发起，电子合同已生成"
               );
               setDealCustomer(null);
-              navigate(`/crm/deals/${result.order.id}`);
+              navigate("/crm/deals", {
+                state: { openOrder: result.order },
+              });
             } catch (error) {
               messageApi.error(error instanceof Error ? error.message : "发起成交失败");
             } finally {

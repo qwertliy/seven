@@ -3,12 +3,13 @@ import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
   fetchCContractDetail,
+  fetchCDealDetail,
   fetchCDeals,
   signCContract,
   type CContractSignInitiation,
@@ -51,7 +52,12 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
-import { canApplyCOrderInvoice, canApplyCOrderRefund, canSelectCOrderForBatch } from "../cOrderActions";
+import {
+  canApplyCOrderInvoice,
+  canApplyCOrderRefund,
+  canSelectCOrderForBatch,
+  canStartCOrderContractSign,
+} from "../cOrderActions";
 
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
@@ -101,6 +107,7 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
  */
 function CDealListPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -146,6 +153,7 @@ function CDealListPage() {
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [contractSigningOrderId, setContractSigningOrderId] = useState<number>();
   const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
+  const openOrder = (location.state as { openOrder?: COrderItem } | null)?.openOrder;
   const orderStatusFilterOptions = useMemo(
     () => cOrderStatusOptions().filter((option) => !HIDDEN_DEAL_STATUS_FILTERS.has(String(option.value))),
     [],
@@ -242,6 +250,40 @@ function CDealListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
+
+  useEffect(() => {
+    if (!openOrder?.id) return;
+    let active = true;
+    const openAndSign = async () => {
+      try {
+        const latest = await fetchCDealDetail(openOrder.id);
+        if (!active) return;
+        const nextOrder = latest.order;
+        setDetailOrder(nextOrder);
+        if (nextOrder.contractId) {
+          if (nextOrder.signStatus === "SIGNED") {
+            await handleViewSignedContract(nextOrder);
+          } else if (canStartCOrderContractSign(nextOrder)) {
+            await handleStartContractSign(nextOrder);
+          } else {
+            messageApi.info("合同已生成，待审批通过后再发起签署");
+          }
+        }
+        setQueryKey((previous) => previous + 1);
+      } catch (error) {
+        if (!active) return;
+        messageApi.error(error instanceof Error ? error.message : "加载成交详情失败");
+      } finally {
+        if (active) {
+          navigate(location.pathname, { replace: true, state: null });
+        }
+      }
+    };
+    void openAndSign();
+    return () => {
+      active = false;
+    };
+  }, [location.pathname, navigate, openOrder?.id]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
     return [
@@ -804,7 +846,9 @@ function CDealListPage() {
             const result = await confirmCDeal(payload);
             messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
             setDealOpen(false);
-            navigate(`/crm/deals/${result.order.id}`);
+            navigate("/crm/deals", {
+              state: { openOrder: result.order },
+            });
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

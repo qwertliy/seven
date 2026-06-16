@@ -14,6 +14,7 @@ import {
   message,
 } from "antd";
 import type { MenuProps, TableColumnsType } from "antd";
+import { useNavigate } from "react-router-dom";
 import {
   Edit,
   Eye,
@@ -344,6 +345,7 @@ export default function AiPhoneCustomerLeadPage({
 }: {
   defaultView?: LeadView;
 }) {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [createForm] = Form.useForm();
@@ -1107,7 +1109,9 @@ export default function AiPhoneCustomerLeadPage({
       messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
       setDealOpen(false);
       setDealRecord(null);
-      void loadData(page, pageSize);
+      navigate("/crm/deals", {
+        state: { openOrder: result.order },
+      });
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "发起成交失败");
     } finally {
