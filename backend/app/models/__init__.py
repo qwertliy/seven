@@ -91,6 +91,7 @@ from app.models.business import (
     Customer,
     EnterpriseContact,
     EnterpriseCustomer,
+    CrmRecruitmentTarget,
     CrmLeadRule,
     FieldDefinition,
     FieldOption,

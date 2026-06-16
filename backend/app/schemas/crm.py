@@ -1,4 +1,39 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
+
+
+class BusinessEnrollmentStatisticSyncRequest(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
+
+
+class BusinessEnrollmentReportExportRequest(BaseModel):
+    """Validate business enrollment export query parameters."""
+
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    department: str | None = None
+    group_name: str | None = Field(default=None, alias="groupName")
+    keyword: str | None = None
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
+
+
+class BusinessReportWorkTypeSettingsUpdateRequest(BaseModel):
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
+
+
+class RecruitmentTargetItemPayload(BaseModel):
+    user_id: int = Field(alias="userId")
+    target_amount: float = Field(default=0, alias="targetAmount", ge=0)
+    remark: str | None = None
+
+
+class RecruitmentTargetSaveRequest(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    items: list[RecruitmentTargetItemPayload] = Field(default_factory=list)
 
 
 class EnterpriseCreateRequest(BaseModel):
