@@ -116,6 +116,21 @@
   margin-left: auto;
 }
 
+.c-deal-shortcut-status-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.c-deal-shortcut-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 1279px) {
   .c-deal-filter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -136,6 +151,10 @@
   }
 
   .c-deal-created-shortcut-bar {
+    justify-content: flex-start;
+  }
+
+  .c-deal-shortcut-status-row {
     justify-content: flex-start;
   }
 }
