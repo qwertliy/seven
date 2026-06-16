@@ -3,6 +3,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { Button, DatePicker, Form, Input, Modal, Progress, Select, Space, Tag, message, type TableColumnsType } from "antd";
 import { DownloadOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, PlusOutlined, CloseOutlined } from "@ant-design/icons";
 import {
+  exportBusinessEnrollmentReport,
   fetchBusinessEnrollmentReport,
   fetchBusinessReportWorkTypeSettings,
   updateBusinessReportWorkTypeSettings,
@@ -182,7 +183,29 @@ function BusinessReportPage() {
   };
 
   const handleExport = () => {
-    message.info("导出功能暂未接入");
+    void (async () => {
+      const values = form.getFieldsValue();
+      const { year, month } = getYearMonth(values.month);
+      try {
+        const blob = await exportBusinessEnrollmentReport({
+          year,
+          month,
+          department: values.department,
+          groupName: values.groupName,
+          keyword: values.keyword?.trim(),
+          selectedNames: selectedWorkTypeNamesRef.current,
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `招生看板-${year}${String(month).padStart(2, "0")}.xlsx`;
+        link.click();
+        URL.revokeObjectURL(url);
+        message.success("导出完成");
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : "导出招生看板失败");
+      }
+    })();
   };
 
   const openWorkTypeModal = () => {

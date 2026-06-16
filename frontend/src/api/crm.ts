@@ -127,6 +127,21 @@ export type BusinessReportResponse = {
   lastSyncedAt?: string;
 };
 
+export async function exportBusinessEnrollmentReport(params: {
+  year: number;
+  month: number;
+  department?: string;
+  groupName?: string;
+  keyword?: string;
+  selectedNames?: string[];
+}) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/business-reports/enrollment/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
+}
+
 export type RecruitmentTargetItem = {
   id?: number;
   userId: number;
