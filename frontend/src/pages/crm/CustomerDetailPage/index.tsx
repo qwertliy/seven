@@ -43,23 +43,13 @@ import {
   renderCrmTags,
   textOrDash,
 } from "../cCrmShared";
+import { canShowCOrderOnlinePay } from "../cOrderActions";
 
 type InfoItem = {
   label: string;
   value?: string | number | null;
   node?: ReactNode;
 };
-
-function canContinuePayFromCustomerOrder(order: COrderItem) {
-  const remainingAmount = Number(order.amount || 0) - Number(order.paidAmount || 0);
-  const blockedStatuses = new Set(["CANCELLED", "CANCELED", "FREE_SERVICE", "REFUNDED"]);
-  const blockedPaymentStatuses = new Set(["PAID", "FREE_SERVICE", "REFUNDED"]);
-  return (
-    remainingAmount > 0 &&
-    !blockedStatuses.has(order.status || "") &&
-    !blockedPaymentStatuses.has(order.paymentStatus || "")
-  );
-}
 
 function InfoGrid({
   items,
@@ -292,7 +282,7 @@ function DealOrderList({
           >
             查看
           </Button>
-          {canContinuePayFromCustomerOrder(record) ? (
+          {canShowCOrderOnlinePay(record) ? (
             <Button
               size="small"
               type="primary"
