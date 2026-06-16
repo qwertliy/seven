@@ -935,7 +935,9 @@ function LeadDetailPage() {
                   : "成交已确认，电子合同已生成"
               );
               setDealOpen(false);
-              await loadData();
+              navigate("/crm/deals", {
+                state: { openOrder: result.order },
+              });
             } catch (error) {
               messageApi.error(
                 error instanceof Error ? error.message : "确认成交失败"

@@ -133,6 +133,9 @@ function StudentOrderListPage() {
     }
   }
 
+  /**
+   * Load contract initiation data before payment.
+   */
   async function openSignedContractInitiation(record: COrderItem) {
     if (!record.contractId) return;
     setContractLoading(true);

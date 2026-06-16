@@ -6386,6 +6386,12 @@ def list_c_orders(
         "unpaidCount": summary_query.filter(COrder.payment_status == "UNPAID").count(),
         "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.amount), 0)).scalar()),
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
+        "statusCounts": {
+            status_value: count
+            for status_value, count in summary_query.with_entities(COrder.status, func.count(COrder.id))
+            .group_by(COrder.status)
+            .all()
+        },
     }
     return [
         serialize_c_order(
@@ -6523,7 +6529,7 @@ def initiate_c_contract_signing(db: Session, contract_id: int, current_user: Uni
     db.commit()
     db.refresh(contract)
     settings = get_settings()
-    base_url = (settings.contract_sign_base_url or "http://127.0.0.1:5173/public/contracts/sign").strip()
+    base_url = (settings.contract_sign_base_url or "http://127.0.0.1:7500/public/contracts/sign").strip()
     sign_url = f"{base_url}?{urlencode({'token': token})}"
     return {
         "contract": get_c_contract_detail(db, contract.id, current_user),
