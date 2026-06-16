@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Card, DatePicker, Drawer, Form, Input, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
-import type { CContractItem, COrderItem, OptionItem } from "@/api/crm";
+import type { CContractItem, CContractSignInitiation, COrderItem, OptionItem } from "@/api/crm";
 import { fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
 import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
 import COrderStatusTag from "@/components/COrderStatusTag";
@@ -21,6 +21,7 @@ import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChange
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import StudentOrderSupplierAssignModal from "./components/StudentOrderSupplierAssignModal";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
@@ -66,6 +67,7 @@ function StudentOrderListPage() {
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [contractPreview, setContractPreview] = useState<CContractItem | null>(null);
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const [contractLoading, setContractLoading] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
@@ -126,6 +128,23 @@ function StudentOrderListPage() {
       setContractPreview(await fetchCContractDetail(record.contractId));
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载合同预览失败");
+    } finally {
+      setContractLoading(false);
+    }
+  }
+
+  async function openSignedContractInitiation(record: COrderItem) {
+    if (!record.contractId) return;
+    setContractLoading(true);
+    try {
+      const contract = await fetchCContractDetail(record.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     } finally {
       setContractLoading(false);
     }
@@ -451,11 +470,17 @@ function StudentOrderListPage() {
         open={Boolean(paymentOrder)}
         order={paymentOrder}
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
           await loadOrders();
           setPaymentOrder(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
       <RefundApplicationModal
         open={Boolean(refundOrder)}
