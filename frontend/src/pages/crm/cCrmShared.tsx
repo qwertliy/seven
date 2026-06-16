@@ -1184,6 +1184,7 @@ export function ConfirmDealModal({
   const [boundStudentGender, setBoundStudentGender] = useState<string>();
   const [boundStudentIdCardNo, setBoundStudentIdCardNo] = useState<string>();
   const [studentBindError, setStudentBindError] = useState<string>();
+  const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
   const submit = async () => {
@@ -1271,7 +1272,8 @@ export function ConfirmDealModal({
     return Number(dealAmount) < Number(approvalThreshold);
   }, [approvalThreshold, dealAmount]);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
-  const isStudentBindingLocked = Boolean(lockStudentBinding && selectedStudentDealMode === "EXISTING" && selectedStudentId);
+  const shouldLockStudentDealMode = Boolean((lockStudentBinding || studentDealModeLocked) && selectedStudentId);
+  const isStudentBindingLocked = Boolean(shouldLockStudentDealMode && selectedStudentDealMode === "EXISTING");
   const selectedFundLedger = useMemo(
     () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
     [fundLedgerOptions, selectedFundLedgerId],
@@ -1301,6 +1303,7 @@ export function ConfirmDealModal({
     setBoundStudentPhone(student.phone);
     setBoundStudentGender(student.gender);
     setBoundStudentIdCardNo(student.idCardNo);
+    setStudentDealModeLocked(true);
   };
 
   const loadMatchedStudentDetail = async (studentId?: number) => {
@@ -1434,8 +1437,16 @@ export function ConfirmDealModal({
       setBoundStudentGender(undefined);
       setBoundStudentIdCardNo(undefined);
       setStudentBindError(undefined);
+      setStudentDealModeLocked(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !shouldLockStudentDealMode || selectedStudentDealMode !== "NEW") {
+      return;
+    }
+    form.setFieldValue("studentDealMode", "EXISTING");
+  }, [form, open, selectedStudentDealMode, shouldLockStudentDealMode]);
 
   useEffect(() => {
     if (open) {
@@ -1637,16 +1648,19 @@ export function ConfirmDealModal({
             description="新学员补全资料，已有学员优先绑定历史信息。"
             hidden={currentStep !== 0}
           >
-            <Form.Item hidden={isStudentBindingLocked} className="md:col-span-2 mb-3" name="studentDealMode">
+            <Form.Item className="md:col-span-2 mb-3" name="studentDealMode">
               <Radio.Group
                 optionType="button"
                 buttonStyle="solid"
-                disabled={isStudentBindingLocked}
                 options={[
-                  { label: "新学员成交", value: "NEW" },
+                  { label: "新学员成交", value: "NEW", disabled: shouldLockStudentDealMode },
                   { label: "已有学员成交", value: "EXISTING" },
                 ]}
                 onChange={(event) => {
+                  if (event.target.value === "NEW" && shouldLockStudentDealMode) {
+                    form.setFieldValue("studentDealMode", "EXISTING");
+                    return;
+                  }
                   if (event.target.value === "NEW") {
                     form.setFieldValue("studentId", undefined);
                     setStudentMatch(null);
