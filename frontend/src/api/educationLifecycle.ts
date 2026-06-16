@@ -777,10 +777,80 @@ export type FireOperatorExamTimeImportResult = {
   resultRows: FireOperatorExamTimeImportResultRow[];
 };
 
+export type LifecycleScoreImportSubjectPayload = {
+  subjectCode: string;
+  subjectName: string;
+  score?: number | null;
+};
+
+export type LifecycleScoreImportRowPayload = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  examTime?: string;
+  subjects: LifecycleScoreImportSubjectPayload[];
+};
+
+export type LifecycleScoreImportResultRow = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  examTime?: string;
+  status: "SUCCESS" | "FAILED";
+  reason: string;
+  orderId?: number;
+  orderNo?: string;
+  subjects: Array<LifecycleScoreImportSubjectPayload & {
+    passStatus?: string;
+    passStatusName?: string;
+  }>;
+};
+
+export type LifecycleScoreImportResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  successOrderIds: number[];
+  items: LifecycleScoreImportResultRow[];
+};
+
+export type LifecycleScoreImportTemplate = {
+  workTypeId: number;
+  workTypeName: string;
+  subjectMode: "SINGLE" | "MULTI";
+  subjects: Array<{
+    subjectCode: string;
+    subjectName: string;
+    passScore?: number | null;
+    sort: number;
+  }>;
+  columns: string[];
+};
+
 export async function importFireOperatorExamTimeShortlist(items: Array<Record<string, unknown>>) {
   const response = await apiClient.post<ApiResponse<FireOperatorExamTimeImportResult>>(
     "/api/admin/education/lifecycle/fire-operator/exam-time/import",
     { items },
+    { timeout: 120000 },
+  );
+  return response.data.data;
+}
+
+export async function fetchLifecycleScoreImportTemplate(workTypeId: number) {
+  const response = await apiClient.get<ApiResponse<LifecycleScoreImportTemplate>>(
+    "/api/admin/education/lifecycle/exam-scores/import-template",
+    { params: { workTypeId } },
+  );
+  return response.data.data;
+}
+
+export async function importLifecycleExamScores(payload: {
+  workTypeId: number;
+  rows: LifecycleScoreImportRowPayload[];
+}) {
+  const response = await apiClient.post<ApiResponse<LifecycleScoreImportResult>>(
+    "/api/admin/education/lifecycle/exam-scores/import",
+    payload,
     { timeout: 120000 },
   );
   return response.data.data;

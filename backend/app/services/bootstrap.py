@@ -1665,6 +1665,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:lifecycle:material:update", "编辑生命周期资料", "BUTTON", None, None, "education:lifecycle:menu", 3),
         ("education:lifecycle:exam-time:update", "编辑考试时间", "BUTTON", None, None, "education:lifecycle:menu", 4),
         ("education:lifecycle:score:view", "查看考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 5),
+        ("education:lifecycle:score:import", "导入考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 6),
         ("education:lifecycle:fire-operator:detail", "查看详情", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 1),
         ("education:lifecycle:fire-operator:advance", "推进节点", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 2),
         ("education:lifecycle:fire-operator:material:update", "编辑资料", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 3),

@@ -116,6 +116,25 @@ class ExamTimeImportRequest(BaseModel):
     items: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class LifecycleScoreImportSubjectRequest(BaseModel):
+    subject_code: str = Field(alias="subjectCode", min_length=1, max_length=64)
+    subject_name: str = Field(alias="subjectName", min_length=1, max_length=100)
+    score: float | None = Field(default=None, ge=0, le=1000)
+
+
+class LifecycleScoreImportRowRequest(BaseModel):
+    row_no: int = Field(alias="rowNo", ge=1)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    exam_time: str | None = Field(default=None, alias="examTime", max_length=64)
+    subjects: list[LifecycleScoreImportSubjectRequest] = Field(default_factory=list)
+
+
+class LifecycleScoreImportRequest(BaseModel):
+    work_type_id: int = Field(alias="workTypeId", ge=1)
+    rows: list[LifecycleScoreImportRowRequest] = Field(default_factory=list)
+
+
 class AppraisalFeeApplicationPreviewRequest(BaseModel):
     order_ids: list[int] = Field(default_factory=list, alias="orderIds")
     appraisal_org_name: str | None = Field(default=None, alias="appraisalOrgName", max_length=200)
