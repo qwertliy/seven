@@ -45,6 +45,8 @@ from app.schemas.crm import (
     OpportunityContactCreateRequest,
     OpportunityContactUpdateRequest,
     OpportunityCreateRequest,
+    OpportunityIntelligenceRecordCreateRequest,
+    OpportunityIntelligenceRecordUpdateRequest,
     OpportunityStageChangeRequest,
     OpportunityUpdateRequest,
     ProjectCreateRequest,

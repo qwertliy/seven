@@ -142,7 +142,7 @@ ARRANGEMENT_REGISTRATION_STATUSES = {"PENDING", "SUBMITTED", "REJECTED", "APPROV
 DIRECT_STATION_SYNC_TYPES = {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC", "SCORE_SYNC"}
 STATION_PRACTICAL_SUBJECT_CODES = {"LEARN", "PRACTICE", "SKILL"}
 STATION_THEORY_SUBJECT_CODES = {"THEORY"}
-LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt"}
+LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt", "preselectedExamTime", "admissionExamTime"}
 LIFECYCLE_SORT_ORDERS = {"ascend", "descend"}
 
 
@@ -2276,6 +2276,8 @@ def _scoped_lifecycle_order_ids(
             , latest_arrangement AS (
                 SELECT DISTINCT ON (a.order_id)
                     a.order_id,
+                    a.preselected_exam_time,
+                    a.admission_exam_time,
                     a.updated_at,
                     a.shortlisted_at
                 FROM education_exam_arrangements a
@@ -2309,6 +2311,8 @@ def _scoped_lifecycle_order_ids(
                 SELECT
                     f.id,
                     f.created_at,
+                    la.preselected_exam_time,
+                    la.admission_exam_time,
                     CASE
                         WHEN ss.latest_score_synced_at IS NULL THEN sts.latest_task_synced_at
                         WHEN sts.latest_task_synced_at IS NULL THEN ss.latest_score_synced_at
@@ -2881,6 +2885,10 @@ def _lifecycle_sql_order_clause(sort_field: str, sort_order: str) -> str:
     direction = "ASC" if sort_order == "ascend" else "DESC"
     if sort_field == "lastSyncedAt":
         return f"latest_synced_at {direction} NULLS LAST, id {direction}"
+    if sort_field == "preselectedExamTime":
+        return f"preselected_exam_time {direction} NULLS LAST, id {direction}"
+    if sort_field == "admissionExamTime":
+        return f"admission_exam_time {direction} NULLS LAST, id {direction}"
     return f"stay_days {direction}, id {direction}"
 
 

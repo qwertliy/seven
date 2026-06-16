@@ -431,7 +431,7 @@ function ScheduledJobPage() {
               <InputNumber className="w-full" min={0} max={20} />
             </Form.Item>
             <Form.Item name="timeoutSeconds" label="超时时间秒" rules={[{ required: true, message: "请输入超时时间" }]}>
-              <InputNumber className="w-full" min={1} max={7200} />
+              <InputNumber className="w-full" min={1} />
             </Form.Item>
           </div>
           <Form.Item name="enabled" label="启用状态" valuePropName="checked">
