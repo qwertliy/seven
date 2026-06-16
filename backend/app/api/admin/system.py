@@ -209,7 +209,7 @@ def list_system_supplier_product_price_options_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:view", "crm:c-deal:create")),
+    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:view", "crm:c-deal:create", "education:student-order:supplier-assign", "education:student-order:supplier-expense-apply")),
 ):
     """List active supplier product price options."""
     items, total = list_system_supplier_options(db, current_user, keyword=keyword, product_id=product_id, page=page, page_size=page_size)
@@ -308,7 +308,7 @@ def save_system_supplier_prices_route(
 def list_system_supplier_payment_accounts_route(
     supplier_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:supplier:detail")),
+    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:detail", "education:student-order:supplier-expense-apply")),
 ):
     """List supplier payment accounts."""
     return success_response(list_system_supplier_payment_accounts(db, supplier_id, current_user), get_request_id())

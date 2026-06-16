@@ -13,6 +13,7 @@ from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, Unif
 from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
 from app.services.admin import create_user, delete_user, reset_user_password, update_user
 from app.services.ai_phone import get_bound_user_detail
+from app.services.data_scope import resolve_data_scope
 from app.services.feishu_contacts import sync_feishu_users_to_local
 
 router = APIRouter()

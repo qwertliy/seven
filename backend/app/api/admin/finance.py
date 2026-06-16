@@ -658,7 +658,7 @@ def list_finance_supplier_expense_application_candidates_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:supplier-expense-apply")),
 ):
     """List supplier expense candidate orders."""
     items, total = list_finance_supplier_expense_application_candidates(
@@ -673,11 +673,11 @@ def list_finance_supplier_expense_application_candidates_route(
 
 
 @router.post("/finance/payables/supplier-expense-applications/submit")
-@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:supplier-expense-apply", default_content="提交供应商支出申请")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="education:student-order:supplier-expense-apply", default_content="提交供应商支出申请")
 def submit_finance_supplier_expense_application_request_route(
     payload: FinanceSupplierExpenseApplicationSubmitRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:supplier-expense-apply")),
 ):
     """Create supplier expense application and submit approval."""
     return success_response(submit_finance_supplier_expense_application_request(db, payload, current_user), get_request_id(), status_code=201)

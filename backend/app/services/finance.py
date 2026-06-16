@@ -3703,7 +3703,7 @@ def list_finance_supplier_expense_application_candidates(
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int]:
     """List candidate orders for supplier expense applications."""
-    query = _filter_visible_orders(db, current_user).filter(COrder.supplier_id.isnot(None), COrder.supplier_price_snapshot.isnot(None))
+    query = _filter_visible_orders(db, current_user, "education:student-order:menu").filter(COrder.supplier_id.isnot(None), COrder.supplier_price_snapshot.isnot(None))
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(
@@ -4667,7 +4667,7 @@ def submit_finance_supplier_expense_application_request(db: Session, payload, cu
     if not payload.order_ids:
         raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ORDER-001", "请至少选择一个订单", 400)
     order_ids = [int(order_id) for order_id in payload.order_ids]
-    orders = _filter_visible_orders(db, current_user).filter(COrder.id.in_(order_ids)).all()
+    orders = _filter_visible_orders(db, current_user, "education:student-order:menu").filter(COrder.id.in_(order_ids)).all()
     order_map = {order.id: order for order in orders}
     if len(order_map) != len(set(order_ids)):
         raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ORDER-404", "存在不可访问或不存在的订单", 404)
@@ -6414,7 +6414,7 @@ def list_finance_supplier_expense_applications(
     page_size: int,
 ) -> tuple[list[dict[str, Any]], int]:
     """List supplier expense applications."""
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
     query = db.query(FinanceSupplierExpenseApplication).filter(FinanceSupplierExpenseApplication.is_deleted.is_(False))
     query = _apply_related_scope(query, FinanceSupplierExpenseApplication.owner_id, FinanceSupplierExpenseApplication.created_by, visible_user_ids)
     if keyword:
@@ -6436,7 +6436,7 @@ def list_finance_supplier_expense_applications(
 def get_finance_supplier_expense_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
     """Get one supplier expense application detail."""
     row = _get_supplier_expense_application_or_404(db, application_id)
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
     if visible_user_ids is not None and row.owner_id not in visible_user_ids and row.created_by not in visible_user_ids:
         raise AppError("COMMON-FORBIDDEN", "无权访问该供应商支出申请", 403)
     items = _get_supplier_expense_application_items(db, row.id)

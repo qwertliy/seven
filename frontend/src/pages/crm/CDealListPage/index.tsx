@@ -25,7 +25,6 @@ import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentR
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
-import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -141,7 +140,6 @@ function CDealListPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
-  const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
@@ -599,11 +597,6 @@ function CDealListPage() {
             申请反费
           </Button>
         </PermissionControl>
-        <PermissionControl permission="crm:c-deal:supplier-expense-apply">
-          <Button className="c-deal-action-button c-deal-action-supplier" onClick={() => setSupplierExpenseOpen(true)}>
-            申请供应商支出
-          </Button>
-        </PermissionControl>
         <PermissionControl permission="crm:c-deal:create">
           <Button className="c-deal-action-button c-deal-action-create" onClick={() => setDealOpen(true)}>
             添加成交
@@ -845,11 +838,6 @@ function CDealListPage() {
       <RebateApplicationSubmitDrawer
         open={rebateOpen}
         onClose={() => setRebateOpen(false)}
-        onSubmitted={loadData}
-      />
-      <SupplierExpenseApplicationSubmitDrawer
-        open={supplierExpenseOpen}
-        onClose={() => setSupplierExpenseOpen(false)}
         onSubmitted={loadData}
       />
       <InvoiceApprovalSubmitDrawer

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Form, Input, Modal, Spin, message, type TableColumnsType } from "antd";
+import { Button, Form, Input, Modal, Spin, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -12,7 +12,7 @@ import {
 } from "@/api/finance";
 import { fetchSystemSupplierPaymentAccounts, type SystemSupplierPaymentAccount } from "@/api/system";
 
-type SupplierExpenseApplicationSubmitDrawerProps = {
+type SupplierExpenseApplicationSubmitModalProps = {
   open: boolean;
   onClose: () => void;
   onSubmitted?: () => void | Promise<void>;
@@ -34,13 +34,13 @@ type SupplierGroup = {
 };
 
 /**
- * Submit supplier expense applications from C-end deal orders.
+ * Submit supplier expense applications from student orders.
  */
-function SupplierExpenseApplicationSubmitDrawer({
+function SupplierExpenseApplicationSubmitModal({
   open,
   onClose,
   onSubmitted,
-}: SupplierExpenseApplicationSubmitDrawerProps) {
+}: SupplierExpenseApplicationSubmitModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [form] = Form.useForm<FormValues>();
   const [loading, setLoading] = useState(false);
@@ -277,17 +277,16 @@ function SupplierExpenseApplicationSubmitDrawer({
   return (
     <>
       {contextHolder}
-      <Drawer
+      <Modal
         open={open}
         width={1180}
         title="申请供应商支出"
-        onClose={onClose}
-        extra={(
-          <div className="flex gap-2">
-            <Button onClick={() => { setCandidateOpen(true); void loadCandidates(1, candidatePageSize); }}>添加订单</Button>
-            <Button type="primary" loading={saving} onClick={() => void submit()}>提交审批</Button>
-          </div>
-        )}
+        onCancel={onClose}
+        footer={[
+          <Button key="add" onClick={() => { setCandidateOpen(true); void loadCandidates(1, candidatePageSize); }}>添加订单</Button>,
+          <Button key="cancel" onClick={onClose}>取消</Button>,
+          <Button key="submit" type="primary" loading={saving} onClick={() => void submit()}>提交审批</Button>,
+        ]}
       >
         <Spin spinning={loading}>
           <div className="space-y-4">
@@ -341,7 +340,7 @@ function SupplierExpenseApplicationSubmitDrawer({
             )}
           </div>
         </Spin>
-      </Drawer>
+      </Modal>
       <Modal
         open={candidateOpen}
         title="添加供应商订单"
@@ -394,4 +393,4 @@ function Summary({ label, value }: { label: string; value: string }) {
   );
 }
 
-export default SupplierExpenseApplicationSubmitDrawer;
+export default SupplierExpenseApplicationSubmitModal;
