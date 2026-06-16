@@ -1570,6 +1570,7 @@ export type COrderListResponse = {
     unpaidCount: number;
     totalAmount: number;
     paidAmount: number;
+    statusCounts?: Record<string, number>;
   };
 };
 

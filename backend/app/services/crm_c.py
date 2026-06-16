@@ -6347,6 +6347,12 @@ def list_c_orders(
         "unpaidCount": summary_query.filter(COrder.payment_status == "UNPAID").count(),
         "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.amount), 0)).scalar()),
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
+        "statusCounts": {
+            status_value: count
+            for status_value, count in summary_query.with_entities(COrder.status, func.count(COrder.id))
+            .group_by(COrder.status)
+            .all()
+        },
     }
     return [
         serialize_c_order(

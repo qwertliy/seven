@@ -60,6 +60,22 @@ import {
 } from "../cOrderActions";
 
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
+const DEAL_STATUS_SHORTCUTS = [
+  { value: "PENDING_PAY", label: "待支付" },
+  { value: "PARTIAL_PAID", label: "部分支付" },
+  { value: "PAID", label: "已支付" },
+  { value: "PARTIAL_REFUNDED", label: "部分退款" },
+  { value: "REFUNDED", label: "已退款" },
+  { value: "FREE_SERVICE", label: "免费服务订单" },
+] as const;
+const DEAL_STATUS_COUNT_COLOR: Record<string, string> = {
+  PENDING_PAY: "text-amber-600",
+  PARTIAL_PAID: "text-orange-600",
+  PAID: "text-emerald-600",
+  PARTIAL_REFUNDED: "text-violet-600",
+  REFUNDED: "text-rose-600",
+  FREE_SERVICE: "text-sky-600",
+};
 const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
   NONE: "info",
   NOT_INVOICED: "info",
@@ -75,6 +91,14 @@ const INVOICE_STATUS_OPTIONS = [
 ];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+type DealListStats = {
+  total: number;
+  paidCount: number;
+  unpaidCount: number;
+  totalAmount: number;
+  paidAmount: number;
+  statusCounts: Record<string, number>;
+};
 
 const CREATED_RANGE_OPTIONS = [
   { key: "today", label: "今日" },
@@ -114,12 +138,13 @@ function CDealListPage() {
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState<DealListStats>({
     total: 0,
     paidCount: 0,
     unpaidCount: 0,
     totalAmount: 0,
     paidAmount: 0,
+    statusCounts: {},
   });
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
@@ -249,7 +274,7 @@ function CDealListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder, status]);
 
   useEffect(() => {
     if (!openOrder?.id) return;
@@ -513,11 +538,15 @@ function CDealListPage() {
   const applyCreatedRangeAll = () => {
     setCreatedRangeKey("all");
     setCreatedAtRange(null);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
   };
 
   const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
     setCreatedRangeKey(key);
     setCreatedAtRange(createdRangeFor(key));
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
   };
 
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
@@ -683,11 +712,45 @@ function CDealListPage() {
             placeholder={["创建开始", "创建结束"]}
           />
         </div>
-        <div className="c-deal-created-shortcut-actions">
-          <Button type="primary" onClick={search}>
-            查询
-          </Button>
-          <Button onClick={resetSearch}>重置</Button>
+        <div className="c-deal-shortcut-status-section">
+          <div className="c-deal-shortcut-status-row">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="small"
+                type={!status ? "primary" : "default"}
+                onClick={() => {
+                  setStatus(undefined);
+                  setPage(1);
+                  setQueryKey((previous) => previous + 1);
+                }}
+              >
+                全部
+              </Button>
+              {DEAL_STATUS_SHORTCUTS.map((option) => (
+                <Button
+                  key={option.value}
+                  size="small"
+                  type={status === option.value ? "primary" : "default"}
+                  onClick={() => {
+                    setStatus(option.value);
+                    setPage(1);
+                    setQueryKey((previous) => previous + 1);
+                  }}
+                >
+                  {option.label}
+                  <span className={`ml-1 text-xs font-medium ${DEAL_STATUS_COUNT_COLOR[option.value] || "text-slate-500"}`}>
+                    ({stats.statusCounts?.[option.value] || 0})
+                  </span>
+                </Button>
+              ))}
+            </div>
+            <div className="c-deal-created-shortcut-actions">
+              <Button type="primary" onClick={search}>
+                查询
+              </Button>
+              <Button onClick={resetSearch}>重置</Button>
+            </div>
+          </div>
         </div>
       </div>
       <div className="prototype-table-card">
