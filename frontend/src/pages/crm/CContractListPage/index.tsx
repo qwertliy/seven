@@ -426,7 +426,7 @@ function CContractListPage() {
               permissionCodes.includes("crm:c-contract:sign") &&
               record.status === "APPROVED" &&
               record.signStatus !== "SIGNED"
-                ? [{ key: "sign", label: "发起签署" }]
+                ? [{ key: "sign", label: "签署支付" }]
                 : []
             ),
           ];
