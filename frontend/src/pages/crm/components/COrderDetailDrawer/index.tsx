@@ -201,14 +201,14 @@ function COrderDetailDrawer({
           {canStartContractSign ? (
             <PermissionControl permission="crm:c-contract:sign">
               <Button color="default" variant="filled" loading={contractSigning} onClick={handleStartContractSign}>
-                签署合同
+                签署支付
               </Button>
             </PermissionControl>
           ) : null}
           {canPay ? (
             <PermissionControl permission="crm:c-deal:pay">
               <Button type="primary" loading={payLoading || paying} onClick={handlePay}>
-                去支付
+                签署支付
               </Button>
             </PermissionControl>
           ) : null}
@@ -338,7 +338,7 @@ function COrderDetailDrawer({
                     <div className="mt-3 flex justify-end">
                       <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:advance-payment">
                         <Button size="small" type="primary" onClick={() => setAdvancePaymentPaying(item)}>
-                          去支付
+                          签署支付
                         </Button>
                       </PermissionControl>
                     </div>

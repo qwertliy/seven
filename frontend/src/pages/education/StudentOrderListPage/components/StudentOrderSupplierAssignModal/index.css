@@ -1,0 +1,62 @@
+.student-order-supplier-tabs {
+  margin-bottom: 0;
+}
+
+.student-order-supplier-tabs .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.student-order-supplier-tabs .ant-tabs-tab {
+  min-height: 40px;
+  padding: 8px 0 10px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.student-order-supplier-tabs .ant-tabs-tab + .ant-tabs-tab {
+  margin-left: 20px;
+}
+
+.student-order-supplier-tabs .ant-tabs-tab-btn,
+.student-order-supplier-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.student-order-supplier-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  white-space: nowrap;
+}
+
+.student-order-supplier-tab-name {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.student-order-supplier-tab-count {
+  display: inline-flex;
+  min-width: 24px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  padding: 0 7px;
+}
+
+.student-order-supplier-tabs .ant-tabs-tab-active .student-order-supplier-tab-count {
+  background: #e0f2fe;
+  color: #0369a1;
+}

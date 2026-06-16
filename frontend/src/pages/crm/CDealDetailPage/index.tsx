@@ -293,7 +293,7 @@ function CDealDetailPage() {
                     {canStartContractSign ? (
                       <PermissionControl permission="crm:c-contract:sign">
                         <Button type="primary" loading={contractSigning} onClick={startContractSign}>
-                          待签署
+                          签署支付
                         </Button>
                       </PermissionControl>
                     ) : null}

@@ -111,19 +111,47 @@ export const navigationSections: NavigationSection[] = [
         label: "资金管理",
         icon: "bi-wallet2",
         children: [
-          { label: "资金流水", path: "/finance/funds/ledgers" },
-          { label: "应收账款", path: "/finance/funds/receivables" },
-          { label: "开票申请", path: "/finance/invoice-applications" },
+          {
+            label: "资金流水",
+            path: "/finance/funds/ledgers",
+            permission: "finance:fund-ledger:menu",
+          },
+          {
+            label: "应收账款",
+            path: "/finance/funds/receivables",
+            permission: "finance:receivable:menu",
+          },
+          {
+            label: "开票申请",
+            path: "/finance/invoice-applications",
+            permission: "finance:invoice-application:menu",
+          },
         ],
       },
       {
         label: "应付账款",
         icon: "bi-kanban",
         children: [
-          { label: "退费支出", path: "/finance/payables/refund-applications" },
-          { label: "返费支出", path: "/finance/payables/rebate-applications" },
-          { label: "鉴定费支出", path: "/finance/payables/appraisal-fee-applications" },
-          { label: "供应商支出", path: "/finance/payables/supplier-expenses" },
+          {
+            label: "退费支出",
+            path: "/finance/payables/refund-applications",
+            permission: "finance:refund-application:menu",
+          },
+          {
+            label: "返费支出",
+            path: "/finance/payables/rebate-applications",
+            permission: "finance:rebate-application:menu",
+          },
+          {
+            label: "鉴定费支出",
+            path: "/finance/payables/appraisal-fee-applications",
+            permission: "finance:appraisal-fee-application:menu",
+          },
+          {
+            label: "供应商支出",
+            path: "/finance/payables/supplier-expenses",
+            permission: "finance:supplier-expense:menu",
+          },
         ],
       },
     ],

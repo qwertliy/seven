@@ -48,3 +48,18 @@ class StudentChangeApplicationCreateRequest(StudentSaveRequest):
     """Submit a student profile change approval application."""
 
     change_reason: str = Field(alias="changeReason", min_length=1, max_length=1000)
+
+
+class StudentOrderSupplierAssignmentRequest(BaseModel):
+    """Validate one product-group supplier assignment request."""
+
+    product_id: int = Field(alias="productId")
+    supplier_product_price_id: int = Field(alias="supplierProductPriceId")
+    order_ids: list[int] = Field(alias="orderIds", min_length=1)
+
+
+class StudentOrderSupplierAssignRequest(BaseModel):
+    """Validate batch supplier assignment for student orders."""
+
+    assignments: list[StudentOrderSupplierAssignmentRequest] = Field(min_length=1)
+    remark: str | None = Field(default=None, max_length=1000)

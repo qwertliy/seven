@@ -11,9 +11,11 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import {
   confirmCDeal,
   createCCustomerFollowRecord,
+  fetchCContractDetail,
   fetchCCrmMetaOptions,
   fetchCFieldOptions,
   fetchCCustomerDetail,
+  type CContractSignInitiation,
   type CCustomerDetailResponse,
   type CConfirmDealPayload,
   type FieldOptionGroups,
@@ -30,6 +32,7 @@ import {
 import { formatCurrency } from "@/components/crm/crmShared";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import AiCustomerDetailView from "@/pages/aiPhone/components/AiCustomerDetailView";
 import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
@@ -43,6 +46,7 @@ import {
   renderCrmTags,
   textOrDash,
 } from "../cCrmShared";
+import { canShowCOrderOnlinePay } from "../cOrderActions";
 
 type InfoItem = {
   label: string;
@@ -200,9 +204,11 @@ function LeadCard({
 function DealOrderList({
   detail,
   onOpen,
+  onPay,
 }: {
   detail: CCustomerDetailResponse | null;
   onOpen: (order: COrderItem) => void;
+  onPay: (order: COrderItem) => void;
 }) {
   const orders = detail?.dealOrders ?? [];
   const columns: TableColumnsType<COrderItem> = [
@@ -267,7 +273,8 @@ function DealOrderList({
     {
       title: "操作",
       key: "actions",
-      width: 90,
+      width: 170,
+      fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
           <Button
@@ -278,6 +285,15 @@ function DealOrderList({
           >
             查看
           </Button>
+          {canShowCOrderOnlinePay(record) ? (
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => onPay(record)}
+            >
+              继续支付
+            </Button>
+          ) : null}
         </div>
       ),
     },
@@ -333,9 +349,10 @@ function CustomerDetailPage() {
   const [reminderOpen, setReminderOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [activeTab, setActiveTab] = useState("follow");
+  const [activeTab, setActiveTab] = useState("basic");
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const [aiLeadLoading, setAiLeadLoading] = useState(false);
   const [aiLeadMatch, setAiLeadMatch] = useState<{
     matched: boolean;
@@ -363,6 +380,20 @@ function CustomerDetailPage() {
       messageApi.error(
         error instanceof Error ? error.message : "加载客户详情失败"
       );
+    }
+  };
+
+  const openSignedContractInitiation = async (order: COrderItem) => {
+    if (!order.contractId) return;
+    try {
+      const contract = await fetchCContractDetail(order.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
 
@@ -740,7 +771,11 @@ function CustomerDetailPage() {
 
       {activeTab === "orders" ? (
         <DetailSection title={`成交订单 共 ${detail?.dealOrders?.length ?? 0} 单`}>
-          <DealOrderList detail={detail} onOpen={setOrderDetail} />
+          <DealOrderList
+            detail={detail}
+            onOpen={setOrderDetail}
+            onPay={setPaymentOrder}
+          />
         </DetailSection>
       ) : null}
 
@@ -816,12 +851,18 @@ function CustomerDetailPage() {
         open={Boolean(paymentOrder)}
         order={paymentOrder}
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
           setOrderDetail(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
     </div>
   );

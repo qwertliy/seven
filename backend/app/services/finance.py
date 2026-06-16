@@ -602,7 +602,7 @@ def _finance_fund_ledger_base_query(
         query,
         FinanceFundLedger.owner_id,
         FinanceFundLedger.created_by,
-        _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1],
     )
     if keyword:
         pattern = f"%{keyword.strip()}%"
@@ -794,7 +794,7 @@ def _matchable_fund_ledgers_query(
         query,
         FinanceFundLedger.owner_id,
         FinanceFundLedger.created_by,
-        _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1],
     )
     if receipt_account_id is not None:
         account = _receipt_account_or_404(db, receipt_account_id)
@@ -928,7 +928,7 @@ def allocate_fund_ledger(
     ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
     if ledger is None:
         raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
-    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1]
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1]
     _assert_related_visible(ledger.owner_id, ledger.created_by, visible_user_ids, "当前流水无权限访问")
     if ledger.direction != "INCOME" or ledger.confirm_status == "VOIDED":
         raise AppError("FINANCE-ALLOC-LEDGER-001", "请选择有效的收入流水", 400)
@@ -942,7 +942,7 @@ def allocate_fund_ledger(
     if amount > target_outstanding:
         raise AppError("FINANCE-ALLOC-AMOUNT-003", "分配金额不能超过目标对象未收金额", 400)
     if normalized_target_type == "FINANCE_RECEIVABLE":
-        _assert_related_visible(owner_id, created_by, _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1])
+        _assert_related_visible(owner_id, created_by, _get_scope_user_ids(db, current_user, "finance:receivable:view")[1])
 
     ledger_unsettled_before = _to_decimal(ledger.unsettled_amount)
     target_outstanding_before = target_outstanding
@@ -1074,7 +1074,7 @@ def list_fund_ledger_allocations(db: Session, ledger_id: int, current_user: Unif
     ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
     if ledger is None:
         raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
-    _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
+    _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1], "当前流水无权限访问")
     rows = (
         db.query(FinanceFundLedgerAllocation)
         .filter(FinanceFundLedgerAllocation.fund_ledger_id == ledger_id, FinanceFundLedgerAllocation.is_deleted.is_(False))
@@ -1857,7 +1857,7 @@ def bind_fund_ledger_to_channel(
     channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == channel_id, SystemOrderChannel.is_deleted.is_(False)).first()
     if channel is None:
         raise AppError("FINANCE-LEDGER-CHANNEL-001", "关联渠道不存在", 404)
-    _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
+    _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1], "当前流水无权限访问")
     _assert_ledger_available_for_channel(ledger, channel)
     ledger.channel_id = channel.id
     raw_payload = ledger.raw_payload if isinstance(ledger.raw_payload, dict) else {}
@@ -1978,7 +1978,7 @@ def assert_rebate_file_access(db: Session, application_id: int, key: str, curren
     )
     if application is None:
         raise AppError("FINANCE-REBATE-NOT_FOUND-001", "返费支出不存在", 404)
-    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1]
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:view")[1]
     if visible_user_ids is not None and {candidate for candidate in [application.owner_id, application.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     item_rows = _get_rebate_items(db, application.id)
@@ -2771,7 +2771,7 @@ def get_finance_invoice_approval_request_detail(db: Session, request_id: int, cu
     row = db.query(FinanceInvoiceApprovalRequest).filter(FinanceInvoiceApprovalRequest.id == request_id, FinanceInvoiceApprovalRequest.is_deleted.is_(False)).first()
     if row is None:
         raise AppError("FINANCE-INVOICE-REQUEST-404", "开票审批请求不存在", 404)
-    _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:menu")[1])
+    _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
     return _serialize_invoice_request(row, _get_invoice_request_items(db, row.id))
 
 
@@ -3140,7 +3140,7 @@ def list_finance_invoice_applications(
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """List finance invoice applications."""
     query = db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.is_deleted.is_(False))
-    query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:menu")[1])
+    query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
@@ -3703,7 +3703,7 @@ def list_finance_supplier_expense_application_candidates(
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int]:
     """List candidate orders for supplier expense applications."""
-    query = _filter_visible_orders(db, current_user).filter(COrder.supplier_id.isnot(None), COrder.supplier_price_snapshot.isnot(None))
+    query = _filter_visible_orders(db, current_user, "education:student-order:menu").filter(COrder.supplier_id.isnot(None), COrder.supplier_price_snapshot.isnot(None))
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(
@@ -4115,7 +4115,7 @@ def get_finance_fund_ledger_detail(db: Session, ledger_id: int, current_user: Un
     row = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
     if row is None:
         raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
-    _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:menu")[1], "当前流水无权限访问")
+    _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1], "当前流水无权限访问")
     user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
     return _serialize_fund_ledger(db, row, user_map.get(row.owner_id, {}).get("name"))
 
@@ -4138,7 +4138,7 @@ def list_finance_receivables(
         query,
         FinanceReceivable.owner_id,
         FinanceReceivable.created_by,
-        _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:receivable:view")[1],
     )
     if keyword:
         pattern = f"%{keyword.strip()}%"
@@ -4173,7 +4173,7 @@ def get_finance_receivable_detail(db: Session, receivable_id: int, current_user:
     row = db.query(FinanceReceivable).filter(FinanceReceivable.id == receivable_id, FinanceReceivable.is_deleted.is_(False)).first()
     if row is None:
         raise AppError("FINANCE-RECEIVABLE-NOT_FOUND-001", "应收账款不存在", 404)
-    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1]
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:view")[1]
     if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     user_map = _get_user_profile_map(db, {row.owner_id} if row.owner_id else set())
@@ -4200,7 +4200,7 @@ def list_receivable_match_ledgers(
     receivable = db.query(FinanceReceivable).filter(FinanceReceivable.id == receivable_id, FinanceReceivable.is_deleted.is_(False)).first()
     if receivable is None:
         raise AppError("FINANCE-RECEIVABLE-NOT_FOUND-001", "应收账款不存在", 404)
-    receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1]
+    receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:view")[1]
     if receivable_visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(receivable_visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=None, keyword=keyword)
@@ -4227,7 +4227,7 @@ def confirm_receivable_income(
     receivable = db.query(FinanceReceivable).filter(FinanceReceivable.id == receivable_id, FinanceReceivable.is_deleted.is_(False)).first()
     if receivable is None:
         raise AppError("FINANCE-RECEIVABLE-NOT_FOUND-001", "应收账款不存在", 404)
-    receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:menu")[1]
+    receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:view")[1]
     if receivable_visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(receivable_visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     if receivable.status == "SETTLED" or _to_decimal(receivable.outstanding_amount) <= Decimal("0"):
@@ -4667,7 +4667,7 @@ def submit_finance_supplier_expense_application_request(db: Session, payload, cu
     if not payload.order_ids:
         raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ORDER-001", "请至少选择一个订单", 400)
     order_ids = [int(order_id) for order_id in payload.order_ids]
-    orders = _filter_visible_orders(db, current_user).filter(COrder.id.in_(order_ids)).all()
+    orders = _filter_visible_orders(db, current_user, "education:student-order:menu").filter(COrder.id.in_(order_ids)).all()
     order_map = {order.id: order for order in orders}
     if len(order_map) != len(set(order_ids)):
         raise AppError("FINANCE-SUPPLIER-EXPENSE-APPLICATION-ORDER-404", "存在不可访问或不存在的订单", 404)
@@ -5908,7 +5908,7 @@ def list_finance_rebate_applications(
         query,
         FinanceRebateApplication.owner_id,
         FinanceRebateApplication.created_by,
-        _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:rebate-application:view")[1],
     )
     if keyword:
         normalized_keyword = keyword.strip()
@@ -5999,7 +5999,7 @@ def count_pending_finance_rebate_applications(db: Session, current_user: Unified
         query,
         FinanceRebateApplication.owner_id,
         FinanceRebateApplication.created_by,
-        _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:rebate-application:view")[1],
     )
     return query.count()
 
@@ -6015,7 +6015,7 @@ def count_pending_finance_appraisal_fee_applications(db: Session, current_user: 
         query,
         FinanceAppraisalFeeApplication.owner_id,
         FinanceAppraisalFeeApplication.created_by,
-        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:view")[1],
     )
     return query.count()
 
@@ -6030,7 +6030,7 @@ def count_pending_finance_invoice_applications(db: Session, current_user: Unifie
         query,
         FinanceInvoiceApplication.owner_id,
         FinanceInvoiceApplication.created_by,
-        _get_scope_user_ids(db, current_user, "finance:invoice-application:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1],
     )
     return query.count()
 
@@ -6051,7 +6051,7 @@ def _build_appraisal_application_query(
         query,
         FinanceAppraisalFeeApplication.owner_id,
         FinanceAppraisalFeeApplication.created_by,
-        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1],
+        _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:view")[1],
     )
     if keyword:
         normalized_keyword = keyword.strip()
@@ -6098,7 +6098,7 @@ def _build_appraisal_application_query(
 def get_finance_rebate_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
     """Get one rebate application detail."""
     row = _get_rebate_application_or_404(db, application_id)
-    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:menu")[1]
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:rebate-application:view")[1]
     if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     item_rows = _get_rebate_items(db, row.id)
@@ -6241,7 +6241,7 @@ def export_finance_appraisal_fee_applications(
 def get_finance_appraisal_fee_application_detail(db: Session, application_id: int, current_user: UnifiedUser):
     """Get one appraisal fee application detail."""
     row = _get_appraisal_application_or_404(db, application_id)
-    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:menu")[1]
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:appraisal-fee-application:view")[1]
     if visible_user_ids is not None and {candidate for candidate in [row.owner_id, row.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     item_rows = _get_appraisal_items(db, row.id)
@@ -6414,7 +6414,7 @@ def list_finance_supplier_expense_applications(
     page_size: int,
 ) -> tuple[list[dict[str, Any]], int]:
     """List supplier expense applications."""
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
     query = db.query(FinanceSupplierExpenseApplication).filter(FinanceSupplierExpenseApplication.is_deleted.is_(False))
     query = _apply_related_scope(query, FinanceSupplierExpenseApplication.owner_id, FinanceSupplierExpenseApplication.created_by, visible_user_ids)
     if keyword:
@@ -6436,7 +6436,7 @@ def list_finance_supplier_expense_applications(
 def get_finance_supplier_expense_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
     """Get one supplier expense application detail."""
     row = _get_supplier_expense_application_or_404(db, application_id)
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, "crm:c-deal:list")
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
     if visible_user_ids is not None and row.owner_id not in visible_user_ids and row.created_by not in visible_user_ids:
         raise AppError("COMMON-FORBIDDEN", "无权访问该供应商支出申请", 403)
     items = _get_supplier_expense_application_items(db, row.id)

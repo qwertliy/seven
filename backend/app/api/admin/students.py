@@ -7,9 +7,21 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
-from app.schemas.students import StudentChangeApplicationCreateRequest, StudentSaveRequest, StudentUpdateRequest
+from app.schemas.students import (
+    StudentChangeApplicationCreateRequest,
+    StudentOrderSupplierAssignRequest,
+    StudentSaveRequest,
+    StudentUpdateRequest,
+)
 from app.services.education_lifecycle import get_student_material_context, save_student_material_context
-from app.services.students import create_student, get_student_detail, list_student_orders, list_students
+from app.services.students import (
+    assign_student_order_suppliers,
+    create_student,
+    get_student_detail,
+    list_student_order_supplier_assignable,
+    list_student_orders,
+    list_students,
+)
 from app.services.student_change_applications import (
     create_student_change_application,
     get_student_change_application_detail,
@@ -90,6 +102,46 @@ def list_student_orders_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/student-orders/supplier-assignable")
+def list_student_order_supplier_assignable_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    product_id: int | None = Query(default=None, alias="productId", ge=1),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=100),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:supplier-assign")),
+):
+    """List student orders that can be assigned to supplier product prices."""
+    return success_response(
+        list_student_order_supplier_assignable(
+            db,
+            current_user,
+            keyword=keyword,
+            product_id=product_id,
+            page=page,
+            page_size=page_size,
+        ),
+        get_request_id(),
+    )
+
+
+@router.post("/student-orders/supplier-assign")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:student-order:supplier-assign",
+    default_content="分配订单供应商",
+)
+def assign_student_order_suppliers_route(
+    payload: StudentOrderSupplierAssignRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:supplier-assign")),
+):
+    """Assign supplier product prices to selected student orders."""
+    return success_response(assign_student_order_suppliers(db, current_user, payload), get_request_id())
 
 
 @router.get("/students/{student_id}")

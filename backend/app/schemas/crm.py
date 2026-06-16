@@ -416,7 +416,6 @@ class OpportunityContactCreateRequest(BaseModel):
     relationship_level: str | None = Field(default=None, alias="relationshipLevel", max_length=20)
     is_key_person: bool = Field(default=False, alias="isKeyPerson")
     is_inside_source: bool = Field(default=False, alias="isInsideSource")
-    intelligence_note: str | None = Field(default=None, alias="intelligenceNote")
 
 
 class OpportunityContactUpdateRequest(BaseModel):
@@ -426,7 +425,17 @@ class OpportunityContactUpdateRequest(BaseModel):
     relationship_level: str | None = Field(default=None, alias="relationshipLevel", max_length=20)
     is_key_person: bool = Field(default=False, alias="isKeyPerson")
     is_inside_source: bool = Field(default=False, alias="isInsideSource")
-    intelligence_note: str | None = Field(default=None, alias="intelligenceNote")
+
+
+class OpportunityIntelligenceRecordCreateRequest(BaseModel):
+    opportunity_contact_id: int = Field(alias="opportunityContactId")
+    intelligence_time: str | None = Field(default=None, alias="intelligenceTime", max_length=64)
+    intelligence_note: str = Field(alias="intelligenceNote", min_length=1)
+
+
+class OpportunityIntelligenceRecordUpdateRequest(BaseModel):
+    intelligence_time: str | None = Field(default=None, alias="intelligenceTime", max_length=64)
+    intelligence_note: str = Field(alias="intelligenceNote", min_length=1)
 
 
 class OpportunityBiddingCreateRequest(BaseModel):

@@ -8,6 +8,7 @@ import {
   confirmCDeal,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
+  fetchCContractDetail,
   fetchCDeals,
   signCContract,
   type CContractSignInitiation,
@@ -27,7 +28,6 @@ import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
-import SupplierExpenseApplicationSubmitDrawer from "@/components/finance/SupplierExpenseApplicationSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -167,7 +167,6 @@ function CDealListPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
-  const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
@@ -191,6 +190,20 @@ function CDealListPage() {
       messageApi.error(error instanceof Error ? error.message : "发起签署失败");
     } finally {
       setContractSigningOrderId(undefined);
+    }
+  };
+
+  const handleViewSignedContract = async (record: COrderItem) => {
+    if (!record.contractId) return;
+    try {
+      const contract = await fetchCContractDetail(record.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
 
@@ -562,11 +575,6 @@ function CDealListPage() {
             申请反费
           </Button>
         </PermissionControl>
-        <PermissionControl permission="crm:c-deal:supplier-expense-apply">
-          <Button className="c-deal-action-button c-deal-action-supplier" onClick={() => setSupplierExpenseOpen(true)}>
-            申请供应商支出
-          </Button>
-        </PermissionControl>
         <PermissionControl permission="crm:c-deal:create">
           <Button className="c-deal-action-button c-deal-action-create" onClick={() => setDealOpen(true)}>
             添加成交
@@ -772,6 +780,7 @@ function CDealListPage() {
         open={Boolean(paymentOrder)}
         order={paymentOrder}
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void handleViewSignedContract(order)}
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
@@ -781,6 +790,7 @@ function CDealListPage() {
       <SignInitiationModal
         value={signInitiation}
         onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
       <RefundApplicationModal
         open={Boolean(refundOrder)}
@@ -824,6 +834,10 @@ function CDealListPage() {
         open={Boolean(detailOrder)}
         order={detailOrder}
         onClose={() => setDetailOrder(null)}
+        onPay={(order) => {
+          setPaymentOrder(order);
+          setDetailOrder(null);
+        }}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}
@@ -833,11 +847,6 @@ function CDealListPage() {
       <RebateApplicationSubmitDrawer
         open={rebateOpen}
         onClose={() => setRebateOpen(false)}
-        onSubmitted={loadData}
-      />
-      <SupplierExpenseApplicationSubmitDrawer
-        open={supplierExpenseOpen}
-        onClose={() => setSupplierExpenseOpen(false)}
         onSubmitted={loadData}
       />
       <InvoiceApprovalSubmitDrawer
