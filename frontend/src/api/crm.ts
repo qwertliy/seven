@@ -89,6 +89,20 @@ export type BusinessReportWorkTypeSetting = {
   keywords: string;
 };
 
+export type BusinessReportWorkTypeItem = {
+  id: number;
+  name: string;
+  code?: string;
+  sort: number;
+  selected: boolean;
+};
+
+export type BusinessReportWorkTypeSettingsResponse = {
+  items: BusinessReportWorkTypeItem[];
+  selectedNames: string[];
+  defaultSelectedNames: string[];
+};
+
 export type BusinessReportSummary = {
   studentCount: number;
   teacherCount: number;
@@ -156,12 +170,10 @@ export async function fetchBusinessEnrollmentReport(params: {
   department?: string;
   groupName?: string;
   keyword?: string;
-  workTypes?: BusinessReportWorkTypeSetting[];
 }) {
-  const { workTypes, ...queryParams } = params;
   const response = await apiClient.get<ApiResponse<BusinessReportResponse>>(
     "/api/admin/crm/business-reports/enrollment",
-    { params: { ...queryParams, workTypes: workTypes ? JSON.stringify(workTypes) : undefined } },
+    { params },
   );
   return response.data.data;
 }
@@ -169,10 +181,25 @@ export async function fetchBusinessEnrollmentReport(params: {
 export async function syncBusinessEnrollmentReport(payload: {
   year: number;
   month: number;
-  workTypes?: BusinessReportWorkTypeSetting[];
 }) {
   const response = await apiClient.post<ApiResponse<BusinessReportResponse>>(
     "/api/admin/crm/business-reports/enrollment/sync",
+    payload,
+  );
+  return response.data.data;
+}
+
+
+export async function fetchBusinessReportWorkTypeSettings() {
+  const response = await apiClient.get<ApiResponse<BusinessReportWorkTypeSettingsResponse>>(
+    "/api/admin/crm/business-reports/work-type-settings",
+  );
+  return response.data.data;
+}
+
+export async function updateBusinessReportWorkTypeSettings(payload: { selectedNames: string[] }) {
+  const response = await apiClient.put<ApiResponse<BusinessReportWorkTypeSettingsResponse>>(
+    "/api/admin/crm/business-reports/work-type-settings",
     payload,
   );
   return response.data.data;

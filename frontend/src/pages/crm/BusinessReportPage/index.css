@@ -1,4 +1,4 @@
-.business-report-page {
+ .business-report-page {
   min-width: 0;
 }
 
@@ -231,125 +231,18 @@
   padding: 12px;
 }
 
-.business-report-expand .prototype-ant-table {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  overflow: hidden;
+.business-report-work-type-tag {
+  margin: 0 6px 6px 0;
 }
 
-.business-report-work-type-list {
+.business-report-work-type-actions {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.business-report-work-type-item {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 10px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #f8fafc;
-  padding: 12px;
-}
-
-.business-report-work-type-index {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: #0f766e;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.business-report-work-type-name {
-  color: #0f172a;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.business-report-work-type-desc {
-  margin-top: 4px;
-  color: #64748b;
-  font-size: 12px;
-  line-height: 1.6;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .business-report-work-type-tip {
   margin-top: 12px;
-  border-radius: 8px;
-  background: #ecfeff;
-  padding: 10px 12px;
-  color: #155e75;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-@media (max-width: 1080px) {
-  .business-report-overview {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .business-report-product-strip,
-  .business-report-toolbar,
-  .business-report-timebar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .business-report-product-list {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .business-report-timebar-actions {
-    margin-left: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .business-report-overview {
-    grid-template-columns: 1fr;
-  }
-
-  .business-report-month-banner {
-    align-items: flex-start;
-    flex-direction: column;
-    padding: 12px;
-  }
-
-  .business-report-month-value {
-    font-size: 24px;
-  }
-
-  .business-report-month-meta {
-    white-space: normal;
-  }
-
-  .business-report-product-strip,
-  .business-report-toolbar,
-  .business-report-timebar {
-    padding: 12px;
-  }
-
-  .business-report-toolbar-meta {
-    white-space: normal;
-  }
-
-  .business-report-timebar-actions {
-    width: 100%;
-  }
-
-  .business-report-timebar-actions .ant-btn {
-    flex: 1;
-  }
-
-  .business-report-section-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+  color: #64748b;
+  font-size: 12px;
 }

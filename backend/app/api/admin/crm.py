@@ -13,6 +13,7 @@ from app.schemas.crm import (
     BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
     BusinessEnrollmentStatisticSyncRequest,
+    BusinessReportWorkTypeSettingsUpdateRequest,
     ContractCreateRequest,
     ContractEntityPayload,
     ContractUpdateRequest,
@@ -146,7 +147,12 @@ from app.services.crm_c import (
     serialize_c_customer,
     serialize_c_lead,
 )
-from app.services.business_reports import get_business_enrollment_report, sync_business_enrollment_statistics
+from app.services.business_reports import (
+    get_business_enrollment_report,
+    get_business_report_work_type_settings,
+    sync_business_enrollment_statistics,
+    update_business_report_work_type_settings,
+)
 from app.services.recruitment_targets import get_recruitment_targets, save_recruitment_targets
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
@@ -231,6 +237,36 @@ from app.services.crm import (
 )
 
 router = APIRouter()
+
+
+@router.get("/crm/business-reports/work-type-settings")
+def get_business_report_work_type_settings_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:menu")),
+):
+    """Return configured business-report work type settings."""
+    _ = current_user
+    return success_response(get_business_report_work_type_settings(db), get_request_id())
+
+
+@router.put("/crm/business-reports/work-type-settings")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="UPDATE",
+    action="crm:business-report:work-type-setting",
+    default_content="设置招生看板统计工种",
+)
+def update_business_report_work_type_settings_route(
+    payload: BusinessReportWorkTypeSettingsUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:work-type-setting")),
+):
+    """Update configured business-report work type settings."""
+    return success_response(
+        update_business_report_work_type_settings(db, payload.selected_names, current_user),
+        get_request_id(),
+    )
 
 
 @router.get("/crm/business-reports/enrollment")

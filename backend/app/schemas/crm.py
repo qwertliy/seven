@@ -6,7 +6,10 @@ from pydantic import BaseModel, Field
 class BusinessEnrollmentStatisticSyncRequest(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
-    work_types: list[dict[str, Any]] | None = Field(default=None, alias="workTypes")
+
+
+class BusinessReportWorkTypeSettingsUpdateRequest(BaseModel):
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
 
 
 class RecruitmentTargetItemPayload(BaseModel):
