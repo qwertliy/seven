@@ -58,7 +58,7 @@ def list_question_banks_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:question-bank:view")),
 ):
     """List question banks with pagination."""
     items, total = list_question_banks(
@@ -78,9 +78,9 @@ def get_question_bank_tree_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(
         require_any_permission(
-            "education:question-bank:menu",
-            "education:question-bank-subject:menu",
-            "education:question-bank-chapter:menu",
+            "education:question-bank:view",
+            "education:question-bank-subject:view",
+            "education:question-bank-chapter:view",
         )
     ),
 ):
@@ -92,7 +92,7 @@ def get_question_bank_tree_route(
 def get_question_bank_detail_route(
     bank_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:question-bank:view")),
 ):
     """Return one question bank detail payload."""
     return success_response(get_question_bank_detail(db, bank_id), get_request_id())
@@ -139,9 +139,9 @@ def list_question_bank_subjects_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(
         require_any_permission(
-            "education:question-bank:menu",
-            "education:question-bank-subject:menu",
-            "education:question-bank-chapter:menu",
+            "education:question-bank:view",
+            "education:question-bank-subject:view",
+            "education:question-bank-chapter:view",
         )
     ),
 ):
@@ -191,8 +191,8 @@ def list_question_bank_chapters_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(
         require_any_permission(
-            "education:question-bank:menu",
-            "education:question-bank-chapter:menu",
+            "education:question-bank:view",
+            "education:question-bank-chapter:view",
         )
     ),
 ):
@@ -249,7 +249,7 @@ def list_questions_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:question-bank:view")),
 ):
     """List questions with pagination and filters."""
     items, total = list_questions(
@@ -272,7 +272,7 @@ def list_questions_route(
 def get_question_detail_route(
     question_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:question-bank:view")),
 ):
     """Return one question detail payload."""
     return success_response(get_question_detail(db, question_id), get_request_id())
@@ -321,7 +321,7 @@ def list_exam_paper_rules_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("education:question-bank:exam-rule:menu", "education:exam-paper:menu")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:question-bank:exam-rule:view", "education:exam-paper:view")),
 ):
     """List exam paper rules with pagination."""
     items, total = list_exam_paper_rules(db, keyword=keyword, status=status, certificate_id=certificate_id, page=page, page_size=page_size)
@@ -372,7 +372,7 @@ def list_exam_papers_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:view")),
 ):
     """List exam papers with pagination."""
     items, total = list_exam_papers(db, keyword=keyword, bank_id=bank_id, status=status, paper_type=paper_type, page=page, page_size=page_size)
@@ -383,7 +383,7 @@ def list_exam_papers_route(
 def get_exam_paper_detail_route(
     paper_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:view")),
 ):
     """Return one exam paper detail payload."""
     return success_response(get_exam_paper_detail(db, paper_id), get_request_id())

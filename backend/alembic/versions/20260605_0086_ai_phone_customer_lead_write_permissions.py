@@ -18,8 +18,8 @@ depends_on = None
 
 
 PERMISSIONS = [
-    ("crm:ai-phone-customer-lead:update", "编辑AI手机客户", 13),
-    ("crm:ai-phone-customer-lead:delete", "删除AI手机客户", 14),
+    ("crm:ai-customer-lead:update", "编辑AI手机客户", 13),
+    ("crm:ai-customer-lead:delete", "删除AI手机客户", 14),
 ]
 
 
@@ -33,7 +33,7 @@ def _permission_id_by_code(connection, code: str) -> int | None:
 
 def _seed_permission(connection, code: str, name: str, sort: int) -> None:
     """Insert or update one button permission and grant it to super admin."""
-    parent_id = _permission_id_by_code(connection, "crm:ai-phone-customer-lead:menu")
+    parent_id = _permission_id_by_code(connection, "crm:ai-customer-lead:menu")
     existing_id = _permission_id_by_code(connection, code)
     payload = {"id": existing_id, "parent_id": parent_id, "code": code, "name": name, "sort": sort}
     if existing_id is None:

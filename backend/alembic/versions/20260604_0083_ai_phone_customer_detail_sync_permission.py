@@ -84,9 +84,9 @@ def upgrade() -> None:
     connection = op.get_bind()
     _seed_permission(
         connection,
-        "crm:ai-phone-customer-lead:sync-detail",
+        "crm:ai-customer-lead:sync-detail",
         "详情补齐AI手机客户",
-        "crm:ai-phone-customer-lead:menu",
+        "crm:ai-customer-lead:menu",
         8,
     )
     connection.execute(
@@ -94,7 +94,7 @@ def upgrade() -> None:
             """
             UPDATE unified_permissions
             SET sort = 9, updated_by = 1
-            WHERE code = 'crm:ai-phone-customer-lead:sync-log' AND is_deleted = FALSE
+            WHERE code = 'crm:ai-customer-lead:sync-log' AND is_deleted = FALSE
             """
         )
     )
@@ -109,11 +109,11 @@ def downgrade() -> None:
             DELETE FROM unified_role_permissions
             WHERE permission_id IN (
                 SELECT id FROM unified_permissions
-                WHERE code = 'crm:ai-phone-customer-lead:sync-detail'
+                WHERE code = 'crm:ai-customer-lead:sync-detail'
             )
             """
         )
     )
     connection.execute(
-        sa.text("DELETE FROM unified_permissions WHERE code = 'crm:ai-phone-customer-lead:sync-detail'")
+        sa.text("DELETE FROM unified_permissions WHERE code = 'crm:ai-customer-lead:sync-detail'")
     )

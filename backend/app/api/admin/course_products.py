@@ -46,7 +46,7 @@ def list_products(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
 ):
     """List course products with backend pagination."""
     rows, total = list_products_service(
@@ -84,7 +84,7 @@ def list_products(
 @router.get("/course-products/stats")
 def get_product_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
 ):
     """Return product summary statistics."""
     return success_response(get_product_stats(db), get_request_id())
@@ -93,7 +93,7 @@ def get_product_stats_route(
 @router.get("/course-products/cascade-tree")
 def get_product_cascade_tree_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
 ):
     """Return active work dimension, certificate and on-shelf product cascade options."""
     return success_response(build_product_cascade_tree(db), get_request_id())
@@ -103,7 +103,7 @@ def get_product_cascade_tree_route(
 def get_product_detail_route(
     product_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
 ):
     """Fetch one product detail."""
     item = get_product_or_404(db, product_id)
@@ -278,7 +278,7 @@ def off_shelf_product_route(
 def list_product_fee_components_route(
     product_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:package:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
 ):
     """List fee components under one product."""
     return success_response([serialize_fee_component(item) for item in list_fee_components(db, product_id)], get_request_id())

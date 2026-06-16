@@ -32,7 +32,7 @@ def list_skus(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:sku:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:sku:view")),
 ):
     """List SKU service items with backend pagination."""
     rows, total = list_skus_service(
@@ -61,7 +61,7 @@ def list_skus(
 @router.get("/product-skus/stats")
 def get_sku_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("product:sku:menu")),
+    current_user: UnifiedUser = Depends(require_permission("product:sku:view")),
 ):
     """Return SKU list summary statistics."""
     return success_response(get_sku_stats(db), get_request_id())

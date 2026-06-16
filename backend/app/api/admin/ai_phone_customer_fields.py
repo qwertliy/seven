@@ -46,7 +46,7 @@ class CustomerFieldUpdateRequest(BaseModel):
     module="ai_phone",
     module_name="AI手机管理",
     operation_type="PRIVATE_ACCESS",
-    action="ai-phone:customer-field:menu",
+    action="ai-phone:customer-field:view",
     default_content="查看AI客户参数配置",
     is_sensitive=True,
     record_query=True,
@@ -56,7 +56,7 @@ def list_customer_fields_route(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, alias="pageSize", ge=1, le=100),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-field:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-field:view")),
 ):
     """List cached AI phone customer field definitions."""
     return success_response(
@@ -78,7 +78,7 @@ def list_customer_fields_route(
 def get_customer_field_detail_route(
     field_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-field:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-field:view")),
 ):
     """Return one AI phone customer field detail."""
     return success_response(get_ai_phone_customer_field_detail(db, field_id, current_user.id), get_request_id())

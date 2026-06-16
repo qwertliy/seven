@@ -58,7 +58,7 @@ router = APIRouter()
 @router.get("/education/course-system/tree")
 def list_course_system_tree_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course-system:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:view")),
 ):
     """Return certificate-centered course system tree."""
     return success_response(list_course_system_tree(db), get_request_id())
@@ -167,7 +167,7 @@ def update_course_system_chapter_route(
 def list_course_system_chapter_courses_route(
     chapter_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course-system:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course-system:view")),
 ):
     """Return courses bound to one course-system chapter."""
     return success_response(list_chapter_bound_courses(db, chapter_id), get_request_id())
@@ -202,7 +202,7 @@ def list_courses(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course:view")),
 ):
     """List courses with backend pagination."""
     rows, total = list_courses_service(
@@ -230,7 +230,7 @@ def list_courses(
 @router.get("/education/courses/stats")
 def get_course_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course:view")),
 ):
     """Return course list summary statistics."""
     return success_response(get_course_stats(db), get_request_id())
@@ -239,7 +239,7 @@ def get_course_stats_route(
 @router.get("/education/courses/categories")
 def list_course_categories_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course:view")),
 ):
     """Return available course category options."""
     return success_response(list_course_categories(db), get_request_id())
@@ -248,7 +248,7 @@ def list_course_categories_route(
 @router.get("/education/course-categories/tree")
 def list_course_category_tree_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course-category:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course-category:view")),
 ):
     """Return course category tree."""
     return success_response(list_category_tree(db), get_request_id())
@@ -371,7 +371,7 @@ def export_courses_route(
 def get_course_detail_route(
     course_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course:view")),
 ):
     """Return one course detail."""
     return success_response(get_course_detail(db, course_id), get_request_id())
@@ -381,7 +381,7 @@ def get_course_detail_route(
 def list_course_chapters_route(
     course_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:course:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:course:view")),
 ):
     """Return standalone chapters for one course."""
     return success_response(list_course_chapters(db, course_id), get_request_id())

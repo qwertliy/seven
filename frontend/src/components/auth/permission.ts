@@ -23,7 +23,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/crm/leads", permission: "crm:c-lead:list" },
   { path: "/crm/lead-pool", permission: "crm:c-lead:pool" },
   { path: "/crm/lead-assignments", permission: "crm:c-lead:assign-manage" },
-  { path: "/crm/ai-phone/customer-leads", permission: "crm:ai-phone-customer-lead:menu" },
+  { path: "/crm/ai-phone/customer-leads", permission: "crm:ai-customer-lead:menu" },
   { path: "/crm/customers", permission: "crm:c-customer:list" },
   { path: "/crm/follow-records", permission: "crm:c-customer:follow-record" },
   { path: "/crm/follow-reminders", permission: "crm:c-customer:follow-remind" },

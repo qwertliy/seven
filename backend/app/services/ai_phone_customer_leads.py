@@ -22,12 +22,20 @@ from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient, _normalize_mobile
 from app.services.ai_phone_customers import get_ai_phone_customer_detail, _json_array_text_ilike, _parse_datetime, _to_iso, serialize_ai_phone_customer, sync_ai_phone_customers
 from app.services.ai_phone_customers import _fill_customer_row as fill_customer_row
+from app.services.crm import _get_scope_user_ids
+
+
+AI_PHONE_CUSTOMER_LEAD_SCOPE_MODULE = "crm:ai-customer-lead:list"
 
 
 VALID_VIEWS = {"pending", "assigned", "pool"}
 
 
-def get_ai_phone_customer_lead_detail_by_phone(db: Session, phone: str | None) -> dict[str, Any]:
+def get_ai_phone_customer_lead_detail_by_phone(
+    db: Session,
+    phone: str | None,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, Any]:
     """Match one AI phone customer lead by phone and return its detail."""
     normalized_phone = _normalize_mobile(phone)
     if not normalized_phone:
@@ -46,6 +54,7 @@ def get_ai_phone_customer_lead_detail_by_phone(db: Session, phone: str | None) -
             AiPhoneCustomer.normalized_phone == normalized_phone,
         )
     )
+    query = _apply_ai_phone_customer_lead_scope(query, db, current_user=current_user)
     matched_count = query.count()
     row = (
         query.order_by(
@@ -68,6 +77,7 @@ def get_ai_phone_customer_lead_detail_by_phone(db: Session, phone: str | None) -
 
 def list_ai_phone_customer_leads(
     db: Session,
+    current_user: UnifiedUser,
     *,
     view: str = "pending",
     keyword: str | None = None,
@@ -99,6 +109,7 @@ def list_ai_phone_customer_leads(
         )
         .filter(AiPhoneCustomer.is_deleted.is_(False))
     )
+    query = _apply_ai_phone_customer_lead_scope(query, db, current_user=current_user)
     query = _apply_view_filter(query, normalized_view)
     query = _apply_common_filters(
         query,
@@ -131,8 +142,32 @@ def list_ai_phone_customer_leads(
         "page": normalized_page,
         "pageSize": normalized_page_size,
         "total": total,
-        "stats": _lead_stats(db),
+        "stats": _lead_stats(db, current_user),
     }
+
+
+def _apply_ai_phone_customer_lead_scope(query: Any, db: Session, current_user: UnifiedUser | None) -> Any:
+    """Apply related-user data scope to AI phone customer lead queries."""
+    if current_user is None:
+        return query
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, AI_PHONE_CUSTOMER_LEAD_SCOPE_MODULE)
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(AiPhoneCustomer.id.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(
+        or_(
+            AiPhoneCustomer.local_user_id.in_(sorted_ids),
+            AiPhoneCustomer.creator_local_user_id.in_(sorted_ids),
+            AiPhoneCustomer.created_by.in_(sorted_ids),
+            AiPhoneCustomerLead.owner_id.in_(sorted_ids),
+            AiPhoneCustomerLead.assigned_by.in_(sorted_ids),
+            AiPhoneCustomerLead.claimed_by.in_(sorted_ids),
+            AiPhoneCustomerLead.recycled_by.in_(sorted_ids),
+            AiPhoneCustomerLead.created_by.in_(sorted_ids),
+        )
+    )
 
 
 def assign_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:
@@ -627,7 +662,7 @@ def _apply_common_filters(query: Any, **filters: Any) -> Any:
     return query
 
 
-def _lead_stats(db: Session) -> dict[str, int]:
+def _lead_stats(db: Session, current_user: UnifiedUser | None = None) -> dict[str, int]:
     """Return tab counts for AI phone customer leads."""
     base_query = (
         db.query(AiPhoneCustomerLead)
@@ -640,6 +675,7 @@ def _lead_stats(db: Session) -> dict[str, int]:
         )
         .filter(AiPhoneCustomerLead.is_deleted.is_(False))
     )
+    base_query = _apply_ai_phone_customer_lead_scope(base_query, db, current_user=current_user)
     total = base_query.count()
     assigned = base_query.filter(AiPhoneCustomerLead.lead_status == "ASSIGNED").count()
     pool = base_query.filter(AiPhoneCustomerLead.in_public_pool.is_(True)).count()

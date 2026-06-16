@@ -47,7 +47,7 @@ def list_students_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:student:view")),
 ):
     """List student master records with server-side filters and pagination."""
     items, total, stats = list_students(
@@ -84,7 +84,7 @@ def list_student_orders_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student-order:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:view")),
 ):
     """List effective student orders with server-side filters and pagination."""
     items, total, stats = list_student_orders(
@@ -149,7 +149,7 @@ def assign_student_order_suppliers_route(
     module="education",
     module_name="学员管理",
     operation_type="VIEW",
-    action="education:course-study-record:menu",
+    action="education:course-study-record:view",
     default_content="查看学员详情和学习记录",
     is_sensitive=True,
 )

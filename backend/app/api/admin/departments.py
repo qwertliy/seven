@@ -200,7 +200,7 @@ def list_auth_sites_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("auth:site", "settings:site:menu")),
+    current_user: UnifiedUser = Depends(require_any_permission("auth:site", "settings:site:view")),
 ):
     """List organization sites with backend pagination."""
     rows, total = list_sites(db, company_id=company_id, keyword=keyword, status=status, page=page, page_size=page_size)

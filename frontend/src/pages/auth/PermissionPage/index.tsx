@@ -111,6 +111,8 @@ const SYSTEM_MANAGEMENT_MENU_CODES = new Set([
 ]);
 
 const OVERVIEW_MENU_CODES = new Set(["dashboard:view", "notification:view"]);
+const LEGACY_AI_CUSTOMER_LEAD_PREFIX = "crm:ai-phone-customer-lead";
+const LEGACY_C_LEAD_CODE = "crm:lead";
 
 const DATA_SCOPE_LABEL: Record<string, string> = {
   ALL: "全部数据",
@@ -136,6 +138,24 @@ const MODULE_DATA_SCOPE_OPTIONS = [
   { value: "NONE", label: "无权限" },
 ];
 
+const DATA_SCOPE_MODULE_ALIASES: Record<string, string> = {
+  "crm:c-lead": "crm:c-lead:list",
+  "crm:c-customer": "crm:c-customer:list",
+  "crm:c-deal": "crm:c-deal:list",
+  "crm:deal": "crm:c-deal:list",
+};
+
+function normalizeDataScopeModule(moduleCode: string) {
+  return DATA_SCOPE_MODULE_ALIASES[moduleCode] ?? moduleCode;
+}
+
+function buildDataScopeMap(rules: DataPermissionRule[]) {
+  return rules.reduce<Record<string, string>>((map, rule) => {
+    map[normalizeDataScopeModule(rule.module)] = rule.scopeType;
+    return map;
+  }, {});
+}
+
 const BUSINESS_MODULES = [
   {
     code: "dashboard:view",
@@ -149,15 +169,20 @@ const BUSINESS_MODULES = [
     icon: Bell,
     color: "#f59e0b",
   },
-  { code: "crm:c-lead", name: "C端线索", icon: PersonStanding, color: "#4a90e2" },
   {
-    code: "crm:c-customer",
+    code: "crm:c-lead:list",
+    name: "C端线索",
+    icon: PersonStanding,
+    color: "#4a90e2",
+  },
+  {
+    code: "crm:c-customer:list",
     name: "客户跟进",
     icon: Users,
     color: "#10b981",
   },
   {
-    code: "crm:deal",
+    code: "crm:c-deal:list",
     name: "成交管理",
     icon: Banknote,
     color: "#f59e0b",
@@ -203,6 +228,12 @@ const BUSINESS_MODULES = [
     name: "合伙人",
     icon: Share2,
     color: "#0ea5e9",
+  },
+  {
+    code: "crm:ai-customer-lead:list",
+    name: "AI客户线索",
+    icon: SquareMousePointer,
+    color: "#0284c7",
   },
   {
     code: "auth:user",
@@ -451,6 +482,16 @@ function getPermissionIcon(code: string): LucideIcon {
   return Folder;
 }
 
+function normalizePermissionCode(code: string) {
+  return code.startsWith(LEGACY_AI_CUSTOMER_LEAD_PREFIX)
+    ? code.replace(LEGACY_AI_CUSTOMER_LEAD_PREFIX, "crm:ai-customer-lead")
+    : code;
+}
+
+function isLegacyCLeadPermission(code: string) {
+  return code === LEGACY_C_LEAD_CODE || code.startsWith(`${LEGACY_C_LEAD_CODE}:`);
+}
+
 function getGroupIcon(code: string): LucideIcon {
   if (code.includes("course")) return Layers3;
   if (code.includes("finance")) return Database;
@@ -464,6 +505,15 @@ function getGroupIcon(code: string): LucideIcon {
 function getPermissionDisplayName(permission: PermissionListItem) {
   if (permission.code === "auth:permission" || permission.code === "auth:role") {
     return "权限管理";
+  }
+  if (permission.code.startsWith(LEGACY_AI_CUSTOMER_LEAD_PREFIX)) {
+    return "AI客户线索";
+  }
+  if (permission.code === "crm:ai-customer-lead:menu") {
+    return "AI客户线索";
+  }
+  if (permission.code === "crm:c-customer") {
+    return "客户跟进";
   }
   return permission.name;
 }
@@ -482,21 +532,27 @@ function collectDescendantPermissions(
 function buildPermissionGroups(
   allPermissions: PermissionListItem[]
 ): PermissionGroup[] {
-  const menuPermissions = allPermissions.filter((p) => p.type === "MENU");
+  const hasModernCLead = allPermissions.some(
+    (p) => p.code === "crm:c-lead" || p.code.startsWith("crm:c-lead:")
+  );
+  const visiblePermissions = hasModernCLead
+    ? allPermissions.filter((p) => !isLegacyCLeadPermission(p.code))
+    : allPermissions;
+  const menuPermissions = visiblePermissions.filter((p) => p.type === "MENU");
   const topMenus = menuPermissions.filter((p) => p.parentId == null);
-  const childrenMap = buildChildrenMap(allPermissions);
+  const childrenMap = buildChildrenMap(visiblePermissions);
   const overviewMenus = topMenus.filter((menu) => OVERVIEW_MENU_CODES.has(menu.code));
   const otherTopMenus = topMenus.filter((menu) => !OVERVIEW_MENU_CODES.has(menu.code));
 
   if (topMenus.length === 0) {
-    if (allPermissions.length === 0) return [];
+    if (visiblePermissions.length === 0) return [];
     return [
       {
         groupId: 0,
         groupName: "全部权限",
         groupIcon: ShieldCheck,
         groupColor: "#10b981",
-        items: allPermissions,
+        items: visiblePermissions,
       },
     ];
   }
@@ -773,6 +829,12 @@ function AssignPermissionsPanel({
     });
   }
 
+  function getSelectedActionCount(node: MenuTreeNode): number {
+    const directCount = node.directButtons.filter((item) => selected.has(item.id)).length;
+    const childCount = node.children.reduce((sum, child) => sum + getSelectedActionCount(child), 0);
+    return directCount + childCount;
+  }
+
   function renderMenuNode(node: MenuTreeNode, level = 0) {
     const isChecked = selected.has(node.menu.id);
     const isIndeterminate = !isChecked && hasSelectedDescendant(node, selected);
@@ -780,6 +842,7 @@ function AssignPermissionsPanel({
     const hasChildren = node.children.length > 0;
     const isExpanded = expandedMenuIds.has(node.menu.id);
     const Icon = getPermissionIcon(node.menu.code);
+    const selectedActionCount = getSelectedActionCount(node);
 
     return (
       <div key={node.menu.id} className="perm-page-node-wrap">
@@ -840,7 +903,12 @@ function AssignPermissionsPanel({
               onChange={() => toggleNode(node)}
             />
             <Icon size={15} color={isChecked || isIndeterminate ? "#2563eb" : "#64748b"} />
-            <span>{node.menu.name}</span>
+            <span className="perm-page-tree-label">{node.menu.name}</span>
+            {selectedActionCount > 0 ? (
+              <span className="perm-page-action-badge" title={`已分配${selectedActionCount}个操作权限`}>
+                {selectedActionCount}
+              </span>
+            ) : null}
           </span>
         </button>
         {hasChildren && isExpanded ? (
@@ -892,6 +960,7 @@ function AssignPermissionsPanel({
       ? [getPermissionDisplayName(currentMenu.menu)]
       : [];
   const currentButtons = currentMenu?.directButtons ?? [];
+  const currentSelectedButtonCount = currentButtons.filter((item) => selected.has(item.id)).length;
 
   return (
     <div className="perm-page-editor-shell">
@@ -949,6 +1018,10 @@ function AssignPermissionsPanel({
                 const groupExpanded =
                   menuQuery.trim().length > 0 ||
                   (collapsedGroupIds !== null && !collapsedGroupIds.has(group.groupId));
+                const selectedActionCount = group.tree.reduce(
+                  (sum, node) => sum + getSelectedActionCount(node),
+                  0
+                );
                 return (
                   <div key={group.groupId} className="perm-page-tree-group">
                     <button
@@ -995,7 +1068,12 @@ function AssignPermissionsPanel({
                                 size={16}
                                 color={groupIconColor}
                               />
-                              <span>{group.groupName}</span>
+                              <span className="perm-page-tree-label">{group.groupName}</span>
+                              {selectedActionCount > 0 ? (
+                                <span className="perm-page-action-badge" title={`已分配${selectedActionCount}个操作权限`}>
+                                  {selectedActionCount}
+                                </span>
+                              ) : null}
                             </>
                           );
                         })()}
@@ -1047,7 +1125,12 @@ function AssignPermissionsPanel({
 
               <div className="perm-page-section">
                 <div className="perm-page-section-head">
-                  <h3>操作权限</h3>
+                  <h3>
+                    操作权限
+                    <span className="perm-page-section-count">
+                      已选 {currentSelectedButtonCount}/{currentButtons.length}
+                    </span>
+                  </h3>
                   <Button
                     type="text"
                     icon={<SquareCheckBig size={16} />}
@@ -1082,8 +1165,8 @@ function AssignPermissionsPanel({
                               <div className="perm-page-permission-name">
                                 {btn.name}
                               </div>
-                              <div className="perm-page-permission-desc">
-                                {btn.remark || `允许${btn.name}`}
+                              <div className="perm-page-permission-code">
+                                {normalizePermissionCode(btn.code)}
                               </div>
                             </div>
                           </label>
@@ -1146,11 +1229,7 @@ function DataPermissionPanel({
       setIsLoading(true);
       try {
         const data = await fetchRoleDataPermissions(role.id);
-        const map: Record<string, string> = {};
-        data.forEach((r) => {
-          map[r.module] = r.scopeType;
-        });
-        setRules(map);
+        setRules(buildDataScopeMap(data));
       } catch (err) {
         setError(err instanceof Error ? err.message : "加载失败");
       } finally {
@@ -1172,7 +1251,10 @@ function DataPermissionPanel({
         .filter(
           ([, scopeType]) => scopeType !== "" && scopeType !== role.dataScope
         )
-        .map(([module, scopeType]) => ({ module, scopeType }));
+        .map(([module, scopeType]) => ({
+          module: normalizeDataScopeModule(module),
+          scopeType,
+        }));
       await setRoleDataPermissions(role.id, payload);
       onSaved();
     } catch (err) {
@@ -1388,22 +1470,14 @@ function DataPermissionsTab({
     if (!selectedRole) return;
     setError("");
     if (savedRulesMap[selectedRole.id] !== undefined) {
-      const map: Record<string, string> = {};
-      savedRulesMap[selectedRole.id].forEach((r) => {
-        map[r.module] = r.scopeType;
-      });
-      setDraftRules(map);
+      setDraftRules(buildDataScopeMap(savedRulesMap[selectedRole.id]));
       return;
     }
     setIsLoading(true);
     fetchRoleDataPermissions(selectedRole.id)
       .then((data) => {
         setSavedRulesMap((prev) => ({ ...prev, [selectedRole.id]: data }));
-        const map: Record<string, string> = {};
-        data.forEach((r) => {
-          map[r.module] = r.scopeType;
-        });
-        setDraftRules(map);
+        setDraftRules(buildDataScopeMap(data));
       })
       .catch((err) => setError(err instanceof Error ? err.message : "加载失败"))
       .finally(() => setIsLoading(false));
@@ -1428,10 +1502,7 @@ function DataPermissionsTab({
   const isDirty = useMemo(() => {
     if (!selectedRole) return false;
     const saved = savedRulesMap[selectedRole.id] ?? [];
-    const savedMap: Record<string, string> = {};
-    saved.forEach((r) => {
-      savedMap[r.module] = r.scopeType;
-    });
+    const savedMap = buildDataScopeMap(saved);
     const draftKeys = Object.keys(draftRules);
     const savedKeys = Object.keys(savedMap);
     if (draftKeys.length !== savedKeys.length) return true;
@@ -1448,7 +1519,10 @@ function DataPermissionsTab({
           ([, scopeType]) =>
             scopeType !== "" && scopeType !== selectedRole.dataScope
         )
-        .map(([module, scopeType]) => ({ module, scopeType }));
+        .map(([module, scopeType]) => ({
+          module: normalizeDataScopeModule(module),
+          scopeType,
+        }));
       const result = await setRoleDataPermissions(selectedRole.id, payload);
       setSavedRulesMap((prev) => ({ ...prev, [selectedRole.id]: result }));
       onSaved("数据权限配置已保存");
