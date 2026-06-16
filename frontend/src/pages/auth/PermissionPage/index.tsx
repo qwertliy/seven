@@ -19,6 +19,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Bell,
   Coins,
   CornerDownLeft,
   Database,
@@ -94,11 +95,13 @@ type MenuTreeNode = {
 };
 
 const VIRTUAL_SYSTEM_MENU_ID = -9001;
+const VIRTUAL_OVERVIEW_MENU_ID = -9002;
 
 const SYSTEM_MANAGEMENT_MENU_CODES = new Set([
   "auth:department",
   "auth:post",
   "auth:user",
+  "auth:role",
   "auth:permission",
   "system:scheduled-job",
   "system:order-channel:menu",
@@ -106,6 +109,8 @@ const SYSTEM_MANAGEMENT_MENU_CODES = new Set([
   "settings:crm-lead-rule",
   "system:operation-log",
 ]);
+
+const OVERVIEW_MENU_CODES = new Set(["dashboard:view", "notification:view"]);
 
 const DATA_SCOPE_LABEL: Record<string, string> = {
   ALL: "全部数据",
@@ -132,6 +137,18 @@ const MODULE_DATA_SCOPE_OPTIONS = [
 ];
 
 const BUSINESS_MODULES = [
+  {
+    code: "dashboard:view",
+    name: "数据看板",
+    icon: LayoutGrid,
+    color: "#0ea5e9",
+  },
+  {
+    code: "notification:view",
+    name: "通知中心",
+    icon: Bell,
+    color: "#f59e0b",
+  },
   { code: "crm:c-lead", name: "C端线索", icon: PersonStanding, color: "#4a90e2" },
   {
     code: "crm:c-customer",
@@ -206,43 +223,43 @@ const BUSINESS_MODULES = [
     color: "#db2777",
   },
   {
-    code: "finance:fund-ledger:menu",
+    code: "finance:fund-ledger:view",
     name: "资金流水",
     icon: WalletCards,
     color: "#16a34a",
   },
   {
-    code: "finance:receivable:menu",
+    code: "finance:receivable:view",
     name: "应收账款",
     icon: NotebookText,
     color: "#0891b2",
   },
   {
-    code: "finance:refund-application:menu",
+    code: "finance:refund-application:view",
     name: "退费支出",
     icon: CornerDownLeft,
     color: "#dc2626",
   },
   {
-    code: "finance:rebate-application:menu",
+    code: "finance:rebate-application:view",
     name: "返费支出",
     icon: Coins,
     color: "#7c3aed",
   },
   {
-    code: "finance:appraisal-fee-application:menu",
+    code: "finance:appraisal-fee-application:view",
     name: "鉴定费支出",
     icon: FileBadge,
     color: "#ea580c",
   },
   {
-    code: "finance:supplier-expense:menu",
+    code: "finance:supplier-expense:view",
     name: "供应商支出",
     icon: Building,
     color: "#2563eb",
   },
   {
-    code: "approval:instance",
+    code: "approval:instance:view",
     name: "审批数据",
     icon: FileText,
     color: "#2563eb",
@@ -293,6 +310,23 @@ function buildChildrenMap(items: PermissionListItem[]) {
   return childrenMap;
 }
 
+function buildMenuNode(
+  menu: PermissionListItem,
+  childrenMap: Map<number | null, PermissionListItem[]>,
+  depth = 0
+): MenuTreeNode {
+  const children = buildMenuTree(menu.id, childrenMap, depth + 1);
+  const directButtons = (childrenMap.get(menu.id) ?? []).filter(
+    (item) => item.type !== "MENU"
+  );
+  return {
+    menu,
+    children,
+    directButtons,
+    depth,
+  };
+}
+
 function normalizePermissionHierarchy(
   items: PermissionListItem[]
 ): PermissionListItem[] {
@@ -334,30 +368,17 @@ function buildMenuTree(
   depth = 0
 ): MenuTreeNode[] {
   const menus = (childrenMap.get(groupId) ?? []).filter((item) => item.type === "MENU");
-  return menus.map((menu) => {
-    const children = buildMenuTree(menu.id, childrenMap, depth + 1);
-    const directButtons = (childrenMap.get(menu.id) ?? []).filter(
-      (item) => item.type !== "MENU"
-    );
-    return {
-      menu,
-      children,
-      directButtons,
-      depth,
-    };
-  });
+  return menus.map((menu) => buildMenuNode(menu, childrenMap, depth));
 }
 
 function flattenMenuTree(nodes: MenuTreeNode[]): MenuTreeNode[] {
   return nodes.flatMap((node) => [node, ...flattenMenuTree(node.children)]);
 }
 
-function collectMenuNodeIds(node: MenuTreeNode): number[] {
-  return [
-    node.menu.id,
-    ...node.directButtons.map((item) => item.id),
-    ...node.children.flatMap((child) => collectMenuNodeIds(child)),
-  ];
+function hasSelectedDescendant(node: MenuTreeNode, selected: Set<number>) {
+  return (
+    node.children.some((child) => selected.has(child.menu.id) || hasSelectedDescendant(child, selected))
+  );
 }
 
 function findMenuPath(
@@ -440,6 +461,13 @@ function getGroupIcon(code: string): LucideIcon {
   return Folder;
 }
 
+function getPermissionDisplayName(permission: PermissionListItem) {
+  if (permission.code === "auth:permission" || permission.code === "auth:role") {
+    return "权限管理";
+  }
+  return permission.name;
+}
+
 function collectDescendantPermissions(
   parentId: number,
   childrenMap: Map<number | null, PermissionListItem[]>
@@ -457,6 +485,8 @@ function buildPermissionGroups(
   const menuPermissions = allPermissions.filter((p) => p.type === "MENU");
   const topMenus = menuPermissions.filter((p) => p.parentId == null);
   const childrenMap = buildChildrenMap(allPermissions);
+  const overviewMenus = topMenus.filter((menu) => OVERVIEW_MENU_CODES.has(menu.code));
+  const otherTopMenus = topMenus.filter((menu) => !OVERVIEW_MENU_CODES.has(menu.code));
 
   if (topMenus.length === 0) {
     if (allPermissions.length === 0) return [];
@@ -471,17 +501,31 @@ function buildPermissionGroups(
     ];
   }
 
-  return topMenus.map((menu, idx) => {
+  const groups: PermissionGroup[] = [];
+
+  if (overviewMenus.length > 0) {
+    groups.push({
+      groupId: VIRTUAL_OVERVIEW_MENU_ID,
+      groupName: "概览",
+      groupIcon: LayoutGrid,
+      groupColor: "#0ea5e9",
+      items: overviewMenus,
+    });
+  }
+
+  otherTopMenus.forEach((menu, idx) => {
     const descendants = collectDescendantPermissions(menu.id, childrenMap);
     const colorEntry = GROUP_COLORS[idx % GROUP_COLORS.length];
-    return {
+    groups.push({
       groupId: menu.id,
-      groupName: menu.name,
+      groupName: getPermissionDisplayName(menu),
       groupIcon: getGroupIcon(menu.code),
       groupColor: colorEntry.color,
       items: [menu, ...descendants],
-    };
+    });
   });
+
+  return groups;
 }
 
 function RoleFormModal({
@@ -644,7 +688,10 @@ function AssignPermissionsPanel({
     () =>
       groups.map((group) => ({
         ...group,
-        tree: buildMenuTree(group.groupId, childrenMap),
+        tree:
+          group.groupId === VIRTUAL_OVERVIEW_MENU_ID
+            ? group.items.map((item) => buildMenuNode(item, childrenMap))
+            : [buildMenuNode(group.items[0], childrenMap)],
       })),
     [childrenMap, groups]
   );
@@ -705,15 +752,13 @@ function AssignPermissionsPanel({
   }
 
   function toggleGroup(items: PermissionListItem[]) {
-    const ids = items.map((item) => item.id);
+    const ids = items.filter((item) => item.type === "MENU").map((item) => item.id);
     const allChecked = ids.every((id) => selected.has(id));
     applySelection(ids, !allChecked);
   }
 
   function toggleNode(node: MenuTreeNode) {
-    const ids = collectMenuNodeIds(node);
-    const allChecked = ids.every((id) => selected.has(id));
-    applySelection(ids, !allChecked);
+    applySelection([node.menu.id], !selected.has(node.menu.id));
   }
 
   function toggleGroupExpanded(groupId: number) {
@@ -730,6 +775,7 @@ function AssignPermissionsPanel({
 
   function renderMenuNode(node: MenuTreeNode, level = 0) {
     const isChecked = selected.has(node.menu.id);
+    const isIndeterminate = !isChecked && hasSelectedDescendant(node, selected);
     const isActive = activeMenuId === node.menu.id;
     const hasChildren = node.children.length > 0;
     const isExpanded = expandedMenuIds.has(node.menu.id);
@@ -788,8 +834,12 @@ function AssignPermissionsPanel({
                 <span className="perm-page-tree-arrow-placeholder" />
               )}
             </span>
-            <Checkbox checked={isChecked} onChange={() => toggleNode(node)} />
-            <Icon size={15} color={isChecked ? "#2563eb" : "#64748b"} />
+            <Checkbox
+              checked={isChecked}
+              indeterminate={isIndeterminate}
+              onChange={() => toggleNode(node)}
+            />
+            <Icon size={15} color={isChecked || isIndeterminate ? "#2563eb" : "#64748b"} />
             <span>{node.menu.name}</span>
           </span>
         </button>
@@ -833,10 +883,13 @@ function AssignPermissionsPanel({
       }, null)
     : null;
   const breadcrumbLabels = currentPathInfo
-    ? [currentPathInfo.groupName, ...currentPathInfo.path.map((node) => node.menu.name)]
+    ? [
+        currentPathInfo.groupName,
+        ...currentPathInfo.path.map((node) => getPermissionDisplayName(node.menu)),
+      ]
         .filter((label, index, labels) => index === 0 || label !== labels[index - 1])
     : currentMenu
-      ? [currentMenu.menu.name]
+      ? [getPermissionDisplayName(currentMenu.menu)]
       : [];
   const currentButtons = currentMenu?.directButtons ?? [];
 
@@ -883,7 +936,16 @@ function AssignPermissionsPanel({
           <div className="perm-page-tree-scroll">
             <div className="perm-page-tree">
               {visibleTree.map((group) => {
-                const Icon = group.groupIcon;
+                const menuItems = group.items.filter((item) => item.type === "MENU");
+                const groupChecked =
+                  menuItems.length > 0 && menuItems.every((item) => selected.has(item.id));
+                const groupIndeterminate =
+                  menuItems.some((item) => selected.has(item.id)) && !groupChecked;
+                const GroupIcon = group.groupIcon;
+                const groupIconColor =
+                  group.groupId === VIRTUAL_OVERVIEW_MENU_ID
+                    ? "#0ea5e9"
+                    : group.groupColor;
                 const groupExpanded =
                   menuQuery.trim().length > 0 ||
                   (collapsedGroupIds !== null && !collapsedGroupIds.has(group.groupId));
@@ -892,16 +954,7 @@ function AssignPermissionsPanel({
                     <button
                       type="button"
                       className="perm-page-tree-root"
-                      onClick={() => {
-                        if (!groupExpanded) {
-                          toggleGroupExpanded(group.groupId);
-                          return;
-                        }
-                        const firstNode = group.tree[0];
-                        if (firstNode) {
-                          setActiveMenuId(firstNode.menu.id);
-                        }
-                      }}
+                      onClick={() => setActiveMenuId(group.tree[0]?.menu.id ?? null)}
                     >
                       <span className="perm-page-tree-root-left">
                         <span
@@ -920,30 +973,40 @@ function AssignPermissionsPanel({
                             toggleGroupExpanded(group.groupId);
                           }}
                         >
-                          {groupExpanded ? (
-                            <ChevronDown size={14} />
+                          {group.tree.length > 0 ? (
+                            groupExpanded ? (
+                              <ChevronDown size={14} />
+                            ) : (
+                              <ChevronRight size={14} />
+                            )
                           ) : (
-                            <ChevronRight size={14} />
+                            <span className="perm-page-tree-arrow-placeholder" />
                           )}
                         </span>
-                        <Checkbox
-                          checked={group.items.every((item) =>
-                            selected.has(item.id)
-                          )}
-                          indeterminate={
-                            group.items.some((item) => selected.has(item.id)) &&
-                            !group.items.every((item) => selected.has(item.id))
-                          }
-                          onChange={() => toggleGroup(group.items)}
-                        />
-                        <Icon size={16} color={group.groupColor} />
-                        <span>{group.groupName}</span>
+                        {(() => {
+                          return (
+                            <>
+                              <Checkbox
+                                checked={groupChecked}
+                                indeterminate={groupIndeterminate}
+                                onChange={() => toggleGroup(menuItems)}
+                              />
+                              <GroupIcon
+                                size={16}
+                                color={groupIconColor}
+                              />
+                              <span>{group.groupName}</span>
+                            </>
+                          );
+                        })()}
                       </span>
                     </button>
                     {groupExpanded ? (
                       <div className="perm-page-tree-children">
-                        {group.tree.length > 0 ? (
+                        {group.groupId === VIRTUAL_OVERVIEW_MENU_ID ? (
                           group.tree.map((node) => renderMenuNode(node))
+                        ) : group.tree[0]?.children.length ? (
+                          group.tree[0].children.map((node) => renderMenuNode(node))
                         ) : (
                           <div className="perm-page-empty">未匹配到菜单</div>
                         )}
@@ -1168,7 +1231,7 @@ function DataPermissionPanel({
             <div className="perm-data-module-info">
               <FileText size={16} color="#2563eb" />
               <span className="perm-data-module-name">审批数据</span>
-              {rules["approval:instance"] ? (
+              {rules["approval:instance:view"] ? (
                 <span className="perm-data-override-badge">已自定义</span>
               ) : (
                 <span className="perm-data-inherit-badge">继承默认</span>
@@ -1179,12 +1242,12 @@ function DataPermissionPanel({
                 searchMode="off"
                 size="small"
                 style={{ minWidth: 140 }}
-                value={rules["approval:instance"] || role.dataScope}
+                value={rules["approval:instance:view"] || role.dataScope}
                 onChange={(val) => {
                   if (val === role.dataScope) {
-                    setModuleScope("approval:instance", "");
+                    setModuleScope("approval:instance:view", "");
                   } else {
-                    setModuleScope("approval:instance", val);
+                    setModuleScope("approval:instance:view", val);
                   }
                 }}
                 options={MODULE_DATA_SCOPE_OPTIONS.map((opt) => ({
@@ -1580,12 +1643,10 @@ function PermissionPage() {
     setRoles((prev) =>
       prev.map((r) => (r.id === roleId ? { ...r, permissionIds } : r))
     );
-    setPageEditor({ type: "none" });
     messageApi.success("功能权限配置已保存");
   }
 
   function handleDataPermissionsSaved() {
-    setPageEditor({ type: "none" });
     messageApi.success("数据权限配置已保存");
   }
 

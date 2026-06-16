@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_permission
+from app.api.deps import db_dependency, get_current_user, require_permission
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.core.operation_audit import audit_log
@@ -358,7 +358,7 @@ def list_approval_instances_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:instance")),
+    current_user: UnifiedUser = Depends(require_permission("approval:instance:view")),
 ):
     """List approval instances."""
     items, total = list_approval_instances(
@@ -380,7 +380,7 @@ def list_approval_instances_route(
 @router.get("/approval/instances/stats")
 def get_approval_instance_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:instance")),
+    current_user: UnifiedUser = Depends(require_permission("approval:instance:view")),
 ):
     """Get approval instance status stats."""
     return success_response(get_approval_instance_stats(db, current_user), get_request_id())
@@ -390,7 +390,7 @@ def get_approval_instance_stats_route(
 def get_approval_instance_detail_route(
     instance_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:instance")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Get one approval instance detail."""
     return success_response(get_approval_instance_detail(db, instance_id, current_user), get_request_id())
@@ -611,10 +611,10 @@ def get_biz_approval_summary_route(
     biz_type: str,
     biz_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:instance")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Get one business approval summary."""
-    return success_response(get_biz_approval_summary(db, biz_type=biz_type, biz_id=biz_id), get_request_id())
+    return success_response(get_biz_approval_summary(db, biz_type=biz_type, biz_id=biz_id, current_user=current_user), get_request_id())
 
 
 @router.get("/approval/biz/{biz_type}/{biz_id}/timeline")
@@ -623,11 +623,11 @@ def get_biz_approval_timeline_route(
     biz_id: int,
     instance_id: int | None = Query(default=None, alias="instanceId"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:instance")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Get one business approval timeline."""
     return success_response(
-        get_biz_approval_timeline(db, biz_type=biz_type, biz_id=biz_id, instance_id=instance_id),
+        get_biz_approval_timeline(db, biz_type=biz_type, biz_id=biz_id, instance_id=instance_id, current_user=current_user),
         get_request_id(),
     )
 
@@ -637,10 +637,10 @@ def get_biz_approval_history_route(
     biz_type: str,
     biz_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:instance")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Get one business approval history list."""
-    return success_response(list_biz_approval_history(db, biz_type=biz_type, biz_id=biz_id), get_request_id())
+    return success_response(list_biz_approval_history(db, biz_type=biz_type, biz_id=biz_id, current_user=current_user), get_request_id())
 
 
 @router.post("/approval/biz/crm-contract/{biz_id}/auto-submit")

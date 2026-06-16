@@ -13,7 +13,6 @@ from app.models.auth import UnifiedCompany, UnifiedDepartment, UnifiedPost, Unif
 from app.schemas.admin_manage import ResetPasswordRequest, UserCreateRequest, UserUpdateRequest
 from app.services.admin import create_user, delete_user, reset_user_password, update_user
 from app.services.ai_phone import get_bound_user_detail
-from app.services.data_scope import resolve_data_scope
 from app.services.feishu_contacts import sync_feishu_users_to_local
 
 router = APIRouter()
@@ -104,16 +103,7 @@ def list_users(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(get_current_user),
 ):
-    scope = resolve_data_scope(db, current_user, "auth:user")
     query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False))
-
-    if scope["type"] == "DEPT" or scope["type"] == "DEPT_AND_CHILD" or scope["type"] == "CUSTOM":
-        dept_ids = scope.get("deptIds", [])
-        query = query.filter(UnifiedUser.department_id.in_(dept_ids) if dept_ids else UnifiedUser.id.is_(None))
-    elif scope["type"] == "NONE":
-        query = query.filter(UnifiedUser.id.is_(None))
-    elif scope["type"] == "SELF":
-        query = query.filter(UnifiedUser.id == current_user.id)
 
     users = query.order_by(UnifiedUser.id.asc()).all()
     data = {
