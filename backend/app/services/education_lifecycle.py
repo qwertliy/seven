@@ -31,6 +31,8 @@ from app.schemas.education_lifecycle import (
     ExamRuleSaveRequest,
     ExamRuleSubjectRequest,
     ExamScoreSaveRequest,
+    LifecycleScoreImportRequest,
+    LifecycleScoreImportRowRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
     MaterialSubmissionSaveRequest,
@@ -4211,6 +4213,28 @@ def _active_exam_rule_subjects_for_certificate(db: Session, certificate: Certifi
     )
 
 
+def _active_exam_rule_subjects_for_work_type(db: Session, work_type_id: int) -> list[EducationExamRuleSubject]:
+    """Return active exam rule subjects for one work type."""
+    rule = (
+        db.query(EducationExamRule)
+        .filter(
+            EducationExamRule.work_type_id == work_type_id,
+            EducationExamRule.status == "ACTIVE",
+            EducationExamRule.is_deleted.is_(False),
+        )
+        .order_by(EducationExamRule.updated_at.desc().nullslast(), EducationExamRule.id.desc())
+        .first()
+    )
+    if rule is None:
+        return []
+    return (
+        db.query(EducationExamRuleSubject)
+        .filter(EducationExamRuleSubject.rule_id == rule.id, EducationExamRuleSubject.is_deleted.is_(False))
+        .order_by(EducationExamRuleSubject.sort.asc(), EducationExamRuleSubject.id.asc())
+        .all()
+    )
+
+
 def _subject_payload_value(payload: Any, field_name: str, default: Any = None) -> Any:
     """Read one subject payload field from a Pydantic model or dict."""
     if isinstance(payload, dict):
@@ -4698,6 +4722,282 @@ def _exam_subject_by_payload(
     if subject_type:
         return query.filter(EducationExamRuleSubject.subject_code == subject_type.strip().upper()).first()
     return None
+
+
+def _normalize_id_card_no(value: str | None) -> str:
+    """Normalize one identity card number for import matching."""
+    return (value or "").strip().upper()
+
+
+def _latest_import_arrangement(db: Session, order: COrder, student: Student, operator_id: int) -> EducationExamArrangement:
+    """Return the latest arrangement for score import, creating the first attempt when missing."""
+    item = (
+        db.query(EducationExamArrangement)
+        .filter(EducationExamArrangement.order_id == order.id)
+        .order_by(
+            EducationExamArrangement.round_no.desc(),
+            EducationExamArrangement.payment_no.desc(),
+            EducationExamArrangement.attempt_no.desc(),
+            EducationExamArrangement.id.desc(),
+        )
+        .first()
+    )
+    if item is not None:
+        return item
+    item = EducationExamArrangement(
+        order_id=order.id,
+        student_id=student.id,
+        round_no=1,
+        payment_no=1,
+        attempt_no=1,
+        makeup_type="NORMAL",
+        registration_status="SUBMITTED",
+        is_shortlisted=True,
+        shortlisted_at=datetime.now(UTC),
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _visible_orders_by_id_card_for_import(
+    db: Session,
+    current_user: UnifiedUser,
+    work_type_id: int,
+    id_card_numbers: set[str],
+) -> dict[str, list[tuple[COrder, Student, Certificate]]]:
+    """Return visible import candidate orders grouped by normalized identity card number."""
+    if not id_card_numbers:
+        return {}
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    query = (
+        db.query(COrder, Student, Certificate)
+        .join(Student, COrder.student_id == Student.id)
+        .join(Certificate, COrder.certificate_id == Certificate.id)
+        .filter(
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+            Certificate.is_deleted.is_(False),
+            Certificate.work_type_id == work_type_id,
+            func.upper(func.trim(Student.id_card_no)).in_(sorted(id_card_numbers)),
+            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+        )
+    )
+    rows = _apply_order_scope(query, visible_user_ids).order_by(COrder.created_at.desc(), COrder.id.desc()).all()
+    grouped: dict[str, list[tuple[COrder, Student, Certificate]]] = {}
+    for order, student, certificate in rows:
+        grouped.setdefault(_normalize_id_card_no(student.id_card_no), []).append((order, student, certificate))
+    return grouped
+
+
+def _import_subject_rows(
+    row: LifecycleScoreImportRowRequest,
+    rule_subject_by_code: dict[str, EducationExamRuleSubject],
+) -> tuple[list[tuple[EducationExamRuleSubject, float]], list[str]]:
+    """Validate and normalize subject scores for one import row."""
+    subjects: list[tuple[EducationExamRuleSubject, float]] = []
+    errors: list[str] = []
+    seen_codes: set[str] = set()
+    for item in row.subjects:
+        subject_code = (item.subject_code or "").strip().upper()
+        subject = rule_subject_by_code.get(subject_code)
+        if subject is None:
+            errors.append(f"科目【{item.subject_name or subject_code}】不属于当前工种考试规则")
+            continue
+        if subject_code in seen_codes:
+            errors.append(f"科目【{subject.subject_name}】重复")
+            continue
+        seen_codes.add(subject_code)
+        if item.score is None:
+            continue
+        subjects.append((subject, float(item.score)))
+    if not subjects and not errors:
+        errors.append("至少填写一个科目成绩")
+    return subjects, errors
+
+
+def get_lifecycle_score_import_template(db: Session, work_type_id: int) -> dict[str, Any]:
+    """Return dynamic score import template columns for one non-fire lifecycle work type."""
+    work_type = _work_type_or_none(db, work_type_id)
+    if work_type is None:
+        raise AppError("LIFECYCLE-SCORE-IMPORT-WORK-TYPE-NOT-FOUND", "工种不存在或已停用", 404)
+    if _flow_type_for_work_type(work_type) == FIRE_OPERATOR_FLOW_TYPE:
+        raise AppError("LIFECYCLE-SCORE-IMPORT-FIRE-NOT-SUPPORTED", "消防设施操作员成绩请使用同步成绩流程", 400)
+    rule_subjects = _active_exam_rule_subjects_for_work_type(db, work_type.id)
+    subjects = [
+        {
+            "subjectCode": item.subject_code,
+            "subjectName": item.subject_name,
+            "passScore": item.pass_score,
+            "sort": item.sort,
+        }
+        for item in rule_subjects
+    ]
+    score_columns = ["成绩"] if len(subjects) == 1 else [item["subjectName"] for item in subjects]
+    return {
+        "workTypeId": work_type.id,
+        "workTypeName": work_type.name,
+        "subjectMode": "SINGLE" if len(subjects) <= 1 else "MULTI",
+        "subjects": subjects,
+        "columns": ["姓名", "身份证号", "考试时间", *score_columns],
+    }
+
+
+def import_lifecycle_exam_scores(
+    db: Session,
+    current_user: UnifiedUser,
+    payload: LifecycleScoreImportRequest,
+) -> dict[str, Any]:
+    """Import exam scores for non-fire lifecycle work types."""
+    work_type = _work_type_or_none(db, payload.work_type_id)
+    if work_type is None:
+        raise AppError("LIFECYCLE-SCORE-IMPORT-WORK-TYPE-NOT-FOUND", "工种不存在或已停用", 404)
+    if _flow_type_for_work_type(work_type) == FIRE_OPERATOR_FLOW_TYPE:
+        raise AppError("LIFECYCLE-SCORE-IMPORT-FIRE-NOT-SUPPORTED", "消防设施操作员成绩请使用同步成绩流程", 400)
+    if not payload.rows:
+        raise AppError("LIFECYCLE-SCORE-IMPORT-EMPTY", "请上传需要导入的成绩数据", 400)
+
+    rule_subjects = _active_exam_rule_subjects_for_work_type(db, work_type.id)
+    if not rule_subjects:
+        raise AppError("LIFECYCLE-SCORE-IMPORT-RULE-SUBJECT-REQUIRED", "请先配置该工种启用中的考试规则科目", 400)
+    rule_subject_by_code = {item.subject_code.strip().upper(): item for item in rule_subjects}
+    id_card_numbers = {_normalize_id_card_no(row.id_card_no) for row in payload.rows if _normalize_id_card_no(row.id_card_no)}
+    visible_orders = _visible_orders_by_id_card_for_import(db, current_user, work_type.id, id_card_numbers)
+    result_rows: list[dict[str, Any]] = []
+    success_order_ids: list[int] = []
+    failed_summaries: list[dict[str, Any]] = []
+    now = datetime.now(UTC)
+
+    for row in payload.rows:
+        row_no = row.row_no
+        id_card_no = _normalize_id_card_no(row.id_card_no)
+        base_result = {
+            "rowNo": row_no,
+            "studentName": _normalize_text(row.student_name),
+            "idCardNo": id_card_no,
+            "examTime": row.exam_time,
+        }
+        errors: list[str] = []
+        if not id_card_no:
+            errors.append("身份证号不能为空")
+        try:
+            exam_time = _parse_datetime(row.exam_time)
+        except AppError:
+            exam_time = None
+            errors.append("考试时间格式不正确")
+        if exam_time is None:
+            errors.append("考试时间不能为空")
+        subject_rows, subject_errors = _import_subject_rows(row, rule_subject_by_code)
+        errors.extend(subject_errors)
+        candidates = visible_orders.get(id_card_no, [])
+        if id_card_no and not candidates:
+            errors.append("未匹配到当前工种下有权限的有效订单")
+        elif len(candidates) > 1:
+            errors.append("匹配到多个有效订单，请先人工确认订单")
+        if errors:
+            reason = "；".join(errors)
+            result_rows.append({**base_result, "status": "FAILED", "reason": reason, "subjects": []})
+            failed_summaries.append({"rowNo": row_no, "idCardNo": id_card_no, "reason": reason})
+            continue
+
+        order, student, certificate = candidates[0]
+        arrangement = _latest_import_arrangement(db, order, student, current_user.id)
+        arrangement.student_id = student.id
+        arrangement.is_shortlisted = True
+        arrangement.shortlisted_at = arrangement.shortlisted_at or now
+        arrangement.admission_exam_time = arrangement.admission_exam_time or exam_time
+        arrangement.updated_by = current_user.id
+        imported_subjects: list[dict[str, Any]] = []
+        for subject, score_value in subject_rows:
+            score = (
+                db.query(EducationExamScore)
+                .filter(
+                    EducationExamScore.order_id == order.id,
+                    EducationExamScore.round_no == arrangement.round_no,
+                    EducationExamScore.payment_no == arrangement.payment_no,
+                    EducationExamScore.attempt_no == arrangement.attempt_no,
+                    EducationExamScore.subject_type == subject.subject_code,
+                    EducationExamScore.legacy_exam_id.is_(None),
+                )
+                .first()
+            )
+            if score is None:
+                score = EducationExamScore(
+                    order_id=order.id,
+                    student_id=student.id,
+                    arrangement_id=arrangement.id,
+                    created_by=current_user.id,
+                )
+                db.add(score)
+            score.order_id = order.id
+            score.student_id = student.id
+            score.arrangement_id = arrangement.id
+            score.round_no = arrangement.round_no
+            score.payment_no = arrangement.payment_no
+            score.attempt_no = arrangement.attempt_no
+            score.makeup_type = _normalized_makeup_type(arrangement.round_no, arrangement.attempt_no, arrangement.makeup_type)
+            score.rule_subject_id = subject.id
+            score.subject_type = subject.subject_code
+            score.subject_name = subject.subject_name
+            score.score = score_value
+            score.pass_status = _derive_subject_pass_status(score_value, subject.pass_score)
+            score.exam_time = exam_time
+            score.synced_at = now
+            score.updated_by = current_user.id
+            score.raw_snapshot = {
+                "source": "lifecycle_score_import",
+                "operatorId": current_user.id,
+                "importRowNo": row_no,
+                "workTypeId": work_type.id,
+            }
+            imported_subjects.append(
+                {
+                    "subjectCode": subject.subject_code,
+                    "subjectName": subject.subject_name,
+                    "score": score_value,
+                    "passStatus": score.pass_status,
+                    "passStatusName": PASS_STATUS_LABELS.get(score.pass_status, score.pass_status),
+                }
+            )
+        db.flush()
+        _refresh_order_exam_status(db, order)
+        success_order_ids.append(order.id)
+        result_rows.append(
+            {
+                **base_result,
+                "studentName": student.student_name,
+                "orderId": order.id,
+                "orderNo": order.order_no,
+                "status": "SUCCESS",
+                "reason": "导入成功",
+                "subjects": imported_subjects,
+            }
+        )
+
+    db.commit()
+    success_count = sum(1 for item in result_rows if item["status"] == "SUCCESS")
+    failed_count = len(result_rows) - success_count
+    set_audit_target("education_exam_scores", work_type.id, work_type.name)
+    set_audit_content(f"导入【{work_type.name}】考试成绩，成功 {success_count} 条，失败 {failed_count} 条")
+    set_audit_diff(
+        {
+            "workTypeId": work_type.id,
+            "total": len(result_rows),
+            "successCount": success_count,
+            "failedCount": failed_count,
+            "successOrderIds": sorted(set(success_order_ids)),
+            "failedRows": failed_summaries[:20],
+        }
+    )
+    return {
+        "total": len(result_rows),
+        "successCount": success_count,
+        "failedCount": failed_count,
+        "successOrderIds": sorted(set(success_order_ids)),
+        "items": result_rows,
+    }
 
 
 def save_exam_scores(db: Session, current_user: UnifiedUser, order_id: int, payload: ExamScoreSaveRequest) -> dict[str, Any]:

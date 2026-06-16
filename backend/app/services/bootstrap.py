@@ -34,12 +34,143 @@ LEGACY_PERMISSION_CODE_MAPPING = {
     "crm:lead:assign": "crm:c-lead:assign",
     "crm:lead:import": "crm:c-lead:import",
     "crm:lead:export": "crm:c-lead:export",
+    "crm:lead:list": "crm:c-lead:list",
+    "crm:lead:pool": "crm:c-lead:pool",
+    "crm:lead:assign-manage": "crm:c-lead:assign-manage",
+    "crm:lead:sync-ai-phone": "crm:c-lead:sync-ai-phone",
+    "crm:lead:claim": "crm:c-lead:claim",
+    "crm:lead:release": "crm:c-lead:release",
+    "crm:lead:follow": "crm:c-lead:follow",
+    "crm:lead:reminder": "crm:c-lead:reminder",
     "crm:lead": "crm:c-lead",
+    "crm:ai-phone-customer-lead:menu": "crm:ai-customer-lead:menu",
+    "crm:ai-phone-customer-lead:pool": "crm:ai-customer-lead:pool",
+    "crm:ai-phone-customer-lead:list": "crm:ai-customer-lead:list",
+    "crm:ai-phone-customer-lead:detail": "crm:ai-customer-lead:detail",
+    "crm:ai-phone-customer-lead:assign": "crm:ai-customer-lead:assign",
+    "crm:ai-phone-customer-lead:recycle": "crm:ai-customer-lead:recycle",
+    "crm:ai-phone-customer-lead:claim": "crm:ai-customer-lead:claim",
+    "crm:ai-phone-customer-lead:sync": "crm:ai-customer-lead:sync",
+    "crm:ai-phone-customer-lead:sync-repair": "crm:ai-customer-lead:sync-repair",
+    "crm:ai-phone-customer-lead:sync-detail": "crm:ai-customer-lead:sync-detail",
+    "crm:ai-phone-customer-lead:sync-log": "crm:ai-customer-lead:sync-log",
+    "crm:ai-phone-customer-lead:create": "crm:ai-customer-lead:create",
+    "crm:ai-phone-customer-lead:import": "crm:ai-customer-lead:import",
+    "crm:ai-phone-customer-lead:import-history": "crm:ai-customer-lead:import-history",
+    "crm:ai-phone-customer-lead:update": "crm:ai-customer-lead:update",
+    "crm:ai-phone-customer-lead:delete": "crm:ai-customer-lead:delete",
+}
+
+VIEW_PERMISSION_COMPAT_CODES = {
+    "approval:instance": "approval:instance:view",
+    "finance:fund-ledger:menu": "finance:fund-ledger:view",
+    "finance:receivable:menu": "finance:receivable:view",
+    "finance:refund-application:menu": "finance:refund-application:view",
+    "finance:rebate-application:menu": "finance:rebate-application:view",
+    "finance:appraisal-fee-application:menu": "finance:appraisal-fee-application:view",
+    "finance:supplier-expense:menu": "finance:supplier-expense:view",
+    "finance:supplier-expense-application:menu": "finance:supplier-expense-application:view",
+    "finance:invoice-application:menu": "finance:invoice-application:view",
+    "system:order-channel:menu": "system:order-channel:view",
+    "system:supplier:menu": "system:supplier:view",
+    "settings:site:menu": "settings:site:view",
+    "ai-phone:customer-field:menu": "ai-phone:customer-field:view",
+    "ai-phone:customer-lifecycle:menu": "ai-phone:customer-lifecycle:view",
+    "ai-phone:customer-group:menu": "ai-phone:customer-group:view",
+    "ai-phone:customer-channel:menu": "ai-phone:customer-channel:view",
+    "ai-phone:customer-tag:menu": "ai-phone:customer-tag:view",
+    "ai-phone:message:menu": "ai-phone:message:view",
+    "product:sku:menu": "product:sku:view",
+    "product:package:menu": "product:package:view",
+    "education:course-system:menu": "education:course-system:view",
+    "education:course:menu": "education:course:view",
+    "education:course-category:menu": "education:course-category:view",
+    "education:teacher:menu": "education:teacher:view",
+    "education:student:menu": "education:student:view",
+    "education:student-order:menu": "education:student-order:view",
+    "education:student-learning-record:menu": "education:student-learning-record:view",
+    "education:schedule:menu": "education:schedule:view",
+    "education:auto-schedule:menu": "education:auto-schedule:view",
+    "education:teaching-plan:menu": "education:teaching-plan:view",
+    "education:checkin:menu": "education:checkin:view",
+    "education:teaching-service-plan:menu": "education:teaching-service-plan:view",
+    "education:teaching-service-checkin:menu": "education:teaching-service-checkin:view",
+    "education:class:menu": "education:class:view",
+    "education:class-rule:menu": "education:class-rule:view",
+    "education:class-assignment:menu": "education:class-assignment:view",
+    "education:lifecycle:menu": "education:lifecycle:view",
+    "education:lifecycle:fire-operator:menu": "education:lifecycle:fire-operator:view",
+    "education:question-bank:menu": "education:question-bank:view",
+    "education:question-bank-subject:menu": "education:question-bank-subject:view",
+    "education:question-bank-chapter:menu": "education:question-bank-chapter:view",
+    "education:question-bank:exam-rule:menu": "education:question-bank:exam-rule:view",
+    "education:exam-paper:menu": "education:exam-paper:view",
+    "education:exam-score:menu": "education:exam-score:view",
+    "education:exam-rule:menu": "education:exam-rule:view",
+    "education:student-material:menu": "education:student-material:view",
+    "education:course-study-record:menu": "education:course-study-record:view",
 }
 
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
 }
+
+
+def _grant_view_permission_compat(db: Session) -> None:
+    """Grant view permissions to roles that already own the related menu permission."""
+    for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if source_permission is None or target_permission is None:
+            continue
+        existing_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == source_permission.id)
+            .all()
+        }
+        target_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == target_permission.id)
+            .all()
+        }
+        for role_id in existing_role_ids - target_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
+
+def _ensure_view_permissions(db: Session) -> None:
+    """Create button-level view permissions below their existing menu permissions."""
+    for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        if source_permission is None:
+            continue
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if target_permission is None:
+            target_permission = UnifiedPermission(
+                code=target_code,
+                name=f"查看{source_permission.name}",
+                type="BUTTON",
+                path=None,
+                route_name=None,
+                parent_id=source_permission.id,
+                sort=0,
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+            db.add(target_permission)
+            continue
+        target_permission.name = f"查看{source_permission.name}"
+        target_permission.type = "BUTTON"
+        target_permission.path = None
+        target_permission.route_name = None
+        target_permission.parent_id = source_permission.id
+        target_permission.status = "ACTIVE"
+        target_permission.is_deleted = False
+        target_permission.updated_by = 1
+        db.add(target_permission)
+
 
 FIRE_SIGNUP_MATERIAL_FIELDS = [
     {
@@ -542,8 +673,8 @@ def seed_initial_data(db: Session) -> None:
             3,
         ),
         (
-            "crm:ai-phone-customer-lead:menu",
-            "客户线索",
+            "crm:ai-customer-lead:menu",
+            "AI客户线索",
             "MENU",
             "/crm/ai-phone/customer-leads",
             "CrmAiPhoneCustomerLeads",
@@ -691,6 +822,7 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             1,
         ),
+        ("finance:fund-ledger:view", "查看资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
         ("finance:fund-ledger:detail", "查看资金流水详情", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
         ("finance:fund-ledger:create-income", "添加收款流水", "BUTTON", None, None, "finance:fund-ledger:menu", 2),
         ("finance:fund-ledger:allocate", "分配资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 3),
@@ -703,6 +835,7 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             2,
         ),
+        ("finance:receivable:view", "查看应收账款", "BUTTON", None, None, "finance:receivable:menu", 1),
         ("finance:receivable:detail", "查看应收详情", "BUTTON", None, None, "finance:receivable:menu", 1),
         ("finance:receivable:confirm-income", "确认应收收入", "BUTTON", None, None, "finance:receivable:menu", 7),
         ("finance:supplier-refund-receivable:confirm", "确认供应商退款", "BUTTON", None, None, "finance:receivable:menu", 8),
@@ -715,6 +848,7 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             20,
         ),
+        ("finance:invoice-application:view", "查看开票申请", "BUTTON", None, None, "finance:invoice-application:menu", 1),
         ("finance:invoice-application:detail", "查看开票申请", "BUTTON", None, None, "finance:invoice-application:menu", 1),
         ("finance:invoice-application:issue", "确认开票", "BUTTON", None, None, "finance:invoice-application:menu", 2),
         ("finance:invoice-application:export", "导出开票台账", "BUTTON", None, None, "finance:invoice-application:menu", 3),
@@ -735,16 +869,22 @@ def seed_initial_data(db: Session) -> None:
             "finance:payable:menu",
             1,
         ),
+        ("finance:refund-application:view", "查看退费支出", "BUTTON", None, None, "finance:refund-application:menu", 1),
         ("finance:rebate-application:menu", "返费支出", "MENU", "/finance/payables/rebate-applications", None, "finance:payable:menu", 2),
+        ("finance:rebate-application:view", "查看返费支出", "BUTTON", None, None, "finance:rebate-application:menu", 1),
         ("finance:appraisal-fee-application:menu", "鉴定费支出", "MENU", "/finance/payables/appraisal-fee-applications", None, "finance:payable:menu", 3),
+        ("finance:appraisal-fee-application:view", "查看鉴定费支出", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("finance:supplier-expense-application:menu", "供应商支出申请", "MENU", "/finance/payables/supplier-expense-applications", "FinanceSupplierExpenseApplications", "finance:payable:menu", 4),
+        ("finance:supplier-expense-application:view", "查看供应商支出申请", "BUTTON", None, None, "finance:supplier-expense-application:menu", 1),
         ("finance:supplier-expense-application:detail", "查看供应商支出申请详情", "BUTTON", None, None, "finance:supplier-expense-application:menu", 1),
         ("finance:supplier-expense-application:submit", "提交供应商支出审批", "BUTTON", None, None, "finance:supplier-expense-application:menu", 2),
         ("finance:supplier-expense:menu", "供应商支出", "MENU", "/finance/payables/supplier-expenses", "FinanceSupplierExpenses", "finance:payable:menu", 5),
+        ("finance:supplier-expense:view", "查看供应商支出", "BUTTON", None, None, "finance:supplier-expense:menu", 1),
         ("finance:supplier-expense:detail", "查看供应商支出详情", "BUTTON", None, None, "finance:supplier-expense:menu", 1),
         ("finance:supplier-expense:pay", "确认供应商付款", "BUTTON", None, None, "finance:supplier-expense:menu", 2),
         ("finance:supplier-expense:export", "导出供应商支出", "BUTTON", None, None, "finance:supplier-expense:menu", 3),
-        ("system:order-channel:menu", "渠道管理", "MENU", "/system/order-channels", "SystemOrderChannels", None, 91),
+        ("system:menu", "系统管理", "MENU", None, None, None, 90),
+        ("system:order-channel:menu", "渠道管理", "MENU", "/system/order-channels", "SystemOrderChannels", "system:menu", 6),
         ("system:order-channel:create", "新增渠道", "BUTTON", None, None, "system:order-channel:menu", 1),
         ("system:order-channel:update", "编辑渠道", "BUTTON", None, None, "system:order-channel:menu", 2),
         ("system:order-channel:price", "配置渠道底价", "BUTTON", None, None, "system:order-channel:menu", 3),
@@ -754,7 +894,7 @@ def seed_initial_data(db: Session) -> None:
         ("system:order-channel:request-history", "查看渠道审核记录", "BUTTON", None, None, "system:order-channel:menu", 7),
         ("system:order-channel:orders", "查看渠道订单", "BUTTON", None, None, "system:order-channel:menu", 8),
         ("system:order-channel:invoice-apply", "渠道统一开票", "BUTTON", None, None, "system:order-channel:menu", 9),
-        ("system:supplier:menu", "供应商管理", "MENU", "/system/suppliers", "SystemSuppliers", None, 92),
+        ("system:supplier:menu", "供应商管理", "MENU", "/system/suppliers", "SystemSuppliers", "system:menu", 7),
         ("system:supplier:detail", "查看供应商详情", "BUTTON", None, None, "system:supplier:menu", 1),
         ("system:supplier:create", "新增供应商", "BUTTON", None, None, "system:supplier:menu", 2),
         ("system:supplier:update", "编辑供应商", "BUTTON", None, None, "system:supplier:menu", 3),
@@ -763,7 +903,6 @@ def seed_initial_data(db: Session) -> None:
         ("system:supplier-product:manage", "管理供应产品价格", "BUTTON", None, None, "system:supplier:menu", 6),
         ("system:supplier:payment-account:manage", "管理供应商收款账户", "BUTTON", None, None, "system:supplier:menu", 7),
         ("system:supplier:orders", "查看供应商关联订单", "BUTTON", None, None, "system:supplier:menu", 8),
-        ("crm:c-deal:supplier-expense-apply", "申请供应商支出", "BUTTON", None, None, "crm:c-deal:list", 8),
         ("finance:rebate-application:detail", "查看返费支出详情", "BUTTON", None, None, "finance:rebate-application:menu", 1),
         ("finance:appraisal-fee-application:detail", "查看鉴定费支出详情", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("finance:appraisal-fee-application:pay", "确认鉴定费付款", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 2),
@@ -787,6 +926,7 @@ def seed_initial_data(db: Session) -> None:
             "approval:center",
             37,
         ),
+        ("approval:instance:view", "查看审批实例", "BUTTON", None, None, "approval:instance", 1),
         (
             "approval:todo",
             "我的待办",
@@ -814,18 +954,18 @@ def seed_initial_data(db: Session) -> None:
             "approval:center",
             40,
         ),
-        ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       None,              20),
-        ("auth:department",    "组织管理",   "MENU",   "/auth/departments",   "Departments", None,              21),
-        ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       None,              22),
-        ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", None,              30),
+        ("auth:department",    "组织管理",   "MENU",   "/auth/departments",   "Departments", "system:menu",     1),
+        ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       "system:menu",     2),
+        ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       "system:menu",     3),
+        ("auth:permission",    "权限管理",   "MENU",   "/auth/permissions",   "Permissions", "system:menu",     4),
         (
             "system:operation-log",
             "操作日志",
             "MENU",
             "/system/operation-logs",
             "OperationLogs",
-            None,
-            31,
+            "system:menu",
+            9,
         ),
         (
             "settings:crm-lead-rule",
@@ -833,8 +973,8 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/settings",
             "SystemSettings",
-            None,
-            52,
+            "system:menu",
+            8,
         ),
         (
             "settings:field",
@@ -1077,23 +1217,24 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/system/scheduled-jobs",
             "SystemScheduledJobs",
-            None,
-            7,
+            "system:menu",
+            5,
         ),
         ("system:scheduled-job:detail", "查看任务详情", "BUTTON", None, None, "system:scheduled-job", 1),
         ("system:scheduled-job:create", "新增定时任务", "BUTTON", None, None, "system:scheduled-job", 2),
         ("system:scheduled-job:update", "编辑定时任务", "BUTTON", None, None, "system:scheduled-job", 3),
         ("system:scheduled-job:run", "执行定时任务", "BUTTON", None, None, "system:scheduled-job", 4),
         ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
-        ("product:menu",       "产品管理",   "MENU",   None,                  None,          None,              40),
+        ("product:menu",       "教学管理",   "MENU",   None,                  None,          None,              40),
+        ("education:course-center:group", "课程中心", "MENU", None, None, "product:menu", 10),
         (
             "education:course-system:menu",
             "课程体系",
             "MENU",
             "/education/course-system",
             "EducationCourseSystem",
-            "product:menu",
-            39,
+            "education:course-center:group",
+            1,
         ),
         ("education:course-system:subject:create", "新增科目", "BUTTON", None, None, "education:course-system:menu", 1),
         ("education:course-system:subject:update", "编辑科目", "BUTTON", None, None, "education:course-system:menu", 2),
@@ -1106,8 +1247,8 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/courses",
             "EducationCourseList",
-            "product:menu",
-            40,
+            "education:course-center:group",
+            2,
         ),
         (
             "education:course-category:menu",
@@ -1115,17 +1256,20 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/course-categories",
             "EducationCourseCategory",
-            "product:menu",
-            41,
+            "education:course-center:group",
+            3,
         ),
+        ("education:question-bank:group", "题库管理", "MENU", None, None, "product:menu", 20),
+        ("education:menu", "教务管理", "MENU", None, None, None, 46),
+        ("education:product:group", "产品管理", "MENU", None, None, "education:menu", 40),
         (
             "certificate:menu",
             "证书管理",
             "MENU",
             "/education/certificates",
             "Certificates",
-            "product:menu",
-            41,
+            "education:product:group",
+            1,
         ),
         (
             "certificate-basic-config:menu",
@@ -1133,8 +1277,8 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/certificate-basic-config",
             "CertificateBasicConfig",
-            "product:menu",
-            42,
+            "education:product:group",
+            2,
         ),
         (
             "product:sku:menu",
@@ -1142,8 +1286,8 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/product-skus",
             "ProductSku",
-            "product:menu",
-            43,
+            "education:product:group",
+            3,
         ),
         (
             "product:package:menu",
@@ -1151,24 +1295,23 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/course-products",
             "CourseProduct",
-            "product:menu",
-            44,
+            "education:product:group",
+            4,
         ),
-        ("education:teacher:group", "讲师管理", "MENU", None, None, "product:menu", 45),
+        ("education:teaching:group", "教学管理", "MENU", None, None, "product:menu", 40),
         (
             "education:teacher:menu",
             "讲师列表",
             "MENU",
             "/education/teachers",
             "EducationTeacherList",
-            "education:teacher:group",
-            1,
+            "education:teaching:group",
+            5,
         ),
         ("education:teacher:create", "新增讲师", "BUTTON", None, None, "education:teacher:menu", 1),
         ("education:teacher:update", "编辑讲师", "BUTTON", None, None, "education:teacher:menu", 2),
         ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
         ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
-        ("education:menu", "教务管理", "MENU", None, None, None, 46),
         ("edu:chrome_plugin", "Chrome插件", "BUTTON", None, None, "education:menu", 1),
         ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
         (
@@ -1182,7 +1325,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "education:student-order:menu",
-            "订单管理",
+            "学员订单",
             "MENU",
             "/education/student-orders",
             "StudentOrderList",
@@ -1199,7 +1342,6 @@ def seed_initial_data(db: Session) -> None:
             3,
         ),
         ("education:booking:group", "约课管理", "MENU", None, None, "education:menu", 15),
-        ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
         (
             "education:schedule:menu",
             "排课管理",
@@ -1245,6 +1387,25 @@ def seed_initial_data(db: Session) -> None:
             "education:teaching:group",
             4,
         ),
+        ("education:teaching-service:group", "教学服务", "MENU", None, None, "education:menu", 16),
+        (
+            "education:teaching-service-plan:menu",
+            "教学计划",
+            "MENU",
+            "/education/teaching-service/teaching-plans",
+            "EducationTeachingPlanList",
+            "education:teaching-service:group",
+            1,
+        ),
+        (
+            "education:teaching-service-checkin:menu",
+            "签到记录",
+            "MENU",
+            "/education/teaching-service/checkins",
+            "EducationCheckinList",
+            "education:teaching-service:group",
+            2,
+        ),
         ("education:class:group", "班级管理", "MENU", None, None, "education:menu", 17),
         (
             "education:class:menu",
@@ -1266,7 +1427,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "education:class-assignment:menu",
-            "自动分班记录",
+            "分班管理",
             "MENU",
             "/education/class-assignments",
             "EducationClassAssignmentList",
@@ -1286,30 +1447,48 @@ def seed_initial_data(db: Session) -> None:
         ("education:exam:menu", "考试管理", "MENU", None, None, "education:menu", 30),
         (
             "education:question-bank:menu",
-            "题库管理",
+            "题目列表",
             "MENU",
             "/education/question-banks",
             "QuestionBankList",
-            "education:menu",
-            31,
+            "education:question-bank:group",
+            1,
         ),
         ("education:question-bank:create", "新增题库", "BUTTON", None, None, "education:question-bank:menu", 1),
         ("education:question-bank:update", "编辑题库", "BUTTON", None, None, "education:question-bank:menu", 2),
         ("education:question-bank:delete", "删除题库", "BUTTON", None, None, "education:question-bank:menu", 3),
-        ("education:question-bank:subject:create", "新增科目", "BUTTON", None, None, "education:question-bank:menu", 4),
-        ("education:question-bank:subject:update", "编辑科目", "BUTTON", None, None, "education:question-bank:menu", 5),
-        ("education:question-bank:subject:delete", "删除科目", "BUTTON", None, None, "education:question-bank:menu", 6),
-        ("education:question-bank:chapter:create", "新增章节", "BUTTON", None, None, "education:question-bank:menu", 7),
-        ("education:question-bank:chapter:update", "编辑章节", "BUTTON", None, None, "education:question-bank:menu", 8),
-        ("education:question-bank:chapter:delete", "删除章节", "BUTTON", None, None, "education:question-bank:menu", 9),
+        (
+            "education:question-bank-subject:menu",
+            "科目管理",
+            "MENU",
+            "/education/question-bank-subjects",
+            "QuestionBankSubjectList",
+            "education:question-bank:group",
+            2,
+        ),
+        ("education:question-bank:subject:create", "新增科目", "BUTTON", None, None, "education:question-bank-subject:menu", 1),
+        ("education:question-bank:subject:update", "编辑科目", "BUTTON", None, None, "education:question-bank-subject:menu", 2),
+        ("education:question-bank:subject:delete", "删除科目", "BUTTON", None, None, "education:question-bank-subject:menu", 3),
+        (
+            "education:question-bank-chapter:menu",
+            "章节管理",
+            "MENU",
+            "/education/question-bank-chapters",
+            "QuestionBankChapterList",
+            "education:question-bank:group",
+            3,
+        ),
+        ("education:question-bank:chapter:create", "新增章节", "BUTTON", None, None, "education:question-bank-chapter:menu", 1),
+        ("education:question-bank:chapter:update", "编辑章节", "BUTTON", None, None, "education:question-bank-chapter:menu", 2),
+        ("education:question-bank:chapter:delete", "删除章节", "BUTTON", None, None, "education:question-bank-chapter:menu", 3),
         (
             "education:exam-paper:menu",
             "试卷管理",
             "MENU",
             "/education/exam-papers",
             "ExamPaperList",
-            "education:menu",
-            32,
+            "education:question-bank:group",
+            5,
         ),
         ("education:exam-paper:create", "新增试卷", "BUTTON", None, None, "education:exam-paper:menu", 1),
         ("education:exam-paper:update", "编辑试卷", "BUTTON", None, None, "education:exam-paper:menu", 2),
@@ -1368,8 +1547,8 @@ def seed_initial_data(db: Session) -> None:
             "MENU",
             "/education/exam-paper-rules",
             "ExamPaperRuleList",
-            "education:question-bank:menu",
-            15,
+            "education:question-bank:group",
+            6,
         ),
         ("education:question-bank:exam-rule:create", "新增随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 1),
         ("education:question-bank:exam-rule:update", "编辑随机组卷规则", "BUTTON", None, None, "education:question-bank:exam-rule:menu", 2),
@@ -1386,20 +1565,20 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-lead:release", "退回公海", "BUTTON", None, None, "crm:c-lead:list", 5),
         ("crm:c-lead:follow", "新增跟进", "BUTTON", None, None, "crm:c-lead:list", 6),
         ("crm:c-lead:reminder", "设置提醒", "BUTTON", None, None, "crm:c-lead:list", 7),
-        ("crm:ai-phone-customer-lead:list", "查看客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 1),
-        ("crm:ai-phone-customer-lead:detail", "查看客户线索详情", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 2),
-        ("crm:ai-phone-customer-lead:assign", "分配AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 3),
-        ("crm:ai-phone-customer-lead:recycle", "回收AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 4),
-        ("crm:ai-phone-customer-lead:claim", "领取AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 5),
-        ("crm:ai-phone-customer-lead:sync", "同步AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 6),
-        ("crm:ai-phone-customer-lead:sync-repair", "历史补齐AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 7),
-        ("crm:ai-phone-customer-lead:sync-detail", "详情补齐AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 8),
-        ("crm:ai-phone-customer-lead:sync-log", "查看AI手机客户同步日志", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 9),
-        ("crm:ai-phone-customer-lead:create", "单个创建AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 10),
-        ("crm:ai-phone-customer-lead:import", "批量导入AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 11),
-        ("crm:ai-phone-customer-lead:import-history", "查看AI手机客户导入历史", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 12),
-        ("crm:ai-phone-customer-lead:update", "编辑AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 13),
-        ("crm:ai-phone-customer-lead:delete", "删除AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 14),
+        ("crm:ai-customer-lead:list", "查看客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 1),
+        ("crm:ai-customer-lead:detail", "查看客户线索详情", "BUTTON", None, None, "crm:ai-customer-lead:menu", 2),
+        ("crm:ai-customer-lead:assign", "分配AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 3),
+        ("crm:ai-customer-lead:recycle", "回收AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 4),
+        ("crm:ai-customer-lead:claim", "领取AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 5),
+        ("crm:ai-customer-lead:sync", "同步AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 6),
+        ("crm:ai-customer-lead:sync-repair", "历史补齐AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 7),
+        ("crm:ai-customer-lead:sync-detail", "详情补齐AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 8),
+        ("crm:ai-customer-lead:sync-log", "查看AI手机客户同步日志", "BUTTON", None, None, "crm:ai-customer-lead:menu", 9),
+        ("crm:ai-customer-lead:create", "单个创建AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 10),
+        ("crm:ai-customer-lead:import", "批量导入AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 11),
+        ("crm:ai-customer-lead:import-history", "查看AI手机客户导入历史", "BUTTON", None, None, "crm:ai-customer-lead:menu", 12),
+        ("crm:ai-customer-lead:update", "编辑AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 13),
+        ("crm:ai-customer-lead:delete", "删除AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 14),
         ("crm:c-customer:create", "新建客户", "BUTTON", None, None, "crm:c-customer:list", 1),
         ("crm:c-customer:update", "编辑客户", "BUTTON", None, None, "crm:c-customer:list", 2),
         ("crm:c-customer:import", "导入客户", "BUTTON", None, None, "crm:c-customer:list", 3),
@@ -1458,12 +1637,12 @@ def seed_initial_data(db: Session) -> None:
         ("settings:tag-group:status", "启停分组", "BUTTON", None, None, "settings:tag", 3),
         ("settings:tag:create", "新增标签", "BUTTON", None, None, "settings:tag", 4),
         ("settings:tag:update", "编辑标签", "BUTTON", None, None, "settings:tag", 5),
-        ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "dashboard:view", 20),
-        ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "dashboard:view", 21),
-        ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "dashboard:view", 22),
-        ("reminder:task:cancel", "取消提醒任务", "BUTTON", None, None, "dashboard:view", 23),
-        ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "dashboard:view", 24),
-        ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "dashboard:view", 25),
+        ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "notification:view", 20),
+        ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "notification:view", 21),
+        ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "notification:view", 22),
+        ("reminder:task:cancel", "取消提醒任务", "BUTTON", None, None, "notification:view", 23),
+        ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "notification:view", 24),
+        ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "notification:view", 25),
         ("notification:read", "标记消息已读", "BUTTON", None, None, "notification:view", 1),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
@@ -1604,6 +1783,8 @@ def seed_initial_data(db: Session) -> None:
         ("education:student:education-certificate-ocr", "触发学员学历证明OCR", "BUTTON", None, None, "education:student:menu", 12),
         ("education:student-order:detail", "订单详情", "BUTTON", None, None, "education:student-order:menu", 1),
         ("education:student-order:export", "导出订单", "BUTTON", None, None, "education:student-order:menu", 2),
+        ("education:student-order:supplier-assign", "分配供应商", "BUTTON", None, None, "education:student-order:menu", 3),
+        ("education:student-order:supplier-expense-apply", "申请供应商支出", "BUTTON", None, None, "education:student-order:menu", 4),
         ("education:student-learning-record:detail", "查看学习明细", "BUTTON", None, None, "education:student-learning-record:menu", 1),
         ("education:student-learning-record:template", "下载导入模板", "BUTTON", None, None, "education:student-learning-record:menu", 2),
         ("education:student-learning-record:import", "导入匹配学员", "BUTTON", None, None, "education:student-learning-record:menu", 3),
@@ -1615,6 +1796,10 @@ def seed_initial_data(db: Session) -> None:
         ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 2),
         ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 3),
         ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+        ("education:teaching-service-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 1),
+        ("education:teaching-service-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-service-plan:menu", 2),
+        ("education:teaching-service-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 3),
+        ("education:teaching-service-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 4),
         ("education:auto-schedule:create", "新增自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 1),
         ("education:auto-schedule:update", "编辑自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 2),
         ("education:auto-schedule:delete", "删除自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 3),
@@ -1630,7 +1815,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
         ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
         ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
-        ("education:class-assignment:ignore", "忽略自动分班", "BUTTON", None, None, "education:class-assignment:menu", 2),
+        ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
         ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
         ("education:student-material:menu", "学员资料配置", "BUTTON", None, None, "settings:crm-lead-rule", 20),
         ("education:student-material-field:manage", "资料字段管理", "BUTTON", None, None, "education:student-material:menu", 1),
@@ -1644,6 +1829,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:lifecycle:material:update", "编辑生命周期资料", "BUTTON", None, None, "education:lifecycle:menu", 3),
         ("education:lifecycle:exam-time:update", "编辑考试时间", "BUTTON", None, None, "education:lifecycle:menu", 4),
         ("education:lifecycle:score:view", "查看考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 5),
+        ("education:lifecycle:score:import", "导入考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 6),
         ("education:lifecycle:fire-operator:detail", "查看详情", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 1),
         ("education:lifecycle:fire-operator:advance", "推进节点", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 2),
         ("education:lifecycle:fire-operator:material:update", "编辑资料", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 3),
@@ -1704,6 +1890,26 @@ def seed_initial_data(db: Session) -> None:
         db.delete(legacy_permission)
         db.flush()
 
+    for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if source_permission is None or target_permission is None:
+            continue
+        existing_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == source_permission.id)
+            .all()
+        }
+        target_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == target_permission.id)
+            .all()
+        }
+        for role_id in existing_role_ids - target_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
     for obsolete_code in OBSOLETE_PERMISSION_CODES:
         obsolete_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == obsolete_code).first()
         if obsolete_permission is None:
@@ -1755,6 +1961,30 @@ def seed_initial_data(db: Session) -> None:
             permission.status = "ACTIVE"
             permission.updated_by = 1
             db.add(permission)
+
+    _ensure_view_permissions(db)
+    db.flush()
+    _grant_view_permission_compat(db)
+
+    obsolete_teacher_group = permission_by_code.get("education:teacher:group")
+    teacher_menu = permission_by_code.get("education:teacher:menu")
+    teaching_group = permission_by_code.get("education:teaching:group")
+    if obsolete_teacher_group is not None:
+        db.query(UnifiedRolePermission).filter(
+            UnifiedRolePermission.permission_id == obsolete_teacher_group.id
+        ).delete(synchronize_session=False)
+        if teacher_menu is not None and teaching_group is not None:
+            teacher_menu.parent_id = teaching_group.id
+            teacher_menu.sort = 5
+            teacher_menu.status = "ACTIVE"
+            teacher_menu.is_deleted = False
+            teacher_menu.updated_by = 1
+            db.add(teacher_menu)
+        obsolete_teacher_group.parent_id = None
+        obsolete_teacher_group.status = "DISABLED"
+        obsolete_teacher_group.is_deleted = True
+        obsolete_teacher_group.updated_by = 1
+        db.add(obsolete_teacher_group)
 
     db.flush()
 

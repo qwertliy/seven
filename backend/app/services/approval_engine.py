@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import false, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -29,6 +29,7 @@ from app.services.feishu_approval import (
     sync_feishu_approval_task_action,
     update_feishu_approval_instance_status,
 )
+from app.services.data_scope import resolve_data_scope
 from app.services.notifications import create_notification
 
 
@@ -67,6 +68,8 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
+APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE = "approval:instance:view"
+APPROVAL_INSTANCE_LEGACY_DATA_SCOPE_MODULE = "approval:instance"
 CHANNEL_TYPE_LABELS = {
     "PRIVATE_ENTERPRISE": "私企",
     "STATE_OWNED_ENTERPRISE": "国企",
@@ -94,6 +97,98 @@ def _get_approval_biz_type_label(biz_type: str | None) -> str:
     """Return one human-readable label for approval business type."""
     normalized = str(biz_type or "").strip()
     return APPROVAL_BIZ_TYPE_LABELS.get(normalized, normalized or "-")
+
+
+def _apply_approval_instance_data_scope(
+    query: Any,
+    db: Session,
+    current_user: UnifiedUser | None,
+    module: str = APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE,
+) -> Any:
+    """Apply role data permission to approval instance queries."""
+    if current_user is None:
+        return query
+    task_for_user = (
+        db.query(ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id == ApprovalInstance.id,
+            ApprovalTask.assignee_id == current_user.id,
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .exists()
+    )
+    cc_for_user = (
+        db.query(ApprovalCcRecord.id)
+        .filter(
+            ApprovalCcRecord.instance_id == ApprovalInstance.id,
+            ApprovalCcRecord.user_id == current_user.id,
+            ApprovalCcRecord.is_deleted.is_(False),
+        )
+        .exists()
+    )
+    scope = resolve_data_scope(db, current_user, module)
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return query
+    if scope_type == "NONE":
+        return query.filter(false())
+    if scope_type == "SELF":
+        return query.filter(or_(ApprovalInstance.applicant_id == current_user.id, task_for_user, cc_for_user))
+    if scope_type in {"DEPT", "DEPT_AND_CHILD", "CUSTOM"}:
+        dept_ids = scope.get("deptIds") or []
+        if not dept_ids:
+            return query.filter(false())
+        task_in_dept = (
+            db.query(ApprovalTask.id)
+            .join(UnifiedUser, UnifiedUser.id == ApprovalTask.assignee_id)
+            .filter(
+                ApprovalTask.instance_id == ApprovalInstance.id,
+                ApprovalTask.is_deleted.is_(False),
+                UnifiedUser.department_id.in_(dept_ids),
+                UnifiedUser.is_deleted.is_(False),
+            )
+            .exists()
+        )
+        cc_in_dept = (
+            db.query(ApprovalCcRecord.id)
+            .join(UnifiedUser, UnifiedUser.id == ApprovalCcRecord.user_id)
+            .filter(
+                ApprovalCcRecord.instance_id == ApprovalInstance.id,
+                ApprovalCcRecord.is_deleted.is_(False),
+                UnifiedUser.department_id.in_(dept_ids),
+                UnifiedUser.is_deleted.is_(False),
+            )
+            .exists()
+        )
+        return query.filter(or_(ApprovalInstance.applicant_department_id.in_(dept_ids), task_in_dept, cc_in_dept))
+    return query.filter(ApprovalInstance.applicant_id == current_user.id)
+
+
+def _assert_approval_instance_visible(db: Session, instance_id: int, current_user: UnifiedUser | None) -> None:
+    """Raise when the current user cannot view one approval instance."""
+    if current_user is None:
+        return
+    instance_query = db.query(ApprovalInstance.id).filter(
+        ApprovalInstance.id == instance_id,
+        ApprovalInstance.is_deleted.is_(False),
+    )
+    visible = _apply_approval_instance_data_scope(
+        instance_query,
+        db,
+        current_user,
+        module=APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE,
+    ).first()
+    if visible is not None:
+        return
+    visible = _apply_approval_instance_data_scope(
+        instance_query,
+        db,
+        current_user,
+        module=APPROVAL_INSTANCE_LEGACY_DATA_SCOPE_MODULE,
+    ).first()
+    if visible is not None:
+        return
+    raise AppError("APPROVAL-INSTANCE-403", "无权查看该审批实例", 403)
 
 
 def _validate_condition_item(item: dict[str, Any], path: str) -> None:
@@ -2777,9 +2872,11 @@ def list_approval_instances(
     keyword: str | None,
     page: int,
     page_size: int,
+    current_user: UnifiedUser | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """List approval instances."""
     query = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted.is_(False))
+    query = _apply_approval_instance_data_scope(query, db, current_user)
     if biz_type:
         query = query.filter(ApprovalInstance.biz_type == biz_type)
     if status:
@@ -2826,9 +2923,10 @@ def list_approval_instances(
     return items, total
 
 
-def get_approval_instance_stats(db: Session) -> dict[str, int]:
+def get_approval_instance_stats(db: Session, current_user: UnifiedUser | None = None) -> dict[str, int]:
     """Return summary counts for approval instance statuses."""
     query = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted.is_(False))
+    query = _apply_approval_instance_data_scope(query, db, current_user)
     return {
         "total": query.count(),
         "runningCount": query.filter(ApprovalInstance.status == "RUNNING").count(),
@@ -2838,9 +2936,14 @@ def get_approval_instance_stats(db: Session) -> dict[str, int]:
     }
 
 
-def get_approval_instance_detail(db: Session, instance_id: int) -> dict[str, Any]:
+def get_approval_instance_detail(
+    db: Session,
+    instance_id: int,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, Any]:
     """Return approval instance detail with tasks, logs and cc."""
     instance = _get_instance_or_404(db, instance_id)
+    _assert_approval_instance_visible(db, instance_id, current_user)
     applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
     tasks = (
         db.query(ApprovalTask)
@@ -3056,7 +3159,13 @@ def list_cc_records(db: Session, *, current_user: UnifiedUser) -> list[dict[str,
     ]
 
 
-def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict[str, Any]:
+def get_biz_approval_summary(
+    db: Session,
+    *,
+    biz_type: str,
+    biz_id: int,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, Any]:
     """Return the latest approval summary for one business record."""
     instance = _get_latest_biz_approval_instance(db, biz_type=biz_type, biz_id=biz_id)
     if instance is None:
@@ -3065,6 +3174,7 @@ def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict
             "instance": None,
             "latestTask": None,
         }
+    _assert_approval_instance_visible(db, instance.id, current_user)
     latest_task = (
         db.query(ApprovalTask)
         .filter(
@@ -3086,7 +3196,13 @@ def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict
     }
 
 
-def list_biz_approval_history(db: Session, *, biz_type: str, biz_id: int) -> list[dict[str, Any]]:
+def list_biz_approval_history(
+    db: Session,
+    *,
+    biz_type: str,
+    biz_id: int,
+    current_user: UnifiedUser | None = None,
+) -> list[dict[str, Any]]:
     """List approval instances for one business record ordered from latest to earliest."""
     rows = (
         db.query(ApprovalInstance)
@@ -3098,6 +3214,15 @@ def list_biz_approval_history(db: Session, *, biz_type: str, biz_id: int) -> lis
         .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
         .all()
     )
+    if current_user is not None:
+        visible_rows = []
+        for row in rows:
+            try:
+                _assert_approval_instance_visible(db, row.id, current_user)
+            except AppError:
+                continue
+            visible_rows.append(row)
+        rows = visible_rows
     applicant_map = {
         row.id: row.real_name
         for row in db.query(UnifiedUser)
@@ -3116,6 +3241,7 @@ def get_biz_approval_timeline(
     biz_type: str,
     biz_id: int,
     instance_id: int | None = None,
+    current_user: UnifiedUser | None = None,
 ) -> list[dict[str, Any]]:
     """Return approval timeline logs for one business record's latest or specified instance."""
     target_instance = None
@@ -3134,6 +3260,7 @@ def get_biz_approval_timeline(
         target_instance = _get_latest_biz_approval_instance(db, biz_type=biz_type, biz_id=biz_id)
     if target_instance is None:
         return []
+    _assert_approval_instance_visible(db, target_instance.id, current_user)
 
     rows = (
         db.query(ApprovalActionLog, ApprovalInstance)

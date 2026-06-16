@@ -7,6 +7,7 @@ import {
   Dropdown,
   Input,
   message,
+  Tabs,
   type MenuProps,
   type TableColumnsType,
   type TableProps,
@@ -184,6 +185,7 @@ function CContractListPage() {
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
   const [signStatus, setSignStatus] = useState<string>();
+  const [activeTab, setActiveTab] = useState<"pending" | "signed">("pending");
   const [productId, setProductId] = useState<number>();
   const [ownerId, setOwnerId] = useState<number>();
   const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
@@ -234,6 +236,7 @@ function CContractListPage() {
         keyword: keyword || undefined,
         status,
         signStatus,
+        signStatusGroup: activeTab,
         productId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
@@ -261,7 +264,7 @@ function CContractListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder, activeTab]);
 
   useEffect(() => {
     const contractId = signInitiation?.contract.id;
@@ -426,7 +429,7 @@ function CContractListPage() {
               permissionCodes.includes("crm:c-contract:sign") &&
               record.status === "APPROVED" &&
               record.signStatus !== "SIGNED"
-                ? [{ key: "sign", label: "发起签署" }]
+                ? [{ key: "sign", label: "签署支付" }]
                 : []
             ),
           ];
@@ -518,6 +521,7 @@ function CContractListPage() {
     setKeyword("");
     setStatus(undefined);
     setSignStatus(undefined);
+    setActiveTab("pending");
     setProductId(undefined);
     setOwnerId(undefined);
     setCreatedRangeKey("all");
@@ -526,6 +530,11 @@ function CContractListPage() {
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+
+  const tabItems = [
+    { key: "pending", label: "待签署合同" },
+    { key: "signed", label: "已签署合同" },
+  ] as const;
 
   const handleTableChange: TableProps<CContractItem>["onChange"] = (
     pagination,
@@ -576,21 +585,9 @@ function CContractListPage() {
       />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.total}`} label="合同总数" />
-        <MetricCard
-          value={`${stats.pendingReview}`}
-          label="待审批"
-          accent="text-amber-600"
-        />
-        <MetricCard
-          value={`${stats.approved}`}
-          label="已通过"
-          accent="text-emerald-600"
-        />
-        <MetricCard
-          value={`${stats.signed}`}
-          label="已签署"
-          accent="text-blue-600"
-        />
+        <MetricCard value={`${stats.pendingReview}`} label="待审批" accent="text-amber-600" />
+        <MetricCard value={`${stats.approved}`} label="已通过" accent="text-emerald-600" />
+        <MetricCard value={`${stats.signed}`} label="已签署" accent="text-blue-600" />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -654,22 +651,23 @@ function CContractListPage() {
           ) : null}
         </div>
       </div>
+      <Tabs
+        activeKey={activeTab}
+        items={tabItems.map((item) => ({ key: item.key, label: item.label }))}
+        onChange={(key) => {
+          setActiveTab(key as "pending" | "signed");
+          setSignStatus(undefined);
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        }}
+      />
       <div className="crm-created-shortcut-bar">
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="small"
-            type={createdRangeKey === "all" ? "primary" : "default"}
-            onClick={applyCreatedRangeAll}
-          >
+          <Button size="small" type={createdRangeKey === "all" ? "primary" : "default"} onClick={applyCreatedRangeAll}>
             全部
           </Button>
           {CREATED_RANGE_OPTIONS.map((option) => (
-            <Button
-              key={option.key}
-              size="small"
-              type={createdRangeKey === option.key ? "primary" : "default"}
-              onClick={() => applyCreatedRangeShortcut(option.key)}
-            >
+            <Button key={option.key} size="small" type={createdRangeKey === option.key ? "primary" : "default"} onClick={() => applyCreatedRangeShortcut(option.key)}>
               {option.label}
             </Button>
           ))}
@@ -684,9 +682,7 @@ function CContractListPage() {
           placeholder={["创建开始", "创建结束"]}
         />
         <div className="crm-created-shortcut-actions">
-          <Button type="primary" onClick={search}>
-            查询
-          </Button>
+          <Button type="primary" onClick={search}>查询</Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>

@@ -686,6 +686,8 @@ export type COrderRefundable = {
   refundedAmount: number;
   refundableAmount: number;
   refundSourceType: string;
+  needsOriginalInvoiceNo?: boolean;
+  originalInvoiceNo?: string;
   skuItems: COrderRefundSkuItem[];
   hasRebate?: boolean;
   rebateSummary?: COrderRebateSummary | null;
@@ -710,6 +712,7 @@ export type COrderRefundApplicationPayload = {
   refundAmount?: number;
   refundSkuItemIds?: number[];
   refundReason: string;
+  originalInvoiceNo?: string;
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -734,6 +737,7 @@ export type FinanceRefundApplicationItem = {
   paidAmount: number;
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
+  originalInvoiceNo?: string;
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -1466,7 +1470,26 @@ export type OpportunityContactItem = {
   relationshipLevel?: string;
   isKeyPerson: boolean;
   isInsideSource: boolean;
-  intelligenceNote?: string;
+  updatedAt?: string;
+};
+
+export type OpportunityIntelligenceRecordItem = {
+  id: number;
+  opportunityContactId: number;
+  opportunityId: number;
+  contactId: number;
+  contactName: string;
+  position?: string;
+  department?: string;
+  phone?: string;
+  email?: string;
+  opportunityName?: string;
+  intelligenceTime?: string;
+  intelligenceNote: string;
+  sourceType?: string;
+  creatorName?: string;
+  creatorAvatar?: string;
+  createdAt?: string;
   updatedAt?: string;
 };
 
@@ -1759,6 +1782,7 @@ export type COrderListResponse = {
     unpaidCount: number;
     totalAmount: number;
     paidAmount: number;
+    statusCounts?: Record<string, number>;
   };
 };
 
@@ -2075,6 +2099,8 @@ export type FieldDefinitionListResponse = {
 export type EnterpriseDetailResponse = {
   enterprise: EnterpriseItem;
   contacts: EnterpriseContactItem[];
+  opportunityContacts: OpportunityContactItem[];
+  opportunityIntelligenceRecords?: OpportunityIntelligenceRecordItem[];
   opportunities: OpportunityItem[];
   projects: ProjectItem[];
   recentFollowRecords: FollowRecordItem[];
@@ -2094,6 +2120,7 @@ export type OpportunityDetailResponse = {
   enterprise: EnterpriseItem;
   opportunityContract?: ContractItem | null;
   contacts: OpportunityContactItem[];
+  opportunityIntelligenceRecords?: OpportunityIntelligenceRecordItem[];
   biddings: OpportunityBiddingItem[];
   relatedProjects: ProjectItem[];
   followRecords: FollowRecordItem[];
@@ -2245,7 +2272,12 @@ export type OpportunityContactFormPayload = {
   relationshipLevel?: string;
   isKeyPerson: boolean;
   isInsideSource: boolean;
-  intelligenceNote?: string;
+};
+
+export type OpportunityIntelligenceRecordFormPayload = {
+  opportunityContactId: number;
+  intelligenceTime?: string;
+  intelligenceNote: string;
 };
 
 export type OpportunityBiddingFormPayload = {
@@ -2811,12 +2843,14 @@ export async function fetchCDeals(params?: {
   invoiceStatus?: string;
   companyId?: number;
   siteId?: number;
+  channelId?: number;
   productId?: number;
   certificateId?: number;
   workTypeId?: number;
   workLevelId?: number;
   workDirectionId?: number;
   ownerId?: number;
+  hasInvoice?: boolean;
   createdAtStart?: string;
   createdAtEnd?: string;
   paidAtStart?: string;
@@ -2993,7 +3027,7 @@ export async function createCOrderRefundApplication(
 }
 
 export async function batchCreateCOrderRefundApplications(payload: {
-  orderIds: number[];
+  items: Array<{ orderId: number; originalInvoiceNo?: string }>;
   refundReason: string;
   convertToRefundStudent: boolean;
   remark?: string;
@@ -3054,6 +3088,7 @@ export async function fetchCContracts(params?: {
   keyword?: string;
   status?: string;
   signStatus?: string;
+  signStatusGroup?: "pending" | "signed";
   productId?: number;
   ownerId?: number;
   createdFrom?: string;
@@ -3906,6 +3941,35 @@ export async function updateOpportunityContact(
 ) {
   const response = await apiClient.put<ApiResponse<OpportunityContactItem>>(
     `/api/admin/crm/opportunity-contacts/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchOpportunityIntelligenceRecords(id: number) {
+  const response = await apiClient.get<ApiResponse<OpportunityIntelligenceRecordItem[]>>(
+    `/api/admin/crm/opportunities/${id}/intelligence-records`,
+  );
+  return response.data.data;
+}
+
+export async function createOpportunityIntelligenceRecord(
+  id: number,
+  payload: OpportunityIntelligenceRecordFormPayload,
+) {
+  const response = await apiClient.post<ApiResponse<OpportunityIntelligenceRecordItem>>(
+    `/api/admin/crm/opportunities/${id}/intelligence-records`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateOpportunityIntelligenceRecord(
+  id: number,
+  payload: { intelligenceTime?: string; intelligenceNote: string },
+) {
+  const response = await apiClient.put<ApiResponse<OpportunityIntelligenceRecordItem>>(
+    `/api/admin/crm/opportunity-intelligence-records/${id}`,
     payload,
   );
   return response.data.data;

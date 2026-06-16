@@ -25,9 +25,11 @@ from app.models.ai_phone import (
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient
+from app.services.crm import _get_scope_user_ids
 
 AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS = 24
 AI_PHONE_CUSTOMER_TIMEZONE = ZoneInfo("Asia/Shanghai")
+AI_PHONE_CUSTOMER_SCOPE_MODULE = "crm:ai-customer-lead:list"
 
 
 def list_ai_phone_customer_departments(db: Session) -> list[dict[str, Any]]:
@@ -49,6 +51,7 @@ def list_ai_phone_customer_departments(db: Session) -> list[dict[str, Any]]:
 
 def list_ai_phone_customers(
     db: Session,
+    current_user: UnifiedUser | None = None,
     *,
     keyword: str | None = None,
     department_external_id: str | None = None,
@@ -70,6 +73,7 @@ def list_ai_phone_customers(
     normalized_page = max(1, page)
     normalized_page_size = min(max(1, page_size), 100)
     query = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False))
+    query = _apply_ai_phone_customer_scope(query, db, current_user)
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(
@@ -126,13 +130,21 @@ def list_ai_phone_customers(
         "page": normalized_page,
         "pageSize": normalized_page_size,
         "total": total,
-        "stats": _customer_stats(db),
+        "stats": _customer_stats(db, current_user),
     }
 
 
-def get_ai_phone_customer_detail(db: Session, customer_id: int, *, lazy_sync: bool = True) -> dict[str, Any]:
+def get_ai_phone_customer_detail(
+    db: Session,
+    customer_id: int,
+    *,
+    lazy_sync: bool = True,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, Any]:
     """Return one AI phone customer detail from local tables."""
     customer = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.id == customer_id, AiPhoneCustomer.is_deleted.is_(False)).first()
+    if customer is not None:
+        _assert_ai_phone_customer_scope(db, current_user, customer)
     if customer is None:
         raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
     lazy_sync_result: dict[str, Any] | None = None
@@ -142,6 +154,7 @@ def get_ai_phone_customer_detail(db: Session, customer_id: int, *, lazy_sync: bo
         customer = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.id == customer_id, AiPhoneCustomer.is_deleted.is_(False)).first()
         if customer is None:
             raise AppError("AI-PHONE-CUSTOMER-404", "AI客户不存在", 404)
+        _assert_ai_phone_customer_scope(db, current_user, customer)
     basic = db.query(AiPhoneCustomerBasicDetail).filter(AiPhoneCustomerBasicDetail.customer_id == customer.id).first()
     follows = (
         db.query(AiPhoneCustomerFollowRecord)
@@ -174,6 +187,42 @@ def get_ai_phone_customer_detail(db: Session, customer_id: int, *, lazy_sync: bo
         "interaction": serialize_customer_interaction(basic, fallback_interaction),
         "lazySync": lazy_sync_result,
     }
+
+
+def _apply_ai_phone_customer_scope(query: Any, db: Session, current_user: UnifiedUser | None) -> Any:
+    """Apply related-user data scope to AI phone customer queries."""
+    if current_user is None:
+        return query
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, AI_PHONE_CUSTOMER_SCOPE_MODULE)
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(AiPhoneCustomer.id.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(
+        or_(
+            AiPhoneCustomer.local_user_id.in_(sorted_ids),
+            AiPhoneCustomer.creator_local_user_id.in_(sorted_ids),
+            AiPhoneCustomer.created_by.in_(sorted_ids),
+        )
+    )
+
+
+def _assert_ai_phone_customer_scope(db: Session, current_user: UnifiedUser | None, customer: AiPhoneCustomer) -> None:
+    """Assert the current user can access one AI phone customer row."""
+    if current_user is None:
+        return
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, AI_PHONE_CUSTOMER_SCOPE_MODULE)
+    if visible_user_ids is None:
+        return
+    candidate_ids = {
+        user_id
+        for user_id in [customer.local_user_id, customer.creator_local_user_id, customer.created_by]
+        if user_id is not None
+    }
+    if candidate_ids & visible_user_ids:
+        return
+    raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
 
 
 def _local_user_name_matches(user_id_column: Any, pattern: str) -> Any:
@@ -1427,19 +1476,13 @@ def _enrich_customer_employee_bindings(db: Session, customer_ids: list[int]) -> 
         db.add(row)
 
 
-def _customer_stats(db: Session) -> dict[str, int]:
+def _customer_stats(db: Session, current_user: UnifiedUser | None = None) -> dict[str, int]:
     """Return customer summary stats."""
-    total = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False)).count()
-    missing_basic = (
-        db.query(AiPhoneCustomer)
-        .filter(AiPhoneCustomer.is_deleted.is_(False), AiPhoneCustomer.basic_detail_synced_at.is_(None))
-        .count()
-    )
-    missing_follow = (
-        db.query(AiPhoneCustomer)
-        .filter(AiPhoneCustomer.is_deleted.is_(False), AiPhoneCustomer.follow_detail_synced_at.is_(None))
-        .count()
-    )
+    base_query = db.query(AiPhoneCustomer).filter(AiPhoneCustomer.is_deleted.is_(False))
+    base_query = _apply_ai_phone_customer_scope(base_query, db, current_user)
+    total = base_query.count()
+    missing_basic = base_query.filter(AiPhoneCustomer.basic_detail_synced_at.is_(None)).count()
+    missing_follow = base_query.filter(AiPhoneCustomer.follow_detail_synced_at.is_(None)).count()
     return {"totalCount": total, "missingBasicDetailCount": missing_basic, "missingFollowDetailCount": missing_follow}
 
 

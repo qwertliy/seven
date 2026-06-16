@@ -3,6 +3,7 @@ import { Alert, Button, Card, Form, Input } from "antd";
 import { useLocation, useNavigate } from "react-router-dom";
 import { login } from "@/api/auth";
 import { persistAuthSession } from "@/components/auth/authStorage";
+import { resolveAuthorizedRedirect } from "@/components/auth/defaultRoute";
 import "./index.css";
 
 type LoginLocationState = { from?: string };
@@ -15,9 +16,6 @@ function LoginPage() {
   const [form] = Form.useForm<LoginFormValues>();
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const redirectTo =
-    (location.state as LoginLocationState | null)?.from ?? "/dashboard";
 
   const handleSubmit = async (values: LoginFormValues) => {
     const username = values.username.trim();
@@ -40,6 +38,10 @@ function LoginPage() {
         user: data.user,
       });
 
+      const redirectTo = resolveAuthorizedRedirect(
+        data.user,
+        (location.state as LoginLocationState | null)?.from,
+      );
       navigate(redirectTo, { replace: true });
     } catch (error) {
       const nextMessage =

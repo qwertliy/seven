@@ -54,7 +54,7 @@ def list_system_order_channels_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:order-channel:menu")),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:view")),
 ):
     """List order channels."""
     items, total = list_system_order_channels(db, current_user, keyword=keyword, channel_type=channel_type, status=status, page=page, page_size=page_size)
@@ -64,7 +64,7 @@ def list_system_order_channels_route(
 @router.get("/system/order-channels/options")
 def list_system_order_channel_options_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("system:order-channel:menu", "crm:c-deal:create")),
+    current_user: UnifiedUser = Depends(require_any_permission("system:order-channel:view", "crm:c-deal:create", "crm:c-deal:rebate-apply")),
 ):
     """List order channel options."""
     return success_response(list_system_order_channel_options(db, current_user), get_request_id())
@@ -74,7 +74,7 @@ def list_system_order_channel_options_route(
 def get_system_order_channel_detail_route(
     channel_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:order-channel:menu")),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:view")),
 ):
     """Get one order channel detail."""
     return success_response(get_system_order_channel_detail(db, channel_id, current_user), get_request_id())
@@ -84,7 +84,7 @@ def get_system_order_channel_detail_route(
 def list_system_order_channel_requests_route(
     channel_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:order-channel:menu")),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:view")),
 ):
     """List order channel approval records."""
     return success_response(list_system_order_channel_requests(db, channel_id, current_user), get_request_id())
@@ -115,7 +115,7 @@ def list_system_order_channel_orders_route(
 def list_system_order_channel_fund_ledgers_route(
     channel_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:order-channel:menu")),
+    current_user: UnifiedUser = Depends(require_permission("system:order-channel:view")),
 ):
     """List income fund ledgers linked to one order channel."""
     return success_response(list_channel_fund_ledgers(db, channel_id, current_user), get_request_id())
@@ -195,7 +195,7 @@ def list_system_suppliers_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:supplier:menu")),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:view")),
 ):
     """List suppliers."""
     items, total = list_system_suppliers(db, current_user, keyword=keyword, supplier_type=supplier_type, status=status, page=page, page_size=page_size)
@@ -209,7 +209,7 @@ def list_system_supplier_product_price_options_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:menu", "crm:c-deal:create")),
+    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:view", "crm:c-deal:create", "education:student-order:supplier-assign", "education:student-order:supplier-expense-apply")),
 ):
     """List active supplier product price options."""
     items, total = list_system_supplier_options(db, current_user, keyword=keyword, product_id=product_id, page=page, page_size=page_size)
@@ -220,7 +220,7 @@ def list_system_supplier_product_price_options_route(
 def get_system_supplier_detail_route(
     supplier_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:supplier:detail")),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:view")),
 ):
     """Get one supplier detail."""
     return success_response(get_system_supplier_detail(db, supplier_id, current_user), get_request_id())
@@ -233,7 +233,7 @@ def list_system_supplier_orders_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:supplier:orders")),
+    current_user: UnifiedUser = Depends(require_permission("system:supplier:view")),
 ):
     """List orders bound to one supplier."""
     items, total = list_system_supplier_orders(
@@ -308,7 +308,7 @@ def save_system_supplier_prices_route(
 def list_system_supplier_payment_accounts_route(
     supplier_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("system:supplier:detail")),
+    current_user: UnifiedUser = Depends(require_any_permission("system:supplier:detail", "education:student-order:supplier-expense-apply")),
 ):
     """List supplier payment accounts."""
     return success_response(list_system_supplier_payment_accounts(db, supplier_id, current_user), get_request_id())

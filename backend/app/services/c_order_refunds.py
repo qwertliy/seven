@@ -22,6 +22,7 @@ from app.models.business import (
     FinanceRebateApplication,
     FinanceRebateApplicationItem,
     FinanceReceivable,
+    FinanceInvoiceApplication,
     Student,
 )
 from app.models.product import CourseProductSku, CourseSku
@@ -434,6 +435,7 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "paidAmount": _money(item.paid_amount),
         "refundSkuItems": item.refund_sku_items or [],
         "refundReason": item.refund_reason,
+        "originalInvoiceNo": getattr(item, "original_invoice_no", None),
         "convertToRefundStudent": item.convert_to_refund_student,
         "unableRecoverRebate": bool(_refund_rebate_snapshot(item).get("unableRecoverRebate")),
         "unableRecoverRebateFiles": _refund_rebate_snapshot(item).get("unableRecoverRebateFiles") or [],
@@ -558,6 +560,17 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
     refunded_amount = max(Decimal("0.00"), paid_amount - refundable_amount)
     payment_order = _latest_paid_payment_order(db, order.id)
     rebate_summary = _latest_order_rebate_summary(db, order.id)
+    latest_invoice = (
+        db.query(FinanceInvoiceApplication)
+        .filter(
+            FinanceInvoiceApplication.order_id == order.id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "RED_FLUSHED", "PARTIAL_RED_FLUSHED"]),
+        )
+        .order_by(FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc())
+        .first()
+    )
+    needs_original_invoice_no = bool(latest_invoice) and not (order.source_type == "legacy_student" and bool(latest_invoice.e_invoice_url))
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
@@ -565,6 +578,8 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
         "refundedAmount": float(refunded_amount),
         "refundableAmount": float(refundable_amount),
         "refundSourceType": _refund_source_type(order, payment_order),
+        "needsOriginalInvoiceNo": needs_original_invoice_no,
+        "originalInvoiceNo": latest_invoice.invoice_no if latest_invoice else None,
         "skuItems": _refundable_sku_items(db, order),
         "hasRebate": rebate_summary is not None,
         "rebateSummary": rebate_summary,
@@ -586,6 +601,7 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "refundMethod": item.refund_method,
         "refundSkuItems": item.refund_sku_items or [],
         "refundReason": item.refund_reason,
+        "originalInvoiceNo": getattr(item, "original_invoice_no", None),
         "convertToRefundStudent": item.convert_to_refund_student,
         "refundSourceType": item.refund_source_type,
         "applicantName": applicant.real_name,
@@ -753,6 +769,9 @@ def create_c_order_refund_application(
     else:
         refund_amount = _to_decimal(payload.refund_amount)
         _assert_refund_amount_available(refund_amount, refundable_amount)
+    original_invoice_no = _normalize_text(payload.original_invoice_no)
+    if refundable.get("needsOriginalInvoiceNo") and not original_invoice_no:
+        raise AppError("C-ORDER-REFUND-ORIGINAL-001", "当前订单已开票，请填写原始发票号码", 400)
 
     latest_refundable_amount = _current_refundable_amount(db, order)
     _assert_refund_amount_available(refund_amount, latest_refundable_amount)
@@ -781,6 +800,7 @@ def create_c_order_refund_application(
         paid_amount=_to_decimal(order.paid_amount),
         refund_sku_items=selected_skus,
         refund_reason=_normalize_text(payload.refund_reason) or "",
+        original_invoice_no=original_invoice_no,
         convert_to_refund_student=payload.convert_to_refund_student,
         approval_status="PENDING_APPROVAL",
         refund_status="PENDING_APPROVAL",
@@ -817,6 +837,7 @@ def create_c_order_refund_application(
             "applicationNo": item.application_no,
             "refundMethod": item.refund_method,
             "refundAmount": _money(item.refund_amount),
+            "originalInvoiceNo": item.original_invoice_no,
             "convertToRefundStudent": item.convert_to_refund_student,
             "unableRecoverRebate": bool(_refund_rebate_snapshot(item).get("unableRecoverRebate")),
             "unableRecoverRebateFileCount": len(_refund_rebate_snapshot(item).get("unableRecoverRebateFiles") or []),
@@ -828,18 +849,19 @@ def create_c_order_refund_application(
 
 def batch_create_c_order_refund_applications(
     db: Session,
-    order_ids: list[int],
+    items: list[dict[str, Any]],
     refund_reason: str,
     convert_to_refund_student: bool,
     remark: str | None,
     current_user: UnifiedUser,
 ) -> dict:
     """Batch create full-refund applications for multiple orders."""
-    unique_ids = list(dict.fromkeys(order_ids))
     success_items: list[dict] = []
     failed_items: list[dict[str, Any]] = []
-    for order_id in unique_ids:
+    for batch_item in items:
+        order_id = None
         try:
+            order_id = int(batch_item["order_id"])
             order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
             if order is None:
                 raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
@@ -848,6 +870,7 @@ def batch_create_c_order_refund_applications(
                 {
                     "refundMethod": "FULL",
                     "refundReason": refund_reason,
+                    "originalInvoiceNo": batch_item.get("original_invoice_no"),
                     "convertToRefundStudent": convert_to_refund_student,
                     "remark": remark,
                 }

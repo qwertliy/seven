@@ -14,6 +14,7 @@ import {
   message,
 } from "antd";
 import type { MenuProps, TableColumnsType } from "antd";
+import { useNavigate } from "react-router-dom";
 import {
   Edit,
   Eye,
@@ -344,6 +345,7 @@ export default function AiPhoneCustomerLeadPage({
 }: {
   defaultView?: LeadView;
 }) {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [createForm] = Form.useForm();
@@ -864,7 +866,7 @@ export default function AiPhoneCustomerLeadPage({
   }
 
   async function checkCustomerMenuConsistency() {
-    if (consistencyCheckedRef.current || !can("crm:ai-phone-customer-lead:sync")) {
+    if (consistencyCheckedRef.current || !can("crm:ai-customer-lead:sync")) {
       return;
     }
     consistencyCheckedRef.current = true;
@@ -1107,7 +1109,9 @@ export default function AiPhoneCustomerLeadPage({
       messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
       setDealOpen(false);
       setDealRecord(null);
-      void loadData(page, pageSize);
+      navigate("/crm/deals", {
+        state: { openOrder: result.order },
+      });
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "发起成交失败");
     } finally {
@@ -1239,13 +1243,13 @@ export default function AiPhoneCustomerLeadPage({
         if (can("crm:c-customer:create")) {
           moreItems.push({ key: "convert-customer", label: "转客户", icon: <UserCheck size={14} /> });
         }
-        if (view === "assigned" && can("crm:ai-phone-customer-lead:update")) {
+        if (view === "assigned" && can("crm:ai-customer-lead:update")) {
           moreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
         }
-        if (view === "assigned" && can("crm:ai-phone-customer-lead:assign")) {
+        if (view === "assigned" && can("crm:ai-customer-lead:assign")) {
           moreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
         }
-        if (view === "assigned" && can("crm:ai-phone-customer-lead:recycle")) {
+        if (view === "assigned" && can("crm:ai-customer-lead:recycle")) {
           moreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
         }
         const onMoreClick: MenuProps["onClick"] = ({ key }) => {
@@ -1267,7 +1271,7 @@ export default function AiPhoneCustomerLeadPage({
               详情
             </Button>
             {view !== "assigned" ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:update">
+              <PermissionControl permission="crm:ai-customer-lead:update">
                 <Button
                   size="small"
                   color="default"
@@ -1280,7 +1284,7 @@ export default function AiPhoneCustomerLeadPage({
               </PermissionControl>
             ) : null}
             {view === "pool" ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+              <PermissionControl permission="crm:ai-customer-lead:claim">
                 <Button
                   size="small"
                   color="default"
@@ -1295,7 +1299,7 @@ export default function AiPhoneCustomerLeadPage({
             ) : null}
             {view === "pending" ? (
               <>
-                <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <PermissionControl permission="crm:ai-customer-lead:assign">
                   <Button
                     size="small"
                     color="default"
@@ -1306,7 +1310,7 @@ export default function AiPhoneCustomerLeadPage({
                     分配
                   </Button>
                 </PermissionControl>
-                <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                <PermissionControl permission="crm:ai-customer-lead:recycle">
                   <Button
                     size="small"
                     color="danger"
@@ -1347,7 +1351,7 @@ export default function AiPhoneCustomerLeadPage({
               </Dropdown>
             ) : null}
             {view !== "assigned" ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:delete">
+              <PermissionControl permission="crm:ai-customer-lead:delete">
                 <Button
                   size="small"
                   color="danger"
@@ -1406,45 +1410,45 @@ export default function AiPhoneCustomerLeadPage({
     return (
       <div className="mb-4 rounded-lg bg-white px-4 py-3 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
         <div className="flex flex-wrap items-center gap-2">
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync">
+          <PermissionControl permission="crm:ai-customer-lead:sync">
             <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing || consistencyChecking} onClick={() => void syncAllCustomers()}>
               同步客户
             </Button>
           </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+          <PermissionControl permission="crm:ai-customer-lead:sync-repair">
             <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
               历史补齐
             </Button>
           </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+          <PermissionControl permission="crm:ai-customer-lead:sync-detail">
             <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
               详情补齐
             </Button>
           </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+          <PermissionControl permission="crm:ai-customer-lead:sync-log">
             <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
               同步日志
             </Button>
           </PermissionControl>
           {showPendingCreateActions ? (
             <>
-              <PermissionControl permission="crm:ai-phone-customer-lead:create">
+              <PermissionControl permission="crm:ai-customer-lead:create">
                 <Button icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
                   单个创建
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:import">
+              <PermissionControl permission="crm:ai-customer-lead:import">
                 <Button icon={<UploadCloud size={16} />} onClick={() => setImportOpen(true)}>
                   批量导入
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:import-history">
+              <PermissionControl permission="crm:ai-customer-lead:import-history">
                 <Button icon={<History size={16} />} onClick={() => { setImportOpen(true); setImportTab("history"); }}>
                   导入历史
                 </Button>
               </PermissionControl>
               {hasSelectedRows ? (
-                <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <PermissionControl permission="crm:ai-customer-lead:assign">
                   <Button icon={<UserCheck size={16} />} onClick={openPendingAssignSelected}>
                     批量分配
                   </Button>
@@ -1453,28 +1457,28 @@ export default function AiPhoneCustomerLeadPage({
             </>
           ) : null}
           {view === "assigned" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+            <PermissionControl permission="crm:ai-customer-lead:assign">
               <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
                 批量分配
               </Button>
             </PermissionControl>
           ) : null}
           {view !== "pool" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+            <PermissionControl permission="crm:ai-customer-lead:recycle">
               <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
                 回收至公海
               </Button>
             </PermissionControl>
           ) : null}
           {view === "pool" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+            <PermissionControl permission="crm:ai-customer-lead:claim">
               <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
                 批量领取
               </Button>
             </PermissionControl>
           ) : null}
           {view !== "assigned" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:delete">
+            <PermissionControl permission="crm:ai-customer-lead:delete">
               <Button danger icon={<Trash2 size={16} />} loading={deleteLoading} onClick={() => deleteCustomers()}>
                 批量删除
               </Button>
@@ -1935,7 +1939,7 @@ export default function AiPhoneCustomerLeadPage({
           <AiCustomerDetailView
             detail={detail}
             syncAction={
-              <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+              <PermissionControl permission="crm:ai-customer-lead:sync-detail">
                 <Button block icon={<RefreshCcw size={15} />} loading={detailSyncing} onClick={() => void syncCurrentCustomerDetail()}>
                   同步单个详情和跟进记录
                 </Button>

@@ -21,9 +21,11 @@ import {
   type COrderItem,
   type CLeadFormPayload,
   type CLeadDetailResponse,
+  fetchCContractDetail,
   fetchCLeadDetail,
   fetchCCrmMetaOptions,
   fetchSystemTagOptions,
+  type CContractSignInitiation,
   type FieldOptionGroups,
   type FollowRecordItem,
   type OptionItem,
@@ -32,6 +34,7 @@ import {
 import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
 import "../detail.css";
@@ -395,6 +398,7 @@ function LeadDetailPage() {
     useState<FollowRecordItem | null>(null);
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
   const operationRecords = mergedOperationRecords(
@@ -437,6 +441,20 @@ function LeadDetailPage() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openSignedContractInitiation = async (order: COrderItem) => {
+    if (!order.contractId) return;
+    try {
+      const contract = await fetchCContractDetail(order.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
 
@@ -847,12 +865,18 @@ function LeadDetailPage() {
         open={Boolean(paymentOrder)}
         order={paymentOrder}
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
           setOrderDetail(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
 
       <ReminderModal
@@ -911,7 +935,9 @@ function LeadDetailPage() {
                   : "成交已确认，电子合同已生成"
               );
               setDealOpen(false);
-              await loadData();
+              navigate("/crm/deals", {
+                state: { openOrder: result.order },
+              });
             } catch (error) {
               messageApi.error(
                 error instanceof Error ? error.message : "确认成交失败"

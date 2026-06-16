@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import useAuth from "../useAuth";
 import { canAccessPath } from "../permission";
+import { findFirstAccessiblePath } from "../defaultRoute";
 
 type RouteGuardProps = {
   requireAuth?: boolean;
@@ -29,7 +30,7 @@ function RouteGuard({ requireAuth = true }: RouteGuardProps) {
   }
 
   if (!requireAuth && accessToken) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={findFirstAccessiblePath(user)} replace />;
   }
 
   return <Outlet />;

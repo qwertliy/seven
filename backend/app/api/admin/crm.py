@@ -10,7 +10,7 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.models.business import Contract, EnterpriseContact
+from app.models.business import Contract, EnterpriseContact, Opportunity
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
     BiddingLibraryFromBiddingRequest,
@@ -56,6 +56,8 @@ from app.schemas.crm import (
     OpportunityBiddingUpdateRequest,
     OpportunityContactCreateRequest,
     OpportunityContactUpdateRequest,
+    OpportunityIntelligenceRecordCreateRequest,
+    OpportunityIntelligenceRecordUpdateRequest,
     OpportunityCreateRequest,
     OpportunityStageChangeRequest,
     OpportunityUpdateRequest,
@@ -202,6 +204,7 @@ from app.services.crm import (
     create_opportunity_bidding,
     create_opportunity_contact,
     create_opportunity_follow_record,
+    create_opportunity_intelligence_record,
     create_project,
     create_project_follow_record,
     get_enterprise_detail,
@@ -218,6 +221,7 @@ from app.services.crm import (
     list_crm_meta_options,
     list_enterprise_options,
     list_enterprises,
+    list_opportunity_intelligence_records,
     list_opportunities,
     list_projects,
     serialize_enterprise,
@@ -228,6 +232,7 @@ from app.services.crm import (
     serialize_opportunity,
     serialize_opportunity_bidding,
     serialize_opportunity_contact,
+    serialize_opportunity_intelligence_record,
     serialize_project,
     update_enterprise,
     update_enterprise_contact,
@@ -236,6 +241,7 @@ from app.services.crm import (
     update_opportunity,
     update_opportunity_bidding,
     update_opportunity_contact,
+    update_opportunity_intelligence_record,
     update_project,
     change_opportunity_stage,
     change_project_stage,
@@ -862,12 +868,14 @@ def list_c_orders_route(
     invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
+    channel_id: int | None = Query(default=None, alias="channelId"),
     product_id: int | None = Query(default=None, alias="productId"),
     certificate_id: int | None = Query(default=None, alias="certificateId"),
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
     work_level_id: int | None = Query(default=None, alias="workLevelId"),
     work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    has_invoice: bool | None = Query(default=None, alias="hasInvoice"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
     created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
@@ -889,12 +897,14 @@ def list_c_orders_route(
         invoice_status=invoice_status,
         company_id=company_id,
         site_id=site_id,
+        channel_id=channel_id,
         product_id=product_id,
         certificate_id=certificate_id,
         work_type_id=work_type_id,
         work_level_id=work_level_id,
         work_direction_id=work_direction_id,
         owner_id=owner_id,
+        has_invoice=has_invoice,
         created_at_start=created_at_start,
         created_at_end=created_at_end,
         paid_at_start=paid_at_start,
@@ -1116,7 +1126,7 @@ def batch_create_c_order_refund_application_route(
     return success_response(
         batch_create_c_order_refund_applications(
             db,
-            payload.order_ids,
+            [item.model_dump(by_alias=False) for item in payload.items],
             payload.refund_reason,
             payload.convert_to_refund_student,
             payload.remark,
@@ -1213,6 +1223,7 @@ def list_c_contracts_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
     sign_status: str | None = Query(default=None, alias="signStatus"),
+    sign_status_group: str | None = Query(default=None, alias="signStatusGroup"),
     product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
@@ -1231,6 +1242,7 @@ def list_c_contracts_route(
         keyword=keyword,
         status=status,
         sign_status=sign_status,
+        sign_status_group=sign_status_group,
         product_id=product_id,
         owner_id=owner_id,
         created_from=created_from,
@@ -1948,6 +1960,64 @@ def update_opportunity_contact_route(
         .first()
     )
     return success_response(serialize_opportunity_contact(item, contact), get_request_id())
+
+
+@router.get("/crm/opportunities/{opportunity_id}/intelligence-records")
+def list_opportunity_intelligence_records_route(
+    opportunity_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List one opportunity intelligence timeline."""
+    return success_response(
+        list_opportunity_intelligence_records(db, opportunity_id, current_user),
+        get_request_id(),
+    )
+
+
+@router.post("/crm/opportunities/{opportunity_id}/intelligence-records")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:opportunity:update", default_content="新增商机情报")
+def create_opportunity_intelligence_record_route(
+    opportunity_id: int,
+    payload: OpportunityIntelligenceRecordCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:opportunity:update")),
+):
+    """Create one opportunity intelligence timeline record."""
+    item = create_opportunity_intelligence_record(db, opportunity_id, payload, current_user)
+    contact = (
+        db.query(EnterpriseContact)
+        .filter(EnterpriseContact.id == item.contact_id, EnterpriseContact.is_deleted.is_(False))
+        .first()
+    )
+    opportunity = db.query(Opportunity).filter(Opportunity.id == item.opportunity_id, Opportunity.is_deleted.is_(False)).first()
+    return success_response(
+        serialize_opportunity_intelligence_record(item, contact, opportunity),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/crm/opportunity-intelligence-records/{intelligence_record_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:opportunity:update", default_content="修改商机情报")
+def update_opportunity_intelligence_record_route(
+    intelligence_record_id: int,
+    payload: OpportunityIntelligenceRecordUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:opportunity:update")),
+):
+    """Update one opportunity intelligence timeline record."""
+    item = update_opportunity_intelligence_record(db, intelligence_record_id, payload, current_user)
+    contact = (
+        db.query(EnterpriseContact)
+        .filter(EnterpriseContact.id == item.contact_id, EnterpriseContact.is_deleted.is_(False))
+        .first()
+    )
+    opportunity = db.query(Opportunity).filter(Opportunity.id == item.opportunity_id, Opportunity.is_deleted.is_(False)).first()
+    return success_response(
+        serialize_opportunity_intelligence_record(item, contact, opportunity),
+        get_request_id(),
+    )
 
 
 @router.post("/crm/opportunities/{opportunity_id}/biddings")

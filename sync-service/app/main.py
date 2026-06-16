@@ -101,8 +101,14 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser()
         parser.add_argument("--min-id", type=int, default=None)
         parser.add_argument("--min-legacy-exam-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        parser.add_argument("--direct", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        run_legacy_exam_sync(min_legacy_exam_id=args.min_legacy_exam_id or args.min_id)
+        run_legacy_exam_sync(
+            min_legacy_exam_id=args.min_legacy_exam_id or args.min_id,
+            output_path=args.output,
+            direct=args.direct,
+        )
     elif command == "summary-legacy-costs":
         print_legacy_cost_summary()
     elif command == "sync-legacy-costs":

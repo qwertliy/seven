@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type Key } from "react";
 import { Button, Card, DatePicker, Descriptions, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
+import { UploadCloud } from "lucide-react";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
 import ExcelImportModal from "@/components/ExcelImportModal";
@@ -41,6 +42,7 @@ import { formatDate, formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
+import ScoreImportModal from "../WorkLifecyclePage/ScoreImportModal";
 import StudentMaterialDrawer from "./StudentMaterialDrawer";
 import SyncTaskHistoryDrawer from "./SyncTaskHistoryDrawer";
 
@@ -287,6 +289,7 @@ function FireOperatorLifecyclePanel({
   const [examImportOpen, setExamImportOpen] = useState(false);
   const [examImportResult, setExamImportResult] = useState<FireOperatorExamTimeImportResult>();
   const [examImportResultOpen, setExamImportResultOpen] = useState(false);
+  const [scoreImportOpen, setScoreImportOpen] = useState(false);
   const [certificateReceiveForm] = Form.useForm<CertificateReceiveFormValues>();
   const [certificateReceiveOpen, setCertificateReceiveOpen] = useState(false);
   const [certificateReceiveMode, setCertificateReceiveMode] = useState<"view" | "edit">("edit");
@@ -705,15 +708,6 @@ function FireOperatorLifecyclePanel({
     }
   }
 
-  function syncHistoryButton(record: LifecycleStudent) {
-    if (!isFireOperator) return null;
-    return (
-      <Button size="small" color="default" variant="filled" onClick={() => openSyncHistory(record)}>
-        同步记录
-      </Button>
-    );
-  }
-
   async function handleImportExamTimeShortlist(items: Array<Record<string, unknown>>) {
     const result = await importFireOperatorExamTimeShortlist(items);
     message.success(`匹配成功 ${result.matchedCount} 人，未匹配 ${result.unmatchedCount} 人`);
@@ -727,6 +721,11 @@ function FireOperatorLifecyclePanel({
   function closeExamImportResult() {
     setExamImportResultOpen(false);
     setExamImportResult(undefined);
+  }
+
+  function handleScoreImported() {
+    loadData(1, pageSize, activeNode, currentScopedFilters());
+    loadOverview();
   }
 
   async function continueExamImportAppraisalPreview() {
@@ -1241,6 +1240,15 @@ function FireOperatorLifecyclePanel({
             </PermissionControl>
           </div>
         ) : null}
+        {!isFireOperator && workTypeId ? (
+          <div className="mb-3 flex flex-wrap items-end justify-end gap-3">
+            <PermissionControl permission="education:lifecycle:score:import">
+              <Button type="primary" icon={<UploadCloud size={16} />} onClick={() => setScoreImportOpen(true)}>
+                导入成绩
+              </Button>
+            </PermissionControl>
+          </div>
+        ) : null}
         <DataTable<LifecycleStudent>
           rowKey="id"
           loading={loading}
@@ -1277,6 +1285,7 @@ function FireOperatorLifecyclePanel({
       <ExamScoreDetailDrawer
         open={examDrawerOpen}
         orderId={examDrawerOrderId}
+        flowType={flowType}
         onClose={() => setExamDrawerOpen(false)}
         onSaved={() => {
           loadData(page, pageSize, activeNode, currentScopedFilters());
@@ -1333,6 +1342,15 @@ function FireOperatorLifecyclePanel({
         onClose={() => setExamImportOpen(false)}
         onImport={handleImportExamTimeShortlist}
       />
+      {workTypeId ? (
+        <ScoreImportModal
+          open={scoreImportOpen}
+          workTypeId={workTypeId}
+          workTypeName={workTypeName}
+          onClose={() => setScoreImportOpen(false)}
+          onImported={handleScoreImported}
+        />
+      ) : null}
       <Modal
         title="鉴定站名单导入结果"
         open={examImportResultOpen}

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -74,11 +74,14 @@ def list_target_operation_logs_route(
     if target_type == "crm_c_lead":
         get_c_lead_detail(db, int(target_id), current_user)
     elif target_type == "education_schedule_student":
-        require_permission("education:checkin:menu")(current_user=current_user, db=db)
+        require_any_permission(
+            "education:checkin:view",
+            "education:teaching-service-checkin:view",
+        )(current_user=current_user, db=db)
     elif target_type in {"education_class", "education_class_student", "education_class_assignment_record"}:
-        require_permission("education:class:menu")(current_user=current_user, db=db)
+        require_permission("education:class:view")(current_user=current_user, db=db)
     elif target_type == "education_class_rule":
-        require_permission("education:class-rule:menu")(current_user=current_user, db=db)
+        require_permission("education:class-rule:view")(current_user=current_user, db=db)
     else:
         require_permission("system:operation-log")(current_user=current_user, db=db)
     items, total = list_operation_logs(
