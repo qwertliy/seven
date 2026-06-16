@@ -50,6 +50,17 @@ type InfoItem = {
   node?: ReactNode;
 };
 
+function canContinuePayFromCustomerOrder(order: COrderItem) {
+  const remainingAmount = Number(order.amount || 0) - Number(order.paidAmount || 0);
+  const blockedStatuses = new Set(["CANCELLED", "CANCELED", "FREE_SERVICE", "REFUNDED"]);
+  const blockedPaymentStatuses = new Set(["PAID", "FREE_SERVICE", "REFUNDED"]);
+  return (
+    remainingAmount > 0 &&
+    !blockedStatuses.has(order.status || "") &&
+    !blockedPaymentStatuses.has(order.paymentStatus || "")
+  );
+}
+
 function InfoGrid({
   items,
   columns = "two",
@@ -200,9 +211,11 @@ function LeadCard({
 function DealOrderList({
   detail,
   onOpen,
+  onPay,
 }: {
   detail: CCustomerDetailResponse | null;
   onOpen: (order: COrderItem) => void;
+  onPay: (order: COrderItem) => void;
 }) {
   const orders = detail?.dealOrders ?? [];
   const columns: TableColumnsType<COrderItem> = [
@@ -267,7 +280,8 @@ function DealOrderList({
     {
       title: "操作",
       key: "actions",
-      width: 90,
+      width: 170,
+      fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
           <Button
@@ -278,6 +292,15 @@ function DealOrderList({
           >
             查看
           </Button>
+          {canContinuePayFromCustomerOrder(record) ? (
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => onPay(record)}
+            >
+              继续支付
+            </Button>
+          ) : null}
         </div>
       ),
     },
@@ -740,7 +763,11 @@ function CustomerDetailPage() {
 
       {activeTab === "orders" ? (
         <DetailSection title={`成交订单 共 ${detail?.dealOrders?.length ?? 0} 单`}>
-          <DealOrderList detail={detail} onOpen={setOrderDetail} />
+          <DealOrderList
+            detail={detail}
+            onOpen={setOrderDetail}
+            onPay={setPaymentOrder}
+          />
         </DetailSection>
       ) : null}
 
