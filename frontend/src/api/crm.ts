@@ -50,6 +50,7 @@ export type BusinessReportTeacherItem = {
   afterRefundAmount: number;
   targetAmount: number;
   completionRate: number;
+  workTypeCounts: Array<{ name: string; total: number }>;
   syncedAt?: string;
 };
 
@@ -72,6 +73,7 @@ export type BusinessReportGroupItem = {
   targetAmount: number;
   completionRate: number;
   differenceAmount: number;
+  workTypeCounts: Array<{ name: string; total: number }>;
   teachers: BusinessReportTeacherItem[];
 };
 
@@ -170,6 +172,7 @@ export async function fetchBusinessEnrollmentReport(params: {
   department?: string;
   groupName?: string;
   keyword?: string;
+  selectedNames?: string[];
 }) {
   const response = await apiClient.get<ApiResponse<BusinessReportResponse>>(
     "/api/admin/crm/business-reports/enrollment",
@@ -181,6 +184,7 @@ export async function fetchBusinessEnrollmentReport(params: {
 export async function syncBusinessEnrollmentReport(payload: {
   year: number;
   month: number;
+  selectedNames?: string[];
 }) {
   const response = await apiClient.post<ApiResponse<BusinessReportResponse>>(
     "/api/admin/crm/business-reports/enrollment/sync",

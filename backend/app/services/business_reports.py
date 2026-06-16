@@ -336,12 +336,13 @@ def get_business_enrollment_report(
     department: str | None = None,
     group_name: str | None = None,
     keyword: str | None = None,
+    selected_names: object | None = None,
     work_types: object | None = None,
 ) -> dict[str, Any]:
     """Return monthly business enrollment report by calculating orders in real time."""
     statistic_month, start, end = _month_bounds(year, month)
     work_type_settings = _normalize_work_type_settings(work_types)
-    selected_work_type_names = _load_business_report_work_type_names(db)
+    selected_work_type_names = _normalize_work_type_names(selected_names) or _load_business_report_work_type_names(db)
     target_amount_map = get_user_target_amount_map(db, year, month)
     parent_department = aliased(UnifiedDepartment)
     teacher_id_expr = func.coalesce(COrder.recruiter_id, COrder.owner_id, COrder.created_by, 0)
@@ -477,11 +478,12 @@ def sync_business_enrollment_statistics(
     year: int,
     month: int,
     current_user: UnifiedUser,
+    selected_names: object | None = None,
     work_types: object | None = None,
 ) -> dict[str, Any]:
     """Refresh monthly business enrollment report without persisting statistic rows."""
     statistic_month, _start, _end = _month_bounds(year, month)
-    report = get_business_enrollment_report(db, year, month, work_types=work_types)
+    report = get_business_enrollment_report(db, year, month, selected_names=selected_names, work_types=work_types)
     set_audit_target("crm_business_enrollment_statistics", None, statistic_month)
     set_audit_content(f"手动刷新业务报表【{statistic_month}】，按订单实时计算招生看板数据")
     set_audit_diff(

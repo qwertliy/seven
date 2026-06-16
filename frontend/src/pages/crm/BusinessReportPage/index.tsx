@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { Button, DatePicker, Form, Input, Modal, Progress, Select, Space, Tag, message, type TableColumnsType } from "antd";
 import { DownloadOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, PlusOutlined, CloseOutlined } from "@ant-design/icons";
@@ -104,9 +104,10 @@ function BusinessReportPage() {
   const [pendingWorkTypeName, setPendingWorkTypeName] = useState<string | undefined>();
   const [allWorkTypes, setAllWorkTypes] = useState<WorkTypeItem[]>([]);
   const [selectedWorkTypeNames, setSelectedWorkTypeNames] = useState<string[]>([]);
+  const selectedWorkTypeNamesRef = useRef<string[]>([]);
 
   const loadReport = useCallback(
-    async (values?: FilterValues) => {
+    async (values?: FilterValues, selectedNamesOverride?: string[]) => {
       const currentValues = values ?? form.getFieldsValue();
       const { year, month } = getYearMonth(currentValues.month);
       setLoading(true);
@@ -117,6 +118,7 @@ function BusinessReportPage() {
           department: currentValues.department,
           groupName: currentValues.groupName,
           keyword: currentValues.keyword?.trim(),
+          selectedNames: selectedNamesOverride ?? selectedWorkTypeNamesRef.current,
         });
         setGroups(data.groups);
         setSummary(data.summary);
@@ -135,17 +137,22 @@ function BusinessReportPage() {
     const [settings, workTypes] = await Promise.all([fetchBusinessReportWorkTypeSettings(), fetchWorkTypes({ status: "ACTIVE" })]);
     setAllWorkTypes(workTypes);
     const nextSelectedNames = settings.selectedNames.length ? settings.selectedNames : settings.defaultSelectedNames;
+    selectedWorkTypeNamesRef.current = nextSelectedNames;
     setSelectedWorkTypeNames(nextSelectedNames);
+    return nextSelectedNames;
   }, []);
 
   useEffect(() => {
     const month = getDefaultMonth();
     form.setFieldsValue({ month });
-    void Promise.all([loadReport({ month }), loadWorkTypeSettings()]);
+    void (async () => {
+      const selectedNames = await loadWorkTypeSettings();
+      await loadReport({ month }, selectedNames);
+    })();
   }, [form, loadReport, loadWorkTypeSettings]);
 
   const handleSearch = (values: FilterValues) => {
-    void loadReport(values);
+    void loadReport(values, selectedWorkTypeNamesRef.current);
   };
 
   const handleReset = () => {
@@ -154,7 +161,7 @@ function BusinessReportPage() {
     form.setFieldsValue(values);
     setMonthShortcut("lastMonth");
     setReportMonth(month.format("YYYY-MM"));
-    void loadReport(values);
+    void loadReport(values, selectedWorkTypeNamesRef.current);
   };
 
   const handleMonthShortcut = (key: MonthShortcutKey) => {
@@ -165,7 +172,7 @@ function BusinessReportPage() {
     setMonthShortcut(key);
     setReportMonth(month.format("YYYY-MM"));
     form.setFieldsValue(values);
-    void loadReport(values);
+    void loadReport(values, selectedWorkTypeNamesRef.current);
   };
 
   const handleReportMonthChange = (month: Dayjs | null) => {
@@ -186,11 +193,17 @@ function BusinessReportPage() {
   const handleAddWorkType = (name: string) => {
     const current = selectedWorkTypeNames;
     if (current.includes(name)) return;
-    setSelectedWorkTypeNames([...current, name]);
+    const next = [...current, name];
+    selectedWorkTypeNamesRef.current = next;
+    setSelectedWorkTypeNames(next);
   };
 
   const handleRemoveWorkType = (name: string) => {
-    setSelectedWorkTypeNames((current) => current.filter((item) => item !== name));
+    setSelectedWorkTypeNames((current) => {
+      const next = current.filter((item) => item !== name);
+      selectedWorkTypeNamesRef.current = next;
+      return next;
+    });
   };
 
   const handleSaveWorkTypes = async () => {
@@ -202,10 +215,11 @@ function BusinessReportPage() {
         return;
       }
       const next = await updateBusinessReportWorkTypeSettings({ selectedNames: selected });
+      selectedWorkTypeNamesRef.current = next.selectedNames;
       setSelectedWorkTypeNames(next.selectedNames);
       message.success("统计工种设置已更新");
       setWorkTypeModalOpen(false);
-      await loadReport();
+      await loadReport(undefined, next.selectedNames);
     } finally {
       setSavingWorkTypes(false);
     }
@@ -224,9 +238,26 @@ function BusinessReportPage() {
     [allWorkTypes, selectedWorkTypeNames],
   );
 
+  const renderWorkTypeTags = useCallback((workTypeCounts?: Array<{ name: string; total: number }>) => {
+    if (!workTypeCounts?.length) return <span className="business-report-sub-text">-</span>;
+    const countMap = new Map(workTypeCounts.map((item) => [item.name, item.total]));
+    return (
+      <div className="business-report-tags">
+        {selectedWorkTypeItems.map((item) => {
+          const total = countMap.get(item.name) ?? 0;
+          if (!total) return null;
+          return (
+            <Tag key={item.id} color="blue">
+              {item.name} {total}人
+            </Tag>
+          );
+        })}
+      </div>
+    );
+  }, [selectedWorkTypeItems]);
+
   const departmentOptions = useMemo(() => filterOptions.departments.map((item) => ({ label: item, value: item })), [filterOptions.departments]);
   const groupOptions = useMemo(() => filterOptions.groups.map((item) => ({ label: item, value: item })), [filterOptions.groups]);
-  const productMap = useMemo(() => new Map(productSummaries.map((item) => [item.label, item.total])), [productSummaries]);
 
   const groupColumns: TableColumnsType<BusinessReportGroupItem> = [
     {
@@ -247,19 +278,7 @@ function BusinessReportPage() {
       title: "招生结构",
       key: "products",
       width: 260,
-      render: () => (
-        <div className="business-report-tags">
-          {selectedWorkTypeItems.map((item) => {
-            const total = productMap.get(item.name) ?? 0;
-            if (!total) return null;
-            return (
-              <Tag key={item.id} color="blue">
-                {item.name} {total}人
-              </Tag>
-            );
-          })}
-        </div>
-      ),
+      render: (_, record) => renderWorkTypeTags(record.workTypeCounts),
     },
     { title: "招生人数", dataIndex: "studentCount", width: 110, align: "right", sorter: (a, b) => a.studentCount - b.studentCount, render: (value: number) => `${value}人` },
     { title: "业绩合计", dataIndex: "performanceAmount", width: 130, align: "right", sorter: (a, b) => a.performanceAmount - b.performanceAmount, render: (value: number) => formatWan(value) },
@@ -283,19 +302,7 @@ function BusinessReportPage() {
       title: "招生结构",
       key: "products",
       width: 240,
-      render: () => (
-        <div className="business-report-tags">
-          {selectedWorkTypeItems.map((item) => {
-            const total = productMap.get(item.name) ?? 0;
-            if (!total) return null;
-            return (
-              <Tag key={item.id} color="blue">
-                {item.name} {total}人
-              </Tag>
-            );
-          })}
-        </div>
-      ),
+      render: (_, record) => renderWorkTypeTags(record.workTypeCounts),
     },
     { title: "人数", dataIndex: "studentCount", width: 90, align: "right", render: (value: number) => `${value}人` },
     { title: "业绩", dataIndex: "performanceAmount", width: 110, align: "right", render: (value: number) => formatWan(value) },

@@ -276,6 +276,7 @@ def get_business_enrollment_report_route(
     department: str | None = Query(default=None),
     group_name: str | None = Query(default=None, alias="groupName"),
     keyword: str | None = Query(default=None),
+    selected_names: str | None = Query(default=None, alias="selectedNames"),
     work_types: str | None = Query(default=None, alias="workTypes"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:business-report:menu")),
@@ -290,6 +291,7 @@ def get_business_enrollment_report_route(
             department=department,
             group_name=group_name,
             keyword=keyword,
+            selected_names=selected_names,
             work_types=work_types,
         ),
         get_request_id(),
@@ -311,7 +313,14 @@ def sync_business_enrollment_report_route(
 ):
     """Synchronize monthly business enrollment statistics from orders."""
     return success_response(
-        sync_business_enrollment_statistics(db, payload.year, payload.month, current_user, work_types=payload.work_types),
+        sync_business_enrollment_statistics(
+            db,
+            payload.year,
+            payload.month,
+            current_user,
+            selected_names=payload.selected_names,
+            work_types=payload.work_types,
+        ),
         get_request_id(),
     )
 
