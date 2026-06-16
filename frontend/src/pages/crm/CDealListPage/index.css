@@ -9,6 +9,8 @@
 .c-deal-filter-status,
 .c-deal-filter-invoice-status,
 .c-deal-filter-site,
+.c-deal-filter-channel,
+.c-deal-filter-invoice,
 .c-deal-filter-product,
 .c-deal-filter-date,
 .c-deal-filter-owner {
@@ -53,19 +55,6 @@
   color: #92400e !important;
   background: #fef3c7 !important;
   border-color: #d97706 !important;
-}
-
-.c-deal-action-supplier {
-  color: #0f766e;
-  background: #f0fdfa;
-  border-color: #14b8a6;
-}
-
-.c-deal-action-supplier:hover,
-.c-deal-action-supplier:focus {
-  color: #115e59 !important;
-  background: #ccfbf1 !important;
-  border-color: #0d9488 !important;
 }
 
 .c-deal-action-create {

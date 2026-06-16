@@ -9,10 +9,21 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalInstance
 from app.models.auth import UnifiedUser
-from app.models.business import CContract, COrder, COrderProductChangeApplication, FinanceInvoiceApplication, Student
+from app.models.business import (
+    COrder,
+    CContract,
+    COrderProductChangeApplication,
+    FinanceInvoiceApplication,
+    FinanceSupplierExpense,
+    FinanceSupplierExpenseApplication,
+    FinanceSupplierExpenseApplicationItem,
+    Student,
+    SystemSupplier,
+    SystemSupplierProductPrice,
+)
 from app.models.certificate import Certificate
 from app.models.product import EducationCourse, EducationCourseChapter, EducationCourseLesson, EducationCourseStudyRecord
-from app.schemas.students import StudentSaveRequest, StudentUpdateRequest
+from app.schemas.students import StudentOrderSupplierAssignRequest, StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
 
@@ -573,17 +584,117 @@ def _apply_student_order_scope(query, visible_user_ids: set[int] | None):
     )
 
 
+def _supplier_price_option(row: SystemSupplierProductPrice, supplier: SystemSupplier) -> dict:
+    """Serialize one supplier product price option for order supplier assignment."""
+    return {
+        "id": row.id,
+        "supplierId": supplier.id,
+        "supplierName": supplier.supplier_name,
+        "productId": row.product_id,
+        "productNameSnapshot": row.product_name_snapshot,
+        "supplyPrice": _money(row.supply_price),
+        "priceUnit": row.price_unit,
+    }
+
+
+def _supplier_expense_order_status_map(db: Session, order_ids: list[int]) -> dict[int, dict]:
+    """Return supplier expense application status keyed by order id."""
+    if not order_ids:
+        return {}
+    rows = (
+        db.query(FinanceSupplierExpenseApplicationItem, FinanceSupplierExpenseApplication)
+        .join(FinanceSupplierExpenseApplication, FinanceSupplierExpenseApplicationItem.application_id == FinanceSupplierExpenseApplication.id)
+        .filter(
+            FinanceSupplierExpenseApplicationItem.order_id.in_(order_ids),
+            FinanceSupplierExpenseApplicationItem.is_deleted.is_(False),
+            FinanceSupplierExpenseApplication.is_deleted.is_(False),
+        )
+        .order_by(FinanceSupplierExpenseApplicationItem.id.desc())
+        .all()
+    )
+    result: dict[int, dict] = {}
+    for item, application in rows:
+        result.setdefault(
+            item.order_id,
+            {
+                "supplierExpenseApplicationId": application.id,
+                "supplierExpenseApplicationNo": application.application_no,
+                "supplierExpenseApprovalStatus": application.approval_status,
+                "supplierExpenseApprovalInstanceId": application.approval_instance_id,
+                "supplierExpenseLocked": True,
+            },
+        )
+    expense_rows = (
+        db.query(FinanceSupplierExpense.order_id, FinanceSupplierExpense.id, FinanceSupplierExpense.expense_no, FinanceSupplierExpense.payment_status)
+        .filter(
+            FinanceSupplierExpense.order_id.in_(order_ids),
+            FinanceSupplierExpense.is_deleted.is_(False),
+            FinanceSupplierExpense.order_id.isnot(None),
+        )
+        .all()
+    )
+    for order_id, expense_id, expense_no, payment_status in expense_rows:
+        result.setdefault(
+            order_id,
+            {
+                "supplierExpenseId": expense_id,
+                "supplierExpenseNo": expense_no,
+                "supplierExpensePaymentStatus": payment_status,
+                "supplierExpenseLocked": True,
+            },
+        )
+    return result
+
+
+def _supplier_assignment_locked_order_ids(db: Session, order_ids: list[int]) -> set[int]:
+    """Return order ids whose supplier assignment can no longer be changed."""
+    if not order_ids:
+        return set()
+    status_map = _supplier_expense_order_status_map(db, order_ids)
+    source_expense_ids = {
+        int(row[0])
+        for row in db.query(FinanceSupplierExpense.source_id)
+        .filter(
+            FinanceSupplierExpense.source_table == "c_orders",
+            FinanceSupplierExpense.source_id.in_(order_ids),
+            FinanceSupplierExpense.is_deleted.is_(False),
+        )
+        .all()
+        if row[0] is not None
+    }
+    return set(status_map) | source_expense_ids
+
+
+def _student_order_can_assign_supplier(order: COrder) -> bool:
+    """Return whether one effective order has reached supplier assignment conditions."""
+    if order.order_effect_status and order.order_effect_status != "VALID":
+        return False
+    if order.payment_status in {"PAID", "FREE_SERVICE"}:
+        return True
+    if _money(order.paid_amount) > 0:
+        return True
+    if order.service_first and order.service_first_approval_status == "APPROVED":
+        return True
+    if order.free_service_approval_status == "APPROVED":
+        return True
+    if order.fund_ledger_id and order.fund_ledger_approval_status in {None, "APPROVED"}:
+        return True
+    return False
+
+
 def _serialize_student_order_list_item(
     item: COrder,
     student: Student | None,
     owner_name: str | None,
     teacher_name: str | None,
+    supplier_expense_status: dict | None = None,
     contract: CContract | None = None,
     invoice_amounts: dict[str, float] | None = None,
     product_change_summary: dict | None = None,
     latest_approval: dict | None = None,
 ) -> dict:
     """Serialize one effective student order for the order management page."""
+    supplier_status = supplier_expense_status or {}
     issued_invoice_amount = _money((invoice_amounts or {}).get("issued"))
     approving_invoice_amount = _money((invoice_amounts or {}).get("approving"))
     available_invoice_amount = max(0, _money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount)
@@ -660,6 +771,22 @@ def _serialize_student_order_list_item(
         "teacherName": teacher_name,
         "sourceType": item.source_type,
         "sourceId": item.source_id,
+        "supplierId": item.supplier_id,
+        "supplierProductPriceId": item.supplier_product_price_id,
+        "supplierNameSnapshot": item.supplier_name_snapshot,
+        "supplierProductNameSnapshot": item.supplier_product_name_snapshot,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot),
+        "supplierPriceUnitSnapshot": item.supplier_price_unit_snapshot,
+        "supplierBoundAt": _serialize_timestamp(item.supplier_bound_at),
+        "supplierBoundBy": item.supplier_bound_by,
+        "supplierExpenseId": supplier_status.get("supplierExpenseId"),
+        "supplierExpenseNo": supplier_status.get("supplierExpenseNo"),
+        "supplierExpensePaymentStatus": supplier_status.get("supplierExpensePaymentStatus"),
+        "supplierExpenseApplicationId": supplier_status.get("supplierExpenseApplicationId"),
+        "supplierExpenseApplicationNo": supplier_status.get("supplierExpenseApplicationNo"),
+        "supplierExpenseApprovalStatus": supplier_status.get("supplierExpenseApprovalStatus"),
+        "supplierExpenseApprovalInstanceId": supplier_status.get("supplierExpenseApprovalInstanceId"),
+        "supplierExpenseLocked": bool(supplier_status.get("supplierExpenseLocked")),
         "contractId": contract.id if contract else None,
         "contractNo": contract.contract_no if contract else None,
         "contractStatus": contract.status if contract else None,
@@ -755,6 +882,7 @@ def list_student_orders(
     }
     user_ids = {row.owner_id for row in rows if row.owner_id} | {row.teacher_id for row in rows if row.teacher_id}
     user_map = _get_user_profile_map(db, user_ids)
+    supplier_expense_status_map = _supplier_expense_order_status_map(db, [row.id for row in rows])
     order_ids = [row.id for row in rows]
     contract_map = _student_order_contract_map(db, order_ids)
     invoice_amount_map = _student_order_invoice_amount_map(db, order_ids)
@@ -773,6 +901,7 @@ def list_student_orders(
             student_map.get(row.student_id or -1),
             user_map.get(row.owner_id or -1, {}).get("name"),
             user_map.get(row.teacher_id or -1, {}).get("name"),
+            supplier_expense_status_map.get(row.id),
             contract=contract_map.get(row.id),
             invoice_amounts=invoice_amount_map.get(row.id),
             product_change_summary=product_change_map.get(row.id),
@@ -780,6 +909,265 @@ def list_student_orders(
         )
         for row in rows
     ], total, stats
+
+
+def _serialize_supplier_assignable_order(item: COrder, student: Student | None) -> dict:
+    """Serialize one order that can be assigned to a supplier."""
+    return {
+        "id": item.id,
+        "orderNo": item.order_no,
+        "studentId": item.student_id,
+        "studentName": student.student_name if student else item.customer_name,
+        "phone": student.phone if student else item.phone,
+        "idCardNo": student.id_card_no if student else None,
+        "gender": student.gender if student else None,
+        "productId": item.product_id,
+        "productName": item.product_name,
+        "certificateId": item.certificate_id,
+        "certificateName": item.certificate_name,
+        "amount": _money(item.amount),
+        "paidAmount": _money(item.paid_amount),
+        "paymentStatus": item.payment_status,
+        "status": item.status,
+        "ownerId": item.owner_id,
+        "teacherId": item.teacher_id,
+        "supplierId": item.supplier_id,
+        "supplierProductPriceId": item.supplier_product_price_id,
+        "supplierNameSnapshot": item.supplier_name_snapshot,
+        "supplierProductNameSnapshot": item.supplier_product_name_snapshot,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot) if item.supplier_price_snapshot is not None else None,
+        "supplierPriceUnitSnapshot": item.supplier_price_unit_snapshot,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "effectiveAt": _serialize_timestamp(
+            item.created_at
+            if _is_legacy_student_order(item)
+            else item.service_first_approved_at
+            if item.service_first and item.service_first_approval_status == "APPROVED"
+            else item.updated_at
+            if item.status == "FREE_SERVICE" or item.payment_status == "FREE_SERVICE"
+            else item.paid_at
+        ),
+    }
+
+
+def _supplier_price_options_by_product(db: Session, product_ids: list[int]) -> dict[int, list[dict]]:
+    """Return active supplier price options grouped by product id."""
+    if not product_ids:
+        return {}
+    rows = (
+        db.query(SystemSupplierProductPrice, SystemSupplier)
+        .join(SystemSupplier, SystemSupplierProductPrice.supplier_id == SystemSupplier.id)
+        .filter(
+            SystemSupplierProductPrice.product_id.in_(product_ids),
+            SystemSupplierProductPrice.status == "ACTIVE",
+            SystemSupplierProductPrice.is_deleted.is_(False),
+            SystemSupplier.status == "ACTIVE",
+            SystemSupplier.is_deleted.is_(False),
+        )
+        .order_by(SystemSupplierProductPrice.product_id.asc(), SystemSupplier.supplier_name.asc(), SystemSupplierProductPrice.id.desc())
+        .all()
+    )
+    grouped: dict[int, list[dict]] = {}
+    for price, supplier in rows:
+        grouped.setdefault(price.product_id, []).append(_supplier_price_option(price, supplier))
+    return grouped
+
+
+def list_student_order_supplier_assignable(
+    db: Session,
+    current_user: UnifiedUser,
+    *,
+    keyword: str | None = None,
+    product_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> dict:
+    """List effective orders that can be assigned to supplier product prices."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
+    price_product_ids_query = (
+        db.query(SystemSupplierProductPrice.product_id)
+        .join(SystemSupplier, SystemSupplierProductPrice.supplier_id == SystemSupplier.id)
+        .filter(
+            SystemSupplierProductPrice.status == "ACTIVE",
+            SystemSupplierProductPrice.is_deleted.is_(False),
+            SystemSupplier.status == "ACTIVE",
+            SystemSupplier.is_deleted.is_(False),
+        )
+        .distinct()
+    )
+    query = _apply_student_order_scope(_effective_student_order_query(db), visible_user_ids)
+    query = query.filter(COrder.product_id.in_(price_product_ids_query))
+    if keyword:
+        like = f"%{keyword.strip()}%"
+        student_ids = db.query(Student.id).filter(
+            Student.is_deleted.is_(False),
+            or_(
+                Student.student_name.ilike(like),
+                Student.phone.ilike(like),
+                Student.id_card_no.ilike(like),
+                Student.student_no.ilike(like),
+            ),
+        )
+        query = query.filter(
+            or_(
+                COrder.order_no.ilike(like),
+                COrder.customer_name.ilike(like),
+                COrder.phone.ilike(like),
+                COrder.product_name.ilike(like),
+                COrder.student_id.in_(student_ids),
+            )
+        )
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).all()
+    locked_order_ids = _supplier_assignment_locked_order_ids(db, [row.id for row in rows])
+    filtered_rows = [
+        row
+        for row in rows
+        if row.id not in locked_order_ids and row.product_id is not None and _student_order_can_assign_supplier(row)
+    ]
+    group_product_ids: list[int] = []
+    group_counts: dict[int, int] = {}
+    group_names: dict[int, str | None] = {}
+    for row in filtered_rows:
+        if row.product_id is None:
+            continue
+        if row.product_id not in group_counts:
+            group_product_ids.append(row.product_id)
+            group_names[row.product_id] = row.product_name
+        group_counts[row.product_id] = group_counts.get(row.product_id, 0) + 1
+
+    active_product_id = product_id if product_id in group_counts else (group_product_ids[0] if group_product_ids else product_id)
+    table_rows = [row for row in filtered_rows if active_product_id and row.product_id == active_product_id]
+    total = len(table_rows)
+    page_rows = table_rows[(page - 1) * page_size : page * page_size]
+    student_map = {
+        row.id: row
+        for row in db.query(Student)
+        .filter(Student.id.in_([item.student_id for item in page_rows if item.student_id] or [-1]), Student.is_deleted.is_(False))
+        .all()
+    }
+    price_options_map = _supplier_price_options_by_product(db, group_product_ids)
+    items = [_serialize_supplier_assignable_order(row, student_map.get(row.student_id or -1)) for row in page_rows]
+    groups = [
+        {
+            "productId": group_product_id,
+            "productName": group_names.get(group_product_id),
+            "orderCount": group_counts.get(group_product_id, 0),
+            "priceOptions": price_options_map.get(group_product_id, []),
+        }
+        for group_product_id in group_product_ids
+    ]
+    return {"items": items, "groups": groups, "page": page, "pageSize": page_size, "total": total}
+
+
+def _supplier_assignment_before_snapshot(order: COrder) -> dict:
+    """Build supplier assignment snapshot before or after mutation."""
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "supplierId": order.supplier_id,
+        "supplierProductPriceId": order.supplier_product_price_id,
+        "supplierName": order.supplier_name_snapshot,
+        "supplierProductName": order.supplier_product_name_snapshot,
+        "supplierPrice": _money(order.supplier_price_snapshot) if order.supplier_price_snapshot is not None else None,
+        "supplierPriceUnit": order.supplier_price_unit_snapshot,
+    }
+
+
+def assign_student_order_suppliers(
+    db: Session,
+    current_user: UnifiedUser,
+    payload: StudentOrderSupplierAssignRequest,
+) -> dict:
+    """Assign supplier product prices to selected student orders."""
+    assignment_items = payload.assignments or []
+    order_to_price: dict[int, int] = {}
+    order_to_product: dict[int, int] = {}
+    skipped_items: list[dict] = []
+    for assignment in assignment_items:
+        for order_id in assignment.order_ids:
+            if order_id in order_to_price:
+                raise AppError("STUDENT-ORDER-SUPPLIER-ASSIGN-DUP-001", "同一订单不能重复分配供应商", 400)
+            order_to_price[int(order_id)] = int(assignment.supplier_product_price_id)
+            order_to_product[int(order_id)] = int(assignment.product_id)
+    if not order_to_price:
+        raise AppError("STUDENT-ORDER-SUPPLIER-ASSIGN-EMPTY-001", "请选择需要分配供应商的订单", 400)
+
+    price_ids = sorted(set(order_to_price.values()))
+    price_rows = (
+        db.query(SystemSupplierProductPrice, SystemSupplier)
+        .join(SystemSupplier, SystemSupplierProductPrice.supplier_id == SystemSupplier.id)
+        .filter(
+            SystemSupplierProductPrice.id.in_(price_ids),
+            SystemSupplierProductPrice.status == "ACTIVE",
+            SystemSupplierProductPrice.is_deleted.is_(False),
+            SystemSupplier.status == "ACTIVE",
+            SystemSupplier.is_deleted.is_(False),
+        )
+        .all()
+    )
+    price_map = {price.id: (price, supplier) for price, supplier in price_rows}
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-order:menu")
+    visible_orders = _apply_student_order_scope(_effective_student_order_query(db), visible_user_ids).filter(COrder.id.in_(list(order_to_price))).all()
+    order_map = {order.id: order for order in visible_orders}
+    locked_order_ids = _supplier_assignment_locked_order_ids(db, list(order_to_price))
+    assigned_rows: list[COrder] = []
+    audit_changes: list[dict] = []
+    now = datetime.now(UTC)
+
+    for order_id, supplier_product_price_id in order_to_price.items():
+        order = order_map.get(order_id)
+        if order is None:
+            skipped_items.append({"orderId": order_id, "reason": "订单不存在、不可访问或不是有效订单"})
+            continue
+        price_pair = price_map.get(supplier_product_price_id)
+        if price_pair is None:
+            skipped_items.append({"orderId": order_id, "orderNo": order.order_no, "reason": "供应商产品价格不可用"})
+            continue
+        price, supplier = price_pair
+        expected_product_id = order_to_product.get(order_id)
+        if order.product_id != expected_product_id or price.product_id != order.product_id:
+            skipped_items.append({"orderId": order_id, "orderNo": order.order_no, "reason": "供应商产品价格与订单产品不一致"})
+            continue
+        if order.id in locked_order_ids:
+            skipped_items.append({"orderId": order_id, "orderNo": order.order_no, "reason": "订单已提交供应商支出申请，不可重新分配"})
+            continue
+        if not _student_order_can_assign_supplier(order):
+            skipped_items.append({"orderId": order_id, "orderNo": order.order_no, "reason": "订单当前状态不可分配供应商"})
+            continue
+
+        before = _supplier_assignment_before_snapshot(order)
+        order.supplier_id = supplier.id
+        order.supplier_product_price_id = price.id
+        order.supplier_name_snapshot = supplier.supplier_name
+        order.supplier_product_name_snapshot = price.product_name_snapshot
+        order.supplier_price_snapshot = price.supply_price
+        order.supplier_price_unit_snapshot = price.price_unit
+        order.supplier_bound_at = now
+        order.supplier_bound_by = current_user.id
+        order.updated_by = current_user.id
+        db.add(order)
+        assigned_rows.append(order)
+        audit_changes.append({"before": before, "after": _supplier_assignment_before_snapshot(order)})
+
+    if assigned_rows:
+        db.commit()
+        for row in assigned_rows:
+            db.refresh(row)
+    assigned_items = [
+        {
+            "orderId": row.id,
+            "orderNo": row.order_no,
+            "supplierId": row.supplier_id,
+            "supplierName": row.supplier_name_snapshot,
+            "supplierProductPriceId": row.supplier_product_price_id,
+            "supplierPrice": _money(row.supplier_price_snapshot),
+        }
+        for row in assigned_rows
+    ]
+    set_audit_target("c_order", assigned_rows[0].id if len(assigned_rows) == 1 else None, "订单供应商分配")
+    set_audit_content(f"分配供应商，成功 {len(assigned_rows)} 单，跳过 {len(skipped_items)} 单")
+    set_audit_diff({"assignedItems": assigned_items, "skippedItems": skipped_items, "changes": audit_changes, "remark": _normalize_text(payload.remark)})
+    return {"assignedCount": len(assigned_rows), "items": assigned_items, "skippedItems": skipped_items}
 
 
 def _certificate_summary_from_orders(orders: list[COrder]) -> list[dict]:

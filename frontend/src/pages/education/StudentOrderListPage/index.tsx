@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Button, DatePicker, Drawer, Form, Input, Space, Statistic, Card, type TableColumnsType, message } from "antd";
-import { DownloadOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
-import type { COrderItem, OptionItem, CContractItem, CContractSignInitiation } from "@/api/crm";
+import { Button, Card, DatePicker, Drawer, Form, Input, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
+import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
+import type { CContractItem, CContractSignInitiation, COrderItem, OptionItem } from "@/api/crm";
 import { fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
+import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
@@ -10,7 +11,9 @@ import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/P
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
-import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
+import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import StatusTag from "@/components/StatusTag";
+import SupplierExpenseApplicationSubmitModal from "@/components/finance/SupplierExpenseApplicationSubmitModal";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
@@ -20,6 +23,7 @@ import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
+import StudentOrderSupplierAssignModal from "./components/StudentOrderSupplierAssignModal";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -53,6 +57,9 @@ function StudentOrderListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [users, setUsers] = useState<OptionItem[]>([]);
+  const [supplierAssignOpen, setSupplierAssignOpen] = useState(false);
+  const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
+  const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
@@ -65,6 +72,9 @@ function StudentOrderListPage() {
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
 
+  /**
+   * Load paginated student orders with current filters.
+   */
   async function loadOrders(nextPage = page, nextPageSize = pageSize) {
     const values = form.getFieldsValue();
     const range = values.effectiveRange as
@@ -96,6 +106,9 @@ function StudentOrderListPage() {
     }
   }
 
+  /**
+   * Load page-level meta options.
+   */
   async function loadMeta() {
     try {
       const meta = await fetchCCrmMetaOptions();
@@ -105,6 +118,9 @@ function StudentOrderListPage() {
     }
   }
 
+  /**
+   * Load contract preview for one order.
+   */
   async function openContractPreview(record: COrderItem) {
     if (!record.contractId) return;
     setContractLoading(true);
@@ -117,6 +133,9 @@ function StudentOrderListPage() {
     }
   }
 
+  /**
+   * Load contract initiation data before payment.
+   */
   async function openSignedContractInitiation(record: COrderItem) {
     if (!record.contractId) return;
     setContractLoading(true);
@@ -207,6 +226,70 @@ function StudentOrderListPage() {
       ),
     },
     {
+      title: "供应商",
+      dataIndex: "supplierNameSnapshot",
+      width: 190,
+      render: (_, record) =>
+        record.supplierNameSnapshot ? (
+          <div className="max-w-[190px]">
+            <div className="truncate font-medium text-slate-800">{record.supplierNameSnapshot}</div>
+            <div className="truncate text-xs text-slate-400">{record.supplierProductNameSnapshot || "-"}</div>
+          </div>
+        ) : (
+          <StatusTag variant="info" label="未分配" />
+        ),
+    },
+    {
+      title: "合作价格",
+      dataIndex: "supplierPriceSnapshot",
+      width: 130,
+      render: (_, record) =>
+        record.supplierPriceSnapshot !== undefined && record.supplierPriceSnapshot !== null
+          ? `${formatCurrency(record.supplierPriceSnapshot)}${record.supplierPriceUnitSnapshot ? `/${record.supplierPriceUnitSnapshot}` : ""}`
+          : "-",
+    },
+    {
+      title: "供应支出状态",
+      dataIndex: "supplierExpenseApprovalStatus",
+      width: 180,
+      render: (_, record) => {
+        if (record.supplierExpensePaymentStatus) {
+          return (
+            <StatusTag
+              variant={record.supplierExpensePaymentStatus === "PAID" ? "success" : "warning"}
+              label={enumLabel({}, "SUPPLIER_EXPENSE_PAYMENT_STATUS", record.supplierExpensePaymentStatus)}
+            />
+          );
+        }
+        if (record.supplierExpenseApprovalStatus) {
+          const tag = (
+            <StatusTag
+              variant={
+                record.supplierExpenseApprovalStatus === "APPROVED"
+                  ? "success"
+                  : record.supplierExpenseApprovalStatus === "APPROVAL_REJECTED"
+                    ? "danger"
+                    : "warning"
+              }
+              label={enumLabel({}, "REFUND_APPROVAL_STATUS", record.supplierExpenseApprovalStatus)}
+            />
+          );
+          if (!record.supplierExpenseApprovalInstanceId) return tag;
+          return (
+            <button
+              type="button"
+              className="cursor-pointer border-0 bg-transparent p-0"
+              onClick={() => setApprovalInstanceId(record.supplierExpenseApprovalInstanceId)}
+              title="查看审批进程"
+            >
+              {tag}
+            </button>
+          );
+        }
+        return <StatusTag variant="info" label="未申请" />;
+      },
+    },
+    {
       title: "负责人",
       dataIndex: "ownerName",
       width: 150,
@@ -260,9 +343,21 @@ function StudentOrderListPage() {
       <PageHeader
         title="学员订单"
         actions={
-          <PermissionControl permission="education:student-order:export">
-            <Button icon={<DownloadOutlined />}>导出</Button>
-          </PermissionControl>
+          <Space wrap>
+            <PermissionControl permission="education:student-order:supplier-assign">
+              <Button icon={<Truck size={16} />} onClick={() => setSupplierAssignOpen(true)}>
+                分配供应商
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="education:student-order:supplier-expense-apply">
+              <Button type="primary" icon={<Send size={16} />} onClick={() => setSupplierExpenseOpen(true)}>
+                申请供应商支出
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="education:student-order:export">
+              <Button icon={<Download size={16} />}>导出</Button>
+            </PermissionControl>
+          </Space>
         }
       />
 
@@ -295,11 +390,11 @@ function StudentOrderListPage() {
             </Form.Item>
             <Form.Item label=" " className="mb-0">
               <Space>
-                <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
+                <Button type="primary" htmlType="submit" icon={<Search size={16} />}>
                   查询
                 </Button>
                 <Button
-                  icon={<ReloadOutlined />}
+                  icon={<RefreshCw size={16} />}
                   onClick={() => {
                     form.resetFields();
                     void loadOrders(1, pageSize);
@@ -314,12 +409,12 @@ function StudentOrderListPage() {
       </div>
 
       <div className="prototype-table-card">
-      <DataTable<StudentOrderListItem>
+        <DataTable<StudentOrderListItem>
           rowKey="id"
           columns={columns}
           dataSource={items}
           loading={loading}
-          scroll={{ x: 2070 }}
+          scroll={{ x: 2420 }}
           pagination={{
             current: page,
             pageSize,
@@ -330,17 +425,34 @@ function StudentOrderListPage() {
           }}
         />
       </div>
+
+      <StudentOrderSupplierAssignModal
+        open={supplierAssignOpen}
+        onClose={() => setSupplierAssignOpen(false)}
+        onAssigned={() => loadOrders(page, pageSize)}
+      />
+      <SupplierExpenseApplicationSubmitModal
+        open={supplierExpenseOpen}
+        onClose={() => setSupplierExpenseOpen(false)}
+        onSubmitted={() => loadOrders(page, pageSize)}
+      />
+      <ApprovalDetailDrawer
+        open={Boolean(approvalInstanceId)}
+        instanceId={approvalInstanceId}
+        onClose={() => setApprovalInstanceId(undefined)}
+      />
       <Drawer
         open={Boolean(contractPreview)}
         title="电子合同预览"
         width={940}
         onClose={() => setContractPreview(null)}
-        confirmLoading={contractLoading}
       >
-        <div
-          className="contract-admin-preview-paper mx-auto min-h-[1123px] w-[794px] rounded-[4px] border border-slate-200 bg-white px-[72px] py-[74px] text-[16px] leading-8 text-slate-900 shadow-sm"
-          dangerouslySetInnerHTML={{ __html: contractPreview?.content || "" }}
-        />
+        <Spin spinning={contractLoading}>
+          <div
+            className="contract-admin-preview-paper mx-auto min-h-[1123px] w-[794px] rounded-[4px] border border-slate-200 bg-white px-[72px] py-[74px] text-[16px] leading-8 text-slate-900 shadow-sm"
+            dangerouslySetInnerHTML={{ __html: contractPreview?.content || "" }}
+          />
+        </Spin>
         <style>
           {`
             .contract-admin-preview-paper .contract-signature-result {
@@ -382,11 +494,7 @@ function StudentOrderListPage() {
           setRefundOrder(null);
         }}
       />
-      <OrderLedgerDrawer
-        open={Boolean(ledgerOrder)}
-        order={ledgerOrder}
-        onClose={() => setLedgerOrder(null)}
-      />
+      <OrderLedgerDrawer open={Boolean(ledgerOrder)} order={ledgerOrder} onClose={() => setLedgerOrder(null)} />
       <ProductChangeApplicationDrawer
         open={Boolean(productChangeOrder)}
         order={productChangeOrder}

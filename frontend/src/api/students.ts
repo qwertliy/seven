@@ -222,6 +222,22 @@ export type StudentOrderListItem = COrderItem & {
   teacherName?: string;
   sourceType?: string;
   sourceId?: number;
+  supplierId?: number;
+  supplierProductPriceId?: number;
+  supplierNameSnapshot?: string;
+  supplierProductNameSnapshot?: string;
+  supplierPriceSnapshot?: number;
+  supplierPriceUnitSnapshot?: string;
+  supplierBoundAt?: string;
+  supplierBoundBy?: number;
+  supplierExpenseId?: number;
+  supplierExpenseNo?: string;
+  supplierExpensePaymentStatus?: string;
+  supplierExpenseApplicationId?: number;
+  supplierExpenseApplicationNo?: string;
+  supplierExpenseApprovalStatus?: string;
+  supplierExpenseApprovalInstanceId?: number;
+  supplierExpenseLocked?: boolean;
   createdAt?: string;
   paidAt?: string;
   effectiveAt?: string;
@@ -249,6 +265,59 @@ export type StudentOrderListResponse = {
   pageSize: number;
   total: number;
   stats: StudentOrderListStats;
+};
+
+export type StudentOrderSupplierPriceOption = {
+  id: number;
+  supplierId: number;
+  supplierName: string;
+  productId: number;
+  productNameSnapshot?: string;
+  supplyPrice: number;
+  priceUnit?: string;
+};
+
+export type StudentOrderSupplierAssignableItem = StudentOrderListItem;
+
+export type StudentOrderSupplierAssignableGroup = {
+  productId: number;
+  productName?: string;
+  orderCount: number;
+  priceOptions: StudentOrderSupplierPriceOption[];
+};
+
+export type StudentOrderSupplierAssignableResponse = {
+  items: StudentOrderSupplierAssignableItem[];
+  groups: StudentOrderSupplierAssignableGroup[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type StudentOrderSupplierAssignPayload = {
+  assignments: Array<{
+    productId: number;
+    supplierProductPriceId: number;
+    orderIds: number[];
+  }>;
+  remark?: string;
+};
+
+export type StudentOrderSupplierAssignResult = {
+  assignedCount: number;
+  items: Array<{
+    orderId: number;
+    orderNo: string;
+    supplierId?: number;
+    supplierName?: string;
+    supplierProductPriceId?: number;
+    supplierPrice?: number;
+  }>;
+  skippedItems: Array<{
+    orderId: number;
+    orderNo?: string;
+    reason: string;
+  }>;
 };
 
 export type StudentQuery = {
@@ -372,6 +441,27 @@ export async function fetchStudentOrders(params: StudentOrderQuery) {
   const response = await apiClient.get<ApiResponse<StudentOrderListResponse>>(
     "/api/admin/student-orders",
     { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchStudentOrderSupplierAssignable(params?: {
+  keyword?: string;
+  productId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<StudentOrderSupplierAssignableResponse>>(
+    "/api/admin/student-orders/supplier-assignable",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function assignStudentOrderSuppliers(payload: StudentOrderSupplierAssignPayload) {
+  const response = await apiClient.post<ApiResponse<StudentOrderSupplierAssignResult>>(
+    "/api/admin/student-orders/supplier-assign",
+    payload,
   );
   return response.data.data;
 }

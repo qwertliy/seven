@@ -37,6 +37,20 @@ LEGACY_PERMISSION_CODE_MAPPING = {
     "crm:lead": "crm:c-lead",
 }
 
+VIEW_PERMISSION_COMPAT_CODES = {
+    "approval:instance": "approval:instance:view",
+    "finance:fund-ledger:menu": "finance:fund-ledger:view",
+    "finance:receivable:menu": "finance:receivable:view",
+    "finance:refund-application:menu": "finance:refund-application:view",
+    "finance:rebate-application:menu": "finance:rebate-application:view",
+    "finance:appraisal-fee-application:menu": "finance:appraisal-fee-application:view",
+    "finance:supplier-expense:menu": "finance:supplier-expense:view",
+    "finance:supplier-expense-application:menu": "finance:supplier-expense-application:view",
+    "finance:invoice-application:menu": "finance:invoice-application:view",
+    "system:order-channel:menu": "system:order-channel:view",
+    "system:supplier:menu": "system:supplier:view",
+}
+
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
 }
@@ -672,6 +686,7 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             1,
         ),
+        ("finance:fund-ledger:view", "查看资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
         ("finance:fund-ledger:detail", "查看资金流水详情", "BUTTON", None, None, "finance:fund-ledger:menu", 1),
         ("finance:fund-ledger:create-income", "添加收款流水", "BUTTON", None, None, "finance:fund-ledger:menu", 2),
         ("finance:fund-ledger:allocate", "分配资金流水", "BUTTON", None, None, "finance:fund-ledger:menu", 3),
@@ -684,6 +699,7 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             2,
         ),
+        ("finance:receivable:view", "查看应收账款", "BUTTON", None, None, "finance:receivable:menu", 1),
         ("finance:receivable:detail", "查看应收详情", "BUTTON", None, None, "finance:receivable:menu", 1),
         ("finance:receivable:confirm-income", "确认应收收入", "BUTTON", None, None, "finance:receivable:menu", 7),
         ("finance:supplier-refund-receivable:confirm", "确认供应商退款", "BUTTON", None, None, "finance:receivable:menu", 8),
@@ -696,6 +712,7 @@ def seed_initial_data(db: Session) -> None:
             "finance:fund:menu",
             20,
         ),
+        ("finance:invoice-application:view", "查看开票申请", "BUTTON", None, None, "finance:invoice-application:menu", 1),
         ("finance:invoice-application:detail", "查看开票申请", "BUTTON", None, None, "finance:invoice-application:menu", 1),
         ("finance:invoice-application:issue", "确认开票", "BUTTON", None, None, "finance:invoice-application:menu", 2),
         ("finance:invoice-application:export", "导出开票台账", "BUTTON", None, None, "finance:invoice-application:menu", 3),
@@ -716,12 +733,17 @@ def seed_initial_data(db: Session) -> None:
             "finance:payable:menu",
             1,
         ),
+        ("finance:refund-application:view", "查看退费支出", "BUTTON", None, None, "finance:refund-application:menu", 1),
         ("finance:rebate-application:menu", "返费支出", "MENU", "/finance/payables/rebate-applications", None, "finance:payable:menu", 2),
+        ("finance:rebate-application:view", "查看返费支出", "BUTTON", None, None, "finance:rebate-application:menu", 1),
         ("finance:appraisal-fee-application:menu", "鉴定费支出", "MENU", "/finance/payables/appraisal-fee-applications", None, "finance:payable:menu", 3),
+        ("finance:appraisal-fee-application:view", "查看鉴定费支出", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("finance:supplier-expense-application:menu", "供应商支出申请", "MENU", "/finance/payables/supplier-expense-applications", "FinanceSupplierExpenseApplications", "finance:payable:menu", 4),
+        ("finance:supplier-expense-application:view", "查看供应商支出申请", "BUTTON", None, None, "finance:supplier-expense-application:menu", 1),
         ("finance:supplier-expense-application:detail", "查看供应商支出申请详情", "BUTTON", None, None, "finance:supplier-expense-application:menu", 1),
         ("finance:supplier-expense-application:submit", "提交供应商支出审批", "BUTTON", None, None, "finance:supplier-expense-application:menu", 2),
         ("finance:supplier-expense:menu", "供应商支出", "MENU", "/finance/payables/supplier-expenses", "FinanceSupplierExpenses", "finance:payable:menu", 5),
+        ("finance:supplier-expense:view", "查看供应商支出", "BUTTON", None, None, "finance:supplier-expense:menu", 1),
         ("finance:supplier-expense:detail", "查看供应商支出详情", "BUTTON", None, None, "finance:supplier-expense:menu", 1),
         ("finance:supplier-expense:pay", "确认供应商付款", "BUTTON", None, None, "finance:supplier-expense:menu", 2),
         ("finance:supplier-expense:export", "导出供应商支出", "BUTTON", None, None, "finance:supplier-expense:menu", 3),
@@ -745,7 +767,6 @@ def seed_initial_data(db: Session) -> None:
         ("system:supplier-product:manage", "管理供应产品价格", "BUTTON", None, None, "system:supplier:menu", 6),
         ("system:supplier:payment-account:manage", "管理供应商收款账户", "BUTTON", None, None, "system:supplier:menu", 7),
         ("system:supplier:orders", "查看供应商关联订单", "BUTTON", None, None, "system:supplier:menu", 8),
-        ("crm:c-deal:supplier-expense-apply", "申请供应商支出", "BUTTON", None, None, "crm:c-deal:list", 8),
         ("finance:rebate-application:detail", "查看返费支出详情", "BUTTON", None, None, "finance:rebate-application:menu", 1),
         ("finance:appraisal-fee-application:detail", "查看鉴定费支出详情", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 1),
         ("finance:appraisal-fee-application:pay", "确认鉴定费付款", "BUTTON", None, None, "finance:appraisal-fee-application:menu", 2),
@@ -769,6 +790,7 @@ def seed_initial_data(db: Session) -> None:
             "approval:center",
             37,
         ),
+        ("approval:instance:view", "查看审批实例", "BUTTON", None, None, "approval:instance", 1),
         (
             "approval:todo",
             "我的待办",
@@ -1621,6 +1643,8 @@ def seed_initial_data(db: Session) -> None:
         ("education:student:education-certificate-ocr", "触发学员学历证明OCR", "BUTTON", None, None, "education:student:menu", 12),
         ("education:student-order:detail", "订单详情", "BUTTON", None, None, "education:student-order:menu", 1),
         ("education:student-order:export", "导出订单", "BUTTON", None, None, "education:student-order:menu", 2),
+        ("education:student-order:supplier-assign", "分配供应商", "BUTTON", None, None, "education:student-order:menu", 3),
+        ("education:student-order:supplier-expense-apply", "申请供应商支出", "BUTTON", None, None, "education:student-order:menu", 4),
         ("education:student-learning-record:detail", "查看学习明细", "BUTTON", None, None, "education:student-learning-record:menu", 1),
         ("education:student-learning-record:template", "下载导入模板", "BUTTON", None, None, "education:student-learning-record:menu", 2),
         ("education:student-learning-record:import", "导入匹配学员", "BUTTON", None, None, "education:student-learning-record:menu", 3),
@@ -1665,6 +1689,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:lifecycle:material:update", "编辑生命周期资料", "BUTTON", None, None, "education:lifecycle:menu", 3),
         ("education:lifecycle:exam-time:update", "编辑考试时间", "BUTTON", None, None, "education:lifecycle:menu", 4),
         ("education:lifecycle:score:view", "查看考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 5),
+        ("education:lifecycle:score:import", "导入考试成绩", "BUTTON", None, None, "education:lifecycle:menu", 6),
         ("education:lifecycle:fire-operator:detail", "查看详情", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 1),
         ("education:lifecycle:fire-operator:advance", "推进节点", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 2),
         ("education:lifecycle:fire-operator:material:update", "编辑资料", "BUTTON", None, None, "education:lifecycle:fire-operator:menu", 3),
@@ -1724,6 +1749,26 @@ def seed_initial_data(db: Session) -> None:
         ).delete(synchronize_session=False)
         db.delete(legacy_permission)
         db.flush()
+
+    for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if source_permission is None or target_permission is None:
+            continue
+        existing_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == source_permission.id)
+            .all()
+        }
+        target_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == target_permission.id)
+            .all()
+        }
+        for role_id in existing_role_ids - target_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
 
     for obsolete_code in OBSOLETE_PERMISSION_CODES:
         obsolete_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == obsolete_code).first()

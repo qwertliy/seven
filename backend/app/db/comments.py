@@ -918,6 +918,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "refund_amount": "退费金额",
     "refund_amount_cent": "退款金额（分）",
     "refund_reason": "退款原因",
+    "original_invoice_no": "原始发票号码",
     "refund_bill_no": "退款账单号",
     "refund_method": "退费方式",
     "refund_sku_items": "退费SKU明细",

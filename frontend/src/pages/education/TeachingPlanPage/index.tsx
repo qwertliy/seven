@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Key } from "react";
+import { useEffect, useMemo, useState, type Key, type ReactNode } from "react";
 import {
   Button,
   DatePicker,
@@ -12,13 +12,25 @@ import {
   QRCode,
   Segmented,
   Space,
-  Statistic,
   Tabs,
   Tag,
   message,
   type TableColumnsType,
 } from "antd";
-import { PrinterOutlined, QrcodeOutlined, ReloadOutlined, SearchOutlined, UploadOutlined, UserAddOutlined } from "@ant-design/icons";
+import {
+  BookOutlined,
+  CheckCircleOutlined,
+  EyeOutlined,
+  MoreOutlined,
+  PieChartOutlined,
+  PrinterOutlined,
+  QrcodeOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  TeamOutlined,
+  UploadOutlined,
+  UserAddOutlined,
+} from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
@@ -52,6 +64,7 @@ import type { FileAsset } from "@/api/storage";
 import { formatDate, formatDateTime, formatDateTimeSecond, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
+import "./index.css";
 
 type FilterValues = {
   keyword?: string;
@@ -193,6 +206,31 @@ function attendanceStatusTag(value: TeachingPlanStudentAttendanceStatus) {
     LEAVE: "blue",
   };
   return <Tag color={colorMap[value]}>{ATTENDANCE_STATUS_LABELS[value]}</Tag>;
+}
+
+type TeachingPlanStatCardProps = {
+  title: string;
+  value: string | number;
+  icon: ReactNode;
+  tone: "blue" | "green" | "violet" | "amber";
+  suffix?: string;
+  helper: string;
+};
+
+function TeachingPlanStatCard({ title, value, icon, tone, suffix, helper }: TeachingPlanStatCardProps) {
+  return (
+    <div className="teaching-plan-stat-card">
+      <div className={`teaching-plan-stat-icon teaching-plan-stat-icon-${tone}`}>{icon}</div>
+      <div className="min-w-0">
+        <div className="teaching-plan-stat-title">{title}</div>
+        <div className="teaching-plan-stat-value">
+          {value}
+          {suffix ? <span className="teaching-plan-stat-suffix">{suffix}</span> : null}
+        </div>
+        <div className="teaching-plan-stat-helper">{helper}</div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -561,7 +599,7 @@ function TeachingPlanPage() {
       title: "出勤率",
       dataIndex: "attendanceRate",
       width: 150,
-      render: (value: number) => <Progress percent={value || 0} size="small" />,
+      render: (value: number) => <Progress className="teaching-plan-rate-progress" percent={value || 0} size="small" />,
     },
     {
       title: "纸质签到表",
@@ -574,30 +612,31 @@ function TeachingPlanPage() {
     {
       title: "操作",
       key: "actions",
-      width: 300,
+      width: 380,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" onClick={() => openDetail(record)}>
+          <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
             详情
           </Button>
           <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
-            <Button size="small" color="default" variant="filled" onClick={() => openPullStudentModal(record)}>
+            <Button size="small" color="default" variant="filled" icon={<UserAddOutlined />} onClick={() => openPullStudentModal(record)}>
               拉取学员
             </Button>
           </PermissionControl>
-          <Button size="small" color="default" variant="filled" onClick={() => setQrPlan(record)}>
+          <Button size="small" color="default" variant="filled" icon={<QrcodeOutlined />} onClick={() => setQrPlan(record)}>
             二维码
           </Button>
           <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
-            <Button size="small" color="default" variant="filled" onClick={() => openPaperSheetModal(record)}>
+            <Button size="small" color="default" variant="filled" icon={<UploadOutlined />} onClick={() => openPaperSheetModal(record)}>
               上传
             </Button>
           </PermissionControl>
           <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
-            <Button size="small" color="default" variant="filled" loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
+            <Button size="small" color="default" variant="filled" icon={<PrinterOutlined />} loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
               打印
             </Button>
           </PermissionControl>
+          <Button size="small" color="default" variant="filled" icon={<MoreOutlined />} title="操作日志" onClick={() => openOperationLogs(record)} />
         </div>
       ),
     },
@@ -651,7 +690,7 @@ function TeachingPlanPage() {
   ];
 
   return (
-    <div className="prototype-page-shell">
+    <div className="prototype-page-shell teaching-plan-page">
       {contextHolder}
       <PageHeader
         title="教学计划"
@@ -664,22 +703,14 @@ function TeachingPlanPage() {
         }
       />
 
-      <div className="mb-5 grid grid-cols-1 gap-4 md:grid-cols-4">
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="课程计划" value={pageStats.courseCount} />
-        </div>
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="本页拉取人数" value={pageStats.pulledCount} />
-        </div>
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="本页出勤人数" value={pageStats.attendedCount} />
-        </div>
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="本页出勤率" value={pageStats.attendanceRate} suffix="%" precision={1} />
-        </div>
+      <div className="teaching-plan-stat-grid">
+        <TeachingPlanStatCard title="课程计划" value={pageStats.courseCount} icon={<BookOutlined />} tone="blue" helper="当前结果" />
+        <TeachingPlanStatCard title="本页拉取人数" value={pageStats.pulledCount} icon={<TeamOutlined />} tone="green" helper="本页统计" />
+        <TeachingPlanStatCard title="本页出勤人数" value={pageStats.attendedCount} icon={<CheckCircleOutlined />} tone="violet" helper="本页统计" />
+        <TeachingPlanStatCard title="本页出勤率" value={pageStats.attendanceRate.toFixed(1)} suffix="%" icon={<PieChartOutlined />} tone="amber" helper="本页统计" />
       </div>
 
-      <Form form={filterForm} className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
+      <Form form={filterForm} className="prototype-filter-card teaching-plan-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <Form.Item name="keyword" label="关键词" className="mb-0">
             <Input allowClear placeholder="课程 / 讲师 / 站点" />
@@ -713,7 +744,7 @@ function TeachingPlanPage() {
         </div>
       </Form>
 
-      <div className="prototype-table-card">
+      <div className="prototype-table-card teaching-plan-table-card">
         <Tabs
           activeKey={activeTab}
           items={TEACHING_PLAN_TABS.map((item) => ({

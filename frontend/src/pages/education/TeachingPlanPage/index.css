@@ -1,0 +1,197 @@
+.teaching-plan-page {
+  color: #172033;
+}
+
+.teaching-plan-page .prototype-page-header {
+  margin-bottom: 18px;
+}
+
+.teaching-plan-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.teaching-plan-stat-card {
+  display: flex;
+  min-height: 104px;
+  align-items: center;
+  gap: 18px;
+  border: 1px solid rgba(226, 232, 240, 0.78);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+  padding: 18px 20px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.055);
+}
+
+.teaching-plan-stat-icon {
+  display: inline-flex;
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  font-size: 28px;
+}
+
+.teaching-plan-stat-icon-blue {
+  background: #eef5ff;
+  color: #2563eb;
+}
+
+.teaching-plan-stat-icon-green {
+  background: #ecfdf3;
+  color: #16a34a;
+}
+
+.teaching-plan-stat-icon-violet {
+  background: #f4f0ff;
+  color: #7c3aed;
+}
+
+.teaching-plan-stat-icon-amber {
+  background: #fff7ed;
+  color: #f59e0b;
+}
+
+.teaching-plan-stat-title {
+  color: #7a8599;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.teaching-plan-stat-value {
+  margin-top: 2px;
+  color: #111827;
+  font-size: 25px;
+  font-weight: 650;
+  line-height: 32px;
+}
+
+.teaching-plan-stat-suffix {
+  margin-left: 2px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.teaching-plan-stat-helper {
+  margin-top: 4px;
+  color: #8190a8;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.teaching-plan-filter-card {
+  border: 1px solid rgba(226, 232, 240, 0.78);
+  padding: 16px 18px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+}
+
+.teaching-plan-filter-card .ant-form-item-label > label {
+  color: #36445a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.teaching-plan-filter-card .ant-input,
+.teaching-plan-filter-card .ant-input-affix-wrapper,
+.teaching-plan-filter-card .ant-picker,
+.teaching-plan-filter-card .ant-select-selector {
+  border-color: #dbe2ee !important;
+  border-radius: 5px !important;
+}
+
+.teaching-plan-filter-card .ant-segmented {
+  border: 1px solid #e5eaf3;
+  background: #f8fafc;
+  padding: 2px;
+}
+
+.teaching-plan-filter-card .ant-segmented-item {
+  min-width: 42px;
+}
+
+.teaching-plan-table-card {
+  border: 1px solid rgba(226, 232, 240, 0.78);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+}
+
+.teaching-plan-table-card .ant-tabs {
+  padding: 0 14px;
+}
+
+.teaching-plan-table-card .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.teaching-plan-table-card .ant-tabs-tab {
+  padding: 13px 0;
+  font-weight: 600;
+}
+
+.teaching-plan-table-card .prototype-ant-table .ant-table-thead > tr > th {
+  background: #f8fafc !important;
+  color: #36445a;
+}
+
+.teaching-plan-table-card .prototype-ant-table .ant-table-tbody > tr > td {
+  border-bottom-color: #edf1f6;
+}
+
+.teaching-plan-table-card .prototype-ant-table .ant-table-tbody > tr:hover > td {
+  background: #f9fbff !important;
+}
+
+.teaching-plan-table-card .prototype-table-actions {
+  gap: 7px;
+}
+
+.teaching-plan-table-card .prototype-table-actions .ant-btn-sm {
+  height: 26px;
+  padding-inline: 8px;
+}
+
+.teaching-plan-rate-progress .ant-progress-bg {
+  height: 4px !important;
+}
+
+.teaching-plan-rate-progress .ant-progress-inner {
+  background: #eef2f7;
+}
+
+.teaching-plan-page .ant-tag {
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+@media (max-width: 1200px) {
+  .teaching-plan-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .teaching-plan-stat-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .teaching-plan-stat-card {
+    min-height: 92px;
+    padding: 16px;
+  }
+
+  .teaching-plan-filter-card {
+    padding: 14px;
+  }
+
+  .teaching-plan-filter-card .ml-auto {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .teaching-plan-filter-card .ml-auto .ant-btn {
+    flex: 1;
+  }
+}
