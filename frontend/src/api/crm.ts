@@ -2873,6 +2873,7 @@ export async function fetchCContracts(params?: {
   keyword?: string;
   status?: string;
   signStatus?: string;
+  signStatusGroup?: "pending" | "signed";
   productId?: number;
   ownerId?: number;
   createdFrom?: string;

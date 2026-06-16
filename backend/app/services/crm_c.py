@@ -6372,6 +6372,7 @@ def list_c_contracts(
     keyword: str | None = None,
     status: str | None = None,
     sign_status: str | None = None,
+    sign_status_group: str | None = None,
     product_id: int | None = None,
     owner_id: int | None = None,
     created_from: str | None = None,
@@ -6393,6 +6394,12 @@ def list_c_contracts(
     if status:
         query = query.filter(CContract.status == status)
         summary_query = summary_query.filter(CContract.status == status)
+    if sign_status_group == "pending":
+        query = query.filter(CContract.sign_status.in_(["UNSIGNED", "PENDING_SIGN"]))
+        summary_query = summary_query.filter(CContract.sign_status.in_(["UNSIGNED", "PENDING_SIGN"]))
+    elif sign_status_group == "signed":
+        query = query.filter(CContract.sign_status == "SIGNED")
+        summary_query = summary_query.filter(CContract.sign_status == "SIGNED")
     if sign_status:
         query = query.filter(CContract.sign_status == sign_status)
         summary_query = summary_query.filter(CContract.sign_status == sign_status)
