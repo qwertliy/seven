@@ -333,7 +333,7 @@ function CustomerDetailPage() {
   const [reminderOpen, setReminderOpen] = useState(false);
   const [dealOpen, setDealOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [activeTab, setActiveTab] = useState("follow");
+  const [activeTab, setActiveTab] = useState("basic");
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [aiLeadLoading, setAiLeadLoading] = useState(false);
