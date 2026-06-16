@@ -11,9 +11,11 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import {
   confirmCDeal,
   createCCustomerFollowRecord,
+  fetchCContractDetail,
   fetchCCrmMetaOptions,
   fetchCFieldOptions,
   fetchCCustomerDetail,
+  type CContractSignInitiation,
   type CCustomerDetailResponse,
   type CConfirmDealPayload,
   type FieldOptionGroups,
@@ -30,6 +32,7 @@ import {
 import { formatCurrency } from "@/components/crm/crmShared";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import AiCustomerDetailView from "@/pages/aiPhone/components/AiCustomerDetailView";
 import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
@@ -349,6 +352,7 @@ function CustomerDetailPage() {
   const [activeTab, setActiveTab] = useState("basic");
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const [aiLeadLoading, setAiLeadLoading] = useState(false);
   const [aiLeadMatch, setAiLeadMatch] = useState<{
     matched: boolean;
@@ -376,6 +380,20 @@ function CustomerDetailPage() {
       messageApi.error(
         error instanceof Error ? error.message : "加载客户详情失败"
       );
+    }
+  };
+
+  const openSignedContractInitiation = async (order: COrderItem) => {
+    if (!order.contractId) return;
+    try {
+      const contract = await fetchCContractDetail(order.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
 
@@ -833,12 +851,18 @@ function CustomerDetailPage() {
         open={Boolean(paymentOrder)}
         order={paymentOrder}
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
           setOrderDetail(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
     </div>
   );

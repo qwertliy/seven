@@ -8,6 +8,7 @@ import {
   confirmCDeal,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
+  fetchCContractDetail,
   fetchCDeals,
   signCContract,
   type CContractSignInitiation,
@@ -162,6 +163,20 @@ function CDealListPage() {
       messageApi.error(error instanceof Error ? error.message : "发起签署失败");
     } finally {
       setContractSigningOrderId(undefined);
+    }
+  };
+
+  const handleViewSignedContract = async (record: COrderItem) => {
+    if (!record.contractId) return;
+    try {
+      const contract = await fetchCContractDetail(record.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
 
@@ -690,6 +705,7 @@ function CDealListPage() {
         open={Boolean(paymentOrder)}
         order={paymentOrder}
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void handleViewSignedContract(order)}
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
@@ -699,6 +715,7 @@ function CDealListPage() {
       <SignInitiationModal
         value={signInitiation}
         onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
       <RefundApplicationModal
         open={Boolean(refundOrder)}
@@ -742,6 +759,10 @@ function CDealListPage() {
         open={Boolean(detailOrder)}
         order={detailOrder}
         onClose={() => setDetailOrder(null)}
+        onPay={(order) => {
+          setPaymentOrder(order);
+          setDetailOrder(null);
+        }}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}
