@@ -102,6 +102,14 @@ def _column_exists(connection, table_name: str, column_name: str) -> bool:
     }
 
 
+def _index_exists(connection, table_name: str, index_name: str) -> bool:
+    """Return whether the target index already exists."""
+    inspector = sa.inspect(connection)
+    return index_name in {
+        index["name"] for index in inspector.get_indexes(table_name, schema="public")
+    }
+
+
 def upgrade() -> None:
     """Create B-end CRM tables, extend enterprise fields, and seed permissions."""
     connection = op.get_bind()
@@ -292,7 +300,6 @@ def upgrade() -> None:
             sa.Column("relationship_level", sa.String(length=20), nullable=True),
             sa.Column("is_key_person", sa.Boolean(), nullable=False, server_default=sa.false()),
             sa.Column("is_inside_source", sa.Boolean(), nullable=False, server_default=sa.false()),
-            sa.Column("intelligence_note", sa.Text(), nullable=True),
             sa.Column("last_contact_time", sa.String(length=64), nullable=True),
             sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
             sa.Column("created_by", sa.Integer(), nullable=True),
@@ -305,6 +312,41 @@ def upgrade() -> None:
         )
         op.create_index("ix_opportunity_contacts_opportunity_id", "opportunity_contacts", ["opportunity_id"])
         op.create_index("ix_opportunity_contacts_contact_id", "opportunity_contacts", ["contact_id"])
+
+    if not _table_exists(connection, "opportunity_intelligence_records"):
+        op.create_table(
+            "opportunity_intelligence_records",
+            sa.Column("opportunity_contact_id", sa.Integer(), nullable=False),
+            sa.Column("opportunity_id", sa.Integer(), nullable=False),
+            sa.Column("contact_id", sa.Integer(), nullable=False),
+            sa.Column("intelligence_time", sa.String(length=64), nullable=True),
+            sa.Column("intelligence_note", sa.Text(), nullable=False),
+            sa.Column("source_type", sa.String(length=20), nullable=False, server_default="manual"),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("updated_by", sa.Integer(), nullable=True),
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.ForeignKeyConstraint(["opportunity_contact_id"], ["opportunity_contacts.id"]),
+            sa.ForeignKeyConstraint(["opportunity_id"], ["opportunities.id"]),
+            sa.ForeignKeyConstraint(["contact_id"], ["contacts.id"]),
+        )
+        op.create_index(
+            "ix_opportunity_intelligence_records_opportunity_contact_id",
+            "opportunity_intelligence_records",
+            ["opportunity_contact_id"],
+        )
+        op.create_index(
+            "ix_opportunity_intelligence_records_opportunity_id",
+            "opportunity_intelligence_records",
+            ["opportunity_id"],
+        )
+        op.create_index(
+            "ix_opportunity_intelligence_records_contact_id",
+            "opportunity_intelligence_records",
+            ["contact_id"],
+        )
 
     if not _table_exists(connection, "opportunity_project_relations"):
         op.create_table(

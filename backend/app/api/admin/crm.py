@@ -7,7 +7,7 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.models.business import Contract, EnterpriseContact
+from app.models.business import Contract, EnterpriseContact, Opportunity
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
     BiddingLibraryFromBiddingRequest,
@@ -50,6 +50,8 @@ from app.schemas.crm import (
     OpportunityBiddingUpdateRequest,
     OpportunityContactCreateRequest,
     OpportunityContactUpdateRequest,
+    OpportunityIntelligenceRecordCreateRequest,
+    OpportunityIntelligenceRecordUpdateRequest,
     OpportunityCreateRequest,
     OpportunityStageChangeRequest,
     OpportunityUpdateRequest,
@@ -187,6 +189,7 @@ from app.services.crm import (
     create_opportunity_bidding,
     create_opportunity_contact,
     create_opportunity_follow_record,
+    create_opportunity_intelligence_record,
     create_project,
     create_project_follow_record,
     get_enterprise_detail,
@@ -203,6 +206,7 @@ from app.services.crm import (
     list_crm_meta_options,
     list_enterprise_options,
     list_enterprises,
+    list_opportunity_intelligence_records,
     list_opportunities,
     list_projects,
     serialize_enterprise,
@@ -213,6 +217,7 @@ from app.services.crm import (
     serialize_opportunity,
     serialize_opportunity_bidding,
     serialize_opportunity_contact,
+    serialize_opportunity_intelligence_record,
     serialize_project,
     update_enterprise,
     update_enterprise_contact,
@@ -221,6 +226,7 @@ from app.services.crm import (
     update_opportunity,
     update_opportunity_bidding,
     update_opportunity_contact,
+    update_opportunity_intelligence_record,
     update_project,
     change_opportunity_stage,
     change_project_stage,
@@ -1772,6 +1778,64 @@ def update_opportunity_contact_route(
         .first()
     )
     return success_response(serialize_opportunity_contact(item, contact), get_request_id())
+
+
+@router.get("/crm/opportunities/{opportunity_id}/intelligence-records")
+def list_opportunity_intelligence_records_route(
+    opportunity_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List one opportunity intelligence timeline."""
+    return success_response(
+        list_opportunity_intelligence_records(db, opportunity_id, current_user),
+        get_request_id(),
+    )
+
+
+@router.post("/crm/opportunities/{opportunity_id}/intelligence-records")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:opportunity:update", default_content="新增商机情报")
+def create_opportunity_intelligence_record_route(
+    opportunity_id: int,
+    payload: OpportunityIntelligenceRecordCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:opportunity:update")),
+):
+    """Create one opportunity intelligence timeline record."""
+    item = create_opportunity_intelligence_record(db, opportunity_id, payload, current_user)
+    contact = (
+        db.query(EnterpriseContact)
+        .filter(EnterpriseContact.id == item.contact_id, EnterpriseContact.is_deleted.is_(False))
+        .first()
+    )
+    opportunity = db.query(Opportunity).filter(Opportunity.id == item.opportunity_id, Opportunity.is_deleted.is_(False)).first()
+    return success_response(
+        serialize_opportunity_intelligence_record(item, contact, opportunity),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/crm/opportunity-intelligence-records/{intelligence_record_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:opportunity:update", default_content="修改商机情报")
+def update_opportunity_intelligence_record_route(
+    intelligence_record_id: int,
+    payload: OpportunityIntelligenceRecordUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:opportunity:update")),
+):
+    """Update one opportunity intelligence timeline record."""
+    item = update_opportunity_intelligence_record(db, intelligence_record_id, payload, current_user)
+    contact = (
+        db.query(EnterpriseContact)
+        .filter(EnterpriseContact.id == item.contact_id, EnterpriseContact.is_deleted.is_(False))
+        .first()
+    )
+    opportunity = db.query(Opportunity).filter(Opportunity.id == item.opportunity_id, Opportunity.is_deleted.is_(False)).first()
+    return success_response(
+        serialize_opportunity_intelligence_record(item, contact, opportunity),
+        get_request_id(),
+    )
 
 
 @router.post("/crm/opportunities/{opportunity_id}/biddings")

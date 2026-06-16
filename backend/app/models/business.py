@@ -1951,8 +1951,21 @@ class OpportunityContact(AuditMixin, Base):
     relationship_level: Mapped[str | None] = mapped_column(String(20))
     is_key_person: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_inside_source: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    intelligence_note: Mapped[str | None] = mapped_column(Text)
     last_contact_time: Mapped[str | None] = mapped_column(String(64))
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class OpportunityIntelligenceRecord(AuditMixin, Base):
+    __tablename__ = "opportunity_intelligence_records"
+
+    opportunity_contact_id: Mapped[int] = mapped_column(ForeignKey("opportunity_contacts.id"), index=True, nullable=False)
+    opportunity_id: Mapped[int] = mapped_column(ForeignKey("opportunities.id"), index=True, nullable=False)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"), index=True, nullable=False)
+    intelligence_time: Mapped[str | None] = mapped_column(String(64))
+    intelligence_note: Mapped[str] = mapped_column(Text, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(20), default="manual", nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)

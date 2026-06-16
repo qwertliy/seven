@@ -8,6 +8,7 @@ import {
   fetchCrmMetaOptions,
   fetchEnterpriseDetail,
   fetchContracts,
+  fetchContactOptions,
   updateEnterprise,
   updateEnterpriseContact,
   type EnterpriseContactFormPayload,
@@ -151,6 +152,9 @@ function EnterpriseDetailPage() {
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [savingOpportunity, setSavingOpportunity] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
+  const [enterpriseContactOptions, setEnterpriseContactOptions] = useState<
+    EnterpriseContactItem[]
+  >([]);
 
   const loadData = async () => {
     if (!enterpriseId) {
@@ -164,6 +168,7 @@ function EnterpriseDetailPage() {
       ]);
       setUsers(meta.users);
       setDetail(response);
+      setEnterpriseContactOptions(response.contacts);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载企业详情失败"
@@ -376,7 +381,14 @@ function EnterpriseDetailPage() {
     );
   }
 
-  const { enterprise, contacts, opportunities, projects, summary } = detail;
+  const {
+    enterprise,
+    contacts,
+    opportunities,
+    projects,
+    summary,
+    opportunityIntelligenceRecords,
+  } = detail;
 
   const submitOpportunity = async (payload: OpportunityFormPayload) => {
     setSavingOpportunity(true);
@@ -514,7 +526,7 @@ function EnterpriseDetailPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.95fr)]">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.95fr)]">
         <div className="space-y-4">
           <Card
             className="rounded-[8px]"
@@ -831,6 +843,45 @@ function EnterpriseDetailPage() {
         </div>
 
         <div className="space-y-4">
+          <Card className="rounded-[8px]" title="商机情报">
+            {opportunityIntelligenceRecords && opportunityIntelligenceRecords.length > 0 ? (
+              <div className="space-y-3">
+                {opportunityIntelligenceRecords.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-[10px] border border-slate-200 bg-white px-3 py-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">
+                            {item.contactName}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          {item.position || "-"} · {item.department || "-"} · {item.phone || "-"}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-400">
+                          所属商机：{item.opportunityName || "-"}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-2 text-right">
+                        <div className="text-[11px] text-slate-400">
+                          {formatDateTime(item.intelligenceTime || item.createdAt)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 rounded-[8px] bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+                      情报：{item.intelligenceNote}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机情报" />
+            )}
+          </Card>
+
           <Card
             className="rounded-[8px]"
             title="企业联系人"
@@ -1075,11 +1126,11 @@ function EnterpriseDetailPage() {
           setEditingContact(null);
         }}
         onSubmit={submitContact}
-      />
+          />
 
-      <OpportunityFormModal
-        open={opportunityModalOpen}
-        initialPayload={enterpriseOpportunityInitialPayload}
+          <OpportunityFormModal
+            open={opportunityModalOpen}
+            initialPayload={enterpriseOpportunityInitialPayload}
         enterprises={enterpriseOptions}
         users={users}
         loading={savingOpportunity}
