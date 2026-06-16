@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Dropdown, Input, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
+import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useNavigate } from "react-router-dom";
@@ -16,12 +16,14 @@ import {
   type OptionItem,
 } from "@/api/crm";
 import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
+import { fetchSystemOrderChannelOptions, type SystemOrderChannelOption } from "@/api/system";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
+import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
@@ -31,8 +33,6 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
-import useAuth from "@/components/auth/useAuth";
-import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
@@ -50,9 +50,8 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
-import { canShowCOrderOnlinePay, canStartCOrderContractSign } from "../cOrderActions";
+import { canApplyCOrderInvoice, canApplyCOrderRefund, canSelectCOrderForBatch } from "../cOrderActions";
 
-const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
   NONE: "info",
@@ -80,6 +79,19 @@ const CREATED_RANGE_OPTIONS = [
 type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
 type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
 
+type DealSearchFilters = {
+  keyword?: string;
+  status?: string;
+  siteId?: number;
+  channelId?: number;
+  hasInvoice?: boolean;
+  invoiceStatus?: string;
+  productSelection?: ProductCascadeValue;
+  ownerId?: number;
+  createdAtRange: DateRangeValue;
+  paidAtRange: DateRangeValue;
+};
+
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
   if (key === "today") return [now.startOf("day"), now.endOf("day")];
@@ -102,12 +114,24 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 function CDealListPage() {
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
-  const { user } = useAuth();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
+  const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
+  const [submittedFilters, setSubmittedFilters] = useState<DealSearchFilters>({
+    keyword: undefined,
+    status: undefined,
+    siteId: undefined,
+    channelId: undefined,
+    hasInvoice: undefined,
+    invoiceStatus: undefined,
+    productSelection: undefined,
+    ownerId: undefined,
+    createdAtRange: null,
+    paidAtRange: null,
+  });
   const [stats, setStats] = useState({
     total: 0,
     paidCount: 0,
@@ -118,6 +142,8 @@ function CDealListPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [channelId, setChannelId] = useState<number>();
+  const [hasInvoice, setHasInvoice] = useState<boolean | undefined>();
   const [invoiceStatus, setInvoiceStatus] = useState<string>();
   const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
@@ -151,44 +177,6 @@ function CDealListPage() {
     [],
   );
 
-  const remainingRefundAmount = (record: COrderItem) =>
-    Math.max(0, Number(record.paidAmount || 0) - Number(record.refundedAmount || 0));
-  const canApplyRefund = (record: COrderItem) =>
-    record.status !== "PENDING_PAY" &&
-    record.status !== "CANCELLED" &&
-    record.status !== "CANCELED" &&
-    Number(record.paidAmount || 0) > 0 &&
-    remainingRefundAmount(record) > 0 &&
-    !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "");
-  const canApplyProductChange = (record: COrderItem) =>
-    record.paymentStatus === "PAID" &&
-    record.orderEffectStatus !== "INVALID" &&
-    !ACTIVE_REFUND_STATUSES.includes(record.refundStatus || "") &&
-    !record.hasActiveProductChange;
-  const canApplyStudentReplacement = (record: COrderItem) =>
-    Boolean(record.studentId) &&
-    Boolean(record.channelId) &&
-    record.orderEffectStatus !== "INVALID" &&
-    (record.paymentStatus === "PAID" || record.status === "FREE_SERVICE" || record.status === "EFFECTIVE_PENDING_PAYMENT");
-  const availableInvoiceAmount = (record: COrderItem) =>
-    Math.max(0, Number(record.availableInvoiceAmount ?? record.paidAmount ?? 0));
-  const canApplyInvoice = (record: COrderItem) =>
-    record.paymentStatus === "PAID" &&
-    record.status !== "CANCELLED" &&
-    record.status !== "CANCELED" &&
-    record.orderEffectStatus !== "INVALID" &&
-    availableInvoiceAmount(record) > 0;
-  const canApplyAdvanceInvoice = (record: COrderItem) =>
-    record.paymentStatus === "UNPAID" &&
-    record.status !== "CANCELLED" &&
-    record.status !== "CANCELED" &&
-    record.orderEffectStatus !== "INVALID" &&
-    Number(record.amount || 0) > 0;
-  const canApplyOrderInvoice = (record: COrderItem) =>
-    canApplyInvoice(record) || canApplyAdvanceInvoice(record);
-  const canSelectForBatch = (record: COrderItem) =>
-    record.paymentStatus !== "UNPAID" && (canApplyRefund(record) || canApplyInvoice(record));
-
   const handleStartContractSign = async (record: COrderItem) => {
     if (!record.contractId) return;
     setContractSigningOrderId(record.id);
@@ -206,15 +194,17 @@ function CDealListPage() {
 
   const loadMeta = async () => {
     try {
-      const [meta, options, sites] = await Promise.all([
+      const [meta, options, sites, channels] = await Promise.all([
         fetchCCrmMetaOptions(),
         fetchCFieldOptions(),
         fetchOrganizationSiteOptions(),
+        fetchSystemOrderChannelOptions(),
       ]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
       setSiteOptions(sites);
+      setChannelOptions(channels);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
@@ -226,20 +216,22 @@ function CDealListPage() {
     setLoading(true);
     try {
       const response = await fetchCDeals({
-        keyword: keyword || undefined,
-        status,
-        siteId,
-        productId: productSelection?.productId,
-        certificateId: productSelection?.certificateId,
-        workTypeId: productSelection?.workTypeId,
-        workLevelId: productSelection?.workLevelId,
-        workDirectionId: productSelection?.workDirectionId,
-        invoiceStatus,
-        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
-        createdAtStart: createdAtRange?.[0]?.startOf("day").toISOString(),
-        createdAtEnd: createdAtRange?.[1]?.endOf("day").toISOString(),
-        paidAtStart: paidAtRange?.[0]?.startOf("day").toISOString(),
-        paidAtEnd: paidAtRange?.[1]?.endOf("day").toISOString(),
+        keyword: submittedFilters.keyword || undefined,
+        status: submittedFilters.status,
+        siteId: submittedFilters.siteId,
+        channelId: submittedFilters.channelId,
+        hasInvoice: submittedFilters.hasInvoice,
+        productId: submittedFilters.productSelection?.productId,
+        certificateId: submittedFilters.productSelection?.certificateId,
+        workTypeId: submittedFilters.productSelection?.workTypeId,
+        workLevelId: submittedFilters.productSelection?.workLevelId,
+        workDirectionId: submittedFilters.productSelection?.workDirectionId,
+        ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
+        createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
+        createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
+        paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
+        paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
+        invoiceStatus: submittedFilters.invoiceStatus,
         sortField: createdAtSortOrder ? "createdAt" : undefined,
         sortOrder: createdAtSortOrder,
         page,
@@ -265,12 +257,9 @@ function CDealListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder, submittedFilters]);
 
   const columns: TableColumnsType<COrderItem> = useMemo(() => {
-    const can = (permission: string) => hasPermission(user, permission);
-    const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
-
     return [
       {
         title: "订单编号",
@@ -447,80 +436,41 @@ function CDealListPage() {
         key: "actions",
         width: 150,
         fixed: "right",
-        render: (_, record) => {
-          const moreItems: MenuProps["items"] = [];
-          if (canStartCOrderContractSign(record) && can("crm:c-contract:sign")) {
-            moreItems.push({
-              key: "sign",
-              label: "签署合同",
-              disabled: contractSigningOrderId === record.id,
-            });
-          }
-          if (canShowCOrderOnlinePay(record) && can("crm:c-deal:pay")) {
-            moreItems.push({ key: "pay", label: "去支付" });
-          }
-          if (canApplyRefund(record) && can("crm:c-deal:refund-apply")) {
-            moreItems.push({ key: "refund", label: "申请退款" });
-          }
-          if (canApplyProductChange(record) && can("crm:c-order:product-change-apply")) {
-            moreItems.push({ key: "product-change", label: "变更产品" });
-          }
-          const showStudentReplacement = canApplyStudentReplacement(record) && canAsSuperAdmin("crm:c-order:student-replacement-apply");
-          if (showStudentReplacement) {
-            moreItems.push({ key: "student-replacement", label: "换人申请" });
-          }
-          if (can("crm:c-deal:ledger-records")) {
-            moreItems.push({ key: "ledger", label: "订单流水" });
-          }
-          if (canApplyOrderInvoice(record) && can("crm:c-deal:invoice-apply")) {
-            moreItems.push({ key: "invoice", label: "开票" });
-          }
-          const onMoreClick: MenuProps["onClick"] = ({ key }) => {
-            if (key === "sign") void handleStartContractSign(record);
-            if (key === "pay") setPaymentOrder(record);
-            if (key === "refund") setRefundOrder(record);
-            if (key === "product-change") setProductChangeOrder(record);
-            if (key === "student-replacement") setStudentReplacementOrder(record);
-            if (key === "ledger") setLedgerOrder(record);
-            if (key === "invoice") {
-              setInvoiceOrders([record]);
+        render: (_, record) => (
+          <COrderActions
+            order={record}
+            contractSigningOrderId={contractSigningOrderId}
+            onView={setDetailOrder}
+            onSign={(order) => void handleStartContractSign(order)}
+            onPay={setPaymentOrder}
+            onRefund={setRefundOrder}
+            onProductChange={setProductChangeOrder}
+            onStudentReplacement={setStudentReplacementOrder}
+            onLedger={setLedgerOrder}
+            onInvoice={(order) => {
+              setInvoiceOrders([order]);
               setInvoiceOpen(true);
-            }
-          };
-          return (
-            <div className="prototype-table-actions pr-2">
-              <Button
-                size="small"
-                color="default"
-                variant="filled"
-                onClick={() => setDetailOrder(record)}
-              >
-                查看
-              </Button>
-              {moreItems.length ? (
-                <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
-                  <Button
-                    aria-label="更多操作"
-                    title="更多操作"
-                    size="small"
-                    color="default"
-                    variant="filled"
-                    icon={<i className="bi bi-three-dots" />}
-                  >
-                    <span className="sr-only">更多操作</span>
-                  </Button>
-                </Dropdown>
-              ) : null}
-            </div>
-          );
-        },
+            }}
+          />
+        ),
       },
     ];
-  }, [createdAtSortOrder, navigate, user, contractSigningOrderId]);
+  }, [createdAtSortOrder, navigate, contractSigningOrderId]);
 
   const search = () => {
+    setSubmittedFilters({
+      keyword: keyword || undefined,
+      status,
+      siteId,
+      channelId,
+      hasInvoice,
+      invoiceStatus,
+      productSelection,
+      ownerId,
+      createdAtRange,
+      paidAtRange,
+    });
     setPage(1);
-    setQueryKey((previous) => previous + 1);
   };
 
   const resetSearch = () => {
@@ -528,6 +478,8 @@ function CDealListPage() {
     setStatus(undefined);
     setInvoiceStatus(undefined);
     setSiteId(undefined);
+    setChannelId(undefined);
+    setHasInvoice(undefined);
     setProductSelection(undefined);
     setCreatedRangeKey("all");
     setCreatedAtRange(null);
@@ -535,7 +487,18 @@ function CDealListPage() {
     setOwnerId(undefined);
     setCreatedAtSortOrder(undefined);
     setPage(1);
-    setQueryKey((previous) => previous + 1);
+    setSubmittedFilters({
+      keyword: undefined,
+      status: undefined,
+      siteId: undefined,
+      channelId: undefined,
+      hasInvoice: undefined,
+      invoiceStatus: undefined,
+      productSelection: undefined,
+      ownerId: undefined,
+      createdAtRange: null,
+      paidAtRange: null,
+    });
   };
 
   const handleTableChange: TableProps<COrderItem>["onChange"] = (pagination, _filters, sorter) => {
@@ -561,11 +524,11 @@ function CDealListPage() {
     [items, selectedOrderIdSet],
   );
   const selectedOrdersCanRefund = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyRefund),
+    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderRefund),
     [selectedOrders],
   );
   const selectedOrdersCanInvoice = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyInvoice),
+    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderInvoice),
     [selectedOrders],
   );
 
@@ -650,6 +613,31 @@ function CDealListPage() {
               value={siteId}
               onChange={setSiteId}
               options={siteOptions.map((item) => ({ value: item.id, label: item.siteName }))}
+            />
+          </div>
+          <div className="c-deal-filter-channel">
+            <label className="prototype-filter-label">成交渠道</label>
+            <Select
+              allowClear
+              showSearch
+              placeholder="全部成交渠道"
+              value={channelId}
+              onChange={setChannelId}
+              options={channelOptions.map((item) => ({ value: item.value, label: item.label }))}
+            />
+          </div>
+          <div className="c-deal-filter-invoice">
+            <label className="prototype-filter-label">是否开票</label>
+            <Select
+              allowClear
+              searchMode="off"
+              placeholder="全部"
+              value={hasInvoice}
+              onChange={setHasInvoice}
+              options={[
+                { value: true, label: "是" },
+                { value: false, label: "否" },
+              ]}
             />
           </div>
           <div className="c-deal-filter-product">
@@ -766,7 +754,7 @@ function CDealListPage() {
             selectedRowKeys: selectedOrderIds,
             onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
             getCheckboxProps: (record) => ({
-              disabled: !canSelectForBatch(record),
+              disabled: !canSelectCOrderForBatch(record),
             }),
           }}
           scroll={{ x: 2180 }}

@@ -226,7 +226,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-person-badge",
         children: [
           { label: "学员列表", path: "/education/students" },
-          { label: "订单管理", path: "/education/student-orders" },
+          { label: "学员订单", path: "/education/student-orders" },
           { label: "学习记录", path: "/education/student-learning-records" },
         ],
       },
@@ -259,7 +259,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "班级列表", path: "/education/classes" },
           { label: "分班规则", path: "/education/class-rules" },
-          { label: "自动分班记录", path: "/education/class-assignments" },
+          { label: "分班管理", path: "/education/class-assignments" },
         ],
       },
       {

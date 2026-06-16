@@ -9,7 +9,22 @@ from app.db.base import Base
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedCompany, UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.booking import EducationSite
-from app.models.business import BiddingLibrary, CContractTemplate, COrder, Contract, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, OpportunityBidding, Student, SystemOrderChannel, SystemOrderChannelProductPrice
+from app.models.business import (
+    BiddingLibrary,
+    CContractTemplate,
+    COrder,
+    Contract,
+    Customer,
+    FinanceFundLedger,
+    FinanceFundLedgerAllocation,
+    FinanceInvoiceApprovalRequest,
+    FinanceInvoiceApplication,
+    FinanceInvoiceApplicationItem,
+    OpportunityBidding,
+    Student,
+    SystemOrderChannel,
+    SystemOrderChannelProductPrice,
+)
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.schemas.crm import (
@@ -1333,6 +1348,136 @@ def test_c_deal_list_keyword_matches_student_id_card(db_session) -> None:
     assert [item["orderNo"] for item in items] == [matched_order.order_no]
 
 
+def test_c_order_list_filters_by_channel_and_invoice_state(db_session) -> None:
+    """Verify C-deal list can filter by channel and invoice occupancy."""
+    user = _seed_user(db_session)
+    certificate, product = _seed_certificate_product(db_session)
+    channel = SystemOrderChannel(
+        id=1,
+        channel_code="CH-001",
+        channel_name="测试渠道",
+        channel_type="DIRECT",
+        status="ACTIVE",
+        approval_status="APPROVED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    invoiced_order = COrder(
+        order_no="CO202606150001",
+        owner_id=user.id,
+        customer_name="已开票学员",
+        phone="13800138001",
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        channel_id=channel.id,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        invoice_status="NOT_INVOICED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    uninvoiced_order = COrder(
+        order_no="CO202606150002",
+        owner_id=user.id,
+        customer_name="未开票学员",
+        phone="13800138002",
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        invoice_status="NOT_INVOICED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([channel, invoiced_order, uninvoiced_order])
+    db_session.flush()
+    invoice_request = FinanceInvoiceApprovalRequest(
+        request_no="IR202606150001",
+        application_mode="SINGLE",
+        source_type="C_ORDER",
+        invoice_title="已开票学员",
+        title_type="PERSONAL",
+        invoice_type="NORMAL",
+        received_amount=1280.0,
+        issued_amount=1280.0,
+        approving_amount=0.0,
+        available_amount=0.0,
+        requested_amount=1280.0,
+        advance_invoice=False,
+        advance_amount=0.0,
+        approval_status="APPROVED",
+        order_id=invoiced_order.id,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    invoice_application = FinanceInvoiceApplication(
+        application_no="FA202606150001",
+        request_id=1,
+        application_mode="SINGLE",
+        source_type="C_ORDER",
+        source_table="c_orders",
+        source_id=invoiced_order.id,
+        source_no=invoiced_order.order_no,
+        order_id=invoiced_order.id,
+        invoice_title="已开票学员",
+        title_type="PERSONAL",
+        person_id_no="110101199001011234",
+        invoice_type="NORMAL",
+        invoice_amount=1280.0,
+        issued_amount=1280.0,
+        status="ISSUED",
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([invoice_request, invoice_application])
+    db_session.flush()
+    db_session.add(
+        FinanceInvoiceApplicationItem(
+            application_id=invoice_application.id,
+            item_type="C_ORDER",
+            source_table="c_orders",
+            source_id=invoiced_order.id,
+            source_no=invoiced_order.order_no,
+            order_id=invoiced_order.id,
+            order_no=invoiced_order.order_no,
+            invoice_amount=1280.0,
+            issued_amount=1280.0,
+            red_flushed_amount=0.0,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+    )
+    db_session.commit()
+
+    channel_items, channel_total, _ = list_c_orders(db_session, user, channel_id=channel.id)
+    assert channel_total == 1
+    assert [item["orderNo"] for item in channel_items] == [invoiced_order.order_no]
+
+    has_invoice_items, has_invoice_total, _ = list_c_orders(db_session, user, has_invoice=True)
+    assert has_invoice_total == 1
+    assert [item["orderNo"] for item in has_invoice_items] == [invoiced_order.order_no]
+
+    no_invoice_items, no_invoice_total, _ = list_c_orders(db_session, user, has_invoice=False)
+    assert no_invoice_total == 1
+    assert [item["orderNo"] for item in no_invoice_items] == [uninvoiced_order.order_no]
+
+
 def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses(db_session) -> None:
     """Verify the education order list only includes orders that have taken effect."""
     user = _seed_user(db_session)
@@ -1467,6 +1612,11 @@ def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses
     assert legacy_paid_order.order_no in order_nos
     legacy_paid_item = next(item for item in items if item["orderNo"] == legacy_paid_order.order_no)
     assert legacy_paid_item["effectiveAt"].startswith("2026-05-23")
+    assert legacy_paid_item["customerName"] == legacy_paid_order.customer_name
+    assert legacy_paid_item["refundedAmount"] == 0
+    assert legacy_paid_item["availableInvoiceAmount"] == legacy_paid_item["paidAmount"]
+    assert legacy_paid_item["hasActiveProductChange"] is False
+    assert legacy_paid_item["latestApproval"] is None
 
     filtered_items, filtered_total, _ = list_student_orders(db_session, user, effective_start="2026-05-21")
     filtered_order_nos = {item["orderNo"] for item in filtered_items}

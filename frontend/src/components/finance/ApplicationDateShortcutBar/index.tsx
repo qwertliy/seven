@@ -38,7 +38,7 @@ type ApplicationDateShortcutBarProps = {
   endPlaceholder?: string;
   onRangeKeyChange: (key: ApplicationDateRangeKey) => void;
   onRangeChange: (range: ApplicationDateRangeValue) => void;
-  onSearch: () => void;
+  onSearch: (range?: ApplicationDateRangeValue) => void;
   onReset: () => void;
 };
 
@@ -55,13 +55,14 @@ function ApplicationDateShortcutBar({
   const applyAll = () => {
     onRangeKeyChange("all");
     onRangeChange(null);
-    onSearch();
+    onSearch(null);
   };
 
   const applyShortcut = (key: ApplicationDateShortcutKey) => {
+    const nextRange = applicationDateRangeFor(key);
     onRangeKeyChange(key);
-    onRangeChange(applicationDateRangeFor(key));
-    onSearch();
+    onRangeChange(nextRange);
+    onSearch(nextRange);
   };
 
   return (

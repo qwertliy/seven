@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { Button, DatePicker, Form, Input, Space, Statistic, Card, type TableColumnsType, message } from "antd";
+import { Button, Card, DatePicker, Drawer, Form, Input, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
+import type { CContractItem, COrderItem, OptionItem } from "@/api/crm";
+import { fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
+import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
@@ -11,12 +14,19 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import StatusTag from "@/components/StatusTag";
 import SupplierExpenseApplicationSubmitModal from "@/components/finance/SupplierExpenseApplicationSubmitModal";
-import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
+import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
+import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
+import COrderActions from "@/pages/crm/components/COrderActions";
+import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
+import StudentOrderSupplierAssignModal from "./components/StudentOrderSupplierAssignModal";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { enumLabel } from "@/pages/crm/cCrmShared";
-import StudentOrderSupplierAssignModal from "./components/StudentOrderSupplierAssignModal";
 import "@/styles/common.css";
 
 type FilterValues = {
@@ -45,10 +55,24 @@ function StudentOrderListPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
+  const [users, setUsers] = useState<OptionItem[]>([]);
   const [supplierAssignOpen, setSupplierAssignOpen] = useState(false);
   const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
+  const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
+  const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
+  const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
+  const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
+  const [contractPreview, setContractPreview] = useState<CContractItem | null>(null);
+  const [contractLoading, setContractLoading] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
 
+  /**
+   * Load paginated student orders with current filters.
+   */
   async function loadOrders(nextPage = page, nextPageSize = pageSize) {
     const values = form.getFieldsValue();
     const range = values.effectiveRange as
@@ -80,7 +104,35 @@ function StudentOrderListPage() {
     }
   }
 
+  /**
+   * Load page-level meta options.
+   */
+  async function loadMeta() {
+    try {
+      const meta = await fetchCCrmMetaOptions();
+      setUsers(meta.customerUsers);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载基础选项失败");
+    }
+  }
+
+  /**
+   * Load contract preview for one order.
+   */
+  async function openContractPreview(record: COrderItem) {
+    if (!record.contractId) return;
+    setContractLoading(true);
+    try {
+      setContractPreview(await fetchCContractDetail(record.contractId));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同预览失败");
+    } finally {
+      setContractLoading(false);
+    }
+  }
+
   useEffect(() => {
+    void loadMeta();
     void loadOrders(1, 10);
   }, []);
 
@@ -155,24 +207,24 @@ function StudentOrderListPage() {
       title: "供应商",
       dataIndex: "supplierNameSnapshot",
       width: 190,
-      render: (_, record) => (
+      render: (_, record) =>
         record.supplierNameSnapshot ? (
           <div className="max-w-[190px]">
             <div className="truncate font-medium text-slate-800">{record.supplierNameSnapshot}</div>
             <div className="truncate text-xs text-slate-400">{record.supplierProductNameSnapshot || "-"}</div>
           </div>
-        ) : <StatusTag variant="info" label="未分配" />
-      ),
+        ) : (
+          <StatusTag variant="info" label="未分配" />
+        ),
     },
     {
       title: "合作价格",
       dataIndex: "supplierPriceSnapshot",
       width: 130,
-      render: (_, record) => (
+      render: (_, record) =>
         record.supplierPriceSnapshot !== undefined && record.supplierPriceSnapshot !== null
           ? `${formatCurrency(record.supplierPriceSnapshot)}${record.supplierPriceUnitSnapshot ? `/${record.supplierPriceUnitSnapshot}` : ""}`
-          : "-"
-      ),
+          : "-",
     },
     {
       title: "供应支出状态",
@@ -190,7 +242,13 @@ function StudentOrderListPage() {
         if (record.supplierExpenseApprovalStatus) {
           const tag = (
             <StatusTag
-              variant={record.supplierExpenseApprovalStatus === "APPROVED" ? "success" : record.supplierExpenseApprovalStatus === "APPROVAL_REJECTED" ? "danger" : "warning"}
+              variant={
+                record.supplierExpenseApprovalStatus === "APPROVED"
+                  ? "success"
+                  : record.supplierExpenseApprovalStatus === "APPROVAL_REJECTED"
+                    ? "danger"
+                    : "warning"
+              }
               label={enumLabel({}, "REFUND_APPROVAL_STATUS", record.supplierExpenseApprovalStatus)}
             />
           );
@@ -233,13 +291,35 @@ function StudentOrderListPage() {
       width: 180,
       render: (value) => formatDateTime(value),
     },
+    {
+      title: "操作",
+      key: "actions",
+      width: 150,
+      fixed: "right",
+      render: (_, record) => (
+        <COrderActions
+          order={record}
+          onView={setDetailOrder}
+          onContractPreview={(order) => void openContractPreview(order)}
+          onPay={setPaymentOrder}
+          onRefund={setRefundOrder}
+          onProductChange={setProductChangeOrder}
+          onStudentReplacement={setStudentReplacementOrder}
+          onLedger={setLedgerOrder}
+          onInvoice={(order) => {
+            setInvoiceOrders([order]);
+            setInvoiceOpen(true);
+          }}
+        />
+      ),
+    },
   ];
 
   return (
     <div className="prototype-page-shell">
       {contextHolder}
       <PageHeader
-        title="订单管理"
+        title="学员订单"
         actions={
           <Space wrap>
             <PermissionControl permission="education:student-order:supplier-assign">
@@ -323,6 +403,7 @@ function StudentOrderListPage() {
           }}
         />
       </div>
+
       <StudentOrderSupplierAssignModal
         open={supplierAssignOpen}
         onClose={() => setSupplierAssignOpen(false)}
@@ -337,6 +418,92 @@ function StudentOrderListPage() {
         open={Boolean(approvalInstanceId)}
         instanceId={approvalInstanceId}
         onClose={() => setApprovalInstanceId(undefined)}
+      />
+      <Drawer
+        open={Boolean(contractPreview)}
+        title="电子合同预览"
+        width={940}
+        onClose={() => setContractPreview(null)}
+      >
+        <Spin spinning={contractLoading}>
+          <div
+            className="contract-admin-preview-paper mx-auto min-h-[1123px] w-[794px] rounded-[4px] border border-slate-200 bg-white px-[72px] py-[74px] text-[16px] leading-8 text-slate-900 shadow-sm"
+            dangerouslySetInnerHTML={{ __html: contractPreview?.content || "" }}
+          />
+        </Spin>
+        <style>
+          {`
+            .contract-admin-preview-paper .contract-signature-result {
+              display: inline-flex;
+              align-items: center;
+              vertical-align: middle;
+            }
+            .contract-admin-preview-paper .contract-signature-result img {
+              width: 120px;
+              height: auto;
+              max-height: 48px;
+              object-fit: contain;
+            }
+          `}
+        </style>
+      </Drawer>
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        onClose={() => setPaymentOrder(null)}
+        onPaid={async () => {
+          await loadOrders();
+          setPaymentOrder(null);
+          messageApi.success("订单支付成功");
+        }}
+      />
+      <RefundApplicationModal
+        open={Boolean(refundOrder)}
+        order={refundOrder}
+        onClose={() => setRefundOrder(null)}
+        onSubmitted={async () => {
+          await loadOrders();
+          setRefundOrder(null);
+        }}
+      />
+      <OrderLedgerDrawer open={Boolean(ledgerOrder)} order={ledgerOrder} onClose={() => setLedgerOrder(null)} />
+      <ProductChangeApplicationDrawer
+        open={Boolean(productChangeOrder)}
+        order={productChangeOrder}
+        users={users}
+        onClose={() => setProductChangeOrder(null)}
+        onSuccess={async () => {
+          setProductChangeOrder(null);
+          await loadOrders();
+        }}
+      />
+      <StudentReplacementApplicationDrawer
+        open={Boolean(studentReplacementOrder)}
+        order={studentReplacementOrder}
+        onClose={() => setStudentReplacementOrder(null)}
+        onSubmitted={async () => {
+          await loadOrders();
+          setStudentReplacementOrder(null);
+        }}
+      />
+      <COrderDetailDrawer
+        open={Boolean(detailOrder)}
+        order={detailOrder}
+        onClose={() => setDetailOrder(null)}
+        onPay={setPaymentOrder}
+      />
+      <InvoiceApprovalSubmitDrawer
+        open={invoiceOpen}
+        sourceMode="orders"
+        orders={invoiceOrders}
+        onClose={() => {
+          setInvoiceOpen(false);
+          setInvoiceOrders([]);
+        }}
+        onSubmitted={async () => {
+          await loadOrders();
+          setInvoiceOrders([]);
+        }}
       />
     </div>
   );

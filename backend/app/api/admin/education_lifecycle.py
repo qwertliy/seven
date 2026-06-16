@@ -12,6 +12,7 @@ from app.schemas.education_lifecycle import (
     ExamScoreSaveRequest,
     ExamRuleSaveRequest,
     ExamTimeImportRequest,
+    LifecycleScoreImportRequest,
     AppraisalFeeAdvancePaymentRequest,
     AppraisalFeeApplicationCreateRequest,
     AppraisalFeeApplicationPreviewRequest,
@@ -28,6 +29,7 @@ from app.services.education_lifecycle import (
     create_sync_task,
     get_exam_score_detail,
     get_exam_rule_detail,
+    get_lifecycle_score_import_template,
     get_material_submissions,
     lifecycle_overview,
     list_lifecycle_work_types,
@@ -38,6 +40,7 @@ from app.services.education_lifecycle import (
     list_material_fields,
     list_work_material_templates,
     import_exam_time_shortlist,
+    import_lifecycle_exam_scores,
     register_pre_registration,
     save_material_submissions,
     save_exam_rule,
@@ -145,6 +148,28 @@ def save_lifecycle_materials_route(
 ):
     """Save lifecycle material submissions with generic permissions."""
     return success_response(save_material_submissions(db, current_user, order_id, payload), get_request_id())
+
+
+@router.get("/education/lifecycle/exam-scores/import-template")
+def get_lifecycle_score_import_template_route(
+    work_type_id: int = Query(alias="workTypeId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:score:import")),
+):
+    """Return score import template columns for one non-fire lifecycle work type."""
+    _ = current_user
+    return success_response(get_lifecycle_score_import_template(db, work_type_id), get_request_id())
+
+
+@router.post("/education/lifecycle/exam-scores/import")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:lifecycle:score:import", default_content="导入通用生命周期考试成绩")
+def import_lifecycle_exam_scores_route(
+    payload: LifecycleScoreImportRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:score:import")),
+):
+    """Import exam scores for non-fire lifecycle work types."""
+    return success_response(import_lifecycle_exam_scores(db, current_user, payload), get_request_id())
 
 
 @router.get("/education/lifecycle/students/{order_id}/materials")

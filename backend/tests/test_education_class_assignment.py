@@ -39,3 +39,22 @@ def test_auto_class_lookup_is_limited_to_selected_head_teacher() -> None:
     assert created is False
     filter_conditions = class_query.filter.call_args.args
     assert any(str(condition).startswith(str(EducationClass.head_teacher_id == 40)) for condition in filter_conditions)
+
+
+def test_class_assignment_stats_counts_statuses() -> None:
+    """Verify automatic class assignment stats map statuses into the new counters."""
+    base = MagicMock()
+    base.filter.side_effect = [base, base, base, base]
+    base.count.side_effect = [3, 5, 2]
+
+    db = MagicMock()
+    db.query.return_value = base
+
+    stats = booking.get_class_assignment_stats(db)
+
+    assert stats == {
+        "pendingCount": 3,
+        "autoAssignedCount": 5,
+        "manualAssignedCount": 2,
+        "totalCount": 10,
+    }

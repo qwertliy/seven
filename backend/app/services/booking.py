@@ -38,6 +38,7 @@ from app.schemas.booking import (
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
     EducationClassCreateRequest,
+    EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
     EducationClassAssignmentIgnoreRequest,
@@ -97,9 +98,9 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
     ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
     ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
-    ("education:class-assignment:menu", "自动分班记录", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
+    ("education:class-assignment:menu", "分班管理", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
     ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
-    ("education:class-assignment:ignore", "忽略自动分班", "BUTTON", None, None, "education:class-assignment:menu", 2),
+    ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
     ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
 ]
 
@@ -610,6 +611,20 @@ def serialize_class_assignment_record(item: EducationClassAssignmentRecord) -> d
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def get_class_assignment_stats(db: Session) -> dict[str, int]:
+    """Return automatic class assignment status counters."""
+    base = db.query(EducationClassAssignmentRecord).filter(EducationClassAssignmentRecord.is_deleted.is_(False))
+    failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count()
+    success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count()
+    ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count()
+    return {
+        "pendingCount": failed_count,
+        "autoAssignedCount": success_count,
+        "manualAssignedCount": ignored_count,
+        "totalCount": failed_count + success_count + ignored_count,
     }
 
 
@@ -2371,6 +2386,7 @@ def list_class_assignment_records(
     product_id: int | None = None,
     rule_id: int | None = None,
     status: str | None = None,
+    assignment_scope: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationClassAssignmentRecord], int]:
@@ -2395,6 +2411,10 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.rule_id == rule_id)
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
+    elif assignment_scope == "PENDING":
+        query = query.filter(EducationClassAssignmentRecord.status == "FAILED")
+    elif assignment_scope == "ASSIGNED":
+        query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
     total = query.count()
     rows = (
         query.order_by(EducationClassAssignmentRecord.created_at.desc(), EducationClassAssignmentRecord.id.desc())
@@ -2403,6 +2423,110 @@ def list_class_assignment_records(
         .all()
     )
     return rows, total
+
+
+def batch_assign_class_assignment_records(
+    db: Session,
+    payload: EducationClassAssignmentBatchAssignRequest,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Assign selected paid orders to one head-teacher class and mark records as manually handled."""
+    class_item = _get_class_or_404(db, payload.class_id)
+    record_ids = list(dict.fromkeys(payload.record_ids))
+    rows = (
+        db.query(EducationClassAssignmentRecord)
+        .filter(
+            EducationClassAssignmentRecord.id.in_(record_ids),
+            EducationClassAssignmentRecord.is_deleted.is_(False),
+        )
+        .order_by(EducationClassAssignmentRecord.id.asc())
+        .all()
+    )
+    found_ids = {item.id for item in rows}
+    missing_ids = [record_id for record_id in record_ids if record_id not in found_ids]
+    if missing_ids:
+        raise AppError("EDU-CLASS-ASSIGNMENT-BATCH-ASSIGN-NOT-FOUND-001", f"分班记录不存在：{missing_ids[:10]}", 404)
+
+    results: list[dict[str, Any]] = []
+    success_count = 0
+    failed_count = 0
+    skipped_count = 0
+    for record in rows:
+        try:
+            order = db.query(COrder).filter(COrder.id == record.order_id, COrder.is_deleted.is_(False)).first()
+            student = db.query(Student).filter(Student.id == record.student_id, Student.is_deleted.is_(False)).first() if record.student_id else None
+            if order is None:
+                raise AppError("EDU-CLASS-ASSIGNMENT-ORDER-NOT-FOUND-002", "关联订单不存在", 404)
+            if student is None:
+                raise AppError("EDU-CLASS-ASSIGNMENT-STUDENT-NOT-FOUND-001", "关联学员不存在", 404)
+            source_class_id = order.teaching_class_id or record.class_id
+            if source_class_id and source_class_id != class_item.id:
+                old_rows = (
+                    db.query(EducationClassStudent)
+                    .filter(
+                        EducationClassStudent.class_id == source_class_id,
+                        EducationClassStudent.student_id == student.id,
+                        EducationClassStudent.is_deleted.is_(False),
+                        EducationClassStudent.status == "ACTIVE",
+                    )
+                    .all()
+                )
+                for old_row in old_rows:
+                    old_row.is_deleted = True
+                    old_row.status = "REMOVED"
+                    old_row.updated_by = operator.id
+                    old_row.remark = f"重新分班至【{class_item.class_name}】"
+                    db.add(old_row)
+                _update_class_student_count(db, source_class_id)
+            class_student = _assign_order_to_class(db, order, student, class_item, operator_id=operator.id)
+            record.class_id = class_item.id
+            record.class_name_snapshot = class_item.class_name
+            record.head_teacher_id = class_item.head_teacher_id
+            record.head_teacher_name_snapshot = class_item.head_teacher_name
+            record.status = "IGNORED"
+            record.failure_reason = None
+            record.handled_by = operator.id
+            record.handled_at = datetime.now()
+            record.updated_by = operator.id
+            db.add(record)
+            db.add(class_student)
+            db.flush()
+            results.append(
+                {
+                    "recordId": record.id,
+                    "orderId": order.id,
+                    "orderNo": order.order_no,
+                    "classId": class_item.id,
+                    "className": class_item.class_name,
+                    "headTeacherId": class_item.head_teacher_id,
+                    "headTeacherName": class_item.head_teacher_name,
+                    "sourceClassId": source_class_id,
+                    "status": "SUCCESS",
+                }
+            )
+            success_count += 1
+        except Exception as exc:
+            failed_count += 1
+            results.append(
+                {
+                    "recordId": record.id,
+                    "orderId": record.order_id,
+                    "orderNo": record.order_no,
+                    "status": "FAILED",
+                    "failureReason": (getattr(exc, "message", None) or str(exc))[:1000],
+                }
+            )
+    db.commit()
+    set_audit_target("education_class_assignment_record", record_ids[0], f"班主任分配{len(record_ids)}条")
+    set_audit_content(f"班主任分配或重新分班{len(record_ids)}条")
+    set_audit_diff({"recordIds": record_ids, "classId": class_item.id, "results": results})
+    return {
+        "items": results,
+        "totalCount": len(results),
+        "successCount": success_count,
+        "failedCount": failed_count,
+        "skippedCount": skipped_count,
+    }
 
 
 def get_auto_schedule_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:

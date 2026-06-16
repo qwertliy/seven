@@ -58,6 +58,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "refund_sku_items": "退费SKU",
     "refundReason": "退费原因",
     "refund_reason": "退费原因",
+    "originalInvoiceNo": "原始发票号码",
+    "original_invoice_no": "原始发票号码",
     "unableRecoverRebate": "是否无法追回反费",
     "unable_recover_rebate": "是否无法追回反费",
     "unableRecoverRebateFiles": "特殊说明文件",

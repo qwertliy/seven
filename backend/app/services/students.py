@@ -7,9 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.approval import ApprovalInstance
 from app.models.auth import UnifiedUser
 from app.models.business import (
     COrder,
+    CContract,
+    COrderProductChangeApplication,
+    FinanceInvoiceApplication,
     FinanceSupplierExpense,
     FinanceSupplierExpenseApplication,
     FinanceSupplierExpenseApplicationItem,
@@ -37,6 +41,23 @@ STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 EFFECTIVE_ORDER_STATUSES = {"PAID", "PARTIAL_PAID", "FREE_SERVICE", "EFFECTIVE_PENDING_PAYMENT"}
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
+ACTIVE_PRODUCT_CHANGE_STATUSES = {
+    "PENDING_APPROVAL",
+    "APPROVING",
+    "PENDING_EXTRA_PAYMENT",
+    "EXTRA_PAYMENT_PENDING_CONFIRM",
+    "PENDING_REFUND",
+    "REFUNDING",
+    "FINANCE_PENDING",
+    "READY_TO_APPLY",
+}
+C_ORDER_APPROVAL_BIZ_TYPE_LABELS = {
+    "crm_c_free_service": "免费服务审批",
+    "crm_c_service_first": "先服务后收费审批",
+    "crm_c_order_fund_ledger": "订单流水确认审批",
+    "crm_c_order_product_change": "产品变更审批",
+    "crm_c_order_student_replacement": "订单换人审批",
+}
 
 
 def _is_legacy_student_order_expr():
@@ -61,6 +82,129 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def _student_order_contract_map(db: Session, order_ids: list[int]) -> dict[int, CContract]:
+    """Return active C-contracts keyed by order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    rows = (
+        db.query(CContract)
+        .filter(CContract.order_id.in_(normalized_order_ids), CContract.is_deleted.is_(False))
+        .order_by(CContract.created_at.desc(), CContract.id.desc())
+        .all()
+    )
+    result: dict[int, CContract] = {}
+    for row in rows:
+        result.setdefault(row.order_id, row)
+    return result
+
+
+def _student_order_product_change_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict]:
+    """Return latest product-change state keyed by order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    rows = (
+        db.query(
+            COrderProductChangeApplication.order_id,
+            COrderProductChangeApplication.application_no,
+            COrderProductChangeApplication.approval_status,
+            COrderProductChangeApplication.change_status,
+        )
+        .filter(
+            COrderProductChangeApplication.order_id.in_(normalized_order_ids),
+            COrderProductChangeApplication.is_deleted.is_(False),
+        )
+        .order_by(COrderProductChangeApplication.created_at.desc(), COrderProductChangeApplication.id.desc())
+        .all()
+    )
+    result: dict[int, dict] = {}
+    for row in rows:
+        item = result.setdefault(
+            row.order_id,
+            {
+                "latestProductChangeStatus": row.change_status,
+                "latestProductChangeApprovalStatus": row.approval_status,
+                "latestProductChangeApplicationNo": row.application_no,
+                "hasActiveProductChange": False,
+            },
+        )
+        if row.change_status in ACTIVE_PRODUCT_CHANGE_STATUSES:
+            item["hasActiveProductChange"] = True
+    return result
+
+
+def _student_order_invoice_amount_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, float]]:
+    """Return effective and approving invoice amounts keyed by order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    rows = (
+        db.query(
+            FinanceInvoiceApplication.order_id,
+            FinanceInvoiceApplication.status,
+            func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount), 0),
+        )
+        .filter(
+            FinanceInvoiceApplication.order_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(["APPROVING", "PENDING_ISSUE", "ISSUED"]),
+        )
+        .group_by(FinanceInvoiceApplication.order_id, FinanceInvoiceApplication.status)
+        .all()
+    )
+    result: dict[int, dict[str, float]] = {}
+    for order_id, status, amount in rows:
+        item = result.setdefault(order_id, {"issued": 0.0, "approving": 0.0})
+        if status == "ISSUED":
+            item["issued"] += _money(amount)
+        else:
+            item["approving"] += _money(amount)
+    return result
+
+
+def _serialize_student_order_approval(instance: ApprovalInstance | None) -> dict | None:
+    """Serialize one latest order-related approval summary."""
+    if not instance:
+        return None
+    return {
+        "id": instance.id,
+        "instanceNo": instance.instance_no,
+        "bizType": instance.biz_type,
+        "bizTypeLabel": C_ORDER_APPROVAL_BIZ_TYPE_LABELS.get(instance.biz_type, instance.biz_type),
+        "bizId": instance.biz_id,
+        "bizCode": instance.biz_code,
+        "title": instance.title,
+        "status": instance.status,
+        "currentNodeName": instance.current_node_name,
+        "submittedAt": instance.submitted_at,
+        "finishedAt": instance.finished_at,
+        "createdAt": _serialize_timestamp(instance.created_at),
+        "updatedAt": _serialize_timestamp(instance.updated_at),
+    }
+
+
+def _student_order_latest_approval_map(db: Session, order_ids: list[int]) -> dict[int, dict | None]:
+    """Return latest direct order approval summary keyed by order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    rows = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type.in_(list(C_ORDER_APPROVAL_BIZ_TYPE_LABELS.keys())),
+            ApprovalInstance.biz_id.in_(normalized_order_ids),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+    result: dict[int, dict | None] = {}
+    for row in rows:
+        result.setdefault(row.biz_id, _serialize_student_order_approval(row))
+    return result
 
 
 def _parse_date_boundary(value: str | None, *, end: bool = False) -> datetime | None:
@@ -544,23 +688,67 @@ def _serialize_student_order_list_item(
     owner_name: str | None,
     teacher_name: str | None,
     supplier_expense_status: dict | None = None,
+    contract: CContract | None = None,
+    invoice_amounts: dict[str, float] | None = None,
+    product_change_summary: dict | None = None,
+    latest_approval: dict | None = None,
 ) -> dict:
     """Serialize one effective student order for the order management page."""
     supplier_status = supplier_expense_status or {}
+    issued_invoice_amount = _money((invoice_amounts or {}).get("issued"))
+    approving_invoice_amount = _money((invoice_amounts or {}).get("approving"))
+    available_invoice_amount = max(0, _money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount)
+    invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
     return {
         "id": item.id,
         "orderNo": item.order_no,
+        "customerId": item.customer_id,
+        "customerName": item.customer_name,
         "studentId": item.student_id,
         "studentName": student.student_name if student else item.customer_name,
         "phone": student.phone if student else item.phone,
         "idCardNo": student.id_card_no if student else None,
         "gender": student.gender if student else None,
+        "companyId": item.company_id,
+        "companyName": item.company_name_snapshot,
+        "siteId": item.site_id,
+        "siteName": item.site_name_snapshot,
         "productId": item.product_id,
         "productName": item.product_name,
+        "channelId": item.channel_id,
+        "supplierId": item.supplier_id,
+        "supplierProductPriceId": item.supplier_product_price_id,
+        "supplierNameSnapshot": item.supplier_name_snapshot,
+        "supplierProductNameSnapshot": item.supplier_product_name_snapshot,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot),
+        "supplierPriceUnitSnapshot": item.supplier_price_unit_snapshot,
+        "supplierBoundAt": _serialize_timestamp(item.supplier_bound_at),
+        "supplierBoundBy": item.supplier_bound_by,
+        "channelAssignedAt": _serialize_timestamp(item.channel_assigned_at),
+        "channelAssignedBy": item.channel_assigned_by,
+        "receiptAccountId": item.receipt_account_id,
+        "receiptAccountSnapshot": item.receipt_account_snapshot,
+        "fundLedgerId": item.fund_ledger_id,
+        "fundLedgerApprovalStatus": item.fund_ledger_approval_status,
+        "fundLedgerApprovalInstanceId": item.fund_ledger_approval_instance_id,
+        "fundLedgerSnapshot": item.fund_ledger_snapshot,
+        "freeServiceApprovalStatus": item.free_service_approval_status,
+        "freeServiceApprovalInstanceId": item.free_service_approval_instance_id,
+        "serviceFirst": item.service_first,
+        "serviceFirstApprovalStatus": item.service_first_approval_status,
+        "serviceFirstApprovalInstanceId": item.service_first_approval_instance_id,
+        "serviceFirstApprovedAt": _serialize_timestamp(item.service_first_approved_at),
+        "serviceFirstReason": item.service_first_reason,
+        "courseName": item.course_name,
+        "certificateType": item.certificate_type,
         "certificateId": item.certificate_id,
         "certificateName": item.certificate_name,
         "amount": _money(item.amount),
         "paidAmount": _money(item.paid_amount),
+        "availableInvoiceAmount": available_invoice_amount,
+        "revenueAmount": _money(item.revenue_amount),
+        "commissionBaseAmount": _money(item.commission_base_amount),
+        "refundedAmount": _money(item.refunded_amount),
         "paymentStatus": item.payment_status,
         "status": item.status,
         "dealPayMethod": item.deal_pay_method,
@@ -570,6 +758,13 @@ def _serialize_student_order_list_item(
         "examStatus": item.exam_status,
         "examNextAction": item.exam_next_action,
         "refundStatus": item.refund_status,
+        "invoiceStatus": invoice_status,
+        "issuedInvoiceAmount": issued_invoice_amount,
+        "approvingInvoiceAmount": approving_invoice_amount,
+        "hasActiveProductChange": bool((product_change_summary or {}).get("hasActiveProductChange")),
+        "latestProductChangeStatus": (product_change_summary or {}).get("latestProductChangeStatus"),
+        "latestProductChangeApprovalStatus": (product_change_summary or {}).get("latestProductChangeApprovalStatus"),
+        "latestProductChangeApplicationNo": (product_change_summary or {}).get("latestProductChangeApplicationNo"),
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "teacherId": item.teacher_id,
@@ -580,7 +775,7 @@ def _serialize_student_order_list_item(
         "supplierProductPriceId": item.supplier_product_price_id,
         "supplierNameSnapshot": item.supplier_name_snapshot,
         "supplierProductNameSnapshot": item.supplier_product_name_snapshot,
-        "supplierPriceSnapshot": _money(item.supplier_price_snapshot) if item.supplier_price_snapshot is not None else None,
+        "supplierPriceSnapshot": _money(item.supplier_price_snapshot),
         "supplierPriceUnitSnapshot": item.supplier_price_unit_snapshot,
         "supplierBoundAt": _serialize_timestamp(item.supplier_bound_at),
         "supplierBoundBy": item.supplier_bound_by,
@@ -592,7 +787,14 @@ def _serialize_student_order_list_item(
         "supplierExpenseApprovalStatus": supplier_status.get("supplierExpenseApprovalStatus"),
         "supplierExpenseApprovalInstanceId": supplier_status.get("supplierExpenseApprovalInstanceId"),
         "supplierExpenseLocked": bool(supplier_status.get("supplierExpenseLocked")),
+        "contractId": contract.id if contract else None,
+        "contractNo": contract.contract_no if contract else None,
+        "contractStatus": contract.status if contract else None,
+        "signStatus": contract.sign_status if contract else None,
+        "latestApproval": latest_approval,
+        "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
         "paidAt": item.paid_at,
         "effectiveAt": _serialize_timestamp(
             item.created_at
@@ -681,6 +883,11 @@ def list_student_orders(
     user_ids = {row.owner_id for row in rows if row.owner_id} | {row.teacher_id for row in rows if row.teacher_id}
     user_map = _get_user_profile_map(db, user_ids)
     supplier_expense_status_map = _supplier_expense_order_status_map(db, [row.id for row in rows])
+    order_ids = [row.id for row in rows]
+    contract_map = _student_order_contract_map(db, order_ids)
+    invoice_amount_map = _student_order_invoice_amount_map(db, order_ids)
+    product_change_map = _student_order_product_change_summary_map(db, order_ids)
+    approval_map = _student_order_latest_approval_map(db, order_ids)
     stats = {
         "total": summary_query.count(),
         "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
@@ -695,6 +902,10 @@ def list_student_orders(
             user_map.get(row.owner_id or -1, {}).get("name"),
             user_map.get(row.teacher_id or -1, {}).get("name"),
             supplier_expense_status_map.get(row.id),
+            contract=contract_map.get(row.id),
+            invoice_amounts=invoice_amount_map.get(row.id),
+            product_change_summary=product_change_map.get(row.id),
+            latest_approval=approval_map.get(row.id),
         )
         for row in rows
     ], total, stats

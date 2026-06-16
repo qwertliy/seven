@@ -83,6 +83,7 @@ function exportProjectsToCsv(items: ProjectItem[]) {
 
 function ProjectListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const enterpriseIdFromUrl = searchParams.get("enterpriseId");
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -108,7 +109,9 @@ function ProjectListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [keyword, setKeyword] = useState("");
-  const [enterpriseId, setEnterpriseId] = useState<number>();
+  const [enterpriseId, setEnterpriseId] = useState<number | undefined>(
+    enterpriseIdFromUrl ? Number(enterpriseIdFromUrl) : undefined
+  );
   const [ownerId, setOwnerId] = useState<number>();
   const [projectType, setProjectType] = useState<string>();
   const [createdDate, setCreatedDate] = useState<string>();
