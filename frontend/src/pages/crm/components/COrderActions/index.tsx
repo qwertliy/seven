@@ -49,7 +49,7 @@ function COrderActions({
   if (onSign && canStartCOrderContractSign(order) && can("crm:c-contract:sign")) {
     moreItems.push({
       key: "sign",
-      label: "签署合同",
+      label: "签署支付",
       disabled: contractSigningOrderId === order.id,
     });
   }
@@ -60,7 +60,7 @@ function COrderActions({
     });
   }
   if (onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
-    moreItems.push({ key: "pay", label: "去支付" });
+    moreItems.push({ key: "pay", label: "签署支付" });
   }
   if (onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
     moreItems.push({ key: "refund", label: "申请退款" });

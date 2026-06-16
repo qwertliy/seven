@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Input, Modal, QRCode, Spin, message } from "antd";
+import { Alert, Button, Input, Modal, QRCode, Spin, Steps, message } from "antd";
 import { Copy, RefreshCw } from "lucide-react";
 import {
   createCDealPaymentQrCode,
@@ -19,6 +19,7 @@ type ChinaumsPaymentModalProps = {
   open: boolean;
   onClose: () => void;
   onPaid?: (order: COrderItem) => Promise<void> | void;
+  onViewSignedContract?: (order: COrderItem) => void;
 };
 
 function paymentStatusVariant(status?: string) {
@@ -36,6 +37,7 @@ function ChinaumsPaymentModal({
   open,
   onClose,
   onPaid,
+  onViewSignedContract,
 }: ChinaumsPaymentModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [payment, setPayment] = useState<ChinaumsPaymentOrderStatus | null>(null);
@@ -45,6 +47,8 @@ function ChinaumsPaymentModal({
 
   const paymentUrl = payment?.billQRCode || "";
   const paid = payment?.status === "PAID" || payment?.order?.paymentStatus === "PAID";
+  const signed = order?.signStatus === "SIGNED";
+  const canViewSignedContract = Boolean(signed && order?.contractId && onViewSignedContract);
   const isDev = import.meta.env.DEV;
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
@@ -158,6 +162,28 @@ function ChinaumsPaymentModal({
       {contextHolder}
       <Spin spinning={loading}>
         <div className="space-y-4">
+          <div className="rounded-[8px] border border-slate-100 bg-white p-3">
+            <Steps
+              current={1}
+              items={[
+                {
+                  title: "签署合同",
+                  description: signed ? "合同已完成签署" : "请先完成合同签署",
+                },
+                {
+                  title: "发起付款",
+                  description: paid ? "订单已完成支付" : "当前正在发起付款",
+                },
+              ]}
+            />
+            {canViewSignedContract && order ? (
+              <div className="mt-3 flex justify-end">
+                <Button size="small" color="default" variant="filled" onClick={() => onViewSignedContract?.(order)}>
+                  返回上一级查看合同签署
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3">
             <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
               <div>
