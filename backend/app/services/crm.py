@@ -20,6 +20,7 @@ from app.models.business import (
     Opportunity,
     OpportunityBidding,
     OpportunityContact,
+    OpportunityIntelligenceRecord,
     OpportunityProjectRelation,
     Project,
     Student,
@@ -754,8 +755,33 @@ def serialize_opportunity_contact(item: OpportunityContact, contact: EnterpriseC
         "relationshipLevel": item.relationship_level,
         "isKeyPerson": item.is_key_person,
         "isInsideSource": item.is_inside_source,
-        "intelligenceNote": item.intelligence_note,
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_opportunity_intelligence_record(
+    item: OpportunityIntelligenceRecord,
+    contact: EnterpriseContact,
+    opportunity: Opportunity | None = None,
+) -> dict:
+    """Serialize one opportunity intelligence timeline record."""
+    return {
+        "id": item.id,
+        "opportunityContactId": item.opportunity_contact_id,
+        "opportunityId": item.opportunity_id,
+        "contactId": item.contact_id,
+        "contactName": contact.name,
+        "position": contact.position,
+        "department": contact.department,
+        "phone": contact.phone,
+        "email": contact.email,
+        "opportunityName": opportunity.opportunity_name if opportunity else None,
+        "intelligenceTime": item.intelligence_time,
+        "intelligenceNote": item.intelligence_note,
+        "sourceType": item.source_type,
+        "createdBy": item.created_by,
+        "updatedAt": _serialize_timestamp(item.updated_at),
+        "createdAt": _serialize_timestamp(item.created_at),
     }
 
 
@@ -2704,6 +2730,19 @@ def get_enterprise_detail(db: Session, enterprise_id: int, current_user: Unified
             .all()
     )
     follow_creator_map = _get_user_profile_map(db, {record.created_by for record in follow_records})
+    intelligence_records = (
+        db.query(OpportunityIntelligenceRecord, EnterpriseContact, Opportunity)
+        .join(OpportunityContact, OpportunityContact.id == OpportunityIntelligenceRecord.opportunity_contact_id)
+        .join(EnterpriseContact, EnterpriseContact.id == OpportunityIntelligenceRecord.contact_id)
+        .join(Opportunity, Opportunity.id == OpportunityIntelligenceRecord.opportunity_id)
+        .filter(
+            Opportunity.enterprise_id == enterprise_id,
+            OpportunityIntelligenceRecord.is_deleted.is_(False),
+        )
+        .order_by(OpportunityIntelligenceRecord.created_at.desc(), OpportunityIntelligenceRecord.id.desc())
+        .all()
+    )
+    intelligence_creator_map = _get_user_profile_map(db, {record.created_by for record, _, _ in intelligence_records})
     metric_map = _get_enterprise_metric_map(db, [enterprise_id])
     metrics = metric_map.get(
         enterprise_id,
@@ -2726,6 +2765,14 @@ def get_enterprise_detail(db: Session, enterprise_id: int, current_user: Unified
         "projects": [
             serialize_project(row, item.enterprise_name, owner_map.get(row.owner_id, {}).get("name"))
             for row in projects
+        ],
+        "opportunityIntelligenceRecords": [
+            {
+                **serialize_opportunity_intelligence_record(record, contact, opportunity),
+                "creatorName": intelligence_creator_map.get(record.created_by, {}).get("name"),
+                "creatorAvatar": intelligence_creator_map.get(record.created_by, {}).get("avatar"),
+            }
+            for record, contact, opportunity in intelligence_records
         ],
         "recentFollowRecords": [
             serialize_follow_record(
@@ -3091,6 +3138,16 @@ def get_opportunity_detail(db: Session, opportunity_id: int, current_user: Unifi
         db,
         {opportunity_contract.owner_id} if opportunity_contract and opportunity_contract.owner_id else set(),
     )
+    intelligence_records = (
+        db.query(OpportunityIntelligenceRecord, EnterpriseContact)
+        .join(EnterpriseContact, EnterpriseContact.id == OpportunityIntelligenceRecord.contact_id)
+        .filter(
+            OpportunityIntelligenceRecord.opportunity_id == opportunity_id,
+            OpportunityIntelligenceRecord.is_deleted.is_(False),
+        )
+        .order_by(OpportunityIntelligenceRecord.created_at.desc(), OpportunityIntelligenceRecord.id.desc())
+        .all()
+    )
     follow_records = (
         db.query(FollowRecord)
         .filter(FollowRecord.biz_type == "opportunity", FollowRecord.biz_id == opportunity_id)
@@ -3098,6 +3155,7 @@ def get_opportunity_detail(db: Session, opportunity_id: int, current_user: Unifi
         .all()
     )
     follow_creator_map = _get_user_profile_map(db, {record.created_by for record in follow_records})
+    intelligence_creator_map = _get_user_profile_map(db, {record.created_by for record, _ in intelligence_records})
     follow_count_map = defaultdict(int)
     for record in follow_records:
         if record.stage_code:
@@ -3126,6 +3184,14 @@ def get_opportunity_detail(db: Session, opportunity_id: int, current_user: Unifi
         "contacts": [
             serialize_opportunity_contact(relation, contact)
             for relation, contact in opportunity_contacts
+        ],
+        "opportunityIntelligenceRecords": [
+            {
+                **serialize_opportunity_intelligence_record(record, contact, item),
+                "creatorName": intelligence_creator_map.get(record.created_by, {}).get("name"),
+                "creatorAvatar": intelligence_creator_map.get(record.created_by, {}).get("avatar"),
+            }
+            for record, contact in intelligence_records
         ],
         "biddings": [serialize_opportunity_bidding(row) for row in biddings],
         "relatedProjects": related_projects,
@@ -3300,7 +3366,6 @@ def create_opportunity_contact(
         relationship_level=_normalize_text(payload.relationship_level),
         is_key_person=payload.is_key_person,
         is_inside_source=payload.is_inside_source,
-        intelligence_note=_normalize_text(payload.intelligence_note),
         created_by=current_user.id,
         updated_by=current_user.id,
     )
@@ -3341,11 +3406,138 @@ def update_opportunity_contact(
     item.relationship_level = _normalize_text(payload.relationship_level)
     item.is_key_person = payload.is_key_person
     item.is_inside_source = payload.is_inside_source
-    item.intelligence_note = _normalize_text(payload.intelligence_note)
     item.updated_by = current_user.id
     db.add(item)
     db.commit()
     db.refresh(item)
+    return item
+
+
+def update_opportunity_intelligence_record(
+    db: Session,
+    intelligence_record_id: int,
+    payload: OpportunityIntelligenceRecordUpdateRequest,
+    current_user: UnifiedUser,
+) -> OpportunityIntelligenceRecord:
+    """Update one opportunity intelligence timeline record."""
+    item = (
+        db.query(OpportunityIntelligenceRecord)
+        .filter(
+            OpportunityIntelligenceRecord.id == intelligence_record_id,
+            OpportunityIntelligenceRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if item is None:
+        raise AppError("CRM-OPPORTUNITY-INTELLIGENCE-002", "商机情报记录不存在", 404)
+    opportunity = _get_opportunity_or_404(db, item.opportunity_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["opportunity"],
+        owner_id=opportunity.owner_id,
+        fallback_user_id=opportunity.created_by,
+    )
+    item.intelligence_time = _normalize_text(payload.intelligence_time)
+    item.intelligence_note = payload.intelligence_note.strip()
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def list_opportunity_intelligence_records(
+    db: Session,
+    opportunity_id: int,
+    current_user: UnifiedUser,
+) -> list[dict]:
+    """Return one opportunity intelligence timeline."""
+    opportunity = _get_opportunity_or_404(db, opportunity_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["opportunity"],
+        owner_id=opportunity.owner_id,
+        fallback_user_id=opportunity.created_by,
+    )
+    rows = (
+        db.query(OpportunityIntelligenceRecord, OpportunityContact, EnterpriseContact)
+        .join(OpportunityContact, OpportunityContact.id == OpportunityIntelligenceRecord.opportunity_contact_id)
+        .join(EnterpriseContact, EnterpriseContact.id == OpportunityIntelligenceRecord.contact_id)
+        .filter(
+            OpportunityIntelligenceRecord.opportunity_id == opportunity_id,
+            OpportunityIntelligenceRecord.is_deleted.is_(False),
+            OpportunityContact.is_deleted.is_(False),
+            EnterpriseContact.is_deleted.is_(False),
+        )
+        .order_by(OpportunityIntelligenceRecord.created_at.desc(), OpportunityIntelligenceRecord.id.desc())
+        .all()
+    )
+    creator_map = _get_user_profile_map(db, {record.created_by for record, _, _ in rows})
+    return [
+        {
+            **serialize_opportunity_intelligence_record(record, contact, opportunity),
+            "creatorName": creator_map.get(record.created_by, {}).get("name"),
+            "creatorAvatar": creator_map.get(record.created_by, {}).get("avatar"),
+        }
+        for record, _, contact in rows
+    ]
+
+
+def create_opportunity_intelligence_record_route_payload(
+    db: Session,
+    opportunity_id: int,
+    payload: OpportunityIntelligenceRecordCreateRequest,
+    current_user: UnifiedUser,
+) -> OpportunityIntelligenceRecord:
+    """Compatibility wrapper for creating intelligence records."""
+    return create_opportunity_intelligence_record(db, opportunity_id, payload, current_user)
+
+
+def create_opportunity_intelligence_record(
+    db: Session,
+    opportunity_id: int,
+    payload: OpportunityIntelligenceRecordCreateRequest,
+    current_user: UnifiedUser,
+) -> OpportunityIntelligenceRecord:
+    """Create one opportunity intelligence timeline record."""
+    opportunity = _get_opportunity_or_404(db, opportunity_id)
+    _assert_record_access(
+        db=db,
+        current_user=current_user,
+        module=CRM_SCOPE_MODULES["opportunity"],
+        owner_id=opportunity.owner_id,
+        fallback_user_id=opportunity.created_by,
+    )
+    relation = (
+        db.query(OpportunityContact)
+        .filter(
+            OpportunityContact.id == payload.opportunity_contact_id,
+            OpportunityContact.opportunity_id == opportunity_id,
+            OpportunityContact.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if relation is None:
+        raise AppError("CRM-OPPORTUNITY-INTELLIGENCE-001", "商机关联人不存在", 404)
+    contact = _get_contact_or_404(db, relation.contact_id)
+    item = OpportunityIntelligenceRecord(
+        opportunity_contact_id=relation.id,
+        opportunity_id=opportunity_id,
+        contact_id=relation.contact_id,
+        intelligence_time=_normalize_text(payload.intelligence_time),
+        intelligence_note=payload.intelligence_note.strip(),
+        source_type="manual",
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    relation.updated_by = current_user.id
+    db.add(item)
+    db.add(relation)
+    db.commit()
+    db.refresh(item)
+    db.refresh(relation)
     return item
 
 

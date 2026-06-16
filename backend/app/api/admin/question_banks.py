@@ -76,7 +76,13 @@ def list_question_banks_route(
 @router.get("/question-banks/tree")
 def get_question_bank_tree_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission(
+            "education:question-bank:menu",
+            "education:question-bank-subject:menu",
+            "education:question-bank-chapter:menu",
+        )
+    ),
 ):
     """Return question bank tree data."""
     return success_response(list_question_bank_tree(db), get_request_id())
@@ -131,7 +137,13 @@ def delete_question_bank_route(
 def list_question_bank_subjects_route(
     bank_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission(
+            "education:question-bank:menu",
+            "education:question-bank-subject:menu",
+            "education:question-bank-chapter:menu",
+        )
+    ),
 ):
     """List subjects under one question bank."""
     return success_response(list_question_bank_subjects(db, bank_id), get_request_id())
@@ -177,7 +189,12 @@ def delete_question_bank_subject_route(
 def list_question_bank_chapters_route(
     subject_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:question-bank:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission(
+            "education:question-bank:menu",
+            "education:question-bank-chapter:menu",
+        )
+    ),
 ):
     """List chapters under one subject."""
     return success_response(list_question_bank_chapters(db, subject_id), get_request_id())

@@ -13,6 +13,7 @@ type OpportunityContactModalProps = {
   contacts: EnterpriseContactItem[];
   canCreateEnterpriseContact?: boolean;
   initialValues?: OpportunityContactItem | null;
+  title?: string;
   loading?: boolean;
   onCancel: () => void;
   onCreateEnterpriseContact?: () => void;
@@ -24,6 +25,7 @@ function OpportunityContactModal({
   contacts,
   canCreateEnterpriseContact = false,
   initialValues,
+  title,
   loading = false,
   onCancel,
   onCreateEnterpriseContact,
@@ -45,7 +47,6 @@ function OpportunityContactModal({
             relationshipLevel: initialValues.relationshipLevel,
             isKeyPerson: initialValues.isKeyPerson,
             isInsideSource: initialValues.isInsideSource,
-            intelligenceNote: initialValues.intelligenceNote,
           }
         : { isKeyPerson: false, isInsideSource: false }
     );
@@ -60,7 +61,7 @@ function OpportunityContactModal({
     <Modal
       destroyOnHidden
       open={open}
-      title={initialValues ? "编辑关键人/内线" : "新增关键人/内线"}
+      title={title || (initialValues ? "编辑关键人/内线" : "新增关键人/内线")}
       confirmLoading={loading}
       onCancel={onCancel}
       onOk={submit}

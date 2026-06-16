@@ -1258,7 +1258,26 @@ export type OpportunityContactItem = {
   relationshipLevel?: string;
   isKeyPerson: boolean;
   isInsideSource: boolean;
-  intelligenceNote?: string;
+  updatedAt?: string;
+};
+
+export type OpportunityIntelligenceRecordItem = {
+  id: number;
+  opportunityContactId: number;
+  opportunityId: number;
+  contactId: number;
+  contactName: string;
+  position?: string;
+  department?: string;
+  phone?: string;
+  email?: string;
+  opportunityName?: string;
+  intelligenceTime?: string;
+  intelligenceNote: string;
+  sourceType?: string;
+  creatorName?: string;
+  creatorAvatar?: string;
+  createdAt?: string;
   updatedAt?: string;
 };
 
@@ -1867,6 +1886,8 @@ export type FieldDefinitionListResponse = {
 export type EnterpriseDetailResponse = {
   enterprise: EnterpriseItem;
   contacts: EnterpriseContactItem[];
+  opportunityContacts: OpportunityContactItem[];
+  opportunityIntelligenceRecords?: OpportunityIntelligenceRecordItem[];
   opportunities: OpportunityItem[];
   projects: ProjectItem[];
   recentFollowRecords: FollowRecordItem[];
@@ -1886,6 +1907,7 @@ export type OpportunityDetailResponse = {
   enterprise: EnterpriseItem;
   opportunityContract?: ContractItem | null;
   contacts: OpportunityContactItem[];
+  opportunityIntelligenceRecords?: OpportunityIntelligenceRecordItem[];
   biddings: OpportunityBiddingItem[];
   relatedProjects: ProjectItem[];
   followRecords: FollowRecordItem[];
@@ -2037,7 +2059,12 @@ export type OpportunityContactFormPayload = {
   relationshipLevel?: string;
   isKeyPerson: boolean;
   isInsideSource: boolean;
-  intelligenceNote?: string;
+};
+
+export type OpportunityIntelligenceRecordFormPayload = {
+  opportunityContactId: number;
+  intelligenceTime?: string;
+  intelligenceNote: string;
 };
 
 export type OpportunityBiddingFormPayload = {
@@ -3698,6 +3725,35 @@ export async function updateOpportunityContact(
 ) {
   const response = await apiClient.put<ApiResponse<OpportunityContactItem>>(
     `/api/admin/crm/opportunity-contacts/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchOpportunityIntelligenceRecords(id: number) {
+  const response = await apiClient.get<ApiResponse<OpportunityIntelligenceRecordItem[]>>(
+    `/api/admin/crm/opportunities/${id}/intelligence-records`,
+  );
+  return response.data.data;
+}
+
+export async function createOpportunityIntelligenceRecord(
+  id: number,
+  payload: OpportunityIntelligenceRecordFormPayload,
+) {
+  const response = await apiClient.post<ApiResponse<OpportunityIntelligenceRecordItem>>(
+    `/api/admin/crm/opportunities/${id}/intelligence-records`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateOpportunityIntelligenceRecord(
+  id: number,
+  payload: { intelligenceTime?: string; intelligenceNote: string },
+) {
+  const response = await apiClient.put<ApiResponse<OpportunityIntelligenceRecordItem>>(
+    `/api/admin/crm/opportunity-intelligence-records/${id}`,
     payload,
   );
   return response.data.data;

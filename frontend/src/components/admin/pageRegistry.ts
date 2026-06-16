@@ -6,6 +6,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/dashboard": {
     title: "数据看板",
   },
+  "/profile": {
+    title: "个人中心",
+  },
   "/crm/leads": {
     title: "线索列表",
   },
@@ -117,7 +120,13 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/teaching-plans": {
     title: "教学计划",
   },
+  "/education/teaching-service/teaching-plans": {
+    title: "教学计划",
+  },
   "/education/checkins": {
+    title: "签到记录",
+  },
+  "/education/teaching-service/checkins": {
     title: "签到记录",
   },
   "/education/auto-schedules": {

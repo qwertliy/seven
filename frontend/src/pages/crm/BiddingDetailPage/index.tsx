@@ -647,12 +647,16 @@ function BiddingDetailPage() {
             <div className="space-y-3 text-sm">
               <div>
                 <div className="text-xs text-slate-400">商机</div>
-                <Link
-                  className="prototype-link"
-                  to={`/crm/opportunities/${bidding?.opportunityId || ""}`}
-                >
-                  {bidding?.opportunityName || "-"}
-                </Link>
+                {bidding?.opportunityId ? (
+                  <Link
+                    className="prototype-link"
+                    to={`/crm/opportunities/${bidding.opportunityId}`}
+                  >
+                    {bidding?.opportunityName || "-"}
+                  </Link>
+                ) : (
+                  <span>{bidding?.opportunityName || "-"}</span>
+                )}
               </div>
               <div>
                 <div className="text-xs text-slate-400">合同</div>
