@@ -261,7 +261,7 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
             },
         }
     )
-    return after
+    return serialize_student_basic_profile(student)
 
 
 def _gender_code_from_text(value: str | None) -> str | None:
