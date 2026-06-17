@@ -162,6 +162,11 @@ def _active_lifecycle_order_sql_conditions(alias: str = "o") -> list[str]:
     ]
 
 
+def _order_student_snapshot(order: COrder) -> dict[str, Any]:
+    """Return the student snapshot stored on one order."""
+    return order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
+
+
 def _normalized_makeup_type(round_no: int | None, attempt_no: int | None, makeup_type: str | None) -> str:
     """Return the business-safe exam type for one attempt."""
     normalized = (makeup_type or "NORMAL").strip().upper()
@@ -1189,12 +1194,11 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
     _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
     query = (
         db.query(COrder, Student, Certificate, WorkType)
-        .join(Student, COrder.student_id == Student.id)
+        .outerjoin(Student, COrder.student_id == Student.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
             *_active_lifecycle_order_conditions(),
-            Student.is_deleted.is_(False),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
         )
     )
@@ -1565,6 +1569,11 @@ def _derived_lifecycle_rows(
     result: list[dict[str, Any]] = []
     for order, student, certificate, work_type in rows:
         flow_type = _flow_type_for_work_type(work_type)
+        student_snapshot = _order_student_snapshot(order)
+        student_id = student.id if student is not None else order.student_id
+        student_name = student.student_name if student is not None else _normalize_text(student_snapshot.get("studentName")) or order.customer_name
+        student_phone = student.phone if student is not None else _normalize_text(student_snapshot.get("phone")) or order.phone
+        student_id_card_no = student.id_card_no if student is not None else _normalize_text(student_snapshot.get("idCardNo"))
         material_status = material_status_map.get(order.id, "NOT_STARTED")
         scores = score_map.get(order.id, [])
         arrangements = arrangement_map.get(order.id, [])
@@ -1607,10 +1616,10 @@ def _derived_lifecycle_rows(
         result.append(
             {
                 "id": order.id,
-                "studentId": student.id,
-                "studentName": student.student_name,
-                "phone": student.phone,
-                "idCardNo": student.id_card_no,
+                "studentId": student_id,
+                "studentName": student_name,
+                "phone": student_phone,
+                "idCardNo": student_id_card_no,
                 "orderId": order.id,
                 "orderNo": order.order_no,
                 "productName": order.product_name,
