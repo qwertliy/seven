@@ -6529,7 +6529,9 @@ def initiate_c_contract_signing(db: Session, contract_id: int, current_user: Uni
     db.commit()
     db.refresh(contract)
     settings = get_settings()
-    base_url = (settings.contract_sign_base_url or "http://127.0.0.1:7500/public/contracts/sign").strip()
+    base_url = (settings.contract_sign_base_url or "https://fns.hlxfjy.cn/public/contracts/sign").strip()
+    if base_url == "https://fns.hlxfjy.cn":
+        base_url = "https://fns.hlxfjy.cn/public/contracts/sign"
     sign_url = f"{base_url}?{urlencode({'token': token})}"
     return {
         "contract": get_c_contract_detail(db, contract.id, current_user),

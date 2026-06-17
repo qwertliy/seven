@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from datetime import UTC, datetime
 from sqlalchemy import create_engine
@@ -5,12 +7,14 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models.approval  # noqa: F401
 from app.core.exceptions import AppError
+from app.core.config import get_settings
 from app.db.base import Base
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedCompany, UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.booking import EducationSite
 from app.models.business import (
     BiddingLibrary,
+    CContract,
     CContractTemplate,
     COrder,
     Contract,
@@ -53,6 +57,7 @@ from app.services.crm import (
     sync_b_contract_channel,
 )
 from app.services.crm_c import confirm_c_deal, list_c_orders
+from app.services.crm_c import initiate_c_contract_signing
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 from app.services.students import list_student_orders
@@ -458,6 +463,60 @@ def test_channel_contract_prices_accumulate_across_contracts(db_session) -> None
     assert second_channel.id == first_channel.id
     assert {price.product_id for price in active_prices} == {product.id, other_product.id}
     assert {price.contract_id for price in active_prices} == {first_contract.id, second_contract.id}
+
+
+def test_c_contract_signing_url_uses_online_frontend_domain(db_session) -> None:
+    """Verify C-end contract signing links point to the public online frontend."""
+    os.environ.pop("CONTRACT_SIGN_BASE_URL", None)
+    os.environ["PUBLIC_FRONTEND_BASE_URL"] = "https://fns.hlxfjy.cn"
+    get_settings.cache_clear()
+    _seed_c_contract_approval_definition(db_session)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606160001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "线上签署客户",
+                "phone": "19112306408",
+                "idCardNo": "110101199001011239",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 500.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+    contract = db_session.query(CContract).filter(CContract.order_id == result["order"]["id"]).one()
+
+    result = initiate_c_contract_signing(db_session, contract.id, user)
+
+    assert result["signUrl"].startswith("https://fns.hlxfjy.cn/public/contracts/sign?")
+    os.environ.pop("PUBLIC_FRONTEND_BASE_URL", None)
+    get_settings.cache_clear()
 
 
 def test_refund_releases_order_fund_ledger_allocation(db_session) -> None:

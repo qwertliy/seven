@@ -169,6 +169,8 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
             "CHINAUMS_TID": "tid",
             "CHINAUMS_COMM_KEY": "comm",
             "CHINAUMS_ENV": "test",
+            "CHINAUMS_RETURN_URL": "https://fns.hlxfjy.cn/",
+            "CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT": "1",
         }
     )
     get_settings.cache_clear()
@@ -190,9 +192,53 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
         assert _FakeChinaumsClient.last_path == "/v1/netpay/bills/get-qrcode"
         assert isinstance(_FakeChinaumsClient.last_payload["expireTime"], str)
         assert len(str(_FakeChinaumsClient.last_payload["expireTime"])) == 19
+        assert _FakeChinaumsClient.last_payload["returnUrl"] == "https://fns.hlxfjy.cn/"
+        assert _FakeChinaumsClient.last_payload["totalAmount"] == 1
         assert result["billQRCode"].startswith("https://qr-test2.chinaums.com/bills/qrCode.do?id=")
         assert result["billQRCode"].endswith(str(_FakeChinaumsClient.last_payload["qrCodeId"]))
     finally:
+        os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
+        os.environ.pop("CHINAUMS_RETURN_URL", None)
+        get_settings.cache_clear()
+        db.close()
+
+
+def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch) -> None:
+    """Verify online test amount creates a fresh QR order instead of reusing old full-amount QR."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+            "CHINAUMS_ENV": "test",
+            "CHINAUMS_RETURN_URL": "https://fns.hlxfjy.cn/",
+            "CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT": "1",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, old_payment_order = _seed_payment_order(db)
+        old_payment_order.request_payload = {"returnUrl": "http://old.example/payment/result"}
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/new"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_chinaums_payment_qrcode(db, ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}), user)
+
+        assert _FakeChinaumsClient.post_called == 1
+        assert _FakeChinaumsClient.last_payload["totalAmount"] == 1
+        assert result["paymentOrderId"] != old_payment_order.id
+        assert result["billQRCode"] == "https://pay.example/new"
+    finally:
+        os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
+        os.environ.pop("CHINAUMS_RETURN_URL", None)
+        get_settings.cache_clear()
         db.close()
 
 
