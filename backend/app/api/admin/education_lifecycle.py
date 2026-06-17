@@ -59,7 +59,7 @@ router = APIRouter()
 @router.get("/education/lifecycle/work-types")
 def list_lifecycle_work_types_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:view")),
 ):
     """List work types available in lifecycle page."""
     return success_response(list_lifecycle_work_types(db), get_request_id())
@@ -69,7 +69,7 @@ def list_lifecycle_work_types_route(
 def lifecycle_overview_route(
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:view")),
 ):
     """Fetch lifecycle overview stats for one work type."""
     return success_response(lifecycle_overview(db, current_user, work_type_id=work_type_id), get_request_id())
@@ -91,7 +91,7 @@ def lifecycle_list_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:view")),
 ):
     """List lifecycle records for one work type."""
     items, total = list_lifecycles(
@@ -192,7 +192,7 @@ def list_exam_scores_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-score:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-score:view")),
 ):
     """List education exam score management rows."""
     items, total, status_counts = list_exam_scores(
@@ -249,7 +249,7 @@ def list_exam_rules_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-rule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-rule:view")),
 ):
     """List work-type exam rules."""
     items, total = list_exam_rules(db, work_type_id=work_type_id, keyword=keyword, status=status, page=page, page_size=page_size)
@@ -297,7 +297,7 @@ def list_material_fields_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student-material:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material:view")),
 ):
     """List student material field definitions."""
     items, total = list_material_fields(db, keyword=keyword, field_type=field_type, status=status, page=page, page_size=page_size)
@@ -335,7 +335,7 @@ def list_work_material_templates_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student-material:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material:view")),
 ):
     """List work material templates."""
     items, total = list_work_material_templates(db, work_type_id=work_type_id, keyword=keyword, status=status, page=page, page_size=page_size)
@@ -369,7 +369,7 @@ def update_work_material_template_route(
 def fire_operator_overview_route(
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:view")),
 ):
     """Fetch fire operator lifecycle overview stats."""
     return success_response(lifecycle_overview(db, current_user, work_type_id=work_type_id), get_request_id())
@@ -393,7 +393,7 @@ def fire_operator_lifecycle_list_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:view")),
 ):
     """List fire operator lifecycle records."""
     items, total = list_lifecycles(

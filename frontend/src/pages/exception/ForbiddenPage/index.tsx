@@ -19,7 +19,7 @@ function ForbiddenPage() {
       <h1>403</h1>
       <p>当前账号暂未开通该页面访问权限，请联系管理员处理。</p>
       <Space size={12} wrap>
-        <Button type="primary" onClick={() => navigate("/dashboard")}>
+        <Button type="primary" onClick={() => navigate("/")}>
           返回首页
         </Button>
         <Button onClick={handleRelogin}>重新登录</Button>

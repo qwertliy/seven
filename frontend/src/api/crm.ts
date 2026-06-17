@@ -28,6 +28,151 @@ export type CrmMetaOptions = {
   projectStages: StageOption[];
 };
 
+export type BusinessReportTeacherItem = {
+  key: string;
+  id: number;
+  department: string;
+  departmentId?: number;
+  groupName: string;
+  groupId?: number;
+  teacherId?: number;
+  teacherName: string;
+  intermediateCount: number;
+  seniorCount: number;
+  registeredCount: number;
+  electricianCount: number;
+  venueCount: number;
+  venueAmount: number;
+  studentCount: number;
+  orderCount: number;
+  performanceAmount: number;
+  refundAmount: number;
+  afterRefundAmount: number;
+  targetAmount: number;
+  completionRate: number;
+  workTypeCounts: Array<{ name: string; total: number }>;
+  syncedAt?: string;
+};
+
+export type BusinessReportGroupItem = {
+  key: string;
+  department: string;
+  groupName: string;
+  teacherCount: number;
+  intermediateCount: number;
+  seniorCount: number;
+  registeredCount: number;
+  electricianCount: number;
+  venueCount: number;
+  venueAmount: number;
+  studentCount: number;
+  orderCount: number;
+  performanceAmount: number;
+  refundAmount: number;
+  afterRefundAmount: number;
+  targetAmount: number;
+  completionRate: number;
+  differenceAmount: number;
+  workTypeCounts: Array<{ name: string; total: number }>;
+  teachers: BusinessReportTeacherItem[];
+};
+
+export type BusinessReportProductSummary = {
+  key: string;
+  label: string;
+  color: string;
+  total: number;
+};
+
+export type BusinessReportWorkTypeSetting = {
+  key: string;
+  label: string;
+  color: string;
+  keywords: string;
+};
+
+export type BusinessReportWorkTypeItem = {
+  id: number;
+  name: string;
+  code?: string;
+  sort: number;
+  selected: boolean;
+};
+
+export type BusinessReportWorkTypeSettingsResponse = {
+  items: BusinessReportWorkTypeItem[];
+  selectedNames: string[];
+  defaultSelectedNames: string[];
+};
+
+export type BusinessReportSummary = {
+  studentCount: number;
+  teacherCount: number;
+  performanceAmount: number;
+  refundAmount: number;
+  afterRefundAmount: number;
+  targetAmount: number;
+  completionRate: number;
+};
+
+export type BusinessReportResponse = {
+  month: string;
+  summary: BusinessReportSummary;
+  productSummaries: BusinessReportProductSummary[];
+  groups: BusinessReportGroupItem[];
+  filterOptions: {
+    departments: string[];
+    groups: string[];
+  };
+  lastSyncedAt?: string;
+};
+
+export async function exportBusinessEnrollmentReport(params: {
+  year: number;
+  month: number;
+  department?: string;
+  groupName?: string;
+  keyword?: string;
+  selectedNames?: string[];
+}) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/business-reports/enrollment/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
+}
+
+export type RecruitmentTargetItem = {
+  id?: number;
+  userId: number;
+  userName: string;
+  departmentId?: number;
+  departmentName?: string;
+  groupId?: number;
+  groupName?: string;
+  targetAmount: number;
+  remark?: string;
+  updatedAt?: string;
+};
+
+export type RecruitmentTargetDepartmentSummary = {
+  departmentId?: number;
+  departmentName: string;
+  targetAmount: number;
+  userCount: number;
+  configuredUserCount: number;
+};
+
+export type RecruitmentTargetResponse = {
+  month: string;
+  marketTargetAmount: number;
+  userTargetAmount: number;
+  differenceAmount: number;
+  departmentSummaries: RecruitmentTargetDepartmentSummary[];
+  items: RecruitmentTargetItem[];
+  updatedAt?: string;
+};
+
 export type CCrmMetaOptions = {
   currentUser: OptionItem;
   leadOwnerScopeType: string;
@@ -35,6 +180,69 @@ export type CCrmMetaOptions = {
   leadUsers: OptionItem[];
   customerUsers: OptionItem[];
 };
+
+export async function fetchBusinessEnrollmentReport(params: {
+  year: number;
+  month: number;
+  department?: string;
+  groupName?: string;
+  keyword?: string;
+  selectedNames?: string[];
+}) {
+  const response = await apiClient.get<ApiResponse<BusinessReportResponse>>(
+    "/api/admin/crm/business-reports/enrollment",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function syncBusinessEnrollmentReport(payload: {
+  year: number;
+  month: number;
+  selectedNames?: string[];
+}) {
+  const response = await apiClient.post<ApiResponse<BusinessReportResponse>>(
+    "/api/admin/crm/business-reports/enrollment/sync",
+    payload,
+  );
+  return response.data.data;
+}
+
+
+export async function fetchBusinessReportWorkTypeSettings() {
+  const response = await apiClient.get<ApiResponse<BusinessReportWorkTypeSettingsResponse>>(
+    "/api/admin/crm/business-reports/work-type-settings",
+  );
+  return response.data.data;
+}
+
+export async function updateBusinessReportWorkTypeSettings(payload: { selectedNames: string[] }) {
+  const response = await apiClient.put<ApiResponse<BusinessReportWorkTypeSettingsResponse>>(
+    "/api/admin/crm/business-reports/work-type-settings",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchRecruitmentTargets(params: { year: number; month: number }) {
+  const response = await apiClient.get<ApiResponse<RecruitmentTargetResponse>>(
+    "/api/admin/crm/recruitment-targets",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function saveRecruitmentTargets(payload: {
+  year: number;
+  month: number;
+  items: Array<{ userId: number; targetAmount: number; remark?: string }>;
+}) {
+  const response = await apiClient.put<ApiResponse<RecruitmentTargetResponse>>(
+    "/api/admin/crm/recruitment-targets",
+    payload,
+  );
+  return response.data.data;
+}
 
 export type FieldOption = {
   value: string;

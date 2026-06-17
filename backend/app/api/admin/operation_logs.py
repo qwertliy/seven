@@ -75,13 +75,13 @@ def list_target_operation_logs_route(
         get_c_lead_detail(db, int(target_id), current_user)
     elif target_type == "education_schedule_student":
         require_any_permission(
-            "education:checkin:menu",
-            "education:teaching-service-checkin:menu",
+            "education:checkin:view",
+            "education:teaching-service-checkin:view",
         )(current_user=current_user, db=db)
     elif target_type in {"education_class", "education_class_student", "education_class_assignment_record"}:
-        require_permission("education:class:menu")(current_user=current_user, db=db)
+        require_permission("education:class:view")(current_user=current_user, db=db)
     elif target_type == "education_class_rule":
-        require_permission("education:class-rule:menu")(current_user=current_user, db=db)
+        require_permission("education:class-rule:view")(current_user=current_user, db=db)
     else:
         require_permission("system:operation-log")(current_user=current_user, db=db)
     items, total = list_operation_logs(

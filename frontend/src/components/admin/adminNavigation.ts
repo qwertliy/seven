@@ -69,6 +69,14 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "业务报表",
+        icon: "bi-bar-chart-line",
+        children: [
+          { label: "招生看板", path: "/crm/business-reports" },
+          { label: "招生指标", path: "/crm/recruitment-targets" },
+        ],
+      },
+      {
         label: "B端企业",
         icon: "bi-building",
         children: [

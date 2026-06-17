@@ -63,14 +63,14 @@ class SyncJobUpdateRequest(BaseModel):
     module="ai_phone",
     module_name="AI手机管理",
     operation_type="PRIVATE_ACCESS",
-    action="ai-phone:message:menu",
+    action="ai-phone:message:view",
     default_content="查看AI手机组织架构",
     is_sensitive=True,
     record_query=True,
 )
 def list_departments_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:message:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:message:view")),
 ):
     """Return cached AI phone departments."""
     return success_response({"items": list_ai_phone_departments(db)}, get_request_id())

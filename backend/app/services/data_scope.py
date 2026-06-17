@@ -3,7 +3,22 @@ from sqlalchemy.orm import Session
 from app.models.auth import DataPermissionRule, UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
 
 
+DATA_SCOPE_MODULE_ALIASES = {
+    "crm:c-lead:list": ("crm:c-lead:list", "crm:c-lead"),
+    "crm:c-customer:list": ("crm:c-customer:list", "crm:c-customer"),
+    "crm:c-deal:list": ("crm:c-deal:list", "crm:c-deal", "crm:deal"),
+    "crm:c-contract:list": ("crm:c-contract:list", "crm:c-deal:list"),
+    "crm:c-payment:list": ("crm:c-payment:list", "crm:c-deal:list"),
+}
+
+
+def _module_candidates(module: str) -> tuple[str, ...]:
+    """Return the exact module code followed by known legacy data-scope codes."""
+    return DATA_SCOPE_MODULE_ALIASES.get(module, (module,))
+
+
 def get_dept_and_children(db: Session, dept_id: int) -> list[int]:
+    """Return one department id and all descendant department ids."""
     all_dept_ids = [dept_id]
     queue = [dept_id]
     while queue:
@@ -24,8 +39,10 @@ def get_dept_and_children(db: Session, dept_id: int) -> list[int]:
 
 
 def resolve_data_scope(db: Session, user: UnifiedUser, module: str) -> dict:
+    """Resolve the effective data permission scope for one user and module."""
     role_ids = [row.role_id for row in db.query(UnifiedUserRole).filter(UnifiedUserRole.user_id == user.id).all()]
     roles = db.query(UnifiedRole).filter(UnifiedRole.id.in_(role_ids), UnifiedRole.is_deleted.is_(False)).all() if role_ids else []
+    module_candidates = _module_candidates(module)
 
     SCOPE_RANK = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4, "NONE": 5}
 
@@ -35,7 +52,11 @@ def resolve_data_scope(db: Session, user: UnifiedUser, module: str) -> dict:
     for role in roles:
         module_rule = (
             db.query(DataPermissionRule)
-            .filter(DataPermissionRule.role_id == role.id, DataPermissionRule.module == module)
+            .filter(
+                DataPermissionRule.role_id == role.id,
+                DataPermissionRule.module.in_(module_candidates),
+            )
+            .order_by((DataPermissionRule.module == module).desc())
             .first()
         )
         effective_scope = module_rule.scope_type if module_rule else role.data_scope

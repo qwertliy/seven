@@ -62,6 +62,7 @@ const ApprovalTodoPage = lazy(() => import("@/pages/approval/ApprovalTodoPage"))
 const BiddingDetailPage = lazy(() => import("@/pages/crm/BiddingDetailPage"));
 const BiddingLibraryPage = lazy(() => import("@/pages/crm/BiddingLibraryPage"));
 const BiddingListPage = lazy(() => import("@/pages/crm/BiddingListPage"));
+const BusinessReportPage = lazy(() => import("@/pages/crm/BusinessReportPage"));
 const CContractListPage = lazy(() => import("@/pages/crm/CContractListPage"));
 const CDealDetailPage = lazy(() => import("@/pages/crm/CDealDetailPage"));
 const CDealListPage = lazy(() => import("@/pages/crm/CDealListPage"));
@@ -88,6 +89,7 @@ const OpportunityDetailPage = lazy(
 const OpportunityListPage = lazy(() => import("@/pages/crm/OpportunityListPage"));
 const ProjectDetailPage = lazy(() => import("@/pages/crm/ProjectDetailPage"));
 const ProjectListPage = lazy(() => import("@/pages/crm/ProjectListPage"));
+const RecruitmentTargetPage = lazy(() => import("@/pages/crm/RecruitmentTargetPage"));
 const CertificateBasicConfigPage = lazy(
   () => import("@/pages/education/CertificateBasicConfigPage")
 );
@@ -315,6 +317,14 @@ function AppRouter() {
             {
               path: "crm/c-payments",
               element: renderPage(<CPaymentListPage />),
+            },
+            {
+              path: "crm/business-reports",
+              element: renderPage(<BusinessReportPage />),
+            },
+            {
+              path: "crm/recruitment-targets",
+              element: renderPage(<RecruitmentTargetPage />),
             },
             {
               path: "crm/enterprises",

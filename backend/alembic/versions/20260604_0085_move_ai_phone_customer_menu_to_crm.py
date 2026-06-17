@@ -27,7 +27,7 @@ def upgrade() -> None:
             SET name = 'AI手机客户',
                 parent_id = (
                     SELECT id FROM unified_permissions
-                    WHERE code = 'crm:ai-phone-customer-lead:menu' AND is_deleted = FALSE
+                    WHERE code = 'crm:ai-customer-lead:menu' AND is_deleted = FALSE
                     LIMIT 1
                 ),
                 sort = 3,

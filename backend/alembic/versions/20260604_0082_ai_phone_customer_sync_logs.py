@@ -164,15 +164,15 @@ def upgrade() -> None:
         ):
             op.create_index(op.f(f"ix_ai_phone_customer_sync_logs_{column}"), "ai_phone_customer_sync_logs", [column])
 
-    _seed_permission(connection, "crm:ai-phone-customer-lead:sync-repair", "历史补齐AI手机客户", "BUTTON", "crm:ai-phone-customer-lead:menu", 7)
-    _seed_permission(connection, "crm:ai-phone-customer-lead:sync-log", "查看AI手机客户同步日志", "BUTTON", "crm:ai-phone-customer-lead:menu", 8)
+    _seed_permission(connection, "crm:ai-customer-lead:sync-repair", "历史补齐AI手机客户", "BUTTON", "crm:ai-customer-lead:menu", 7)
+    _seed_permission(connection, "crm:ai-customer-lead:sync-log", "查看AI手机客户同步日志", "BUTTON", "crm:ai-customer-lead:menu", 8)
     apply_model_comments(Base.metadata)
 
 
 def downgrade() -> None:
     """Drop AI phone customer sync log table and seeded permissions."""
     connection = op.get_bind()
-    codes = ["crm:ai-phone-customer-lead:sync-log", "crm:ai-phone-customer-lead:sync-repair"]
+    codes = ["crm:ai-customer-lead:sync-log", "crm:ai-customer-lead:sync-repair"]
     connection.execute(
         sa.text("DELETE FROM unified_role_permissions WHERE permission_id IN (SELECT id FROM unified_permissions WHERE code = ANY(:codes))"),
         {"codes": codes},

@@ -34,7 +34,31 @@ LEGACY_PERMISSION_CODE_MAPPING = {
     "crm:lead:assign": "crm:c-lead:assign",
     "crm:lead:import": "crm:c-lead:import",
     "crm:lead:export": "crm:c-lead:export",
+    "crm:lead:list": "crm:c-lead:list",
+    "crm:lead:pool": "crm:c-lead:pool",
+    "crm:lead:assign-manage": "crm:c-lead:assign-manage",
+    "crm:lead:sync-ai-phone": "crm:c-lead:sync-ai-phone",
+    "crm:lead:claim": "crm:c-lead:claim",
+    "crm:lead:release": "crm:c-lead:release",
+    "crm:lead:follow": "crm:c-lead:follow",
+    "crm:lead:reminder": "crm:c-lead:reminder",
     "crm:lead": "crm:c-lead",
+    "crm:ai-phone-customer-lead:menu": "crm:ai-customer-lead:menu",
+    "crm:ai-phone-customer-lead:pool": "crm:ai-customer-lead:pool",
+    "crm:ai-phone-customer-lead:list": "crm:ai-customer-lead:list",
+    "crm:ai-phone-customer-lead:detail": "crm:ai-customer-lead:detail",
+    "crm:ai-phone-customer-lead:assign": "crm:ai-customer-lead:assign",
+    "crm:ai-phone-customer-lead:recycle": "crm:ai-customer-lead:recycle",
+    "crm:ai-phone-customer-lead:claim": "crm:ai-customer-lead:claim",
+    "crm:ai-phone-customer-lead:sync": "crm:ai-customer-lead:sync",
+    "crm:ai-phone-customer-lead:sync-repair": "crm:ai-customer-lead:sync-repair",
+    "crm:ai-phone-customer-lead:sync-detail": "crm:ai-customer-lead:sync-detail",
+    "crm:ai-phone-customer-lead:sync-log": "crm:ai-customer-lead:sync-log",
+    "crm:ai-phone-customer-lead:create": "crm:ai-customer-lead:create",
+    "crm:ai-phone-customer-lead:import": "crm:ai-customer-lead:import",
+    "crm:ai-phone-customer-lead:import-history": "crm:ai-customer-lead:import-history",
+    "crm:ai-phone-customer-lead:update": "crm:ai-customer-lead:update",
+    "crm:ai-phone-customer-lead:delete": "crm:ai-customer-lead:delete",
 }
 
 VIEW_PERMISSION_COMPAT_CODES = {
@@ -49,11 +73,104 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "finance:invoice-application:menu": "finance:invoice-application:view",
     "system:order-channel:menu": "system:order-channel:view",
     "system:supplier:menu": "system:supplier:view",
+    "settings:site:menu": "settings:site:view",
+    "ai-phone:customer-field:menu": "ai-phone:customer-field:view",
+    "ai-phone:customer-lifecycle:menu": "ai-phone:customer-lifecycle:view",
+    "ai-phone:customer-group:menu": "ai-phone:customer-group:view",
+    "ai-phone:customer-channel:menu": "ai-phone:customer-channel:view",
+    "ai-phone:customer-tag:menu": "ai-phone:customer-tag:view",
+    "ai-phone:message:menu": "ai-phone:message:view",
+    "product:sku:menu": "product:sku:view",
+    "product:package:menu": "product:package:view",
+    "education:course-system:menu": "education:course-system:view",
+    "education:course:menu": "education:course:view",
+    "education:course-category:menu": "education:course-category:view",
+    "education:teacher:menu": "education:teacher:view",
+    "education:student:menu": "education:student:view",
+    "education:student-order:menu": "education:student-order:view",
+    "education:student-learning-record:menu": "education:student-learning-record:view",
+    "education:schedule:menu": "education:schedule:view",
+    "education:auto-schedule:menu": "education:auto-schedule:view",
+    "education:teaching-plan:menu": "education:teaching-plan:view",
+    "education:checkin:menu": "education:checkin:view",
+    "education:teaching-service-plan:menu": "education:teaching-service-plan:view",
+    "education:teaching-service-checkin:menu": "education:teaching-service-checkin:view",
+    "education:class:menu": "education:class:view",
+    "education:class-rule:menu": "education:class-rule:view",
+    "education:class-assignment:menu": "education:class-assignment:view",
+    "education:lifecycle:menu": "education:lifecycle:view",
+    "education:lifecycle:fire-operator:menu": "education:lifecycle:fire-operator:view",
+    "education:question-bank:menu": "education:question-bank:view",
+    "education:question-bank-subject:menu": "education:question-bank-subject:view",
+    "education:question-bank-chapter:menu": "education:question-bank-chapter:view",
+    "education:question-bank:exam-rule:menu": "education:question-bank:exam-rule:view",
+    "education:exam-paper:menu": "education:exam-paper:view",
+    "education:exam-score:menu": "education:exam-score:view",
+    "education:exam-rule:menu": "education:exam-rule:view",
+    "education:student-material:menu": "education:student-material:view",
+    "education:course-study-record:menu": "education:course-study-record:view",
 }
 
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
 }
+
+
+def _grant_view_permission_compat(db: Session) -> None:
+    """Grant view permissions to roles that already own the related menu permission."""
+    for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if source_permission is None or target_permission is None:
+            continue
+        existing_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == source_permission.id)
+            .all()
+        }
+        target_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == target_permission.id)
+            .all()
+        }
+        for role_id in existing_role_ids - target_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
+
+def _ensure_view_permissions(db: Session) -> None:
+    """Create button-level view permissions below their existing menu permissions."""
+    for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        if source_permission is None:
+            continue
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if target_permission is None:
+            target_permission = UnifiedPermission(
+                code=target_code,
+                name=f"查看{source_permission.name}",
+                type="BUTTON",
+                path=None,
+                route_name=None,
+                parent_id=source_permission.id,
+                sort=0,
+                status="ACTIVE",
+                created_by=1,
+                updated_by=1,
+            )
+            db.add(target_permission)
+            continue
+        target_permission.name = f"查看{source_permission.name}"
+        target_permission.type = "BUTTON"
+        target_permission.path = None
+        target_permission.route_name = None
+        target_permission.parent_id = source_permission.id
+        target_permission.status = "ACTIVE"
+        target_permission.is_deleted = False
+        target_permission.updated_by = 1
+        db.add(target_permission)
+
 
 FIRE_SIGNUP_MATERIAL_FIELDS = [
     {
@@ -556,8 +673,8 @@ def seed_initial_data(db: Session) -> None:
             3,
         ),
         (
-            "crm:ai-phone-customer-lead:menu",
-            "客户线索",
+            "crm:ai-customer-lead:menu",
+            "AI客户线索",
             "MENU",
             "/crm/ai-phone/customer-leads",
             "CrmAiPhoneCustomerLeads",
@@ -619,6 +736,25 @@ def seed_initial_data(db: Session) -> None:
             "CrmCPaymentList",
             "crm:c-deal",
             3,
+        ),
+        ("crm:business-report:group", "业务报表", "MENU", None, None, None, 16),
+        (
+            "crm:business-report:menu",
+            "招生看板",
+            "MENU",
+            "/crm/business-reports",
+            "CrmBusinessReport",
+            "crm:business-report:group",
+            1,
+        ),
+        (
+            "crm:recruitment-target:menu",
+            "招生指标",
+            "MENU",
+            "/crm/recruitment-targets",
+            "CrmRecruitmentTarget",
+            "crm:business-report:group",
+            2,
         ),
         ("crm:b-enterprise",   "B端企业",   "MENU",   None,                  None,          None,              15),
         (
@@ -1429,20 +1565,20 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-lead:release", "退回公海", "BUTTON", None, None, "crm:c-lead:list", 5),
         ("crm:c-lead:follow", "新增跟进", "BUTTON", None, None, "crm:c-lead:list", 6),
         ("crm:c-lead:reminder", "设置提醒", "BUTTON", None, None, "crm:c-lead:list", 7),
-        ("crm:ai-phone-customer-lead:list", "查看客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 1),
-        ("crm:ai-phone-customer-lead:detail", "查看客户线索详情", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 2),
-        ("crm:ai-phone-customer-lead:assign", "分配AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 3),
-        ("crm:ai-phone-customer-lead:recycle", "回收AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 4),
-        ("crm:ai-phone-customer-lead:claim", "领取AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 5),
-        ("crm:ai-phone-customer-lead:sync", "同步AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 6),
-        ("crm:ai-phone-customer-lead:sync-repair", "历史补齐AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 7),
-        ("crm:ai-phone-customer-lead:sync-detail", "详情补齐AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 8),
-        ("crm:ai-phone-customer-lead:sync-log", "查看AI手机客户同步日志", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 9),
-        ("crm:ai-phone-customer-lead:create", "单个创建AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 10),
-        ("crm:ai-phone-customer-lead:import", "批量导入AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 11),
-        ("crm:ai-phone-customer-lead:import-history", "查看AI手机客户导入历史", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 12),
-        ("crm:ai-phone-customer-lead:update", "编辑AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 13),
-        ("crm:ai-phone-customer-lead:delete", "删除AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 14),
+        ("crm:ai-customer-lead:list", "查看客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 1),
+        ("crm:ai-customer-lead:detail", "查看客户线索详情", "BUTTON", None, None, "crm:ai-customer-lead:menu", 2),
+        ("crm:ai-customer-lead:assign", "分配AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 3),
+        ("crm:ai-customer-lead:recycle", "回收AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 4),
+        ("crm:ai-customer-lead:claim", "领取AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 5),
+        ("crm:ai-customer-lead:sync", "同步AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 6),
+        ("crm:ai-customer-lead:sync-repair", "历史补齐AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 7),
+        ("crm:ai-customer-lead:sync-detail", "详情补齐AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 8),
+        ("crm:ai-customer-lead:sync-log", "查看AI手机客户同步日志", "BUTTON", None, None, "crm:ai-customer-lead:menu", 9),
+        ("crm:ai-customer-lead:create", "单个创建AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 10),
+        ("crm:ai-customer-lead:import", "批量导入AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 11),
+        ("crm:ai-customer-lead:import-history", "查看AI手机客户导入历史", "BUTTON", None, None, "crm:ai-customer-lead:menu", 12),
+        ("crm:ai-customer-lead:update", "编辑AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 13),
+        ("crm:ai-customer-lead:delete", "删除AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 14),
         ("crm:c-customer:create", "新建客户", "BUTTON", None, None, "crm:c-customer:list", 1),
         ("crm:c-customer:update", "编辑客户", "BUTTON", None, None, "crm:c-customer:list", 2),
         ("crm:c-customer:import", "导入客户", "BUTTON", None, None, "crm:c-customer:list", 3),
@@ -1465,6 +1601,10 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-order:product-change:process", "处理产品变更", "BUTTON", None, None, "crm:c-deal:list", 13),
         ("crm:c-order:student-replacement-apply", "申请订单换人", "BUTTON", None, None, "crm:c-deal:list", 14),
         ("crm:c-order:student-replacement:list", "查看订单换人记录", "BUTTON", None, None, "crm:c-deal:list", 15),
+        ("crm:business-report:sync", "手动统计业务报表", "BUTTON", None, None, "crm:business-report:menu", 1),
+        ("crm:business-report:export", "导出招生看板", "BUTTON", None, None, "crm:business-report:menu", 2),
+        ("crm:business-report:work-type-setting", "设置统计工种", "BUTTON", None, None, "crm:business-report:menu", 3),
+        ("crm:recruitment-target:save", "保存招生指标", "BUTTON", None, None, "crm:recruitment-target:menu", 1),
         ("crm:c-deal:invoice-apply", "成交订单申请开票", "BUTTON", None, None, "crm:c-deal:list", 20),
         ("crm:c-deal:invoice-apply-batch", "成交订单批量开票", "BUTTON", None, None, "crm:c-deal:list", 21),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
@@ -1497,12 +1637,12 @@ def seed_initial_data(db: Session) -> None:
         ("settings:tag-group:status", "启停分组", "BUTTON", None, None, "settings:tag", 3),
         ("settings:tag:create", "新增标签", "BUTTON", None, None, "settings:tag", 4),
         ("settings:tag:update", "编辑标签", "BUTTON", None, None, "settings:tag", 5),
-        ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "dashboard:view", 20),
-        ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "dashboard:view", 21),
-        ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "dashboard:view", 22),
-        ("reminder:task:cancel", "取消提醒任务", "BUTTON", None, None, "dashboard:view", 23),
-        ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "dashboard:view", 24),
-        ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "dashboard:view", 25),
+        ("reminder:task:list", "查看提醒任务", "BUTTON", None, None, "notification:view", 20),
+        ("reminder:task:create", "新建提醒任务", "BUTTON", None, None, "notification:view", 21),
+        ("reminder:task:update", "编辑提醒任务", "BUTTON", None, None, "notification:view", 22),
+        ("reminder:task:cancel", "取消提醒任务", "BUTTON", None, None, "notification:view", 23),
+        ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "notification:view", 24),
+        ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "notification:view", 25),
         ("notification:read", "标记消息已读", "BUTTON", None, None, "notification:view", 1),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
@@ -1821,6 +1961,10 @@ def seed_initial_data(db: Session) -> None:
             permission.status = "ACTIVE"
             permission.updated_by = 1
             db.add(permission)
+
+    _ensure_view_permissions(db)
+    db.flush()
+    _grant_view_permission_compat(db)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     teacher_menu = permission_by_code.get("education:teacher:menu")

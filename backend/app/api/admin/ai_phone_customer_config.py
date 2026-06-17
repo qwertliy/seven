@@ -27,14 +27,14 @@ router = APIRouter(prefix="/ai-phone/customer-config")
     module="ai_phone",
     module_name="AI手机管理",
     operation_type="PRIVATE_ACCESS",
-    action="ai-phone:customer-lifecycle:menu",
+    action="ai-phone:customer-lifecycle:view",
     default_content="查看AI客户生命周期管理",
     is_sensitive=True,
     record_query=True,
 )
 def list_customer_lifecycle_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-lifecycle:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-lifecycle:view")),
 ):
     """List AI phone customer lifecycle groups."""
     return success_response(list_ai_phone_customer_lifecycle_groups(db), get_request_id())
@@ -64,7 +64,7 @@ def sync_customer_lifecycle_route(
     module="ai_phone",
     module_name="AI手机管理",
     operation_type="PRIVATE_ACCESS",
-    action="ai-phone:customer-group:menu",
+    action="ai-phone:customer-group:view",
     default_content="查看AI客户分组管理",
     is_sensitive=True,
     record_query=True,
@@ -73,7 +73,7 @@ def list_customer_group_route(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, alias="pageSize", ge=1, le=100),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-group:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-group:view")),
 ):
     """List AI phone customer intention groups."""
     return success_response(list_ai_phone_customer_groups(db, page=page, page_size=page_size), get_request_id())
@@ -105,7 +105,7 @@ def sync_customer_group_route(
     module="ai_phone",
     module_name="AI手机管理",
     operation_type="PRIVATE_ACCESS",
-    action="ai-phone:customer-channel:menu",
+    action="ai-phone:customer-channel:view",
     default_content="查看AI客户渠道管理",
     is_sensitive=True,
     record_query=True,
@@ -114,7 +114,7 @@ def list_customer_channel_route(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, alias="pageSize", ge=1, le=100),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-channel:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-channel:view")),
 ):
     """List AI phone customer source channels."""
     return success_response(list_ai_phone_customer_channels(db, page=page, page_size=page_size), get_request_id())
@@ -146,7 +146,7 @@ def sync_customer_channel_route(
     module="ai_phone",
     module_name="AI手机管理",
     operation_type="PRIVATE_ACCESS",
-    action="ai-phone:customer-tag:menu",
+    action="ai-phone:customer-tag:view",
     default_content="查看AI客户标签管理",
     is_sensitive=True,
     record_query=True,
@@ -155,7 +155,7 @@ def list_customer_tag_route(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, alias="pageSize", ge=1, le=100),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-tag:menu")),
+    current_user: UnifiedUser = Depends(require_permission("ai-phone:customer-tag:view")),
 ):
     """List AI phone customer tags."""
     return success_response(list_ai_phone_customer_tags(db, page=page, page_size=page_size), get_request_id())

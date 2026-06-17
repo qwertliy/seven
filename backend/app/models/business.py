@@ -364,6 +364,68 @@ class COrder(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class CrmBusinessEnrollmentStatistic(AuditMixin, Base):
+    __tablename__ = "crm_business_enrollment_statistics"
+    __table_args__ = (
+        UniqueConstraint("stat_year", "stat_month", "teacher_id", name="uq_crm_business_enrollment_statistics_month_teacher"),
+        Index("ix_crm_business_enrollment_statistics_month", "stat_year", "stat_month"),
+    )
+
+    stat_year: Mapped[int] = mapped_column(Integer, nullable=False, comment="统计年份")
+    stat_month: Mapped[int] = mapped_column(Integer, nullable=False, comment="统计月份")
+    statistic_month: Mapped[str] = mapped_column(String(7), nullable=False, comment="统计年月")
+    department_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="团队ID")
+    department_name: Mapped[str] = mapped_column(String(128), nullable=False, comment="团队名称")
+    group_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="业务小组ID")
+    group_name: Mapped[str] = mapped_column(String(128), nullable=False, comment="业务小组名称")
+    teacher_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="招生老师ID")
+    teacher_name: Mapped[str] = mapped_column(String(64), nullable=False, comment="招生老师姓名")
+    intermediate_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="中消人数")
+    senior_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="高消人数")
+    registered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="注消人数")
+    electrician_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="电工人数")
+    venue_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="合场人数")
+    venue_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="合场金额")
+    student_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="招生人数")
+    order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="订单数量")
+    performance_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="业绩合计")
+    refund_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="当月退费")
+    after_refund_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="退费后业绩合计")
+    target_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="招生目标金额")
+    source_order_ids: Mapped[list[int] | None] = mapped_column(JSON, comment="来源订单ID列表")
+    synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="同步时间")
+    synced_by: Mapped[int | None] = mapped_column(Integer, comment="同步人ID")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
+class CrmRecruitmentTarget(AuditMixin, Base):
+    __tablename__ = "crm_recruitment_targets"
+    __table_args__ = (
+        UniqueConstraint("stat_year", "stat_month", "target_key", name="uq_crm_recruitment_targets_month_key"),
+        Index("ix_crm_recruitment_targets_month", "stat_year", "stat_month"),
+    )
+
+    stat_year: Mapped[int] = mapped_column(Integer, nullable=False, comment="目标年份")
+    stat_month: Mapped[int] = mapped_column(Integer, nullable=False, comment="目标月份")
+    statistic_month: Mapped[str] = mapped_column(String(7), nullable=False, comment="目标年月")
+    scope_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="目标范围类型")
+    target_key: Mapped[str] = mapped_column(String(64), nullable=False, comment="目标唯一键")
+    department_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="部门ID")
+    department_name: Mapped[str | None] = mapped_column(String(128), comment="部门名称")
+    group_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="小组ID")
+    group_name: Mapped[str | None] = mapped_column(String(128), comment="小组名称")
+    user_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="人员ID")
+    user_name: Mapped[str | None] = mapped_column(String(64), comment="人员姓名")
+    target_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="招生目标金额")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class SystemReceiptAccount(AuditMixin, Base):
     __tablename__ = "system_receipt_accounts"
 
