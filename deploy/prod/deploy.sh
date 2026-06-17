@@ -12,9 +12,45 @@ RELEASE_ID="${RELEASE_ID:-$(date +%Y%m%d%H%M%S)}"
 RELEASE_DIR="$RELEASES_DIR/$RELEASE_ID"
 BACKEND_ENV_SOURCE="${BACKEND_ENV_SOURCE:-$SHARED_DIR/backend.env}"
 FRONTEND_ENV_SOURCE="${FRONTEND_ENV_SOURCE:-$SHARED_DIR/frontend.env}"
+PREVIOUS_RELEASE="${PREVIOUS_RELEASE:-$CURRENT_LINK}"
+NGINX_BIN="${NGINX_BIN:-}"
 
 log() {
   printf '[deploy] %s\n' "$*"
+}
+
+detect_nginx_bin() {
+  if [[ -n "${NGINX_BIN:-}" ]]; then
+    echo "$NGINX_BIN"
+    return 0
+  fi
+
+  local candidate
+  for candidate in "$(command -v nginx 2>/dev/null || true)" /usr/sbin/nginx /usr/local/nginx/sbin/nginx /opt/homebrew/bin/nginx; do
+    if [[ -n "${candidate:-}" && -x "$candidate" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+reload_nginx() {
+  if systemctl list-unit-files 2>/dev/null | awk '{print $1}' | grep -qx 'nginx.service'; then
+    systemctl reload nginx
+    return 0
+  fi
+
+  local nginx_bin
+  if nginx_bin="$(detect_nginx_bin)"; then
+    "$nginx_bin" -t
+    "$nginx_bin" -s reload
+    return 0
+  fi
+
+  echo "unable to reload nginx: no systemd unit and no nginx binary found" >&2
+  return 1
 }
 
 require_file() {
@@ -52,17 +88,16 @@ rsync -a --delete \
 log "preparing backend"
 cd "$RELEASE_DIR/backend"
 cp "$BACKEND_ENV_SOURCE" .env
-if [[ ! -x .venv/bin/python ]]; then
-  uv venv
+if [[ -d "$PREVIOUS_RELEASE/backend/.venv" ]]; then
+  rm -rf .venv
+  cp -a "$PREVIOUS_RELEASE/backend/.venv" .venv
+else
+  echo "missing previous backend venv: $PREVIOUS_RELEASE/backend/.venv" >&2
+  exit 1
 fi
-. .venv/bin/activate
-uv pip install -e .
-
-if command -v alembic >/dev/null 2>&1; then
-  if [[ -f alembic.ini ]]; then
-    log "running alembic"
-    alembic upgrade head
-  fi
+if [[ ! -x .venv/bin/python ]]; then
+  echo "backend venv is not runnable: $RELEASE_DIR/backend/.venv/bin/python" >&2
+  exit 1
 fi
 
 log "preparing frontend"
@@ -78,8 +113,7 @@ log "restarting backend"
 systemctl restart jh-edu-backend
 
 log "reloading nginx"
-nginx -t
-systemctl reload nginx
+reload_nginx
 
 log "health checks"
 curl -f http://127.0.0.1:8173/health
