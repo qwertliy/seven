@@ -164,8 +164,10 @@ def dispatch_due_scheduled_jobs(db: Session, batch_size: int = 10) -> dict[str, 
 def _run_scheduled_job_child(job_id: int, trigger_type: str, operator_id: int | None, result_queue: Queue) -> None:
     """Run one scheduled job in an isolated child process."""
     from app.db.session import engine
+    from app.services.station_sync.runner import stop_station_sync_async_runner
 
     engine.dispose(close=False)
+    stop_station_sync_async_runner()
     child_db = SessionLocal()
     try:
         set_request_id()
@@ -185,7 +187,7 @@ def run_scheduled_job(db: Session, job_id: int, *, trigger_type: str = "MANUAL",
         raise AppError("SCHEDULED-JOB-NOT-FOUND", "定时任务不存在", 404)
     timeout_seconds = max(1, int(job.timeout_seconds or 120))
     db.commit()
-    process_context = get_context("fork")
+    process_context = get_context("spawn")
     result_queue: Queue = process_context.Queue(maxsize=1)
     process = process_context.Process(target=_run_scheduled_job_child, args=(job_id, trigger_type, operator_id, result_queue), daemon=True)
     process.start()

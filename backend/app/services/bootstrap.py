@@ -2318,7 +2318,7 @@ def seed_initial_data(db: Session) -> None:
                 max_concurrency=payload.get("max_concurrency", 1),
                 batch_size=20,
                 retry_count=3,
-                timeout_seconds=120,
+                timeout_seconds=43200 if payload["job_code"] == "fire_operator_audit_status_sync" else 120,
                 settings=payload["settings"],
                 status="ACTIVE",
                 created_by=1,

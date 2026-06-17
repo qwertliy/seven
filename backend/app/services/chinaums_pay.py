@@ -32,6 +32,7 @@ from app.services.fund_ledger_allocation_release import release_order_fund_ledge
 
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
 PRODUCT_CHANGE_TARGET_TYPE = "C_ORDER_PRODUCT_CHANGE"
+PUBLIC_FRONTEND_PAYMENT_RETURN_URL = "https://fns.hlxfjy.cn/"
 
 
 def _assert_payment_order_access(db: Session, current_user: UnifiedUser, order: COrder) -> None:
@@ -150,6 +151,27 @@ def _bill_qrcode_url(client: ChinaumsPayClient, qr_code_id: str) -> str:
     """Build one fallback QR code URL from merchant environment and QR code id."""
     base_url = "https://qr-test2.chinaums.com" if client._settings.chinaums_env.lower().startswith("test") else "https://qr.chinaums.com"
     return f"{base_url}/bills/qrCode.do?id={qr_code_id}"
+
+
+def _order_payment_amount_cent(client: ChinaumsPayClient, order: COrder) -> int:
+    """Return the payable cent amount for C-order QR payment creation."""
+    configured = client._settings.chinaums_order_payment_test_amount_cent
+    if configured is not None and configured > 0:
+        return configured
+    return _to_cent(order.amount) - _to_cent(order.paid_amount)
+
+
+def _order_payment_return_url(client: ChinaumsPayClient) -> str:
+    """Return the frontend URL students should land on after QR payment."""
+    return (client._settings.chinaums_return_url or PUBLIC_FRONTEND_PAYMENT_RETURN_URL).strip() or PUBLIC_FRONTEND_PAYMENT_RETURN_URL
+
+
+def _is_future_datetime(value: datetime | None) -> bool:
+    """Return whether one datetime is still in the future, regardless of tz awareness."""
+    if value is None:
+        return False
+    now = datetime.now(value.tzinfo) if value.tzinfo else datetime.now()
+    return value > now
 
 
 def _assert_success_response(response: dict, *, error_code: str, default_message: str) -> None:
@@ -416,7 +438,7 @@ def finalize_paid_order(
         raise AppError("CHINAUMS-PAY-AMOUNT-001", "支付金额必须大于0", 400)
     if amount > _money(order.amount):
         raise AppError("CHINAUMS-PAY-AMOUNT-002", "支付金额不能超过订单金额", 400)
-    if _to_cent(order.amount) != amount_cent:
+    if payment_order is None and _to_cent(order.amount) != amount_cent:
         raise AppError("CHINAUMS-PAY-AMOUNT-003", "当前仅支持订单全额支付", 400)
 
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
@@ -518,8 +540,17 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     if order.payment_status == "PAID":
         raise AppError("CHINAUMS-PAY-001", "订单已支付，无需重复生成支付码", 409)
 
+    client = ChinaumsPayClient()
+    desired_amount_cent = _order_payment_amount_cent(client, order)
+    desired_return_url = _order_payment_return_url(client)
     active = _active_payment_order(db, order.id)
-    if active and active.expire_at and active.expire_at > datetime.now(UTC) and active.bill_qrcode:
+    if (
+        active
+        and _is_future_datetime(active.expire_at)
+        and active.bill_qrcode
+        and active.amount_cent == desired_amount_cent
+        and _coerce_mapping(active.request_payload).get("returnUrl") == desired_return_url
+    ):
         return {
             "paymentOrderId": active.id,
             "paymentNo": active.payment_no,
@@ -530,7 +561,6 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
             "status": active.status,
         }
 
-    client = ChinaumsPayClient()
     china_now = _china_now()
     bill_date = china_now.strftime("%Y-%m-%d")
     payment_order = CPaymentOrder(
@@ -544,7 +574,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         bill_no=_bill_no(client),
         bill_date=bill_date,
         qr_code_id=_qr_code_id(client),
-        amount_cent=_to_cent(order.amount) - _to_cent(order.paid_amount),
+        amount_cent=desired_amount_cent,
         status="INIT",
         expire_at=datetime.now(UTC) + timedelta(minutes=payload.expire_minutes),
         created_by=current_user.id,
@@ -565,8 +595,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     }
     if client._settings.chinaums_notify_url:
         request_payload["notifyUrl"] = client._settings.chinaums_notify_url
-    if client._settings.chinaums_return_url:
-        request_payload["returnUrl"] = client._settings.chinaums_return_url
+    request_payload["returnUrl"] = desired_return_url
     response = client.post("/v1/netpay/bills/get-qrcode", request_payload)
     _assert_success_response(response, error_code="CHINAUMS-PAY-QRCODE-001", default_message="银联商务二维码生成失败")
     bill_qrcode = response.get("billQRCode") or response.get("billQrcode") or response.get("qrCodeUrl")

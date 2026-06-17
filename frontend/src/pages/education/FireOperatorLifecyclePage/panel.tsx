@@ -76,7 +76,7 @@ type LifecycleScopedFilters = {
   certificateStatus?: string;
 };
 
-type LifecycleSortField = "stayDays" | "lastSyncedAt";
+type LifecycleSortField = "stayDays" | "lastSyncedAt" | "preselectedExamTime" | "admissionExamTime";
 type LifecycleSortOrder = "ascend" | "descend";
 
 const LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn";
@@ -410,7 +410,7 @@ function FireOperatorLifecyclePanel({
     const currentSorter = Array.isArray(sorter) ? sorter[0] : sorter;
     const field = typeof currentSorter?.field === "string" ? currentSorter.field : undefined;
     const order = currentSorter?.order === "ascend" || currentSorter?.order === "descend" ? currentSorter.order : undefined;
-    if ((field === "stayDays" || field === "lastSyncedAt") && order) {
+    if ((field === "stayDays" || field === "lastSyncedAt" || field === "preselectedExamTime" || field === "admissionExamTime") && order) {
       setSortField(field);
       setSortOrder(order);
       void loadData(1, pageSize, activeNode, currentScopedFilters(), field, order);
@@ -847,6 +847,34 @@ function FireOperatorLifecyclePanel({
     render: (value: number) => `${value || 0} 天`,
   };
 
+  const preselectedExamTimeColumn = {
+    title: "预选时间",
+    dataIndex: "preselectedExamTime",
+    width: 170,
+    sorter: true,
+    sortOrder: sortField === "preselectedExamTime" ? sortOrder : null,
+    render: (value: string | null | undefined) => examTimeText(value),
+  };
+
+  const admissionExamTimeColumn = {
+    title: "准考证时间",
+    dataIndex: "admissionExamTime",
+    width: 190,
+    sorter: true,
+    sortOrder: sortField === "admissionExamTime" ? sortOrder : null,
+    render: (value: string | null | undefined, record: LifecycleStudent) => (
+      <Space size={4} wrap>
+        <span>{examTimeText(value)}</span>
+        {value ? <Tag color="green">最终</Tag> : null}
+        {record.timeMismatch ? (
+          <Tooltip title={`预选时间：${examTimeText(record.preselectedExamTime)}；准考证时间：${examTimeText(record.admissionExamTime)}。最终以准考证时间为准。`}>
+            <Tag color="warning">时间变更</Tag>
+          </Tooltip>
+        ) : null}
+      </Space>
+    ),
+  };
+
   const columns: TableColumnsType<LifecycleStudent> = useMemo(() => {
     if (isMaterialNode(activeNode)) {
       return [
@@ -945,23 +973,8 @@ function FireOperatorLifecyclePanel({
           ),
         },
         { title: "预报名号", dataIndex: "preRegistrationNo", width: 160, render: (value) => value || "-" },
-        { title: "预选时间", dataIndex: "preselectedExamTime", width: 170, render: (value) => examTimeText(value) },
-        {
-          title: "准考证时间",
-          dataIndex: "admissionExamTime",
-          width: 190,
-          render: (value, record) => (
-            <Space size={4} wrap>
-              <span>{examTimeText(value)}</span>
-              {value ? <Tag color="green">最终</Tag> : null}
-              {record.timeMismatch ? (
-                <Tooltip title={`预选时间：${examTimeText(record.preselectedExamTime)}；准考证时间：${examTimeText(record.admissionExamTime)}。最终以准考证时间为准。`}>
-                  <Tag color="warning">时间变更</Tag>
-                </Tooltip>
-              ) : null}
-            </Space>
-          ),
-        },
+        preselectedExamTimeColumn,
+        admissionExamTimeColumn,
         {
           title: "鉴定费",
           dataIndex: "appraisalFeeStatusName",

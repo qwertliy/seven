@@ -10,7 +10,7 @@ from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.auth import UnifiedUser
-from app.models.business import FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication
+from app.models.business import COrder, FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, Student
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.education_lifecycle import create_sync_task, run_station_sync_tasks_concurrently
@@ -142,60 +142,163 @@ def _save_full_snapshot(job: ScheduledJob) -> bool:
     return bool(settings.get("saveFullSnapshot", True))
 
 
+def _fire_operator_order_query(db: Session, job: ScheduledJob):
+    """Return the scoped fire-operator order query for station sync targets."""
+    settings = job.settings if isinstance(job.settings, dict) else {}
+    work_type = str(settings.get("workType") or "FIRE_OPERATOR").strip().upper()
+    if work_type != "FIRE_OPERATOR":
+        return None
+    return (
+        db.query(COrder, Student)
+        .join(Student, COrder.student_id == Student.id)
+        .filter(
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+        )
+    )
+
+
+def _serialize_fire_operator_target(
+    order: COrder,
+    student: Student,
+    arrangement: EducationExamArrangement | None,
+) -> dict[str, Any]:
+    """Serialize one fire-operator station sync target."""
+    return {
+        "arrangementId": arrangement.id if arrangement else None,
+        "orderId": order.id,
+        "studentId": student.id,
+        "registrationStatus": arrangement.registration_status if arrangement else "SUBMITTED",
+        "preselectedExamTime": _serialize_datetime(arrangement.preselected_exam_time) if arrangement else None,
+        "admissionExamTime": _serialize_datetime(arrangement.admission_exam_time) if arrangement else None,
+        "admissionTicketNo": arrangement.admission_ticket_no if arrangement else None,
+        "timeMismatch": bool(arrangement.time_mismatch) if arrangement else False,
+        "remark": arrangement.remark if arrangement else None,
+    }
+
+
+def _fire_operator_score_target_query(db: Session, job: ScheduledJob) -> list[dict[str, Any]]:
+    """Return fire-operator score sync targets from lifecycle exam-time facts."""
+    settings = job.settings if isinstance(job.settings, dict) else {}
+    work_type = str(settings.get("workType") or "FIRE_OPERATOR").strip().upper()
+    if work_type != "FIRE_OPERATOR":
+        return []
+    now = _now()
+    limit = max(1, int(job.batch_size or 20))
+    exam_time_sql = func.coalesce(EducationExamArrangement.admission_exam_time, EducationExamArrangement.preselected_exam_time)
+    has_effective_score_sql = exists().where(
+        and_(
+            EducationExamScore.order_id == COrder.id,
+            EducationExamScore.exam_time.is_not(None),
+            or_(EducationExamScore.pass_status != "UNKNOWN", EducationExamScore.score.is_not(None)),
+        )
+    )
+    rows = (
+        db.query(
+            COrder,
+            Student,
+            EducationExamArrangement,
+        )
+        .join(Student, COrder.student_id == Student.id)
+        .join(EducationExamArrangement, EducationExamArrangement.order_id == COrder.id)
+        .filter(
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+            or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
+            (EducationExamArrangement.preselected_exam_time.is_not(None)) | (EducationExamArrangement.admission_exam_time.is_not(None)),
+            exam_time_sql <= now,
+            ~has_effective_score_sql,
+        )
+        .order_by(
+            exam_time_sql.asc().nullsfirst(),
+            COrder.updated_at.desc().nullslast(),
+            COrder.id.desc(),
+            EducationExamArrangement.round_no.desc(),
+            EducationExamArrangement.payment_no.desc(),
+            EducationExamArrangement.attempt_no.desc(),
+            EducationExamArrangement.updated_at.desc().nullslast(),
+            EducationExamArrangement.id.desc(),
+        )
+        .limit(limit)
+        .all()
+    )
+    target_rows: list[dict[str, Any]] = []
+    seen_order_ids: set[int] = set()
+    for order, student, arrangement in rows:
+        if order.id in seen_order_ids:
+            continue
+        seen_order_ids.add(order.id)
+        target_rows.append(_serialize_fire_operator_target(order, student, arrangement))
+    return target_rows
+
+
 def _staff_target_query(db: Session, job: ScheduledJob, task_type: str) -> list[dict[str, Any]]:
     """Return target arrangement rows for one sync task type."""
     settings = job.settings if isinstance(job.settings, dict) else {}
-    base_query = db.query(EducationExamArrangement)
-    if task_type == "SUBMITTED_ONLY":
-        base_query = base_query.filter(
-            EducationExamArrangement.registration_status == "SUBMITTED",
-            EducationExamArrangement.preselected_exam_time.is_(None),
-            EducationExamArrangement.admission_exam_time.is_(None),
-        )
-    elif task_type == "EXAM_TIME_SELECTED":
-        base_query = base_query.filter(
-            EducationExamArrangement.preselected_exam_time.is_(None),
-            EducationExamArrangement.admission_exam_time.is_(None),
-        )
-    elif task_type == "ADMISSION_TICKET":
-        base_query = base_query.filter(
-            EducationExamArrangement.preselected_exam_time.is_not(None),
-            EducationExamArrangement.admission_exam_time.is_(None),
-        )
-    elif task_type == "SCORE_DUE":
-        delay_days = max(0, int(settings.get("examResultDelayDays") or 1))
-        due_before = _now() - timedelta(days=delay_days)
-        base_query = base_query.filter(
-            EducationExamArrangement.admission_exam_time.is_not(None),
-            EducationExamArrangement.admission_exam_time <= due_before,
-            ~exists().where(
-                and_(
-                    EducationExamScore.order_id == EducationExamArrangement.order_id,
-                    EducationExamScore.exam_time.is_not(None),
-                )
-            ),
-        )
-    else:
+    order_query = _fire_operator_order_query(db, job)
+    if order_query is None:
         return []
-    rows = (
-        base_query.order_by(EducationExamArrangement.updated_at.desc().nullslast(), EducationExamArrangement.id.desc())
-        .limit(max(1, int((job.batch_size or 20))))
+    order_rows = (
+        order_query.order_by(COrder.updated_at.desc().nullslast(), COrder.id.desc())
+        .limit(max(1, int(job.batch_size or 20)))
         .all()
     )
-    return [
-        {
-            "arrangementId": row.id,
-            "orderId": row.order_id,
-            "studentId": row.student_id,
-            "registrationStatus": row.registration_status,
-            "preselectedExamTime": _serialize_datetime(row.preselected_exam_time),
-            "admissionExamTime": _serialize_datetime(row.admission_exam_time),
-            "admissionTicketNo": row.admission_ticket_no,
-            "timeMismatch": bool(row.time_mismatch),
-            "remark": row.remark,
-        }
-        for row in rows
-    ]
+    order_ids = [int(order.id) for order, _student in order_rows]
+    if not order_ids:
+        return []
+    arrangements = (
+        db.query(EducationExamArrangement)
+        .filter(EducationExamArrangement.order_id.in_(order_ids))
+        .order_by(
+            EducationExamArrangement.order_id.asc(),
+            EducationExamArrangement.round_no.desc(),
+            EducationExamArrangement.payment_no.desc(),
+            EducationExamArrangement.attempt_no.desc(),
+            EducationExamArrangement.updated_at.desc().nullslast(),
+            EducationExamArrangement.id.desc(),
+        )
+        .all()
+    )
+    latest_arrangement_by_order: dict[int, EducationExamArrangement] = {}
+    for arrangement in arrangements:
+        if arrangement.order_id is not None and arrangement.order_id not in latest_arrangement_by_order:
+            latest_arrangement_by_order[arrangement.order_id] = arrangement
+    if task_type == "SUBMITTED_ONLY":
+        targets: list[dict[str, Any]] = []
+        for order, student in order_rows:
+            latest = latest_arrangement_by_order.get(order.id)
+            if latest is not None:
+                if (
+                    latest.registration_status == "SUBMITTED"
+                    and latest.preselected_exam_time is None
+                    and latest.admission_exam_time is None
+                    and latest.admission_ticket_no is None
+                ):
+                    targets.append(_serialize_fire_operator_target(order, student, latest))
+                continue
+            targets.append(_serialize_fire_operator_target(order, student, None))
+        return targets
+    if task_type == "EXAM_TIME_SELECTED":
+        return [
+            _serialize_fire_operator_target(order, student, latest)
+            for order, student in order_rows
+            if (latest := latest_arrangement_by_order.get(order.id)) is not None
+            and latest.preselected_exam_time is None
+            and latest.admission_exam_time is None
+        ]
+    if task_type == "ADMISSION_TICKET":
+        return [
+            _serialize_fire_operator_target(order, student, latest)
+            for order, student in order_rows
+            if (latest := latest_arrangement_by_order.get(order.id)) is not None
+            and latest.preselected_exam_time is not None
+            and latest.admission_exam_time is None
+        ]
+    if task_type == "SCORE_DUE":
+        return _fire_operator_score_target_query(db, job)
+    return []
 
 
 def _write_station_log(
