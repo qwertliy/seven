@@ -2814,7 +2814,7 @@ export async function fetchCFollowReminders(params?: {
 export async function confirmCDeal(payload: CConfirmDealPayload) {
   const response = await apiClient.post<ApiResponse<{
     order: COrderItem;
-    contract: CContractItem;
+    contract?: CContractItem | null;
     requiresApproval: boolean;
   }>>("/api/admin/crm/c-deals/confirm", payload);
   return response.data.data;

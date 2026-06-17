@@ -49,6 +49,7 @@ function ChinaumsPaymentModal({
   const paid = payment?.status === "PAID" || payment?.order?.paymentStatus === "PAID";
   const signed = order?.signStatus === "SIGNED";
   const canViewSignedContract = Boolean(signed && order?.contractId && onViewSignedContract);
+  const isChannelDeal = Boolean(order?.channelId);
   const isDev = import.meta.env.DEV;
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
@@ -168,7 +169,13 @@ function ChinaumsPaymentModal({
               items={[
                 {
                   title: "签署合同",
-                  description: signed ? "合同已完成签署" : "请先完成合同签署",
+                  description: signed
+                    ? isChannelDeal
+                      ? "已签署渠道合同"
+                      : "合同已完成签署"
+                    : isChannelDeal
+                      ? "已签署渠道合同"
+                      : "请先完成合同签署",
                 },
                 {
                   title: "发起付款",

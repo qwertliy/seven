@@ -977,7 +977,7 @@ function CDealListPage() {
           setDealSubmitting(true);
           try {
             const result = await confirmCDeal(payload);
-            messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
+            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : "成交已添加");
             setDealOpen(false);
             navigate("/crm/deals", {
               state: { openOrder: result.order },

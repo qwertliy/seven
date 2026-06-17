@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag } from "antd";
+import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag, message } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
 import { formatDateTime } from "@/utils/date";
@@ -1187,6 +1187,7 @@ export function ConfirmDealModal({
   const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
+  const selectedChannelId = Form.useWatch("channelId", form);
   const submit = async () => {
     const values = await form.validateFields();
     const dealMode = values.studentDealMode || "NEW";
@@ -1196,6 +1197,7 @@ export function ConfirmDealModal({
     }
     setStudentBindError(undefined);
     const normalizedDealPayMethod = values.serviceFirst && !values.dealPayMethod ? "ONLINE" : values.dealPayMethod;
+    const usesChannelDeal = Boolean(values.channelId);
     const nextValues: CConfirmDealPayload = {
       ...values,
       studentDealMode: dealMode,
@@ -1210,6 +1212,10 @@ export function ConfirmDealModal({
       sourceType,
       sourceId,
     };
+    if (usesChannelDeal) {
+      nextValues.contractTemplateId = undefined;
+      nextValues.specialTerms = undefined;
+    }
     if (dealMode === "EXISTING") {
       nextValues.wechat = undefined;
       nextValues.education = undefined;
@@ -1220,7 +1226,6 @@ export function ConfirmDealModal({
   };
 
   const selectedProductId = Form.useWatch("productId", form) as number | undefined;
-  const selectedChannelId = Form.useWatch("channelId", form);
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
   const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
@@ -1242,7 +1247,7 @@ export function ConfirmDealModal({
   const availableChannelOptions = useMemo(() => {
     if (!selectedProductId) return channelOptions;
     return channelOptions.filter((item) =>
-      item.productPrices?.some((price) => price.productId === selectedProductId),
+      item.channelType === "SPECIAL" || item.productPrices?.some((price) => price.productId === selectedProductId),
     );
   }, [channelOptions, selectedProductId]);
   const selectedChannelBasePrice = useMemo(() => {
@@ -1264,7 +1269,13 @@ export function ConfirmDealModal({
     () => supplierPriceOptions.find((item) => item.id === selectedSupplierProductPriceId),
     [selectedSupplierProductPriceId, supplierPriceOptions],
   );
-  const shouldShowNoChannelPrice = Boolean(selectedProductId && selectedChannelId && selectedChannel && selectedChannelBasePrice === undefined);
+  const shouldShowChannelPriceHint = Boolean(
+    selectedProductId &&
+      selectedChannelId &&
+      selectedChannel &&
+      selectedChannel.channelType !== "SPECIAL" &&
+      selectedChannelBasePrice === undefined,
+  );
   const approvalThreshold = selectedChannelId ? selectedChannelBasePrice : selectedProductBasePrice;
   const shouldShowApprovalHint = useMemo(() => {
     if (approvalThreshold === undefined || approvalThreshold === null) return false;
@@ -1461,7 +1472,9 @@ export function ConfirmDealModal({
         : ["customerName", "phone", "idCardNo", "sex", "studentRegionType", "isEmployed", "wechat", "education", "city", "address"];
     }
     if (step === 1) {
-      return ["siteId", "productId", "channelId", "supplierProductPriceId", "contractTemplateId", "amount"];
+      return selectedChannelId
+        ? ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"]
+        : ["siteId", "productId", "channelId", "supplierProductPriceId", "contractTemplateId", "amount"];
     }
     if (step === 2) {
       const names = ["dealPayMethod", "serviceFirst"] as string[];
@@ -1474,7 +1487,10 @@ export function ConfirmDealModal({
       if (selectedServiceFirst) {
         names.push("serviceFirstReason");
       }
-      names.push("specialTerms", "remark");
+      if (!selectedChannelId) {
+        names.push("specialTerms");
+      }
+      names.push("remark");
       return names;
     }
     return [];
@@ -1538,6 +1554,9 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
+    if (selectedChannelId) {
+      form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
+    }
     if (
       selectedProductId &&
       selectedChannelId &&
@@ -1559,6 +1578,7 @@ export function ConfirmDealModal({
       form.setFieldsValue({ dealPayMethod: selectedServiceFirst ? "ONLINE" : undefined, receiptAccountId: undefined });
       return;
     }
+    form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
     if (!selectedDealPayMethod) {
       form.setFieldValue("dealPayMethod", "ONLINE");
     }
@@ -1854,7 +1874,7 @@ export function ConfirmDealModal({
           </ConfirmDealSection>
           <ConfirmDealSection
             title="成交配置"
-            description="先选站点、产品和渠道，再补合同模板与成交金额。"
+            description={selectedChannelId ? "先选站点、产品和渠道，再补成交金额。" : "先选站点、产品和渠道，再补合同模板与成交金额。"}
             hidden={currentStep !== 1}
           >
             <Form.Item
@@ -1927,7 +1947,7 @@ export function ConfirmDealModal({
                 }))}
               />
             </Form.Item>
-            {shouldShowNoChannelPrice ? (
+            {shouldShowChannelPriceHint ? (
               <div className="md:col-span-2 text-xs text-amber-600">渠道下暂无对应产品底价。</div>
             ) : null}
             <Form.Item
@@ -1956,21 +1976,23 @@ export function ConfirmDealModal({
                 {selectedSupplierPrice.priceUnit ? ` / ${selectedSupplierPrice.priceUnit}` : ""}，订单生效后将自动生成供应商支出。
               </div>
             ) : null}
-            <Form.Item
-              className="md:col-span-2"
-              label="合同模板"
-              name="contractTemplateId"
-              rules={[{ required: true, message: "请选择合同模板" }]}
-            >
-              <Select
-                showSearch
-                placeholder="请选择本次成交使用的合同模板"
-                options={templateOptions.map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                }))}
-              />
-            </Form.Item>
+            {!selectedChannelId ? (
+              <Form.Item
+                className="md:col-span-2"
+                label="合同模板"
+                name="contractTemplateId"
+                rules={[{ required: true, message: "请选择合同模板" }]}
+              >
+                <Select
+                  showSearch
+                  placeholder="请选择本次成交使用的合同模板"
+                  options={templateOptions.map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  }))}
+                />
+              </Form.Item>
+            ) : null}
             {selectedProduct ? (
               <div className="md:col-span-2 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-xs text-slate-600">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2140,14 +2162,16 @@ export function ConfirmDealModal({
                 ) : null}
               </>
             ) : null}
-            <Form.Item
-              className="md:col-span-2"
-              label="特殊条款"
-              name="specialTerms"
-              rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}
-            >
-              <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
-            </Form.Item>
+            {!selectedChannelId ? (
+              <Form.Item
+                className="md:col-span-2"
+                label="特殊条款"
+                name="specialTerms"
+                rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}
+              >
+                <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
+              </Form.Item>
+            ) : null}
             <Form.Item
               className="md:col-span-2"
               label="备注"

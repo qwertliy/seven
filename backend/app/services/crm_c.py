@@ -6068,50 +6068,53 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.flush()
     ensure_product_fee_snapshot(db, order, current_user.id)
 
-    template = (
-        _get_c_contract_template_or_404(db, payload.contract_template_id)
-        if payload.contract_template_id
-        else _get_or_create_default_c_template(db, current_user)
-    )
-    if template.status != "ACTIVE":
-        raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
-    requires_approval = _contract_requires_approval(db, payload, product)
-    if is_free_service or service_first:
-        requires_approval = False
-    contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
-    content = _render_c_contract_content(
-        template,
-        payload,
-        product,
-        certificate_name,
-        contract_no=contract_no,
-        customer=customer,
-        order=order,
-    )
-    contract = CContract(
-        contract_no=contract_no,
-        contract_name=f"{customer_name}-{product.product_name}电子合同",
-        order_id=order.id,
-        customer_id=customer.id,
-        lead_id=lead.id if lead else None,
-        template_id=template.id,
-        owner_id=owner_id,
-        product_id=product.id,
-        amount=order_amount,
-        standard_amount=product.sale_price,
-        has_special_terms=bool(_normalize_text(payload.special_terms)),
-        special_terms=_normalize_text(payload.special_terms),
-        content=content,
-        sign_method="E_SIGN",
-        sign_status="UNSIGNED",
-        status="PENDING_REVIEW" if requires_approval else "APPROVED",
-        approved_at=None if requires_approval else _now_iso(),
-        created_by=current_user.id,
-        updated_by=current_user.id,
-        remark=_normalize_text(payload.remark),
-    )
-    contract.content_hash = _content_hash(contract.content)
-    db.add(contract)
+    contract: CContract | None = None
+    requires_approval = False
+    if channel is None:
+        template = (
+            _get_c_contract_template_or_404(db, payload.contract_template_id)
+            if payload.contract_template_id
+            else _get_or_create_default_c_template(db, current_user)
+        )
+        if template.status != "ACTIVE":
+            raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
+        requires_approval = _contract_requires_approval(db, payload, product)
+        if is_free_service or service_first:
+            requires_approval = False
+        contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
+        content = _render_c_contract_content(
+            template,
+            payload,
+            product,
+            certificate_name,
+            contract_no=contract_no,
+            customer=customer,
+            order=order,
+        )
+        contract = CContract(
+            contract_no=contract_no,
+            contract_name=f"{customer_name}-{product.product_name}电子合同",
+            order_id=order.id,
+            customer_id=customer.id,
+            lead_id=lead.id if lead else None,
+            template_id=template.id,
+            owner_id=owner_id,
+            product_id=product.id,
+            amount=order_amount,
+            standard_amount=product.sale_price,
+            has_special_terms=bool(_normalize_text(payload.special_terms)),
+            special_terms=_normalize_text(payload.special_terms),
+            content=content,
+            sign_method="E_SIGN",
+            sign_status="UNSIGNED",
+            status="PENDING_REVIEW" if requires_approval else "APPROVED",
+            approved_at=None if requires_approval else _now_iso(),
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=_normalize_text(payload.remark),
+        )
+        contract.content_hash = _content_hash(contract.content)
+        db.add(contract)
 
     if lead is not None:
         deal_stage = _field_option_value_by_labels(db, "CLUE_STAGE", {"成交", "已成交"}) or lead.stage or "deal"
@@ -6126,7 +6129,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(lead)
     db.commit()
     db.refresh(order)
-    db.refresh(contract)
+    if contract is not None:
+        db.refresh(contract)
     contract_approval_instance = None
     if requires_approval:
         from app.services.approval_engine import submit_c_contract_for_approval
@@ -6217,7 +6221,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】，成交站点【{order.site_name_snapshot or '-'}】",
         {
             "orderNo": order.order_no,
-            "contractNo": contract.contract_no,
+            "contractNo": contract.contract_no if contract else None,
             "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
             "amount": str(order.amount),
             "companyId": order.company_id,
@@ -6243,7 +6247,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             owner_name=current_user.real_name,
             channel=channel_map.get(order.channel_id),
         ),
-        "contract": serialize_c_contract(contract, order, customer, current_user.real_name),
+        "contract": serialize_c_contract(contract, order, customer, current_user.real_name) if contract else None,
         "requiresApproval": requires_approval,
     }
 
