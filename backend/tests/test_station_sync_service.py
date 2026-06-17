@@ -442,6 +442,22 @@ def test_lifecycle_base_query_excludes_invalid_orders() -> None:
     assert rows == []
 
 
+def test_lifecycle_base_query_keeps_orders_without_student_row() -> None:
+    """Verify lifecycle rows still load when the student row is missing."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    order.student_id = None
+    db.commit()
+
+    rows = lifecycle_base_query(db, user).all()
+    assert len(rows) == 1
+    row = _derived_lifecycle_rows(db, rows)[0]
+    assert row["orderId"] == order.id
+    assert row["studentId"] is None
+    assert row["studentName"] == order.customer_name
+
+
 def test_create_sync_task_stores_admission_ticket_exam_time(monkeypatch) -> None:
     """Verify admission ticket sync writes admission ticket time into arrangement."""
     db = _make_db()
