@@ -150,6 +150,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
+CRM_C_EXPORT_LIMIT = 10000
 
 STUDENT_REGION_LABELS = {
     "MAIN_CITY": "主城",
@@ -437,6 +438,27 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def _export_text(value: object | None) -> str:
+    """Return a CSV-safe display string for nullable export values."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return str(value)
+
+
+def _export_region(value: object | None) -> str:
+    """Return a readable region path string for CSV exports."""
+    if isinstance(value, list):
+        return " / ".join(str(item) for item in value if item)
+    return _export_text(value)
+
+
+def _export_tags(tags: list[dict] | None) -> str:
+    """Return saved tag names for CSV exports."""
+    return "、".join(_tag_names(tags))
 
 
 def _parse_datetime_text(value: str | None) -> datetime | None:
@@ -1504,6 +1526,56 @@ def serialize_c_customer(
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def _build_c_lead_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end lead row with Chinese CSV headers."""
+    latest_follow = item.get("latestFollowRecord") if isinstance(item.get("latestFollowRecord"), dict) else {}
+    channel_value = item.get("channel") or item.get("sourceCode")
+    return {
+        "线索ID": f"X{int(item.get('id') or 0):06d}",
+        "客户姓名": _export_text(item.get("leadName")),
+        "联系电话": _export_text(item.get("phone")),
+        "性别": _label(labels, "SEX", item.get("sex")),
+        "年龄": _export_text(item.get("age")),
+        "学历": _label(labels, "EDUCATION", item.get("education")),
+        "微信": _export_text(item.get("wechat")),
+        "所在城市": _export_region(item.get("city")),
+        "来源渠道": _label(labels, "CLUE_CHANNEL", channel_value),
+        "渠道明细": _export_text(item.get("channelDetail")),
+        "阶段": _label(labels, "CLUE_STAGE", item.get("stage")),
+        "负责人": _export_text(item.get("ownerName")),
+        "分配状态": _export_text(item.get("assignStatus")),
+        "跟进状态": _label(labels, "FOLLOW_STATUS", item.get("followStatus")),
+        "成交状态": _export_text(item.get("dealStatusLabel")),
+        "意向证书": _export_text(item.get("profession") or item.get("certificateName")),
+        "线索标签": _export_tags(item.get("tags")),
+        "最近跟进时间": _export_text(item.get("lastFollowTime")),
+        "最新跟进内容": _export_text(latest_follow.get("content")),
+        "下次跟进时间": _export_text(item.get("nextFollowTime")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
+    }
+
+
+def _build_c_customer_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end customer row with Chinese CSV headers."""
+    return {
+        "客户ID": f"K{int(item.get('id') or 0):06d}",
+        "客户姓名": _export_text(item.get("customerName")),
+        "手机号": _export_text(item.get("phone")),
+        "微信": _export_text(item.get("wechat")),
+        "负责人": _export_text(item.get("ownerName")),
+        "客户状态": _label(labels, "CUSTOMER_STATUS", item.get("status")),
+        "学历": _label(labels, "EDUCATION", item.get("education")),
+        "客户标签": _export_tags(item.get("tags")),
+        "所在城市": _export_region(item.get("city")),
+        "来源": _export_text(item.get("sourceCode")),
+        "最近跟进": _export_text(item.get("lastFollowTime")),
+        "下次跟进": _export_text(item.get("nextFollowTime")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
     }
 
 
@@ -2658,6 +2730,53 @@ def list_c_leads(
     ], total, stats
 
 
+def export_c_leads(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    channel: str | None = None,
+    stage: str | None = None,
+    deal_status: str | None = None,
+    follow_status: str | None = None,
+    assign_status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    tag_ids: str | None = None,
+    in_public_pool: bool | None = False,
+) -> list[dict[str, object]]:
+    """Export C-end leads using the same filters and data scope as the list page."""
+    items, total, _ = list_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        assign_status=assign_status,
+        owner_id=owner_id,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        created_from=created_from,
+        created_to=created_to,
+        tag_ids=tag_ids,
+        in_public_pool=in_public_pool,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_lead", "export", "C端线索列表导出")
+    set_audit_content(f"导出C端线索列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_lead_export_row(item, labels) for item in items]
+
+
 def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: UnifiedUser) -> Lead:
     """Create one C-end lead."""
     data = payload.model_dump(by_alias=False)
@@ -3511,6 +3630,37 @@ def list_c_customers(
         "pendingFollow": summary_query.filter(Customer.next_follow_time.is_not(None)).count(),
     }
     return [serialize_c_customer(row, labels, owner_map.get(row.owner_id, {}).get("name")) for row in rows], total, stats
+
+
+def export_c_customers(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    tag_ids: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+) -> list[dict[str, object]]:
+    """Export C-end customers using the same filters and data scope as the list page."""
+    items, total, _ = list_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_customer", "export", "客户列表导出")
+    set_audit_content(f"导出客户列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_customer_export_row(item, labels) for item in items]
 
 
 def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user: UnifiedUser) -> Customer:

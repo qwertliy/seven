@@ -2539,7 +2539,7 @@ export async function fetchCFieldOptions() {
   return response.data.data;
 }
 
-export async function fetchCLeads(params?: {
+export type CLeadQueryParams = {
   keyword?: string;
   channel?: string;
   stage?: string;
@@ -2556,12 +2556,22 @@ export async function fetchCLeads(params?: {
   tagIds?: string;
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCLeads(params?: CLeadQueryParams) {
   const response = await apiClient.get<ApiResponse<CLeadListResponse>>(
     "/api/admin/crm/c-leads",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCLeads(params?: Omit<CLeadQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-leads/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function fetchCLeadPool(params?: {
@@ -2720,7 +2730,7 @@ export async function fetchCLeadAssignments(params?: {
   return response.data.data;
 }
 
-export async function fetchCCustomers(params?: {
+export type CCustomerQueryParams = {
   keyword?: string;
   status?: string;
   ownerId?: number;
@@ -2730,12 +2740,22 @@ export async function fetchCCustomers(params?: {
   createdTo?: string;
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCCustomers(params?: CCustomerQueryParams) {
   const response = await apiClient.get<ApiResponse<CCustomerListResponse>>(
     "/api/admin/crm/c-customers",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCCustomers(params?: Omit<CCustomerQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-customers/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function createCCustomer(payload: CCustomerFormPayload) {

@@ -18,6 +18,7 @@ import {
   batchReleaseCLeads,
   createCLead,
   createCLeadFollowRecord,
+  exportCLeads,
   fetchCFieldOptions,
   fetchCLeads,
   fetchCCrmMetaOptions,
@@ -185,6 +186,7 @@ function LeadListPage() {
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tableLoading, setTableLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -241,6 +243,29 @@ function LeadListPage() {
     }
   };
 
+  const buildQueryParams = () => ({
+    keyword: keyword || undefined,
+    channel: activeChannel || searchChannel,
+    stage,
+    dealStatus,
+    followStatus,
+    ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+    city: city?.at(-1),
+    createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
+    createdTo: createdRange?.[1]?.endOf("day").toISOString(),
+    tagIds: tagIds.length ? tagIds.join(",") : undefined,
+    ...certificateDimensionParams(certificateDimension),
+  });
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const loadData = async () => {
     if (items.length === 0) {
       setLoading(true);
@@ -248,17 +273,7 @@ function LeadListPage() {
     setTableLoading(true);
     try {
       const response = await fetchCLeads({
-        keyword: keyword || undefined,
-        channel: activeChannel || searchChannel,
-        stage,
-        dealStatus,
-        followStatus,
-        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
-        city: city?.at(-1),
-        createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
-        createdTo: createdRange?.[1]?.endOf("day").toISOString(),
-        tagIds: tagIds.length ? tagIds.join(",") : undefined,
-        ...certificateDimensionParams(certificateDimension),
+        ...buildQueryParams(),
         page,
         pageSize,
       });
@@ -843,6 +858,18 @@ function LeadListPage() {
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportCLeads(buildQueryParams());
+      downloadBlob(blob, `C端线索列表-${new Date().toISOString().slice(0, 10)}.csv`);
+      messageApi.success("线索列表已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出线索列表失败");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="prototype-page-shell">
@@ -852,7 +879,9 @@ function LeadListPage() {
         actions={
           <Space wrap>
             <PermissionControl permission="crm:c-lead:export">
-              <Button icon={<i className="bi bi-download" />}>导出</Button>
+              <Button icon={<i className="bi bi-download" />} loading={exporting} onClick={exportData}>
+                导出
+              </Button>
             </PermissionControl>
             <PermissionControl permission="crm:c-lead:create">
               <Button
