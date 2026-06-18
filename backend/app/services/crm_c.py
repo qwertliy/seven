@@ -9,7 +9,7 @@ import secrets
 import time
 from urllib.parse import urlencode
 
-from sqlalchemy import String, and_, cast, func, inspect, not_, or_, tuple_
+from sqlalchemy import String, and_, case, cast, func, inspect, not_, or_, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -667,6 +667,23 @@ def _order_is_effective(order: COrder) -> bool:
     if order.status in {"CANCELED"}:
         return False
     return True
+
+
+def _c_order_display_status_expr():
+    """Return the SQL expression used by the list page to display order status."""
+    return case(
+        (COrder.refund_status.in_(["REFUNDED", "PARTIAL_REFUNDED"]), COrder.refund_status),
+        (
+            and_(
+                COrder.paid_amount.is_not(None),
+                COrder.refunded_amount.is_not(None),
+                COrder.paid_amount > 0,
+                COrder.refunded_amount >= COrder.paid_amount,
+            ),
+            "REFUNDED",
+        ),
+        else_=COrder.status,
+    )
 
 
 def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None) -> None:
@@ -6433,14 +6450,15 @@ def list_c_orders(
     summary_query = _c_order_query(db).filter(*base_conditions)
     query = _apply_c_order_scope(query, current_user, db)
     summary_query = _apply_c_order_scope(summary_query, current_user, db)
+    display_status_expr = _c_order_display_status_expr()
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
         query = query.filter(keyword_condition)
         summary_query = summary_query.filter(keyword_condition)
     if status:
-        query = query.filter(COrder.status == status)
-        summary_query = summary_query.filter(COrder.status == status)
+        query = query.filter(display_status_expr == status)
+        summary_query = summary_query.filter(display_status_expr == status)
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
@@ -6538,8 +6556,8 @@ def list_c_orders(
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
         "statusCounts": {
             status_value: count
-            for status_value, count in summary_query.with_entities(COrder.status, func.count(COrder.id))
-            .group_by(COrder.status)
+            for status_value, count in summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
+            .group_by(display_status_expr)
             .all()
         },
     }
