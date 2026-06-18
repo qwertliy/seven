@@ -88,6 +88,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmRows, setConfirmRows] = useState<TeachingPlanStudentImportRowPayload[]>([]);
   const [importing, setImporting] = useState(false);
+  const [resultOpen, setResultOpen] = useState(false);
   const [result, setResult] = useState<TeachingPlanStudentImportResult>();
 
   const sortedItems = useMemo(
@@ -169,6 +170,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
     try {
       const nextResult = await importTeachingPlanStudents(plan.id, confirmRows);
       setResult(nextResult);
+      setResultOpen(true);
       setConfirmOpen(false);
       setConfirmRows([]);
       onImported(nextResult.detail);
@@ -198,23 +200,6 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
           </Upload>
         </Space>
       </div>
-      {result ? (
-        <>
-          <Space wrap>
-            <Tag color="blue">导入总人数：{result.total}</Tag>
-            <Tag color="green">成功：{result.successCount}</Tag>
-            <Tag color="gold">跳过：{result.skippedCount}</Tag>
-            <Tag color="red">失败：{result.failedCount}</Tag>
-          </Space>
-          <DataTable<TeachingPlanStudentImportResultRow>
-            rowKey={(record) => `${record.rowNo}-${record.studentNo || record.studentName || record.certificateInfo}`}
-            columns={columns}
-            dataSource={sortedItems}
-            pagination={{ pageSize: 10, showSizeChanger: false }}
-            size="small"
-          />
-        </>
-      ) : null}
       <Modal
         title="确认导入学员"
         open={confirmOpen}
@@ -240,6 +225,36 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
           pagination={{ pageSize: 10, showSizeChanger: false }}
           size="small"
         />
+      </Modal>
+      <Modal
+        title="导入结果"
+        open={resultOpen}
+        width={920}
+        footer={[
+          <Button key="close" type="primary" onClick={() => setResultOpen(false)}>
+            关闭
+          </Button>,
+        ]}
+        onCancel={() => setResultOpen(false)}
+        destroyOnHidden
+      >
+        {result ? (
+          <div className="space-y-4">
+            <Space wrap>
+              <Tag color="blue">导入总人数：{result.total}</Tag>
+              <Tag color="green">成功：{result.successCount}</Tag>
+              <Tag color="gold">跳过：{result.skippedCount}</Tag>
+              <Tag color="red">失败：{result.failedCount}</Tag>
+            </Space>
+            <DataTable<TeachingPlanStudentImportResultRow>
+              rowKey={(record) => `${record.rowNo}-${record.studentNo || record.studentName || record.certificateInfo}`}
+              columns={columns}
+              dataSource={sortedItems}
+              pagination={{ pageSize: 10, showSizeChanger: false }}
+              size="small"
+            />
+          </div>
+        ) : null}
       </Modal>
     </div>
   );
