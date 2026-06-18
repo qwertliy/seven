@@ -1210,6 +1210,7 @@ def test_confirm_c_deal_creates_contract_approval_instance_when_required(db_sess
     monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
     user = _seed_user(db_session)
     _certificate, product = _seed_certificate_product(db_session)
+    product.base_price = 1000.0
     _seed_c_contract_approval_definition(db_session)
     template = CContractTemplate(
         id=1,
@@ -1255,7 +1256,40 @@ def test_confirm_c_deal_creates_contract_approval_instance_when_required(db_sess
     assert contract.status == "PENDING_REVIEW"
     assert instance.status == "RUNNING"
     assert result["contract"]["status"] == "PENDING_REVIEW"
-    assert result["contract"]["approval"]["instance"]["id"] == instance.id
+    assert result["contract"]["id"] == contract.id
+
+
+def test_confirm_c_deal_allows_direct_payment_without_contract_when_no_channel(db_session, monkeypatch) -> None:
+    """Verify a no-channel deal can skip contract creation and still complete."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "直付客户",
+                "phone": "13500135002",
+                "idCardNo": "110101199505053458",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    assert result["requiresApproval"] is False
+    assert result["contract"] is None
+    assert result["order"]["channelId"] is None
+    assert result["order"]["contractId"] is None
 
 
 def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> None:

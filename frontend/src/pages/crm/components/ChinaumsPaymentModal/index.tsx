@@ -56,6 +56,34 @@ function ChinaumsPaymentModal({
   const signed = order?.signStatus === "SIGNED";
   const canViewSignedContract = Boolean(signed && order?.contractId && onViewSignedContract);
   const isChannelDeal = Boolean(order?.channelId);
+  const hasContract = Boolean(order?.contractId);
+  const paymentStepItems = useMemo(
+    () =>
+      hasContract
+        ? [
+            {
+              title: "签署合同",
+              description: signed
+                ? isChannelDeal
+                  ? "已签署渠道合同"
+                  : "合同已完成签署"
+                : isChannelDeal
+                  ? "已签署渠道合同"
+                  : "请先完成合同签署",
+            },
+            {
+              title: "发起付款",
+              description: paid ? "订单已完成支付" : "当前正在发起付款",
+            },
+          ]
+        : [
+            {
+              title: "发起付款",
+              description: paid ? "订单已完成支付" : "当前正在发起付款",
+            },
+          ],
+    [hasContract, isChannelDeal, paid, signed],
+  );
   const isDev = import.meta.env.DEV;
   const selectedBusinessSubjectName = businessSubjects.find((item) => item.id === selectedBusinessSubjectId)?.subjectName;
   const expireText = useMemo(
@@ -208,23 +236,8 @@ function ChinaumsPaymentModal({
         <div className="space-y-4">
           <div className="rounded-[8px] border border-slate-100 bg-white p-3">
             <Steps
-              current={1}
-              items={[
-                {
-                  title: "签署合同",
-                  description: signed
-                    ? isChannelDeal
-                      ? "已签署渠道合同"
-                      : "合同已完成签署"
-                    : isChannelDeal
-                      ? "已签署渠道合同"
-                      : "请先完成合同签署",
-                },
-                {
-                  title: "发起付款",
-                  description: paid ? "订单已完成支付" : "当前正在发起付款",
-                },
-              ]}
+              current={Math.max(paymentStepItems.length - 1, 0)}
+              items={paymentStepItems}
             />
             {canViewSignedContract && order ? (
               <div className="mt-3 flex justify-end">

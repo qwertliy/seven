@@ -1438,10 +1438,6 @@ export function ConfirmDealModal({
     fetchCContractTemplateOptions()
       .then((options) => {
         setTemplateOptions(options);
-        const defaultTemplate = options.find((item) => item.isDefault) || options[0];
-        if (defaultTemplate && !initialValues?.contractTemplateId) {
-          form.setFieldValue("contractTemplateId", defaultTemplate.id);
-        }
       })
       .catch(() => setTemplateOptions([]));
   }, [form, open, sourceId, sourceType]);
@@ -1482,7 +1478,7 @@ export function ConfirmDealModal({
     if (step === 1) {
       return selectedChannelId
         ? ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"]
-        : ["siteId", "productId", "channelId", "supplierProductPriceId", "contractTemplateId", "amount"];
+        : ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"];
     }
     if (step === 2) {
       const names = ["dealPayMethod", "serviceFirst"] as string[];
@@ -1905,7 +1901,7 @@ export function ConfirmDealModal({
           </ConfirmDealSection>
           <ConfirmDealSection
             title="成交配置"
-            description={selectedChannelId ? "先选站点、产品和渠道，再补成交金额。" : "先选站点、产品和渠道，再补合同模板与成交金额。"}
+            description={selectedChannelId ? "先选站点、产品和渠道，再补成交金额。" : "先选站点和产品后，可选择创建合同，也可以直接支付。"}
             hidden={currentStep !== 1}
           >
             <Form.Item
@@ -2012,11 +2008,11 @@ export function ConfirmDealModal({
                 className="md:col-span-2"
                 label="合同模板"
                 name="contractTemplateId"
-                rules={[{ required: true, message: "请选择合同模板" }]}
               >
                 <Select
+                  allowClear
                   showSearch
-                  placeholder="请选择本次成交使用的合同模板"
+                  placeholder="不创建合同可不选"
                   options={templateOptions.map((item) => ({
                     value: item.id,
                     label: item.name,

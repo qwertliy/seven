@@ -6134,12 +6134,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
 
     contract: CContract | None = None
     requires_approval = False
-    if channel is None:
-        template = (
-            _get_c_contract_template_or_404(db, payload.contract_template_id)
-            if payload.contract_template_id
-            else _get_or_create_default_c_template(db, current_user)
-        )
+    if channel is None and payload.contract_template_id:
+        template = _get_c_contract_template_or_404(db, payload.contract_template_id)
         if template.status != "ACTIVE":
             raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
         requires_approval = _contract_requires_approval(db, payload, product)
@@ -6287,6 +6283,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             "orderNo": order.order_no,
             "contractNo": contract.contract_no if contract else None,
             "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
+            "contractTemplateId": contract.template_id if contract else None,
             "amount": str(order.amount),
             "companyId": order.company_id,
             "companyName": order.company_name_snapshot,
