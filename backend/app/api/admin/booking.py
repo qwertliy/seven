@@ -71,6 +71,7 @@ from app.services.booking import (
     list_site_options,
     list_sites,
     list_teachers,
+    list_teaching_plan_eligible_students,
     list_teaching_plans,
     pull_teaching_plan_students,
     pull_class_students,
@@ -758,6 +759,31 @@ def reset_auto_generated_pending_schedules_route(
 ):
     """Clear auto-generated pending schedules."""
     return success_response(reset_auto_generated_pending_schedules(db, payload, current_user.id), get_request_id())
+
+
+@router.get("/education/teaching-plans/{schedule_id}/eligible-students")
+def list_teaching_plan_eligible_students_route(
+    schedule_id: int,
+    keyword: str | None = Query(default=None, max_length=100),
+    student_status: str | None = Query(default=None, alias="studentStatus", max_length=32),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students")
+    ),
+):
+    """List students eligible for pulling into one teaching plan."""
+    items, total = list_teaching_plan_eligible_students(
+        db,
+        schedule_id,
+        current_user,
+        keyword=keyword,
+        student_status=student_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
 @router.post("/education/teaching-plans/{schedule_id}/students")

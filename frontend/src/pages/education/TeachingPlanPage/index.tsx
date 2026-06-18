@@ -43,6 +43,7 @@ import StudentImportPanel from "./components/StudentImportModal";
 import {
   fetchEducationSiteOptions,
   fetchTeachingPlanDetail,
+  fetchTeachingPlanEligibleStudents,
   fetchTeachingPlanOperationLogs,
   fetchTeachingPlanPrintPreview,
   fetchTeachingPlans,
@@ -60,7 +61,7 @@ import {
   type TeachingPlanStudentAttendanceStatus,
 } from "@/api/booking";
 import type { OperationLogItem } from "@/api/operationLogs";
-import { fetchStudents, type StudentListItem, type StudentStatus } from "@/api/students";
+import type { StudentListItem, StudentStatus } from "@/api/students";
 import type { FileAsset } from "@/api/storage";
 import { formatDate, formatDateTime, formatDateTimeSecond, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
@@ -349,11 +350,14 @@ function TeachingPlanPage() {
     }
   }
 
-  async function loadStudents(nextPage = studentPage, nextPageSize = studentPageSize) {
+  async function loadStudents(nextPage = studentPage, nextPageSize = studentPageSize, planId = activePlan?.id) {
+    if (!planId) {
+      return;
+    }
     setStudentLoading(true);
     try {
       const values = studentFilterForm.getFieldsValue();
-      const data = await fetchStudents({
+      const data = await fetchTeachingPlanEligibleStudents(planId, {
         keyword: values.keyword?.trim(),
         studentStatus: values.studentStatus,
         page: nextPage,
@@ -429,7 +433,7 @@ function TeachingPlanPage() {
     setSelectedStudentIds([]);
     studentFilterForm.resetFields();
     setStudentModalOpen(true);
-    void loadStudents(1, 10);
+    void loadStudents(1, 10, detail.id);
   }
 
   function handleStudentsImported(detail: TeachingPlanDetail) {
@@ -860,12 +864,9 @@ function TeachingPlanPage() {
           <StudentImportPanel plan={activePlan} onImported={handleStudentsImported} />
         </PermissionControl>
         <Form form={studentFilterForm} className="mb-4 mt-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear placeholder="姓名 / 手机号 / 学员编号" />
-            </Form.Item>
-            <Form.Item name="studentStatus" label="学员状态" className="mb-0">
-              <Select allowClear options={STUDENT_STATUS_OPTIONS} placeholder="全部状态" />
             </Form.Item>
             <div className="flex items-end gap-3">
               <Button type="primary" icon={<SearchOutlined />} onClick={() => loadStudents(1, studentPageSize)}>

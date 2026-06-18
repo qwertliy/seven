@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Space, Tag, Upload, message, type UploadProps, type TableColumnsType } from "antd";
+import { Button, Modal, Space, Tag, Upload, message, type UploadProps, type TableColumnsType } from "antd";
 import { Download, UploadCloud } from "lucide-react";
 import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
@@ -85,6 +85,9 @@ function resultStatusTag(status: TeachingPlanStudentImportResultRow["status"]) {
 /** Import teaching plan students from a local Excel file. */
 function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
   const [uploading, setUploading] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmRows, setConfirmRows] = useState<TeachingPlanStudentImportRowPayload[]>([]);
+  const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<TeachingPlanStudentImportResult>();
 
   const sortedItems = useMemo(
@@ -128,19 +131,18 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
             message.warning("未读取到可导入的学员数据");
             return false;
           }
-          const nextResult = await importTeachingPlanStudents(plan.id, rows);
-          setResult(nextResult);
-          onImported(nextResult.detail);
-          message.success(`导入完成：总人数 ${nextResult.total} 人，成功 ${nextResult.successCount} 人`);
+          setConfirmRows(rows);
+          setConfirmOpen(true);
+          message.success(`已读取 ${rows.length} 条学员数据，请确认无误后导入`);
         } catch (error) {
-          message.error(error instanceof Error ? error.message : "Excel解析或导入失败");
+          message.error(error instanceof Error ? error.message : "Excel解析失败");
         } finally {
           setUploading(false);
         }
         return false;
       },
     }),
-    [onImported, plan],
+    [plan],
   );
 
   const columns: TableColumnsType<TeachingPlanStudentImportResultRow> = [
@@ -151,6 +153,32 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
     { title: "结果", dataIndex: "status", width: 90, render: resultStatusTag },
     { title: "说明", dataIndex: "message", width: 220, render: (value) => value || "-" },
   ];
+
+  const previewColumns: TableColumnsType<TeachingPlanStudentImportRowPayload> = [
+    { title: "行号", dataIndex: "rowNo", width: 80, render: (value) => `第${value}行` },
+    { title: "学员名称", dataIndex: "studentName", width: 140, render: (value) => value || "-" },
+    { title: "学员编号", dataIndex: "studentNo", width: 140, render: (value) => value || "-" },
+    { title: "证书信息", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
+  ];
+
+  async function confirmImport() {
+    if (!plan || confirmRows.length === 0) {
+      return;
+    }
+    setImporting(true);
+    try {
+      const nextResult = await importTeachingPlanStudents(plan.id, confirmRows);
+      setResult(nextResult);
+      setConfirmOpen(false);
+      setConfirmRows([]);
+      onImported(nextResult.detail);
+      message.success(`导入完成：总人数 ${nextResult.total} 人，成功 ${nextResult.successCount} 人`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "导入失败");
+    } finally {
+      setImporting(false);
+    }
+  }
 
   return (
     <div className="space-y-4 rounded-[8px] border border-slate-200 bg-slate-50 p-4">
@@ -165,7 +193,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
           </Button>
           <Upload {...uploadProps} disabled={uploading || !plan}>
             <Button type="primary" icon={<UploadCloud size={16} />} loading={uploading}>
-              上传Excel并导入
+              上传Excel
             </Button>
           </Upload>
         </Space>
@@ -187,6 +215,32 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
           />
         </>
       ) : null}
+      <Modal
+        title="确认导入学员"
+        open={confirmOpen}
+        width={760}
+        okText="确认导入"
+        cancelText="取消"
+        confirmLoading={importing}
+        onOk={confirmImport}
+        onCancel={() => {
+          if (!importing) {
+            setConfirmOpen(false);
+          }
+        }}
+        destroyOnHidden
+      >
+        <div className="mb-3 text-sm text-slate-600">
+          已从Excel读取 {confirmRows.length} 条学员数据，请确认学员信息无误后再导入。
+        </div>
+        <DataTable<TeachingPlanStudentImportRowPayload>
+          rowKey={(record) => `${record.rowNo}-${record.studentNo || record.studentName || record.certificateInfo}`}
+          columns={previewColumns}
+          dataSource={confirmRows}
+          pagination={{ pageSize: 10, showSizeChanger: false }}
+          size="small"
+        />
+      </Modal>
     </div>
   );
 }

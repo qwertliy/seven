@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type { OperationLogListResponse } from "./operationLogs";
 import type { FileAsset } from "./storage";
+import type { StudentListItem, StudentStatus } from "./students";
 
 type ApiResponse<T> = {
   code: string;
@@ -427,6 +428,13 @@ export type TeacherQuery = {
   pageSize?: number;
 };
 
+export type TeachingPlanEligibleStudentQuery = {
+  keyword?: string;
+  studentStatus?: StudentStatus;
+  page?: number;
+  pageSize?: number;
+};
+
 export type AutoScheduleRuleQuery = {
   keyword?: string;
   siteId?: number;
@@ -515,6 +523,14 @@ export async function fetchTeachingPlanPrintPreview(id: number) {
 export async function fetchTeachingPlanOperationLogs(id: number, params?: { page?: number; pageSize?: number }) {
   const response = await apiClient.get<ApiResponse<OperationLogListResponse>>(
     `/api/admin/education/teaching-plans/${id}/operation-logs`,
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchTeachingPlanEligibleStudents(id: number, params: TeachingPlanEligibleStudentQuery) {
+  const response = await apiClient.get<ApiResponse<ListResponse<StudentListItem>>>(
+    `/api/admin/education/teaching-plans/${id}/eligible-students`,
     { params },
   );
   return response.data.data;

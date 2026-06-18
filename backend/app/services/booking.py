@@ -33,6 +33,15 @@ from app.models.certificate import Certificate
 from app.models.education_lifecycle import EducationExamScore
 from app.models.product import CourseProduct
 from app.services.operation_logs import serialize_operation_log
+from app.services.crm import _get_scope_user_ids, _get_user_profile_map
+from app.services.students import (
+    STUDENT_SCOPE_MODULE,
+    _apply_student_scope,
+    _latest_order_map,
+    _student_order_counts,
+    serialize_student_list_item,
+    student_order_preview_map,
+)
 from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
@@ -3350,6 +3359,14 @@ def pull_teaching_plan_students(
     missing_ids = [student_id for student_id in student_ids if student_id not in found_ids]
     if missing_ids:
         raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-001", f"学员不存在：{missing_ids[:10]}", 404)
+    passed_ids = [
+        student_id
+        for student_id, in _teaching_plan_passed_student_ids_query(db, schedule)
+        .filter(COrder.student_id.in_(student_ids))
+        .all()
+    ]
+    if passed_ids:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-PASSED-001", "所选学员该证书已通过，无需拉取", 400)
     existing = {
         row.student_id: row
         for row in db.query(EducationScheduleStudent)
@@ -3402,6 +3419,140 @@ def _import_certificate_filter(certificate_info: str):
         Certificate.certificate_name.ilike(like),
         Certificate.certificate_short_name.ilike(like),
     )
+
+
+def _teaching_plan_certificate_filter(schedule: EducationSchedule):
+    """Build certificate matching conditions for a teaching plan schedule."""
+    certificate_short_name = (schedule.certificate_short_name or "").strip()
+    if not certificate_short_name:
+        return None
+    like = f"%{certificate_short_name}%"
+    return or_(
+        COrder.certificate_name.ilike(like),
+        Certificate.certificate_name.ilike(like),
+        Certificate.certificate_short_name.ilike(like),
+    )
+
+
+def _teaching_plan_passed_student_ids_query(db: Session, schedule: EducationSchedule):
+    """Return a query for students who have passed the schedule certificate."""
+    certificate_filter = _teaching_plan_certificate_filter(schedule)
+    if certificate_filter is None:
+        return db.query(COrder.student_id).filter(COrder.id == -1)
+    return (
+        db.query(COrder.student_id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .filter(
+            _effective_order_filter(),
+            COrder.exam_status == "PASSED",
+            certificate_filter,
+        )
+        .distinct()
+    )
+
+
+def _has_passed_teaching_plan_certificate(db: Session, schedule: EducationSchedule, student_id: int) -> bool:
+    """Return whether a student already passed the teaching plan certificate."""
+    certificate_filter = _teaching_plan_certificate_filter(schedule)
+    if certificate_filter is None:
+        return False
+    exists_row = (
+        db.query(COrder.id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .filter(
+            _effective_order_filter(),
+            COrder.student_id == student_id,
+            COrder.exam_status == "PASSED",
+            certificate_filter,
+        )
+        .first()
+    )
+    return exists_row is not None
+
+
+def list_teaching_plan_eligible_students(
+    db: Session,
+    schedule_id: int,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    student_status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int]:
+    """List students eligible to pull into one teaching plan."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, STUDENT_SCOPE_MODULE)
+    query = db.query(Student).filter(Student.is_deleted.is_(False))
+    query = _apply_student_scope(query, visible_user_ids)
+
+    certificate_filter = _teaching_plan_certificate_filter(schedule)
+    if certificate_filter is not None:
+        matched_student_ids = (
+            db.query(COrder.student_id)
+            .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+            .filter(_effective_order_filter(), certificate_filter)
+            .distinct()
+        )
+        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
+        query = query.filter(Student.id.in_(matched_student_ids), ~Student.id.in_(passed_student_ids))
+    else:
+        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
+        query = query.filter(~Student.id.in_(passed_student_ids))
+
+    active_schedule_student_ids = (
+        db.query(EducationScheduleStudent.student_id)
+        .filter(
+            EducationScheduleStudent.schedule_id == schedule_id,
+            EducationScheduleStudent.is_deleted.is_(False),
+            EducationScheduleStudent.student_id.isnot(None),
+        )
+    )
+    query = query.filter(~Student.id.in_(active_schedule_student_ids))
+
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                Student.student_name.ilike(like),
+                Student.phone.ilike(like),
+                Student.id_card_no.ilike(like),
+                Student.student_no.ilike(like),
+            )
+        )
+    if student_status:
+        query = query.filter(Student.student_status == student_status)
+
+    total = query.count()
+    rows = query.order_by(Student.created_at.desc(), Student.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    latest_order_map = _latest_order_map(db, rows)
+    order_count_map = _student_order_counts(db, [item.id for item in rows])
+    student_ids = [item.id for item in rows]
+    raw_orders = (
+        db.query(COrder)
+        .filter(COrder.student_id.in_(student_ids or [-1]), COrder.is_deleted.is_(False))
+        .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+    teacher_ids = {order.teacher_id for order in raw_orders if order.teacher_id}
+    user_ids = (
+        {item.owner_id for item in rows if item.owner_id}
+        | {item.source_owner_id for item in rows if item.source_owner_id}
+        | teacher_ids
+    )
+    owner_map = _get_user_profile_map(db, user_ids)
+    teacher_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
+    order_preview_map = student_order_preview_map(db, student_ids, teacher_name_map, raw_orders)
+    return [
+        serialize_student_list_item(
+            item,
+            latest_order_map.get(item.latest_order_id or -1),
+            owner_map.get(item.owner_id or -1, {}).get("name"),
+            owner_map.get(item.source_owner_id or -1, {}).get("name"),
+            order_count_map.get(item.id, item.order_count),
+            order_preview_map.get(item.id, []),
+        )
+        for item in rows
+    ], total
 
 
 def _find_teaching_plan_import_student(
@@ -3480,6 +3631,11 @@ def import_teaching_plan_students(
         result["studentId"] = student.id
         result["studentName"] = student.student_name
         result["studentNo"] = student.student_no
+        if _has_passed_teaching_plan_certificate(db, schedule, student.id):
+            result["status"] = "SKIPPED"
+            result["message"] = "该学员该证书已通过，无需导入"
+            items.append(result)
+            continue
         if student.id in seen_student_ids:
             result["status"] = "SKIPPED"
             result["message"] = "Excel内重复，已跳过"
