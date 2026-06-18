@@ -55,6 +55,7 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
+    "finance_supplier_expense": "供应商支出审批",
     "finance_appraisal_fee": "鉴定费支出审批",
     "finance_invoice": "开票审批",
     "system_order_channel": "渠道审核",
@@ -827,7 +828,11 @@ def serialize_approval_definition_version(item: ApprovalDefinitionVersion) -> di
     }
 
 
-def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None) -> dict[str, Any]:
+def serialize_approval_task(
+    item: ApprovalTask,
+    assignee_name: str | None = None,
+    assignee_avatar: str | None = None,
+) -> dict[str, Any]:
     """Serialize one approval task."""
     return {
         "id": item.id,
@@ -837,6 +842,7 @@ def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None
         "assigneeType": item.assignee_type,
         "assigneeId": item.assignee_id,
         "assigneeName": assignee_name,
+        "assigneeAvatar": assignee_avatar,
         "status": item.status,
         "sequenceNo": item.sequence_no,
         "transferFromUserId": item.transfer_from_user_id,
@@ -847,9 +853,171 @@ def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None
     }
 
 
+def _serialize_pending_approval_node(
+    *,
+    instance: ApprovalInstance,
+    node: dict[str, Any],
+    sequence_no: int,
+    preview_id: int,
+    assignee_id: int | None,
+    assignee_name: str | None,
+    assignee_avatar: str | None,
+) -> dict[str, Any]:
+    """Serialize one not-yet-created approval node for process preview."""
+    return {
+        "id": preview_id,
+        "instanceId": instance.id,
+        "nodeKey": node["key"],
+        "nodeName": node.get("name") or "审批",
+        "assigneeType": node.get("assigneeRule", {}).get("type", "USER"),
+        "assigneeId": assignee_id,
+        "assigneeName": assignee_name,
+        "assigneeAvatar": assignee_avatar,
+        "status": "PENDING",
+        "sequenceNo": sequence_no,
+        "transferFromUserId": None,
+        "actionComment": None,
+        "actedAt": None,
+        "createdAt": None,
+        "updatedAt": None,
+        "previewOnly": True,
+    }
+
+
+def _walk_approval_nodes_for_instance(version: ApprovalDefinitionVersion | None, instance: ApprovalInstance) -> list[dict[str, Any]]:
+    """Return approval nodes on the runtime path selected by this instance."""
+    if version is None:
+        return []
+    dsl_json = _normalize_approval_dsl(version.dsl_json)
+    nodes = _node_map(dsl_json)
+    start_node = _get_start_node(dsl_json)
+    result: list[dict[str, Any]] = []
+    visited: set[str] = set()
+
+    def walk_from(source_key: str) -> None:
+        for target_key in _edge_targets(dsl_json, source_key):
+            node = nodes.get(target_key)
+            if node is None or node["key"] in visited:
+                continue
+            visited.add(node["key"])
+            node_type = node.get("type")
+            if node_type == "approval":
+                result.append(node)
+                walk_from(node["key"])
+                continue
+            if node_type == "parallel":
+                for branch_key in _edge_targets(dsl_json, node["key"]):
+                    branch_node = nodes.get(branch_key)
+                    if branch_node is None or branch_node["key"] in visited:
+                        continue
+                    visited.add(branch_node["key"])
+                    if branch_node.get("type") == "approval":
+                        result.append(branch_node)
+                        walk_from(branch_node["key"])
+                continue
+            if node_type == "condition":
+                selected_target = None
+                for branch in node.get("branches", []):
+                    if branch.get("isDefault"):
+                        if selected_target is None:
+                            selected_target = branch.get("targetNodeKey")
+                        continue
+                    if _evaluate_condition_group(branch.get("conditionGroup", {}), instance.variables_json):
+                        selected_target = branch.get("targetNodeKey")
+                        break
+                if selected_target:
+                    branch_node = nodes.get(selected_target)
+                    if branch_node is not None and branch_node["key"] not in visited:
+                        visited.add(branch_node["key"])
+                        if branch_node.get("type") == "approval":
+                            result.append(branch_node)
+                        walk_from(branch_node["key"])
+                continue
+            if node_type == "cc":
+                walk_from(node["key"])
+
+    visited.add(start_node["key"])
+    walk_from(start_node["key"])
+    return result
+
+
+def _build_approval_process_tasks(
+    *,
+    db: Session,
+    instance: ApprovalInstance,
+    applicant: UnifiedUser | None,
+    version: ApprovalDefinitionVersion | None,
+    tasks: list[ApprovalTask],
+    task_assignee_map: dict[int, str],
+    task_assignee_avatar_map: dict[int, str | None] | None = None,
+) -> list[dict[str, Any]]:
+    """Merge created tasks with all approval nodes configured on the selected path."""
+    serialized_tasks_by_node: dict[str, list[dict[str, Any]]] = {}
+    for task in tasks:
+        serialized_tasks_by_node.setdefault(task.node_key, []).append(
+            serialize_approval_task(
+                task,
+                task_assignee_map.get(task.assignee_id),
+                (task_assignee_avatar_map or {}).get(task.assignee_id),
+            )
+        )
+    process_tasks: list[dict[str, Any]] = []
+    used_node_keys: set[str] = set()
+    for sequence_no, node in enumerate(_walk_approval_nodes_for_instance(version, instance), start=1):
+        node_tasks = serialized_tasks_by_node.get(node["key"]) or []
+        if node_tasks:
+            process_tasks.extend(node_tasks)
+        else:
+            assignee_ids = _resolve_assignee_user_ids(db, node.get("assigneeRule", {}), applicant) if applicant else []
+            assignee_map = {
+                row.id: {"name": row.real_name, "avatar": row.avatar}
+                for row in db.query(UnifiedUser)
+                .filter(UnifiedUser.id.in_(assignee_ids or [-1]))
+                .all()
+            }
+            if assignee_ids:
+                for offset, assignee_id in enumerate(assignee_ids, start=1):
+                    process_tasks.append(
+                        _serialize_pending_approval_node(
+                            instance=instance,
+                            node=node,
+                            sequence_no=sequence_no,
+                            preview_id=-(sequence_no * 1000 + offset),
+                            assignee_id=assignee_id,
+                            assignee_name=assignee_map.get(assignee_id, {}).get("name"),
+                            assignee_avatar=assignee_map.get(assignee_id, {}).get("avatar"),
+                        )
+                    )
+            else:
+                process_tasks.append(
+                    _serialize_pending_approval_node(
+                        instance=instance,
+                        node=node,
+                        sequence_no=sequence_no,
+                        preview_id=-sequence_no,
+                        assignee_id=None,
+                        assignee_name=None,
+                        assignee_avatar=None,
+                    )
+                )
+        used_node_keys.add(node["key"])
+
+    for task in tasks:
+        if task.node_key not in used_node_keys:
+            process_tasks.append(
+                serialize_approval_task(
+                    task,
+                    task_assignee_map.get(task.assignee_id),
+                    (task_assignee_avatar_map or {}).get(task.assignee_id),
+                )
+            )
+    return process_tasks
+
+
 def serialize_approval_instance(
     item: ApprovalInstance,
     applicant_name: str | None = None,
+    applicant_avatar: str | None = None,
     todo_count: int | None = None,
 ) -> dict[str, Any]:
     """Serialize one approval instance."""
@@ -868,6 +1036,7 @@ def serialize_approval_instance(
         "currentNodeName": item.current_node_name,
         "applicantId": item.applicant_id,
         "applicantName": applicant_name,
+        "applicantAvatar": applicant_avatar,
         "submitSource": item.submit_source,
         "snapshotJson": item.snapshot_json,
         "variablesJson": item.variables_json,
@@ -2951,12 +3120,30 @@ def get_approval_instance_detail(
         .order_by(ApprovalTask.sequence_no.asc(), ApprovalTask.id.asc())
         .all()
     )
-    task_assignee_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    task_assignee_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([task.assignee_id for task in tasks if task.assignee_id] or [-1]))
         .all()
-    }
+    )
+    task_assignee_map = {row.id: row.real_name for row in task_assignee_rows}
+    task_assignee_avatar_map = {row.id: row.avatar for row in task_assignee_rows}
+    version = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.id == instance.version_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .first()
+    )
+    process_tasks = _build_approval_process_tasks(
+        db=db,
+        instance=instance,
+        applicant=applicant,
+        version=version,
+        tasks=tasks,
+        task_assignee_map=task_assignee_map,
+        task_assignee_avatar_map=task_assignee_avatar_map,
+    )
     logs = (
         db.query(ApprovalActionLog)
         .filter(ApprovalActionLog.instance_id == instance_id, ApprovalActionLog.is_deleted.is_(False))
@@ -2976,11 +3163,16 @@ def get_approval_instance_detail(
         .all()
     }
     return {
-        "instance": serialize_approval_instance(instance, applicant_name=applicant.real_name if applicant else None),
-        "tasks": [serialize_approval_task(task, task_assignee_map.get(task.assignee_id)) for task in tasks],
+        "instance": serialize_approval_instance(
+            instance,
+            applicant_name=applicant.real_name if applicant else None,
+            applicant_avatar=applicant.avatar if applicant else None,
+        ),
+        "tasks": process_tasks,
         "logs": [
             {
                 "id": log.id,
+                "taskId": log.task_id,
                 "action": log.action,
                 "operatorId": log.operator_id,
                 "operatorName": log.operator_name,
