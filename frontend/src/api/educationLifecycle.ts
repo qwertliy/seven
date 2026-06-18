@@ -573,7 +573,7 @@ export async function fetchFireOperatorLifecycles(params: {
   materialStatus?: string;
   teacherId?: number;
   workTypeId?: number;
-  sortField?: "stayDays" | "lastSyncedAt";
+  sortField?: "stayDays" | "lastSyncedAt" | "preselectedExamTime" | "admissionExamTime";
   sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;

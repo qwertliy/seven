@@ -143,6 +143,8 @@ const DATA_SCOPE_MODULE_ALIASES: Record<string, string> = {
   "crm:c-customer": "crm:c-customer:list",
   "crm:c-deal": "crm:c-deal:list",
   "crm:deal": "crm:c-deal:list",
+  "crm:c-contract": "crm:c-contract:list",
+  "crm:c-payment": "crm:c-payment:list",
 };
 
 function normalizeDataScopeModule(moduleCode: string) {
@@ -186,6 +188,18 @@ const BUSINESS_MODULES = [
     name: "成交管理",
     icon: Banknote,
     color: "#f59e0b",
+  },
+  {
+    code: "crm:c-contract:list",
+    name: "C端合同",
+    icon: FileText,
+    color: "#475569",
+  },
+  {
+    code: "crm:c-payment:list",
+    name: "收款记录",
+    icon: Receipt,
+    color: "#16a34a",
   },
   {
     code: "crm:enterprise",

@@ -142,7 +142,7 @@ ARRANGEMENT_REGISTRATION_STATUSES = {"PENDING", "SUBMITTED", "REJECTED", "APPROV
 DIRECT_STATION_SYNC_TYPES = {"AUDIT_STATUS_SYNC", "EXAM_TIME_SYNC", "ADMISSION_TICKET_SYNC", "SCORE_SYNC"}
 STATION_PRACTICAL_SUBJECT_CODES = {"LEARN", "PRACTICE", "SKILL"}
 STATION_THEORY_SUBJECT_CODES = {"THEORY"}
-LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt"}
+LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt", "preselectedExamTime", "admissionExamTime"}
 LIFECYCLE_SORT_ORDERS = {"ascend", "descend"}
 
 
@@ -160,6 +160,11 @@ def _active_lifecycle_order_sql_conditions(alias: str = "o") -> list[str]:
         f"{alias}.is_deleted = false",
         f"COALESCE({alias}.order_effect_status, 'VALID') = 'VALID'",
     ]
+
+
+def _order_student_snapshot(order: COrder) -> dict[str, Any]:
+    """Return the student snapshot stored on one order."""
+    return order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
 
 
 def _normalized_makeup_type(round_no: int | None, attempt_no: int | None, makeup_type: str | None) -> str:
@@ -1189,12 +1194,11 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
     _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
     query = (
         db.query(COrder, Student, Certificate, WorkType)
-        .join(Student, COrder.student_id == Student.id)
+        .outerjoin(Student, COrder.student_id == Student.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
             *_active_lifecycle_order_conditions(),
-            Student.is_deleted.is_(False),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
         )
     )
@@ -1565,6 +1569,11 @@ def _derived_lifecycle_rows(
     result: list[dict[str, Any]] = []
     for order, student, certificate, work_type in rows:
         flow_type = _flow_type_for_work_type(work_type)
+        student_snapshot = _order_student_snapshot(order)
+        student_id = student.id if student is not None else order.student_id
+        student_name = student.student_name if student is not None else _normalize_text(student_snapshot.get("studentName")) or order.customer_name
+        student_phone = student.phone if student is not None else _normalize_text(student_snapshot.get("phone")) or order.phone
+        student_id_card_no = student.id_card_no if student is not None else _normalize_text(student_snapshot.get("idCardNo"))
         material_status = material_status_map.get(order.id, "NOT_STARTED")
         scores = score_map.get(order.id, [])
         arrangements = arrangement_map.get(order.id, [])
@@ -1607,10 +1616,10 @@ def _derived_lifecycle_rows(
         result.append(
             {
                 "id": order.id,
-                "studentId": student.id,
-                "studentName": student.student_name,
-                "phone": student.phone,
-                "idCardNo": student.id_card_no,
+                "studentId": student_id,
+                "studentName": student_name,
+                "phone": student_phone,
+                "idCardNo": student_id_card_no,
                 "orderId": order.id,
                 "orderNo": order.order_no,
                 "productName": order.product_name,
@@ -2276,6 +2285,8 @@ def _scoped_lifecycle_order_ids(
             , latest_arrangement AS (
                 SELECT DISTINCT ON (a.order_id)
                     a.order_id,
+                    a.preselected_exam_time,
+                    a.admission_exam_time,
                     a.updated_at,
                     a.shortlisted_at
                 FROM education_exam_arrangements a
@@ -2309,6 +2320,8 @@ def _scoped_lifecycle_order_ids(
                 SELECT
                     f.id,
                     f.created_at,
+                    la.preselected_exam_time,
+                    la.admission_exam_time,
                     CASE
                         WHEN ss.latest_score_synced_at IS NULL THEN sts.latest_task_synced_at
                         WHEN sts.latest_task_synced_at IS NULL THEN ss.latest_score_synced_at
@@ -2881,6 +2894,10 @@ def _lifecycle_sql_order_clause(sort_field: str, sort_order: str) -> str:
     direction = "ASC" if sort_order == "ascend" else "DESC"
     if sort_field == "lastSyncedAt":
         return f"latest_synced_at {direction} NULLS LAST, id {direction}"
+    if sort_field == "preselectedExamTime":
+        return f"preselected_exam_time {direction} NULLS LAST, id {direction}"
+    if sort_field == "admissionExamTime":
+        return f"admission_exam_time {direction} NULLS LAST, id {direction}"
     return f"stay_days {direction}, id {direction}"
 
 

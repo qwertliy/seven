@@ -7,6 +7,8 @@ DATA_SCOPE_MODULE_ALIASES = {
     "crm:c-lead:list": ("crm:c-lead:list", "crm:c-lead"),
     "crm:c-customer:list": ("crm:c-customer:list", "crm:c-customer"),
     "crm:c-deal:list": ("crm:c-deal:list", "crm:c-deal", "crm:deal"),
+    "crm:c-contract:list": ("crm:c-contract:list", "crm:c-deal:list"),
+    "crm:c-payment:list": ("crm:c-payment:list", "crm:c-deal:list"),
 }
 
 

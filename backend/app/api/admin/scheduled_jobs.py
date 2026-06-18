@@ -39,7 +39,7 @@ class ScheduledJobRequest(BaseModel):
     maxConcurrency: int = Field(default=1, ge=1, le=20)
     batchSize: int = Field(default=20, ge=1, le=500)
     retryCount: int = Field(default=3, ge=0, le=20)
-    timeoutSeconds: int = Field(default=120, ge=1, le=7200)
+    timeoutSeconds: int = Field(default=120, ge=1)
     settings: dict | None = None
     remark: str | None = Field(default=None, max_length=500)
 
@@ -58,7 +58,7 @@ class ScheduledJobUpdateRequest(BaseModel):
     maxConcurrency: int | None = Field(default=None, ge=1, le=20)
     batchSize: int | None = Field(default=None, ge=1, le=500)
     retryCount: int | None = Field(default=None, ge=0, le=20)
-    timeoutSeconds: int | None = Field(default=None, ge=1, le=7200)
+    timeoutSeconds: int | None = Field(default=None, ge=1)
     settings: dict | None = None
     remark: str | None = Field(default=None, max_length=500)
 
