@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy import String, and_, cast, exists, func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -1149,6 +1149,15 @@ def _is_effective_order(order: COrder) -> bool:
     return False
 
 
+def _is_class_pull_candidate_order(order: COrder) -> bool:
+    """Return whether one order is still eligible to be pulled into a class."""
+    return (
+        _is_effective_order(order)
+        and order.teaching_class_id is None
+        and order.certificate_status != "CERTIFICATE_RECEIVED"
+    )
+
+
 def _effective_order_filter() -> Any:
     """Return SQL conditions for valid enrolled orders."""
     return and_(
@@ -1160,6 +1169,23 @@ def _effective_order_filter() -> Any:
             and_(COrder.payment_status == "FREE_SERVICE", COrder.free_service_approval_status == "APPROVED"),
             and_(COrder.service_first.is_(True), COrder.service_first_approval_status == "APPROVED"),
         ),
+    )
+
+
+def _class_pull_candidate_filter() -> Any:
+    """Return SQL conditions for orders eligible to be pulled into a class."""
+    active_class_student_exists = exists().where(
+        and_(
+            EducationClassStudent.student_id == COrder.student_id,
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+        )
+    )
+    return and_(
+        _effective_order_filter(),
+        COrder.teaching_class_id.is_(None),
+        or_(COrder.certificate_status.is_(None), COrder.certificate_status != "CERTIFICATE_RECEIVED"),
+        ~active_class_student_exists,
     )
 
 
@@ -3076,7 +3102,7 @@ def list_class_eligible_students(
     query = (
         db.query(COrder, Student)
         .join(Student, Student.id == COrder.student_id)
-        .filter(_effective_order_filter(), Student.is_deleted.is_(False))
+        .filter(_class_pull_candidate_filter(), Student.is_deleted.is_(False))
     )
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
@@ -3094,12 +3120,6 @@ def list_class_eligible_students(
         query = query.filter(COrder.product_id == product_id)
     total = query.count()
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    active_class_students = {
-        row.student_id
-        for row in db.query(EducationClassStudent)
-        .filter(EducationClassStudent.class_id == class_id, EducationClassStudent.is_deleted.is_(False), EducationClassStudent.status == "ACTIVE")
-        .all()
-    }
     items: list[dict[str, Any]] = []
     for order, student in rows:
         items.append(
@@ -3116,7 +3136,7 @@ def list_class_eligible_students(
                 "paymentStatus": order.payment_status,
                 "orderEffectStatus": order.order_effect_status,
                 "existingClassId": order.teaching_class_id,
-                "inCurrentClass": student.id in active_class_students,
+                "inCurrentClass": False,
             }
         )
     return items, total
@@ -3385,11 +3405,23 @@ def pull_class_students(
     missing_ids = [order_id for order_id in order_ids if order_id not in order_map]
     if missing_ids:
         raise AppError("EDU-CLASS-PULL-ORDER-NOT-FOUND-001", f"订单不存在：{missing_ids[:10]}", 404)
-    invalid_ids = [order.id for order, _student in order_map.values() if not _is_effective_order(order)]
+    invalid_ids = [order.id for order, _student in order_map.values() if not _is_class_pull_candidate_order(order)]
     if invalid_ids:
-        raise AppError("EDU-CLASS-PULL-ORDER-INVALID-001", "只能拉取已生效且未作废的已报名订单", 400)
+        raise AppError("EDU-CLASS-PULL-ORDER-INVALID-001", "只能拉取已生效、未分配班级且未领证的报名订单", 400)
 
     student_ids = list(dict.fromkeys([student.id for _order, student in order_map.values()]))
+    assigned_student_ids = [
+        row.student_id
+        for row in db.query(EducationClassStudent.student_id)
+        .filter(
+            EducationClassStudent.student_id.in_(student_ids),
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+        )
+        .all()
+    ]
+    if assigned_student_ids:
+        raise AppError("EDU-CLASS-PULL-STUDENT-ASSIGNED-001", "所选学员已分配班级，不能重复拉取", 409)
     existing = {
         row.student_id: row
         for row in db.query(EducationClassStudent)

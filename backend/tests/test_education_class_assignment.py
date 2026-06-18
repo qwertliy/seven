@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.models.booking import EducationClass
+from app.models.business import COrder
 from app.services import booking
 
 
@@ -58,3 +59,47 @@ def test_class_assignment_stats_counts_statuses() -> None:
         "manualAssignedCount": 2,
         "totalCount": 10,
     }
+
+
+def test_class_pull_candidate_rejects_assigned_order() -> None:
+    """Verify class pull candidates exclude orders that already have a class."""
+    order = SimpleNamespace(
+        is_deleted=False,
+        student_id=1,
+        order_effect_status="VALID",
+        payment_status="PAID",
+        free_service_approval_status=None,
+        service_first=False,
+        service_first_approval_status=None,
+        teaching_class_id=10,
+        certificate_status=None,
+    )
+
+    assert booking._is_class_pull_candidate_order(order) is False
+
+
+def test_class_pull_candidate_rejects_certificate_received_order() -> None:
+    """Verify class pull candidates exclude orders whose certificate has been received."""
+    order = SimpleNamespace(
+        is_deleted=False,
+        student_id=1,
+        order_effect_status="VALID",
+        payment_status="PAID",
+        free_service_approval_status=None,
+        service_first=False,
+        service_first_approval_status=None,
+        teaching_class_id=None,
+        certificate_status="CERTIFICATE_RECEIVED",
+    )
+
+    assert booking._is_class_pull_candidate_order(order) is False
+
+
+def test_class_pull_candidate_filter_excludes_active_class_students() -> None:
+    """Verify class pull candidate SQL excludes students already assigned to any active class."""
+    condition = str(booking._class_pull_candidate_filter().compile(compile_kwargs={"literal_binds": True}))
+
+    assert str(COrder.teaching_class_id.is_(None)) in condition
+    assert "certificate_status" in condition
+    assert "NOT (EXISTS" in condition
+    assert "education_class_students" in condition
