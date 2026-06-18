@@ -929,14 +929,15 @@ function LeadDetailPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(
-                result.requiresApproval
-                  ? "成交已确认，合同待审批"
-                  : "成交已确认，电子合同已生成"
-              );
+              messageApi.success(result.requiresApproval ? "成交已确认，待审批" : "成交已确认");
               setDealOpen(false);
               navigate("/crm/deals", {
-                state: { openOrder: result.order },
+                state: {
+                  openOrder: {
+                    ...result.order,
+                    paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                  },
+                },
               });
             } catch (error) {
               messageApi.error(

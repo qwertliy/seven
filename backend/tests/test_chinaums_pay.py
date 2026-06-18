@@ -14,10 +14,11 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student
+from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
+from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
 from app.services.chinaums_pay import (
     create_chinaums_payment_qrcode,
     get_chinaums_payment_status,
@@ -27,6 +28,7 @@ from app.services.chinaums_pay import (
 )
 from app.services.crm_c import list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
+from app.services.finance import list_finance_invoice_order_candidates, submit_finance_invoice_order_approval_request
 
 
 class _FakeChinaumsClient:
@@ -131,6 +133,62 @@ def _seed_payment_order(db, *, order_amount: float = 1280.0) -> tuple[COrder, CP
     return order, payment_order
 
 
+def _seed_business_subject(db, subject_id: int, subject_name: str) -> SystemBusinessSubject:
+    """Seed one active business subject for invoice subject tests."""
+    subject = SystemBusinessSubject(
+        id=subject_id,
+        subject_code=f"SUBJ{subject_id}",
+        subject_name=subject_name,
+        short_name=subject_name,
+        seller_tax_no=f"TAX{subject_id}",
+        normal_invoice_type_code="02",
+        special_invoice_type_code="01",
+        default_tax_rate=0.06,
+        goods_code="3070201020000000000",
+        paper_invoice_flag="N",
+        auto_send_pdf_to_student=False,
+        is_default=False,
+        sort_order=subject_id,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(subject)
+    db.commit()
+    return subject
+
+
+def _seed_payment_config(db, subject_id: int = 1) -> SystemPaymentChannelConfig:
+    """Seed one active default online payment config for qrcode tests."""
+    _seed_business_subject(db, subject_id, f"支付主体{subject_id}")
+    config = SystemPaymentChannelConfig(
+        business_subject_id=subject_id,
+        config_code=f"PAYCFG{subject_id}",
+        config_name=f"支付配置{subject_id}",
+        channel_type="CHINAUMS_BILLS_QR",
+        merchant_no="mid",
+        terminal_no="tid",
+        msg_src_id="103A",
+        settings={
+            "appId": "app",
+            "appKey": "key",
+            "commKey": "comm",
+            "env": "test",
+            "orderPaymentTestAmountCent": 1,
+        },
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        sort_order=0,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(config)
+    db.commit()
+    return config
+
+
 def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
     """Verify status polling only reads local data."""
     os.environ.update(
@@ -177,6 +235,7 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
     db = _make_db()
     try:
         user = _seed_user(db)
+        _seed_payment_config(db)
         order, payment_order = _seed_payment_order(db)
         payment_order.status = "CLOSED"
         payment_order.bill_qrcode = None
@@ -221,6 +280,7 @@ def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch
     db = _make_db()
     try:
         user = _seed_user(db)
+        _seed_payment_config(db)
         order, old_payment_order = _seed_payment_order(db)
         old_payment_order.request_payload = {"returnUrl": "http://old.example/payment/result"}
         db.commit()
@@ -239,6 +299,150 @@ def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch
         os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
         os.environ.pop("CHINAUMS_RETURN_URL", None)
         get_settings.cache_clear()
+        db.close()
+
+
+def test_invoice_order_candidate_resolves_subject_from_ledger_receipt_account() -> None:
+    """Verify order invoice subject comes from ledger receipt account settings."""
+    db = _make_db()
+    try:
+        _seed_business_subject(db, 12, "重庆瀚联科技有限公司")
+        _seed_business_subject(db, 13, "重庆锦辉职业培训学校")
+        user = _seed_user(db)
+        db.add_all(
+            [
+                SystemReceiptAccount(
+                    business_subject_id=12,
+                    business_subject_name="重庆瀚联科技有限公司",
+                    business_subject_snapshot={"id": 12, "subjectName": "重庆瀚联科技有限公司"},
+                    account_name="瀚联：扫码支付",
+                    bank_name="测试银行",
+                    account_no="100000000001",
+                    account_no_masked="A1",
+                    account_type="BANK",
+                    status="ACTIVE",
+                    is_deleted=False,
+                    created_by=1,
+                    updated_by=1,
+                ),
+                SystemReceiptAccount(
+                    business_subject_id=13,
+                    business_subject_name="重庆锦辉职业培训学校",
+                    business_subject_snapshot={"id": 13, "subjectName": "重庆锦辉职业培训学校"},
+                    account_name="锦辉：扫码支付",
+                    bank_name="测试银行",
+                    account_no="100000000002",
+                    account_no_masked="A2",
+                    account_type="BANK",
+                    status="ACTIVE",
+                    is_deleted=False,
+                    created_by=1,
+                    updated_by=1,
+                ),
+            ]
+        )
+        customer = Customer(customer_name="张三", phone="13800138000", owner_id=1, status="DEAL", is_deleted=False, created_by=1, updated_by=1)
+        db.add(customer)
+        db.flush()
+        order = COrder(
+            order_no="CO202606180001",
+            customer_id=customer.id,
+            owner_id=1,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=1,
+            product_name="消防设施操作员精品班",
+            amount=8800,
+            paid_amount=8800,
+            payment_status="PAID",
+            status="PAID",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(order)
+        db.flush()
+        ledger_hanlian = FinanceFundLedger(
+            ledger_no="FL001",
+            direction="INCOME",
+            amount=1000,
+            occurred_at=datetime.now(UTC),
+            biz_type="C_ORDER_PAYMENT",
+            source_table="legacy_payment_ledger",
+            source_no="R1",
+            order_id=order.id,
+            counterparty_name="A",
+            pay_method="LEGACY",
+            pay_channel="瀚联：扫码支付",
+            account_name="瀚联：扫码支付",
+            account_no_masked="A1",
+            match_status="MATCHED",
+            confirm_status="CONFIRMED",
+            settled_amount=1000,
+            unsettled_amount=0,
+            owner_id=1,
+            created_by=1,
+            updated_by=1,
+            remark="ledger-1",
+        )
+        ledger_jinhui = FinanceFundLedger(
+            ledger_no="FL002",
+            direction="INCOME",
+            amount=7800,
+            occurred_at=datetime.now(UTC),
+            biz_type="C_ORDER_PAYMENT",
+            source_table="legacy_payment_ledger",
+            source_no="R2",
+            order_id=order.id,
+            counterparty_name="B",
+            pay_method="LEGACY",
+            pay_channel="锦辉：扫码支付",
+            account_name="锦辉：扫码支付",
+            account_no_masked="A2",
+            match_status="MATCHED",
+            confirm_status="CONFIRMED",
+            settled_amount=7800,
+            unsettled_amount=0,
+            owner_id=1,
+            created_by=1,
+            updated_by=1,
+            remark="ledger-2",
+        )
+        db.add_all([ledger_hanlian, ledger_jinhui])
+        db.commit()
+
+        candidates, total = list_finance_invoice_order_candidates(db, user, order_ids=[order.id])
+        assert total == 1
+        assert len(candidates) == 2
+        subject_by_ledger = {item["ledgerNo"]: item["businessSubjectName"] for item in candidates}
+        assert subject_by_ledger["FL001"] == "重庆瀚联科技有限公司"
+        assert subject_by_ledger["FL002"] == "重庆锦辉职业培训学校"
+
+        mixed_payload = {
+            "applicationMode": "SINGLE",
+            "titleType": "PERSONAL",
+            "invoiceTitle": "张三",
+            "invoiceType": "NORMAL",
+            "personIdNo": "110101199001011234",
+            "items": [
+                {"orderId": order.id, "fundLedgerId": ledger_hanlian.id, "requestedAmount": 1000},
+                {"orderId": order.id, "fundLedgerId": ledger_jinhui.id, "requestedAmount": 7800},
+            ],
+        }
+        with pytest.raises(AppError, match="支付主体不一致|主体不一致"):
+            submit_finance_invoice_order_approval_request(db, FinanceInvoiceOrderApprovalSubmitRequest.model_validate(mixed_payload), user)
+
+        payload = {
+            "applicationMode": "SINGLE",
+            "titleType": "PERSONAL",
+            "invoiceTitle": "张三",
+            "invoiceType": "NORMAL",
+            "personIdNo": "110101199001011234",
+            "items": [{"orderId": order.id, "fundLedgerId": ledger_jinhui.id, "requestedAmount": 7800}],
+        }
+        result = submit_finance_invoice_order_approval_request(db, FinanceInvoiceOrderApprovalSubmitRequest.model_validate(payload), user)
+        assert result["request"]["invoiceSubjectName"] == "重庆锦辉职业培训学校"
+    finally:
         db.close()
 
 

@@ -72,7 +72,7 @@ const pathPermissionRules: PathPermissionRule[] = [
       "settings:field",
       "settings:site:menu",
       "settings:receipt-account",
-      "settings:invoice-subject",
+      "settings:business-subject",
       "education:student-material:menu",
       "education:exam-rule:menu",
     ],

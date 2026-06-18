@@ -232,6 +232,7 @@ class CConfirmDealRequest(BaseModel):
     channel_id: int | None = Field(default=None, alias="channelId")
     supplier_product_price_id: int | None = Field(default=None, alias="supplierProductPriceId")
     deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
+    business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
     receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
     fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")
     fund_ledger_allocated_amount: float | None = Field(default=None, alias="fundLedgerAllocatedAmount", gt=0)
@@ -244,6 +245,7 @@ class CConfirmDealRequest(BaseModel):
 
 
 class SystemReceiptAccountCreateRequest(BaseModel):
+    business_subject_id: int = Field(alias="businessSubjectId")
     account_name: str = Field(alias="accountName", min_length=1, max_length=128)
     bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
     account_no: str = Field(alias="accountNo", min_length=4, max_length=128)
@@ -254,6 +256,7 @@ class SystemReceiptAccountCreateRequest(BaseModel):
 
 
 class SystemReceiptAccountUpdateRequest(BaseModel):
+    business_subject_id: int = Field(alias="businessSubjectId")
     account_name: str = Field(alias="accountName", min_length=1, max_length=128)
     bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
     account_no: str = Field(alias="accountNo", min_length=4, max_length=128)

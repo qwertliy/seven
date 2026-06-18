@@ -565,11 +565,7 @@ function CustomerListPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(
-                result.requiresApproval
-                  ? "成交已发起，合同待审批"
-                  : "成交已发起，电子合同已生成"
-              );
+              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : "成交已发起");
               setDealCustomer(null);
               navigate("/crm/deals", {
                 state: { openOrder: result.order },
