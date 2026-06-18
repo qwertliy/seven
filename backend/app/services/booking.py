@@ -56,6 +56,7 @@ from app.schemas.booking import (
     EducationTeacherCreateRequest,
     EducationTeacherUpdateRequest,
     EducationTeachingPlanAttendanceRequest,
+    EducationTeachingPlanImportStudentsRequest,
     EducationTeachingPlanPaperSheetRequest,
     EducationTeachingPlanPullStudentsRequest,
     EducationPublicScheduleSignRequest,
@@ -71,16 +72,18 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:teaching-plan:menu", "教学计划", "MENU", "/education/teaching-plans", "EducationTeachingPlanList", "education:teaching:group", 3),
     ("education:checkin:menu", "签到记录", "MENU", "/education/checkins", "EducationCheckinList", "education:teaching:group", 4),
     ("education:teaching-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 1),
-    ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 2),
-    ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 3),
-    ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+    ("education:teaching-plan:import-students", "导入上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 2),
+    ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 3),
+    ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+    ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 5),
     ("education:teaching-service:group", "教学服务", "MENU", None, None, "education:menu", 16),
     ("education:teaching-service-plan:menu", "教学计划", "MENU", "/education/teaching-service/teaching-plans", "EducationTeachingPlanList", "education:teaching-service:group", 1),
     ("education:teaching-service-checkin:menu", "签到记录", "MENU", "/education/teaching-service/checkins", "EducationCheckinList", "education:teaching-service:group", 2),
     ("education:teaching-service-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 1),
-    ("education:teaching-service-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-service-plan:menu", 2),
-    ("education:teaching-service-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 3),
-    ("education:teaching-service-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 4),
+    ("education:teaching-service-plan:import-students", "导入上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 2),
+    ("education:teaching-service-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-service-plan:menu", 3),
+    ("education:teaching-service-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 4),
+    ("education:teaching-service-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 5),
     ("education:auto-schedule:menu", "自动排课管理", "MENU", "/education/auto-schedules", "EducationAutoScheduleList", "education:teaching:group", 2),
     ("education:auto-schedule:create", "新增自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 1),
     ("education:auto-schedule:update", "编辑自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 2),
@@ -3184,6 +3187,7 @@ def list_teaching_plan_operation_logs(db: Session, schedule_id: int, page: int =
         "education:schedule:create",
         "education:schedule:update",
         "education:teaching-plan:pull-students",
+        "education:teaching-plan:import-students",
         "education:teaching-plan:upload-sheet",
         "education:teaching-plan:print",
     ]
@@ -3383,6 +3387,167 @@ def pull_teaching_plan_students(
     set_audit_content(f"教学计划【{schedule.course_name}】拉取{len(added_ids) + len(restored_ids)}名学员")
     set_audit_diff({"studentIds": student_ids, "addedIds": added_ids, "restoredIds": restored_ids})
     return get_teaching_plan_detail(db, schedule_id)
+
+
+def _normalize_import_cell(value: str | None) -> str:
+    """Normalize one teaching plan import matching cell."""
+    return (value or "").strip()
+
+
+def _import_certificate_filter(certificate_info: str):
+    """Build the certificate matching condition for one import row."""
+    like = f"%{certificate_info}%"
+    return or_(
+        COrder.certificate_name.ilike(like),
+        Certificate.certificate_name.ilike(like),
+        Certificate.certificate_short_name.ilike(like),
+    )
+
+
+def _find_teaching_plan_import_student(
+    db: Session,
+    *,
+    student_name: str,
+    student_no: str,
+    certificate_info: str,
+) -> tuple[Student | None, str | None]:
+    """Find one student for a teaching plan import row."""
+    query = db.query(Student.id).filter(Student.is_deleted.is_(False))
+    if student_no:
+        query = query.filter(Student.student_no == student_no)
+    elif student_name:
+        query = query.filter(Student.student_name == student_name)
+    else:
+        return None, "请填写学员名称或学员编号"
+    if certificate_info:
+        query = (
+            query.join(COrder, COrder.student_id == Student.id)
+            .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+            .filter(COrder.is_deleted.is_(False), _import_certificate_filter(certificate_info))
+        )
+    student_ids = [row_id for row_id, in query.order_by(Student.id.asc()).distinct().limit(2).all()]
+    if not student_ids:
+        return None, "未匹配到学员"
+    if len(student_ids) > 1:
+        return None, "匹配到多名学员，请补充学员编号或证书信息"
+    student = db.query(Student).filter(Student.id == student_ids[0], Student.is_deleted.is_(False)).first()
+    return student, None
+
+
+def import_teaching_plan_students(
+    db: Session,
+    schedule_id: int,
+    payload: EducationTeachingPlanImportStudentsRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Import teaching plan students from parsed Excel rows."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    existing = {
+        row.student_id: row
+        for row in db.query(EducationScheduleStudent)
+        .filter(EducationScheduleStudent.schedule_id == schedule_id)
+        .all()
+    }
+    seen_student_ids: set[int] = set()
+    items: list[dict[str, Any]] = []
+    added_ids: list[int] = []
+    restored_ids: list[int] = []
+
+    for row in payload.rows:
+        student_name = _normalize_import_cell(row.student_name)
+        student_no = _normalize_import_cell(row.student_no)
+        certificate_info = _normalize_import_cell(row.certificate_info)
+        result = {
+            "rowNo": row.row_no,
+            "studentName": student_name,
+            "studentNo": student_no,
+            "certificateInfo": certificate_info,
+            "status": "FAILED",
+            "message": "",
+            "studentId": None,
+            "scheduleStudentId": None,
+        }
+        student, error = _find_teaching_plan_import_student(
+            db,
+            student_name=student_name,
+            student_no=student_no,
+            certificate_info=certificate_info,
+        )
+        if error or student is None:
+            result["message"] = error or "未匹配到学员"
+            items.append(result)
+            continue
+        result["studentId"] = student.id
+        result["studentName"] = student.student_name
+        result["studentNo"] = student.student_no
+        if student.id in seen_student_ids:
+            result["status"] = "SKIPPED"
+            result["message"] = "Excel内重复，已跳过"
+            items.append(result)
+            continue
+        seen_student_ids.add(student.id)
+        existing_row = existing.get(student.id)
+        if existing_row and not existing_row.is_deleted:
+            result["status"] = "SKIPPED"
+            result["message"] = "学员已在当前课程中"
+            result["scheduleStudentId"] = existing_row.id
+            items.append(result)
+            continue
+        if existing_row and existing_row.is_deleted:
+            existing_row.is_deleted = False
+            existing_row.student_name = student.student_name
+            existing_row.phone = student.phone
+            existing_row.student_no = student.student_no
+            existing_row.updated_by = operator_id
+            db.add(existing_row)
+            restored_ids.append(existing_row.id)
+            result["scheduleStudentId"] = existing_row.id
+        else:
+            schedule_student = EducationScheduleStudent(
+                schedule_id=schedule_id,
+                student_id=student.id,
+                student_name=student.student_name,
+                phone=student.phone,
+                student_no=student.student_no,
+                attendance_status="PENDING",
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+            db.add(schedule_student)
+            db.flush()
+            existing[student.id] = schedule_student
+            added_ids.append(schedule_student.id)
+            result["scheduleStudentId"] = schedule_student.id
+        result["status"] = "SUCCESS"
+        result["message"] = "导入成功"
+        items.append(result)
+
+    db.commit()
+    success_count = sum(1 for item in items if item["status"] == "SUCCESS")
+    skipped_count = sum(1 for item in items if item["status"] == "SKIPPED")
+    failed_count = sum(1 for item in items if item["status"] == "FAILED")
+    set_audit_target("education_schedule", schedule.id, schedule.course_name)
+    set_audit_content(f"教学计划【{schedule.course_name}】Excel导入上课学员，成功{success_count}人")
+    set_audit_diff(
+        {
+            "scheduleId": schedule.id,
+            "total": len(payload.rows),
+            "successCount": success_count,
+            "skippedCount": skipped_count,
+            "failedCount": failed_count,
+            "addedIds": added_ids,
+            "restoredIds": restored_ids,
+            "items": items[:100],
+        }
+    )
+    return {
+        "total": len(payload.rows),
+        "successCount": success_count,
+        "skippedCount": skipped_count,
+        "failedCount": failed_count,
+        "items": items,
+        "detail": get_teaching_plan_detail(db, schedule_id),
+    }
 
 
 def pull_class_students(

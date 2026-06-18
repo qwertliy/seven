@@ -1,0 +1,194 @@
+import { useMemo, useState } from "react";
+import { Button, Space, Tag, Upload, message, type UploadProps, type TableColumnsType } from "antd";
+import { Download, UploadCloud } from "lucide-react";
+import * as XLSX from "xlsx";
+import DataTable from "@/components/DataTable";
+import {
+  importTeachingPlanStudents,
+  type TeachingPlanDetail,
+  type TeachingPlanStudentImportResult,
+  type TeachingPlanStudentImportResultRow,
+  type TeachingPlanStudentImportRowPayload,
+} from "@/api/booking";
+
+type StudentImportPanelProps = {
+  plan: TeachingPlanDetail | null;
+  onImported: (detail: TeachingPlanDetail) => void;
+};
+
+const TEMPLATE_COLUMNS = ["学员名称", "学员编号", "证书信息"];
+
+function normalizeCellValue(value: unknown) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value).trim();
+  return String(value).trim();
+}
+
+function isPlaceholderColumn(key: string) {
+  return key.trim() === "" || key.startsWith("__EMPTY");
+}
+
+function headersFromSheet(sheet: XLSX.WorkSheet) {
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    blankrows: false,
+    defval: "",
+    raw: false,
+  });
+  return (rows[0] ?? []).map(normalizeCellValue).filter((header) => header && !isPlaceholderColumn(header));
+}
+
+function rowsFromSheet(sheet: XLSX.WorkSheet): TeachingPlanStudentImportRowPayload[] {
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+    defval: "",
+    raw: false,
+  });
+  return rows
+    .map((row, index) => ({
+      rowNo: index + 2,
+      studentName: normalizeCellValue(row["学员名称"]),
+      studentNo: normalizeCellValue(row["学员编号"]),
+      certificateInfo: normalizeCellValue(row["证书信息"]),
+    }))
+    .filter((row) => row.studentName || row.studentNo || row.certificateInfo);
+}
+
+function validateHeaders(headers: string[]) {
+  const headerSet = new Set(headers);
+  return TEMPLATE_COLUMNS.filter((header) => !headerSet.has(header));
+}
+
+function downloadTemplate(plan: TeachingPlanDetail | null) {
+  const worksheet = XLSX.utils.json_to_sheet(
+    [
+      {
+        学员名称: "张三",
+        学员编号: "STU000001",
+        证书信息: plan?.certificateShortName || "消防设施操作员",
+      },
+    ],
+    { header: TEMPLATE_COLUMNS },
+  );
+  worksheet["!cols"] = [{ wch: 18 }, { wch: 18 }, { wch: 28 }];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "上课学员导入模板");
+  XLSX.writeFile(workbook, "教学计划上课学员导入模板.xlsx");
+}
+
+function resultStatusTag(status: TeachingPlanStudentImportResultRow["status"]) {
+  if (status === "SUCCESS") return <Tag color="green">成功</Tag>;
+  if (status === "SKIPPED") return <Tag color="gold">跳过</Tag>;
+  return <Tag color="red">失败</Tag>;
+}
+
+/** Import teaching plan students from a local Excel file. */
+function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
+  const [uploading, setUploading] = useState(false);
+  const [result, setResult] = useState<TeachingPlanStudentImportResult>();
+
+  const sortedItems = useMemo(
+    () =>
+      [...(result?.items || [])].sort((left, right) => {
+        const weight = { FAILED: 0, SKIPPED: 1, SUCCESS: 2 };
+        if (left.status !== right.status) return weight[left.status] - weight[right.status];
+        return left.rowNo - right.rowNo;
+      }),
+    [result],
+  );
+
+  const uploadProps: UploadProps = useMemo(
+    () => ({
+      accept: ".xlsx,.xls,.csv",
+      multiple: false,
+      showUploadList: false,
+      beforeUpload: async (file) => {
+        if (!plan) {
+          message.warning("请先选择教学计划");
+          return false;
+        }
+        setUploading(true);
+        try {
+          const data = await file.arrayBuffer();
+          const workbook = XLSX.read(data, { type: "array" });
+          const firstSheet = workbook.SheetNames[0];
+          if (!firstSheet) {
+            message.error("未找到可导入的工作表");
+            return false;
+          }
+          const sheet = workbook.Sheets[firstSheet] as XLSX.WorkSheet;
+          const headers = headersFromSheet(sheet);
+          const missingHeaders = validateHeaders(headers);
+          if (missingHeaders.length > 0) {
+            message.error(`表头格式不正确，缺少：${missingHeaders.join("、")}`);
+            return false;
+          }
+          const rows = rowsFromSheet(sheet);
+          if (rows.length === 0) {
+            message.warning("未读取到可导入的学员数据");
+            return false;
+          }
+          const nextResult = await importTeachingPlanStudents(plan.id, rows);
+          setResult(nextResult);
+          onImported(nextResult.detail);
+          message.success(`导入完成：总人数 ${nextResult.total} 人，成功 ${nextResult.successCount} 人`);
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : "Excel解析或导入失败");
+        } finally {
+          setUploading(false);
+        }
+        return false;
+      },
+    }),
+    [onImported, plan],
+  );
+
+  const columns: TableColumnsType<TeachingPlanStudentImportResultRow> = [
+    { title: "行号", dataIndex: "rowNo", width: 80, render: (value) => `第${value}行` },
+    { title: "学员名称", dataIndex: "studentName", width: 140, render: (value) => value || "-" },
+    { title: "学员编号", dataIndex: "studentNo", width: 140, render: (value) => value || "-" },
+    { title: "证书信息", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
+    { title: "结果", dataIndex: "status", width: 90, render: resultStatusTag },
+    { title: "说明", dataIndex: "message", width: 220, render: (value) => value || "-" },
+  ];
+
+  return (
+    <div className="space-y-4 rounded-[8px] border border-slate-200 bg-slate-50 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-medium text-slate-900">Excel导入上课学员</div>
+          <div className="mt-1 text-xs text-slate-600">模板列：{TEMPLATE_COLUMNS.join("、")}</div>
+        </div>
+        <Space wrap>
+          <Button icon={<Download size={16} />} onClick={() => downloadTemplate(plan)}>
+            下载模板
+          </Button>
+          <Upload {...uploadProps} disabled={uploading || !plan}>
+            <Button type="primary" icon={<UploadCloud size={16} />} loading={uploading}>
+              上传Excel并导入
+            </Button>
+          </Upload>
+        </Space>
+      </div>
+      {result ? (
+        <>
+          <Space wrap>
+            <Tag color="blue">导入总人数：{result.total}</Tag>
+            <Tag color="green">成功：{result.successCount}</Tag>
+            <Tag color="gold">跳过：{result.skippedCount}</Tag>
+            <Tag color="red">失败：{result.failedCount}</Tag>
+          </Space>
+          <DataTable<TeachingPlanStudentImportResultRow>
+            rowKey={(record) => `${record.rowNo}-${record.studentNo || record.studentName || record.certificateInfo}`}
+            columns={columns}
+            dataSource={sortedItems}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+            size="small"
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export default StudentImportPanel;

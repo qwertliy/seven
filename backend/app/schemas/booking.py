@@ -92,6 +92,26 @@ class EducationTeachingPlanPullStudentsRequest(BaseModel):
     student_ids: list[int] = Field(alias="studentIds", min_length=1, max_length=500)
 
 
+class EducationTeachingPlanImportStudentRow(BaseModel):
+    row_no: int = Field(alias="rowNo", ge=2)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    student_no: str | None = Field(default=None, alias="studentNo", max_length=64)
+    certificate_info: str | None = Field(default=None, alias="certificateInfo", max_length=200)
+
+    @field_validator("student_name", "student_no", "certificate_info")
+    @classmethod
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        """Normalize imported teaching plan student text cells."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationTeachingPlanImportStudentsRequest(BaseModel):
+    rows: list[EducationTeachingPlanImportStudentRow] = Field(min_length=1, max_length=1000)
+
+
 class EducationTeachingPlanAttendanceRequest(BaseModel):
     attendance_status: str = Field(alias="attendanceStatus", max_length=32)
     morning_sign_time: datetime | None = Field(default=None, alias="morningSignTime")

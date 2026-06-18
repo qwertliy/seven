@@ -28,6 +28,7 @@ from app.schemas.booking import (
     EducationTeacherCreateRequest,
     EducationTeacherUpdateRequest,
     EducationTeachingPlanAttendanceRequest,
+    EducationTeachingPlanImportStudentsRequest,
     EducationTeachingPlanPaperSheetRequest,
     EducationTeachingPlanPullStudentsRequest,
 )
@@ -54,6 +55,7 @@ from app.services.booking import (
     get_teacher_sites,
     get_teacher_stats,
     get_teaching_plan_detail,
+    import_teaching_plan_students,
     batch_retry_class_assignment_records,
     get_class_assignment_stats,
     list_teaching_plan_operation_logs,
@@ -770,6 +772,20 @@ def pull_teaching_plan_students_route(
 ):
     """Pull students into one teaching plan."""
     return success_response(pull_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/teaching-plans/{schedule_id}/students/import")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:teaching-plan:import-students", default_content="导入上课学员")
+def import_teaching_plan_students_route(
+    schedule_id: int,
+    payload: EducationTeachingPlanImportStudentsRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:import-students", "education:teaching-service-plan:import-students")
+    ),
+):
+    """Import students into one teaching plan from parsed Excel rows."""
+    return success_response(import_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
 
 
 @router.put("/education/teaching-plans/{schedule_id}/students/{schedule_student_id}/attendance")

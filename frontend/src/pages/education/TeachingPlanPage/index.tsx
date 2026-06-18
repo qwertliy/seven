@@ -39,6 +39,7 @@ import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import StudentImportPanel from "./components/StudentImportModal";
 import {
   fetchEducationSiteOptions,
   fetchTeachingPlanDetail,
@@ -429,6 +430,11 @@ function TeachingPlanPage() {
     studentFilterForm.resetFields();
     setStudentModalOpen(true);
     void loadStudents(1, 10);
+  }
+
+  function handleStudentsImported(detail: TeachingPlanDetail) {
+    setActivePlan(detail);
+    void loadPlans(page, pageSize);
   }
 
   async function submitPullStudents() {
@@ -850,7 +856,10 @@ function TeachingPlanPage() {
         onCancel={() => setStudentModalOpen(false)}
         destroyOnHidden
       >
-        <Form form={studentFilterForm} className="mb-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
+        <PermissionControl anyOf={["education:teaching-plan:import-students", "education:teaching-service-plan:import-students"]}>
+          <StudentImportPanel plan={activePlan} onImported={handleStudentsImported} />
+        </PermissionControl>
+        <Form form={studentFilterForm} className="mb-4 mt-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear placeholder="姓名 / 手机号 / 学员编号" />
