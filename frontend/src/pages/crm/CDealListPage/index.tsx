@@ -314,7 +314,11 @@ function CDealListPage() {
       try {
         const latest = await fetchCDealDetail(openOrder.id);
         if (!active) return;
-        const nextOrder = latest.order;
+        const nextOrder = {
+          ...latest.order,
+          paymentBusinessSubjectId: openOrder.paymentBusinessSubjectId,
+          paymentBusinessSubjectName: openOrder.paymentBusinessSubjectName,
+        };
         setDetailOrder(nextOrder);
         if (nextOrder.contractId) {
           if (nextOrder.signStatus === "SIGNED") {
@@ -980,7 +984,12 @@ function CDealListPage() {
             messageApi.success(result.requiresApproval ? "成交已添加，待审批" : "成交已添加");
             setDealOpen(false);
             navigate("/crm/deals", {
-              state: { openOrder: result.order },
+              state: {
+                openOrder: {
+                  ...result.order,
+                  paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                },
+              },
             });
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");

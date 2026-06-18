@@ -53,6 +53,7 @@ from app.models.business import (
     Lead,
     LeadAssignmentRecord,
     Student,
+    SystemInvoiceSubject,
     SystemReceiptAccount,
     SystemTag,
     SystemTagGroup,
@@ -627,7 +628,58 @@ def _receipt_account_snapshot(item: SystemReceiptAccount) -> dict[str, Any]:
         "bankName": item.bank_name,
         "accountNoMasked": item.account_no_masked or _mask_account_no(item.account_no),
         "accountType": item.account_type,
+        "businessSubjectId": item.business_subject_id,
+        "businessSubjectName": item.business_subject_name,
+        "businessSubjectSnapshot": item.business_subject_snapshot,
     }
+
+
+def _business_subject_snapshot(item: SystemInvoiceSubject | None) -> dict[str, Any] | None:
+    """Build an immutable business subject snapshot."""
+    if item is None:
+        return None
+    return {
+        "id": item.id,
+        "subjectCode": item.subject_code,
+        "subjectName": item.subject_name,
+        "shortName": item.short_name,
+        "sellerTaxNo": item.seller_tax_no,
+        "defaultTaxRate": float(item.default_tax_rate or 0),
+        "goodsCode": item.goods_code,
+        "normalInvoiceTypeCode": item.normal_invoice_type_code,
+        "specialInvoiceTypeCode": item.special_invoice_type_code,
+        "sellerAddress": item.seller_address,
+        "sellerPhone": item.seller_phone,
+        "sellerBankName": item.seller_bank_name,
+        "sellerBankAccount": item.seller_bank_account,
+    }
+
+
+def _active_business_subject_or_404(db: Session, subject_id: int | None) -> SystemInvoiceSubject:
+    """Return one active business subject or raise."""
+    if subject_id is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-REQUIRED", "请选择主体", 400)
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False), SystemInvoiceSubject.status == "ACTIVE")
+        .first()
+    )
+    if subject is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-404", "请选择启用中的主体", 400)
+    return subject
+
+
+def _default_business_subject_or_404(db: Session) -> SystemInvoiceSubject:
+    """Return the default active business subject."""
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.is_deleted.is_(False), SystemInvoiceSubject.status == "ACTIVE")
+        .order_by(SystemInvoiceSubject.is_default.desc(), SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .first()
+    )
+    if subject is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-DEFAULT-404", "请先在主体管理中配置启用主体", 400)
+    return subject
 
 
 def _order_is_effective(order: COrder) -> bool:
@@ -3829,6 +3881,9 @@ def serialize_receipt_account(item: SystemReceiptAccount) -> dict:
     """Serialize one receipt account for settings and deal forms."""
     return {
         "id": item.id,
+        "businessSubjectId": item.business_subject_id,
+        "businessSubjectName": item.business_subject_name,
+        "businessSubjectSnapshot": item.business_subject_snapshot,
         "accountName": item.account_name,
         "bankName": item.bank_name,
         "accountNoMasked": item.account_no_masked or _mask_account_no(item.account_no),
@@ -3894,6 +3949,7 @@ def _unset_other_default_receipt_accounts(db: Session, *, except_id: int | None 
 
 
 def _apply_receipt_account_payload(
+    db: Session,
     item: SystemReceiptAccount,
     payload: SystemReceiptAccountCreateRequest | SystemReceiptAccountUpdateRequest,
     current_user: UnifiedUser,
@@ -3905,7 +3961,11 @@ def _apply_receipt_account_payload(
     account_type = payload.account_type.upper()
     if account_type not in {"BANK"}:
         raise AppError("SETTINGS-RECEIPT-ACCOUNT-TYPE-001", "收款账户类型不合法", 400)
+    subject = _active_business_subject_or_404(db, payload.business_subject_id)
     account_no = payload.account_no.strip()
+    item.business_subject_id = subject.id
+    item.business_subject_name = subject.subject_name
+    item.business_subject_snapshot = _business_subject_snapshot(subject)
     item.account_name = payload.account_name.strip()
     item.bank_name = _normalize_text(payload.bank_name)
     item.account_no = account_no
@@ -3920,7 +3980,7 @@ def _apply_receipt_account_payload(
 def create_receipt_account(db: Session, payload: SystemReceiptAccountCreateRequest, current_user: UnifiedUser) -> dict:
     """Create one receipt account."""
     item = SystemReceiptAccount(created_by=current_user.id)
-    _apply_receipt_account_payload(item, payload, current_user)
+    _apply_receipt_account_payload(db, item, payload, current_user)
     db.add(item)
     db.flush()
     if item.is_default:
@@ -3952,7 +4012,7 @@ def update_receipt_account(
     if item is None:
         raise AppError("SETTINGS-RECEIPT-ACCOUNT-404", "收款账户不存在", 404)
     before = serialize_receipt_account(item)
-    _apply_receipt_account_payload(item, payload, current_user)
+    _apply_receipt_account_payload(db, item, payload, current_user)
     db.add(item)
     db.flush()
     if item.is_default:
@@ -5937,6 +5997,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
         if _money(ledger.unsettled_amount) < _money(payload.amount):
             raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
+    if receipt_account is not None:
+        if receipt_account.business_subject_id is None:
+            raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
+        _active_business_subject_or_404(db, receipt_account.business_subject_id)
     order_amount = 0 if is_free_service else payload.amount
     if not is_free_service and order_amount <= 0:
         raise AppError("CRM-C-DEAL-AMOUNT-001", "成交金额必须大于0", 400)

@@ -14,13 +14,14 @@ import type {
   CDealStudentMatchResult,
   CLeadFormPayload,
   CLeadItem,
+  BusinessSubjectItem,
   FinanceFundLedgerItem,
   FieldOptionGroups,
   OptionItem,
   ReceiptAccountItem,
   SystemTagOptionGroup,
 } from "@/api/crm";
-import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
+import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchPaymentBusinessSubjectOptions, fetchReceiptAccountOptions } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
 import { fetchCurrentOrganization, fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
 import { fetchStudentDetail, type StudentDetail } from "@/api/students";
@@ -1172,6 +1173,7 @@ export function ConfirmDealModal({
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
   const [supplierPriceOptions, setSupplierPriceOptions] = useState<SystemSupplierProductPriceOption[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
+  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
   const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
   const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
   const [studentMatch, setStudentMatch] = useState<CDealStudentMatchResult | null>(null);
@@ -1196,12 +1198,13 @@ export function ConfirmDealModal({
       return;
     }
     setStudentBindError(undefined);
-    const normalizedDealPayMethod = values.serviceFirst && !values.dealPayMethod ? "ONLINE" : values.dealPayMethod;
+    const normalizedDealPayMethod = values.dealPayMethod || "ONLINE";
     const usesChannelDeal = Boolean(values.channelId);
     const nextValues: CConfirmDealPayload = {
       ...values,
       studentDealMode: dealMode,
       dealPayMethod: normalizedDealPayMethod,
+      businessSubjectId: normalizedDealPayMethod === "ONLINE" ? values.businessSubjectId : undefined,
       amount: normalizedDealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
       supplierProductPriceId: values.supplierProductPriceId,
       receiptAccountId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
@@ -1227,6 +1230,7 @@ export function ConfirmDealModal({
 
   const selectedProductId = Form.useWatch("productId", form) as number | undefined;
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
+  const effectiveDealPayMethod = selectedDealPayMethod || (!selectedChannelId ? "ONLINE" : undefined);
   const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
@@ -1243,6 +1247,10 @@ export function ConfirmDealModal({
   const selectedChannel = useMemo(
     () => channelOptions.find((item) => item.value === selectedChannelId),
     [channelOptions, selectedChannelId],
+  );
+  const defaultBusinessSubject = useMemo(
+    () => businessSubjects.find((item) => item.isDefault) || businessSubjects[0],
+    [businessSubjects],
   );
   const availableChannelOptions = useMemo(() => {
     if (!selectedProductId) return channelOptions;
@@ -1478,6 +1486,9 @@ export function ConfirmDealModal({
     }
     if (step === 2) {
       const names = ["dealPayMethod", "serviceFirst"] as string[];
+      if (effectiveDealPayMethod === "ONLINE") {
+        names.push("businessSubjectId");
+      }
       if (selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER") {
         names.push("receiptAccountId");
         if (selectedReceiptAccountId && !selectedServiceFirst) {
@@ -1554,6 +1565,13 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
+    fetchPaymentBusinessSubjectOptions()
+      .then(setBusinessSubjects)
+      .catch(() => setBusinessSubjects([]));
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     if (selectedChannelId) {
       form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
     }
@@ -1590,6 +1608,19 @@ export function ConfirmDealModal({
       form.setFieldsValue({ receiptAccountId: undefined, fundLedgerId: undefined });
       setFundLedgerOptions([]);
     }
+    if (effectiveDealPayMethod === "ONLINE") {
+      const currentSubjectId = form.getFieldValue("businessSubjectId");
+      const currentAvailable = businessSubjects.some((item) => item.id === currentSubjectId);
+      if (defaultBusinessSubject && (!currentSubjectId || !currentAvailable)) {
+        form.setFieldValue("businessSubjectId", defaultBusinessSubject.id);
+      }
+      if (!defaultBusinessSubject && currentSubjectId) {
+        form.setFieldValue("businessSubjectId", undefined);
+      }
+    }
+    if (effectiveDealPayMethod !== "ONLINE") {
+      form.setFieldValue("businessSubjectId", undefined);
+    }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
     }
@@ -1601,7 +1632,7 @@ export function ConfirmDealModal({
         form.setFieldValue("amount", fallbackAmount);
       }
     }
-  }, [form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
+  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
 
   useEffect(() => {
     if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId || !selectedChannelId) {
@@ -2052,6 +2083,25 @@ export function ConfirmDealModal({
                   searchMode="off"
                   placeholder="请选择支付方式"
                   options={dealPayMethodOptions()}
+                />
+              </Form.Item>
+            ) : null}
+            {effectiveDealPayMethod === "ONLINE" ? (
+              <Form.Item
+                className="md:col-span-2"
+                label="支付主体"
+                name="businessSubjectId"
+                rules={[{ required: true, message: "请选择支付主体" }]}
+              >
+                <Select
+                  showSearch
+                  placeholder="请选择在线支付主体"
+                  disabled={businessSubjects.length === 0}
+                  notFoundContent="暂无已配置在线支付的主体"
+                  options={businessSubjects.map((item) => ({
+                    value: item.id,
+                    label: item.isDefault ? `${item.subjectName}（默认）` : item.subjectName,
+                  }))}
                 />
               </Form.Item>
             ) : null}

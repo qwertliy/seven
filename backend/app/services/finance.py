@@ -39,6 +39,7 @@ from app.models.business import (
     FinanceSupplierExpenseApplicationItem,
     Student,
     SystemInvoiceSubject,
+    SystemPaymentChannelConfig,
     SystemReceiptAccount,
     SystemOrderChannel,
     SystemOrderChannelProductPrice,
@@ -277,6 +278,7 @@ def _parse_month_range(month: str | None) -> tuple[datetime, datetime]:
 
 def _serialize_fund_ledger(db: Session, row: FinanceFundLedger, owner_name: str | None) -> dict:
     """Serialize one fund ledger row."""
+    subject_display = _safe_invoice_subject_snapshot_from_ledger(db, row)
     source_order_id = row.order_id
     source_order_no = None
     if row.source_table == "finance_appraisal_fee_advance_payments" and row.source_id:
@@ -317,6 +319,9 @@ def _serialize_fund_ledger(db: Session, row: FinanceFundLedger, owner_name: str 
         "payChannel": row.pay_channel,
         "accountName": row.account_name,
         "accountNoMasked": row.account_no_masked,
+        "businessSubjectId": subject_display.get("invoiceSubjectId"),
+        "businessSubjectName": subject_display.get("invoiceSubjectName"),
+        "businessSubjectSnapshot": subject_display.get("subjectSnapshot") or {},
         "transactionNo": row.transaction_no,
         "ownerId": row.owner_id,
         "ownerName": owner_name,
@@ -517,6 +522,7 @@ def _serialize_fund_allocation(row: FinanceFundLedgerAllocation, ledger: Finance
 def _serialize_contract_channel_ledger(db: Session, row: FinanceFundLedger, related_contract: Contract | None = None) -> dict:
     """Serialize one fund ledger shown in a contract's channel payment records."""
     invoice_candidate = _direct_ledger_invoice_candidate(db, row)
+    subject_display = _safe_invoice_subject_snapshot_from_ledger(db, row)
     return {
         "id": row.id,
         "fundLedgerId": row.id,
@@ -531,6 +537,9 @@ def _serialize_contract_channel_ledger(db: Session, row: FinanceFundLedger, rela
         "invoiceAvailableAmount": invoice_candidate.get("availableAmount"),
         "accountName": row.account_name,
         "accountNoMasked": row.account_no_masked,
+        "businessSubjectId": subject_display.get("invoiceSubjectId"),
+        "businessSubjectName": subject_display.get("invoiceSubjectName"),
+        "businessSubjectSnapshot": subject_display.get("subjectSnapshot") or {},
         "counterpartyName": row.counterparty_name,
         "payMethod": row.pay_method,
         "payMethodLabel": PAY_METHOD_LABELS.get(row.pay_method or "", row.pay_method),
@@ -1309,6 +1318,46 @@ def _sum_invoice_request_amount(
     return _to_decimal(query.scalar())
 
 
+def _sum_order_ledger_invoice_item_amount(db: Session, order_id: int, fund_ledger_id: int, allocation_id: int | None = None) -> Decimal:
+    """Sum issued invoice amount for one order receipt ledger source."""
+    query = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0))
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplicationItem.fund_ledger_id == fund_ledger_id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(list(_active_invoice_application_statuses())),
+        )
+    )
+    if allocation_id is None:
+        query = query.filter(FinanceInvoiceApplicationItem.allocation_id.is_(None))
+    else:
+        query = query.filter(FinanceInvoiceApplicationItem.allocation_id == allocation_id)
+    return _to_decimal(query.scalar())
+
+
+def _sum_order_ledger_invoice_request_amount(db: Session, order_id: int, fund_ledger_id: int, allocation_id: int | None = None) -> Decimal:
+    """Sum active approval amount for one order receipt ledger source."""
+    query = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApprovalRequestItem.requested_amount), 0))
+        .join(FinanceInvoiceApprovalRequest, FinanceInvoiceApprovalRequest.id == FinanceInvoiceApprovalRequestItem.request_id)
+        .filter(
+            FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequestItem.order_id == order_id,
+            FinanceInvoiceApprovalRequestItem.fund_ledger_id == fund_ledger_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.approval_status.in_(list(_active_invoice_request_statuses())),
+        )
+    )
+    if allocation_id is None:
+        query = query.filter(FinanceInvoiceApprovalRequestItem.allocation_id.is_(None))
+    else:
+        query = query.filter(FinanceInvoiceApprovalRequestItem.allocation_id == allocation_id)
+    return _to_decimal(query.scalar())
+
+
 def _sum_direct_ledger_invoice_request_amount(db: Session, fund_ledger_id: int, *, exclude_request_id: int | None = None) -> Decimal:
     """Sum active approval request amount for a direct channel ledger."""
     query = (
@@ -1419,11 +1468,19 @@ def get_invoice_subject_options(db: Session) -> list[str]:
 
 
 def _serialize_invoice_subject(row: SystemInvoiceSubject) -> dict[str, Any]:
-    """Serialize one invoice subject configuration."""
+    """Serialize one business subject with invoice configuration."""
     return {
         "id": row.id,
         "subjectCode": row.subject_code,
         "subjectName": row.subject_name,
+        "shortName": row.short_name,
+        "legalPerson": row.legal_person,
+        "businessLicenseNo": row.business_license_no,
+        "registeredAddress": row.registered_address,
+        "registeredPhone": row.registered_phone,
+        "bankName": row.bank_name,
+        "bankAccount": row.bank_account,
+        "bankAccountName": row.bank_account_name,
         "sellerTaxNo": row.seller_tax_no,
         "taxUserName": row.tax_user_name,
         "orgCode": row.org_code,
@@ -1459,6 +1516,435 @@ def list_invoice_subject_settings(db: Session) -> list[dict[str, Any]]:
         .all()
     )
     return [_serialize_invoice_subject(row) for row in rows]
+
+
+def business_subject_snapshot(row: SystemInvoiceSubject | None) -> dict[str, Any] | None:
+    """Build an immutable business subject snapshot."""
+    if row is None:
+        return None
+    return _serialize_invoice_subject(row)
+
+
+def get_default_business_subject(db: Session) -> SystemInvoiceSubject | None:
+    """Return the default active business subject."""
+    return (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.status == "ACTIVE", SystemInvoiceSubject.is_deleted.is_(False))
+        .order_by(SystemInvoiceSubject.is_default.desc(), SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .first()
+    )
+
+
+def list_business_subjects(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """List business subjects with pagination."""
+    query = db.query(SystemInvoiceSubject).filter(SystemInvoiceSubject.is_deleted.is_(False))
+    if keyword:
+        pattern = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                SystemInvoiceSubject.subject_name.ilike(pattern),
+                SystemInvoiceSubject.subject_code.ilike(pattern),
+                SystemInvoiceSubject.short_name.ilike(pattern),
+                SystemInvoiceSubject.seller_tax_no.ilike(pattern),
+            )
+        )
+    if status:
+        query = query.filter(SystemInvoiceSubject.status == status)
+    total = query.count()
+    rows = (
+        query.order_by(SystemInvoiceSubject.is_default.desc(), SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return [_serialize_invoice_subject(row) for row in rows], total
+
+
+def list_business_subject_options(db: Session) -> list[dict[str, Any]]:
+    """List active business subjects for selectors."""
+    rows = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.status == "ACTIVE", SystemInvoiceSubject.is_deleted.is_(False))
+        .order_by(SystemInvoiceSubject.is_default.desc(), SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .all()
+    )
+    return [_serialize_invoice_subject(row) for row in rows]
+
+
+def list_payment_business_subject_options(db: Session) -> list[dict[str, Any]]:
+    """List active business subjects that have active online payment configs."""
+    has_active_payment_config = exists().where(
+        SystemPaymentChannelConfig.business_subject_id == SystemInvoiceSubject.id,
+        SystemPaymentChannelConfig.channel_type == "CHINAUMS_BILLS_QR",
+        SystemPaymentChannelConfig.status == "ACTIVE",
+        SystemPaymentChannelConfig.is_deleted.is_(False),
+    )
+    rows = (
+        db.query(SystemInvoiceSubject)
+        .filter(
+            SystemInvoiceSubject.status == "ACTIVE",
+            SystemInvoiceSubject.is_deleted.is_(False),
+            has_active_payment_config,
+        )
+        .order_by(SystemInvoiceSubject.is_default.desc(), SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .all()
+    )
+    return [_serialize_invoice_subject(row) for row in rows]
+
+
+def _apply_business_subject_payload(row: SystemInvoiceSubject, payload, current_user: UnifiedUser) -> None:
+    """Apply one business subject payload onto a model."""
+    status = (payload.status or "ACTIVE").upper()
+    if status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-STATUS-001", "主体状态不合法", 400)
+    row.subject_name = _normalize_text(payload.subject_name) or ""
+    row.short_name = _normalize_text(payload.short_name) or row.subject_name
+    row.legal_person = _normalize_text(payload.legal_person)
+    row.business_license_no = _normalize_text(payload.business_license_no)
+    row.registered_address = _normalize_text(payload.registered_address)
+    row.registered_phone = _normalize_text(payload.registered_phone)
+    row.bank_name = _normalize_text(payload.bank_name)
+    row.bank_account = _normalize_text(payload.bank_account)
+    row.bank_account_name = _normalize_text(payload.bank_account_name) or row.subject_name
+    row.seller_tax_no = _normalize_text(payload.seller_tax_no) or ""
+    row.tax_user_name = _normalize_text(payload.tax_user_name)
+    row.org_code = _normalize_text(payload.org_code)
+    row.business_code = _normalize_text(payload.business_code)
+    row.normal_invoice_type_code = _normalize_text(payload.normal_invoice_type_code) or "02"
+    row.special_invoice_type_code = _normalize_text(payload.special_invoice_type_code) or "01"
+    row.default_tax_rate = payload.default_tax_rate
+    row.goods_code = _normalize_text(payload.goods_code) or ""
+    row.invoice_terminal_code = _normalize_text(payload.invoice_terminal_code)
+    row.tax_disk_no = _normalize_text(payload.tax_disk_no)
+    row.drawer = _normalize_text(payload.drawer)
+    row.checker = _normalize_text(payload.checker)
+    row.payee = _normalize_text(payload.payee)
+    row.seller_address = _normalize_text(payload.seller_address) or row.registered_address
+    row.seller_phone = _normalize_text(payload.seller_phone) or row.registered_phone
+    row.seller_bank_name = _normalize_text(payload.seller_bank_name) or row.bank_name
+    row.seller_bank_account = _normalize_text(payload.seller_bank_account) or row.bank_account
+    row.paper_invoice_flag = (_normalize_text(payload.paper_invoice_flag) or "N").upper()
+    row.auto_send_pdf_to_student = bool(payload.auto_send_pdf_to_student)
+    row.is_default = bool(payload.is_default)
+    row.sort_order = payload.sort_order or 0
+    row.status = status
+    row.remark = _normalize_text(payload.remark)
+    row.updated_by = current_user.id
+
+
+def _unset_other_default_business_subjects(db: Session, *, except_id: int | None = None) -> None:
+    """Keep only one active default business subject."""
+    query = db.query(SystemInvoiceSubject).filter(SystemInvoiceSubject.is_deleted.is_(False), SystemInvoiceSubject.is_default.is_(True))
+    if except_id is not None:
+        query = query.filter(SystemInvoiceSubject.id != except_id)
+    query.update({"is_default": False}, synchronize_session=False)
+
+
+def create_business_subject(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one business subject."""
+    row = SystemInvoiceSubject(
+        subject_code=_normalize_text(payload.subject_code) or _generate_biz_no(db, SystemInvoiceSubject, "subject_code", "SUBJ"),
+        created_by=current_user.id,
+    )
+    _apply_business_subject_payload(row, payload, current_user)
+    db.add(row)
+    db.flush()
+    if row.is_default:
+        _unset_other_default_business_subjects(db, except_id=row.id)
+    db.commit()
+    db.refresh(row)
+    result = _serialize_invoice_subject(row)
+    set_audit_target("system_business_subject", row.id, row.subject_name)
+    set_audit_content(f"新增主体【{row.subject_name}】")
+    set_audit_diff(result)
+    return result
+
+
+def update_business_subject(db: Session, subject_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Update one business subject."""
+    row = db.query(SystemInvoiceSubject).filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-404", "主体不存在", 404)
+    before = _serialize_invoice_subject(row)
+    _apply_business_subject_payload(row, payload, current_user)
+    db.add(row)
+    db.flush()
+    if row.is_default:
+        _unset_other_default_business_subjects(db, except_id=row.id)
+    db.commit()
+    db.refresh(row)
+    after = _serialize_invoice_subject(row)
+    set_audit_target("system_business_subject", row.id, row.subject_name)
+    set_audit_content(f"编辑主体【{row.subject_name}】")
+    set_audit_diff({"before": before, "after": after})
+    return after
+
+
+def update_business_subject_status(db: Session, subject_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Enable or disable one business subject."""
+    status = payload.status.upper()
+    if status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-STATUS-002", "主体状态不合法", 400)
+    row = db.query(SystemInvoiceSubject).filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-404", "主体不存在", 404)
+    before_status = row.status
+    row.status = status
+    row.updated_by = current_user.id
+    if status == "DISABLED":
+        row.is_default = False
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_business_subject", row.id, row.subject_name)
+    set_audit_content(f"{'启用' if status == 'ACTIVE' else '停用'}主体【{row.subject_name}】")
+    set_audit_diff({"beforeStatus": before_status, "afterStatus": status})
+    return _serialize_invoice_subject(row)
+
+
+def set_default_business_subject(db: Session, subject_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Set one active business subject as default."""
+    row = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False), SystemInvoiceSubject.status == "ACTIVE")
+        .first()
+    )
+    if row is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-DEFAULT-001", "请选择启用中的主体", 400)
+    _unset_other_default_business_subjects(db, except_id=row.id)
+    row.is_default = True
+    row.updated_by = current_user.id
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_business_subject", row.id, row.subject_name)
+    set_audit_content(f"设置默认主体【{row.subject_name}】")
+    set_audit_diff({"subjectId": row.id, "subjectName": row.subject_name})
+    return _serialize_invoice_subject(row)
+
+
+def _serialize_payment_channel_config(row: SystemPaymentChannelConfig) -> dict[str, Any]:
+    """Serialize one online payment channel configuration."""
+    return {
+        "id": row.id,
+        "businessSubjectId": row.business_subject_id,
+        "businessSubjectName": getattr(row, "business_subject_name", None),
+        "configCode": row.config_code,
+        "configName": row.config_name,
+        "channelType": row.channel_type,
+        "merchantNo": row.merchant_no,
+        "terminalNo": row.terminal_no,
+        "msgSrcId": row.msg_src_id,
+        "notifyUrl": row.notify_url,
+        "returnUrl": row.return_url,
+        "settings": row.settings or {},
+        "isDefault": bool(row.is_default),
+        "status": row.status,
+        "sortOrder": row.sort_order,
+        "remark": row.remark,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _serialize_payment_channel_config_with_subject(row: SystemPaymentChannelConfig, subject_name: str | None = None) -> dict[str, Any]:
+    """Serialize one payment config and attach subject display name."""
+    data = _serialize_payment_channel_config(row)
+    data["businessSubjectName"] = subject_name
+    return data
+
+
+def list_payment_channel_configs(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    business_subject_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """List online payment channel configurations with pagination."""
+    query = (
+        db.query(SystemPaymentChannelConfig, SystemInvoiceSubject.subject_name)
+        .outerjoin(SystemInvoiceSubject, SystemInvoiceSubject.id == SystemPaymentChannelConfig.business_subject_id)
+        .filter(SystemPaymentChannelConfig.is_deleted.is_(False))
+    )
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            or_(
+                SystemPaymentChannelConfig.config_code.ilike(pattern),
+                SystemPaymentChannelConfig.config_name.ilike(pattern),
+                SystemPaymentChannelConfig.merchant_no.ilike(pattern),
+                SystemInvoiceSubject.subject_name.ilike(pattern),
+            )
+        )
+    if status:
+        query = query.filter(SystemPaymentChannelConfig.status == status)
+    if business_subject_id is not None:
+        query = query.filter(SystemPaymentChannelConfig.business_subject_id == business_subject_id)
+    total = query.count()
+    rows = (
+        query.order_by(SystemPaymentChannelConfig.is_default.desc(), SystemPaymentChannelConfig.sort_order.asc(), SystemPaymentChannelConfig.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return [_serialize_payment_channel_config_with_subject(row, subject_name) for row, subject_name in rows], total
+
+
+def _active_business_subject_or_error(db: Session, subject_id: int) -> SystemInvoiceSubject:
+    """Fetch one active business subject for payment configuration."""
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.status == "ACTIVE", SystemInvoiceSubject.is_deleted.is_(False))
+        .first()
+    )
+    if subject is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-SUBJECT-001", "请选择启用中的主体", 400)
+    return subject
+
+
+def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, payload, current_user: UnifiedUser) -> None:
+    """Apply one payment channel configuration payload onto a model."""
+    status = (payload.status or "ACTIVE").upper()
+    if status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-STATUS-001", "支付配置状态不合法", 400)
+    row.business_subject_id = payload.business_subject_id
+    row.config_name = _normalize_text(payload.config_name) or ""
+    row.channel_type = (_normalize_text(payload.channel_type) or "CHINAUMS_BILLS_QR").upper()
+    row.merchant_no = _normalize_text(payload.merchant_no)
+    row.terminal_no = _normalize_text(payload.terminal_no)
+    row.msg_src_id = _normalize_text(payload.msg_src_id)
+    row.notify_url = _normalize_text(payload.notify_url)
+    row.return_url = _normalize_text(payload.return_url)
+    row.settings = payload.settings or {}
+    row.is_default = bool(payload.is_default)
+    row.status = status
+    row.sort_order = payload.sort_order or 0
+    row.remark = _normalize_text(payload.remark)
+    row.updated_by = current_user.id
+
+
+def _assert_payment_config_subject_available(db: Session, subject_id: int, *, except_id: int | None = None) -> None:
+    """Ensure one subject has not been bound to another online payment config."""
+    query = db.query(SystemPaymentChannelConfig.id).filter(
+        SystemPaymentChannelConfig.business_subject_id == subject_id,
+        SystemPaymentChannelConfig.channel_type == "CHINAUMS_BILLS_QR",
+        SystemPaymentChannelConfig.is_deleted.is_(False),
+    )
+    if except_id is not None:
+        query = query.filter(SystemPaymentChannelConfig.id != except_id)
+    if query.first() is not None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-SUBJECT-002", "该主体已配置在线支付参数，不能重复配置", 400)
+
+
+def _unset_other_default_payment_configs(db: Session, *, subject_id: int, except_id: int | None = None) -> None:
+    """Keep one default payment config under each business subject."""
+    query = db.query(SystemPaymentChannelConfig).filter(
+        SystemPaymentChannelConfig.business_subject_id == subject_id,
+        SystemPaymentChannelConfig.is_deleted.is_(False),
+        SystemPaymentChannelConfig.is_default.is_(True),
+    )
+    if except_id is not None:
+        query = query.filter(SystemPaymentChannelConfig.id != except_id)
+    query.update({"is_default": False}, synchronize_session=False)
+
+
+def create_payment_channel_config(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Create one online payment channel configuration."""
+    subject = _active_business_subject_or_error(db, payload.business_subject_id)
+    _assert_payment_config_subject_available(db, payload.business_subject_id)
+    row = SystemPaymentChannelConfig(
+        config_code=_normalize_text(payload.config_code) or _generate_biz_no(db, SystemPaymentChannelConfig, "config_code", "PAYCFG"),
+        created_by=current_user.id,
+    )
+    _apply_payment_channel_config_payload(row, payload, current_user)
+    db.add(row)
+    db.flush()
+    if row.is_default:
+        _unset_other_default_payment_configs(db, subject_id=row.business_subject_id, except_id=row.id)
+    db.commit()
+    db.refresh(row)
+    result = _serialize_payment_channel_config_with_subject(row, subject.subject_name)
+    set_audit_target("system_payment_channel_config", row.id, row.config_name)
+    set_audit_content(f"新增在线支付配置【{row.config_name}】")
+    set_audit_diff(result)
+    return result
+
+
+def update_payment_channel_config(db: Session, config_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Update one online payment channel configuration."""
+    row = db.query(SystemPaymentChannelConfig).filter(SystemPaymentChannelConfig.id == config_id, SystemPaymentChannelConfig.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-404", "在线支付配置不存在", 404)
+    subject = _active_business_subject_or_error(db, payload.business_subject_id)
+    before = _serialize_payment_channel_config(row)
+    _assert_payment_config_subject_available(db, payload.business_subject_id, except_id=row.id)
+    if payload.config_code:
+        row.config_code = _normalize_text(payload.config_code) or row.config_code
+    _apply_payment_channel_config_payload(row, payload, current_user)
+    db.add(row)
+    db.flush()
+    if row.is_default:
+        _unset_other_default_payment_configs(db, subject_id=row.business_subject_id, except_id=row.id)
+    db.commit()
+    db.refresh(row)
+    after = _serialize_payment_channel_config_with_subject(row, subject.subject_name)
+    set_audit_target("system_payment_channel_config", row.id, row.config_name)
+    set_audit_content(f"编辑在线支付配置【{row.config_name}】")
+    set_audit_diff({"before": before, "after": after})
+    return after
+
+
+def update_payment_channel_config_status(db: Session, config_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Enable or disable one online payment channel configuration."""
+    status = payload.status.upper()
+    if status not in {"ACTIVE", "DISABLED"}:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-STATUS-002", "支付配置状态不合法", 400)
+    row = db.query(SystemPaymentChannelConfig).filter(SystemPaymentChannelConfig.id == config_id, SystemPaymentChannelConfig.is_deleted.is_(False)).first()
+    if row is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-404", "在线支付配置不存在", 404)
+    before_status = row.status
+    row.status = status
+    row.updated_by = current_user.id
+    if status == "DISABLED":
+        row.is_default = False
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_payment_channel_config", row.id, row.config_name)
+    set_audit_content(f"{'启用' if status == 'ACTIVE' else '停用'}在线支付配置【{row.config_name}】")
+    set_audit_diff({"beforeStatus": before_status, "afterStatus": status})
+    return _serialize_payment_channel_config(row)
+
+
+def set_default_payment_channel_config(db: Session, config_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Set one active online payment config as subject default."""
+    row = (
+        db.query(SystemPaymentChannelConfig)
+        .filter(SystemPaymentChannelConfig.id == config_id, SystemPaymentChannelConfig.status == "ACTIVE", SystemPaymentChannelConfig.is_deleted.is_(False))
+        .first()
+    )
+    if row is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-DEFAULT-001", "请选择启用中的在线支付配置", 400)
+    _unset_other_default_payment_configs(db, subject_id=row.business_subject_id, except_id=row.id)
+    row.is_default = True
+    row.updated_by = current_user.id
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    set_audit_target("system_payment_channel_config", row.id, row.config_name)
+    set_audit_content(f"设置默认在线支付配置【{row.config_name}】")
+    set_audit_diff({"configId": row.id, "configName": row.config_name, "businessSubjectId": row.business_subject_id})
+    return _serialize_payment_channel_config(row)
 
 
 def update_invoice_subject_options(db: Session, payload, current_user: UnifiedUser) -> list[dict[str, Any]]:
@@ -1553,6 +2039,168 @@ def _validate_invoice_subject(db: Session, payload) -> dict[str, Any]:
     }
 
 
+def _invoice_subject_snapshot_from_subject(db: Session, subject_id: int | None) -> dict[str, Any]:
+    """Build seller invoice snapshot from a business subject id."""
+    if subject_id is None:
+        raise AppError("FINANCE-INVOICE-SUBJECT-004", "开票主体来源缺失，请先确认订单或收款主体", 400)
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(
+            SystemInvoiceSubject.id == subject_id,
+            SystemInvoiceSubject.status == "ACTIVE",
+            SystemInvoiceSubject.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if subject is None:
+        raise AppError("FINANCE-INVOICE-SUBJECT-005", "支付主体未配置或已停用，无法提交开票申请", 400)
+    return {
+        "invoiceSubjectId": subject.id,
+        "invoiceSubjectName": subject.subject_name,
+        "sellerTaxNo": subject.seller_tax_no,
+        "sellerAddress": subject.seller_address,
+        "sellerPhone": subject.seller_phone,
+        "sellerBankName": subject.seller_bank_name,
+        "sellerBankAccount": subject.seller_bank_account,
+        "subjectSnapshot": _serialize_invoice_subject(subject),
+    }
+
+
+def _receipt_account_candidates_for_ledger(db: Session, ledger: FinanceFundLedger) -> list[SystemReceiptAccount]:
+    """Find receipt account candidates from one ledger's account fields."""
+    raw_payload = ledger.raw_payload if isinstance(ledger.raw_payload, dict) else {}
+    receipt_account_id = raw_payload.get("receiptAccountId") or raw_payload.get("receipt_account_id")
+    if receipt_account_id:
+        account = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.id == int(receipt_account_id),
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
+            )
+            .first()
+        )
+        return [account] if account is not None else []
+    account_name = _normalize_text(ledger.account_name)
+    if not account_name:
+        return []
+    rows = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.account_name == account_name,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .all()
+    )
+    if ledger.account_no_masked:
+        matched = [row for row in rows if (row.account_no_masked or _mask_account_no(row.account_no)) == ledger.account_no_masked]
+        if matched:
+            return matched
+    return rows
+
+
+def _invoice_subject_snapshot_from_receipt_account(db: Session, account: SystemReceiptAccount | None, *, source_label: str) -> dict[str, Any]:
+    """Build seller invoice snapshot from a receipt account's business subject."""
+    if account is None:
+        raise AppError("FINANCE-INVOICE-SUBJECT-008", f"{source_label}未匹配到启用中的到账账户，无法确定开票主体", 400)
+    if account.business_subject_id is None:
+        raise AppError("FINANCE-INVOICE-SUBJECT-009", f"到账账户【{account.account_name}】未配置主体，无法开票", 400)
+    return _invoice_subject_snapshot_from_subject(db, account.business_subject_id)
+
+
+def _invoice_subject_snapshot_from_ledger(db: Session, ledger: FinanceFundLedger) -> dict[str, Any]:
+    """Build seller invoice snapshot from one ledger's receipt account."""
+    candidates = _receipt_account_candidates_for_ledger(db, ledger)
+    if len(candidates) > 1:
+        raise AppError("FINANCE-INVOICE-SUBJECT-010", f"流水【{ledger.ledger_no}】到账账户匹配到多个配置，请先补齐账号后再开票", 400)
+    return _invoice_subject_snapshot_from_receipt_account(db, candidates[0] if candidates else None, source_label=f"流水【{ledger.ledger_no}】")
+
+
+def _safe_invoice_subject_snapshot_from_ledger(db: Session, ledger: FinanceFundLedger) -> dict[str, Any]:
+    """Return a ledger subject snapshot for display without blocking list pages."""
+    try:
+        return _invoice_subject_snapshot_from_ledger(db, ledger)
+    except AppError:
+        return {}
+
+
+def _payment_order_subject_id(db: Session, payment_order: CPaymentOrder) -> int | None:
+    """Return the business subject id configured on one payment order."""
+    if payment_order.business_subject_id:
+        return payment_order.business_subject_id
+    if payment_order.payment_config_id:
+        return (
+            db.query(SystemPaymentChannelConfig.business_subject_id)
+            .filter(
+                SystemPaymentChannelConfig.id == payment_order.payment_config_id,
+                SystemPaymentChannelConfig.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+    snapshot = payment_order.payment_config_snapshot if isinstance(payment_order.payment_config_snapshot, dict) else {}
+    return snapshot.get("businessSubjectId")
+
+
+def _invoice_subject_snapshot_from_payment_orders(db: Session, order: COrder) -> dict[str, Any] | None:
+    """Build seller invoice snapshot from the order's online payment source."""
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order.id)
+        .order_by(CPaymentOrder.paid_at.desc().nullslast(), CPaymentOrder.id.desc())
+        .all()
+    )
+    subject_ids = {int(subject_id) for subject_id in (_payment_order_subject_id(db, row) for row in payment_orders) if subject_id}
+    if len(subject_ids) > 1:
+        raise AppError("FINANCE-INVOICE-SUBJECT-007", "该订单关联的在线支付主体不一致，请拆分或修正支付记录后再开票", 400)
+    if not subject_ids:
+        return None
+    return _invoice_subject_snapshot_from_subject(db, next(iter(subject_ids)))
+
+
+def _invoice_subject_snapshot_from_order_source(db: Session, order: COrder) -> dict[str, Any]:
+    """Build seller invoice snapshot from ledger receipt account or online payment."""
+    ledgers = (
+        db.query(FinanceFundLedger)
+        .outerjoin(FinanceFundLedgerAllocation, FinanceFundLedgerAllocation.fund_ledger_id == FinanceFundLedger.id)
+        .filter(
+            FinanceFundLedger.is_deleted.is_(False),
+            FinanceFundLedger.direction == "INCOME",
+            or_(
+                FinanceFundLedger.order_id == order.id,
+                and_(
+                    FinanceFundLedgerAllocation.target_type == "C_ORDER",
+                    FinanceFundLedgerAllocation.target_id == order.id,
+                    FinanceFundLedgerAllocation.is_deleted.is_(False),
+                ),
+            ),
+        )
+        .all()
+    )
+    ledger_snapshots = [_invoice_subject_snapshot_from_ledger(db, ledger) for ledger in ledgers]
+    ledger_subject_ids = {item["invoiceSubjectId"] for item in ledger_snapshots}
+    if len(ledger_subject_ids) > 1:
+        raise AppError("FINANCE-INVOICE-SUBJECT-007", "该订单关联的收款流水主体不一致，请拆分或修正流水后再开票", 400)
+    if ledger_snapshots:
+        return ledger_snapshots[0]
+    payment_snapshot = _invoice_subject_snapshot_from_payment_orders(db, order)
+    if payment_snapshot is not None:
+        return payment_snapshot
+    raise AppError("FINANCE-INVOICE-SUBJECT-004", "开票主体来源缺失，请先确认到账账户或在线支付主体", 400)
+
+
+def _assert_single_business_subject(subject_ids: set[int | None]) -> int:
+    """Return the only business subject id or fail when mixed."""
+    if any(subject_id is None for subject_id in subject_ids):
+        raise AppError("FINANCE-INVOICE-SUBJECT-006", "所选开票明细缺少支付主体，请先补齐主体配置", 400)
+    normalized = {subject_id for subject_id in subject_ids if subject_id is not None}
+    if not normalized:
+        raise AppError("FINANCE-INVOICE-SUBJECT-006", "所选开票明细缺少支付主体，请先补齐主体配置", 400)
+    if len(normalized) > 1:
+        raise AppError("FINANCE-INVOICE-SUBJECT-007", "所选开票明细支付主体不一致，不能合并开票", 400)
+    return next(iter(normalized))
+
+
 def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None = None) -> None:
     """Validate invoice title and tax fields."""
     _ = seller_snapshot
@@ -1617,15 +2265,65 @@ def _order_invoice_quantity(db: Session, order: COrder | None) -> int:
     return max(normalized, 1)
 
 
-def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
-    """Build one order invoice candidate with realtime amount calculation."""
-    received = _to_decimal(order.paid_amount)
-    issued = _sum_invoice_item_amount(db, order_id=order.id)
-    approving = _sum_invoice_request_amount(db, order_id=order.id)
-    available = max(received - issued - approving, Decimal("0.00"))
+def _order_income_ledger_sources(db: Session, order: COrder) -> list[tuple[FinanceFundLedger, FinanceFundLedgerAllocation | None]]:
+    """List receipt ledger sources that funded one order."""
+    direct_ledgers = (
+        db.query(FinanceFundLedger)
+        .filter(
+            FinanceFundLedger.order_id == order.id,
+            FinanceFundLedger.is_deleted.is_(False),
+            FinanceFundLedger.direction == "INCOME",
+            FinanceFundLedger.confirm_status == "CONFIRMED",
+        )
+        .order_by(FinanceFundLedger.occurred_at.asc().nullslast(), FinanceFundLedger.id.asc())
+        .all()
+    )
+    sources: list[tuple[FinanceFundLedger, FinanceFundLedgerAllocation | None]] = [(ledger, None) for ledger in direct_ledgers]
+    direct_ids = {ledger.id for ledger in direct_ledgers}
+    allocation_rows = (
+        db.query(FinanceFundLedgerAllocation, FinanceFundLedger)
+        .join(FinanceFundLedger, FinanceFundLedger.id == FinanceFundLedgerAllocation.fund_ledger_id)
+        .filter(
+            FinanceFundLedgerAllocation.target_type == "C_ORDER",
+            FinanceFundLedgerAllocation.target_id == order.id,
+            FinanceFundLedgerAllocation.is_deleted.is_(False),
+            FinanceFundLedger.is_deleted.is_(False),
+            FinanceFundLedger.direction == "INCOME",
+            FinanceFundLedger.confirm_status == "CONFIRMED",
+        )
+        .order_by(FinanceFundLedger.occurred_at.asc().nullslast(), FinanceFundLedger.id.asc(), FinanceFundLedgerAllocation.id.asc())
+        .all()
+    )
+    for allocation, ledger in allocation_rows:
+        if ledger.id in direct_ids:
+            continue
+        sources.append((ledger, allocation))
+    return sources
+
+
+def _order_ledger_invoice_candidate(db: Session, order: COrder, ledger: FinanceFundLedger, allocation: FinanceFundLedgerAllocation | None = None) -> dict[str, Any]:
+    """Build one order invoice candidate from a concrete receipt ledger."""
+    received = _to_decimal(allocation.allocated_amount if allocation is not None else ledger.amount)
+    issued = _sum_order_ledger_invoice_item_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
+    approving = _sum_order_ledger_invoice_request_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
+    source_available = max(received - issued - approving, Decimal("0.00"))
+    order_available = max(
+        _to_decimal(order.paid_amount) - _sum_invoice_item_amount(db, order_id=order.id) - _sum_invoice_request_amount(db, order_id=order.id),
+        Decimal("0.00"),
+    )
+    available = min(source_available, order_available)
     person_id_no = _order_person_id_no_for_invoice(db, order)
     order_quantity = _order_invoice_quantity(db, order)
+    seller_snapshot = _invoice_subject_snapshot_from_ledger(db, ledger)
     return {
+        "sourceType": "ORDER_LEDGER",
+        "sourceKey": f"allocation-{allocation.id}" if allocation is not None else f"ledger-{ledger.id}",
+        "fundLedgerId": ledger.id,
+        "ledgerNo": ledger.ledger_no,
+        "allocationId": allocation.id if allocation is not None else None,
+        "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
+        "accountName": ledger.account_name,
+        "accountNoMasked": ledger.account_no_masked,
         "orderId": order.id,
         "orderNo": order.order_no,
         "studentId": order.student_id,
@@ -1641,11 +2339,85 @@ def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
         "issuedAmount": _money(issued),
         "approvingAmount": _money(approving),
         "availableAmount": _money(available),
+        "businessSubjectId": seller_snapshot["invoiceSubjectId"],
+        "businessSubjectName": seller_snapshot["invoiceSubjectName"],
+        "businessSubjectSnapshot": seller_snapshot["subjectSnapshot"],
         "paymentStatus": order.payment_status,
         "invoiceStatus": order.invoice_status if order.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED",
         "paidAt": order.paid_at,
         "createdAt": order.created_at.isoformat() if order.created_at else None,
     }
+
+
+def _order_invoice_candidate(db: Session, order: COrder) -> dict[str, Any]:
+    """Build one order invoice candidate with realtime amount calculation."""
+    received = _to_decimal(order.paid_amount)
+    issued = _sum_invoice_item_amount(db, order_id=order.id)
+    approving = _sum_invoice_request_amount(db, order_id=order.id)
+    available = max(received - issued - approving, Decimal("0.00"))
+    person_id_no = _order_person_id_no_for_invoice(db, order)
+    order_quantity = _order_invoice_quantity(db, order)
+    seller_snapshot = _invoice_subject_snapshot_from_order_source(db, order)
+    return {
+        "sourceType": "ORDER_PAYMENT",
+        "sourceKey": f"order-{order.id}",
+        "fundLedgerId": None,
+        "ledgerNo": None,
+        "allocationId": None,
+        "occurredAt": None,
+        "accountName": None,
+        "accountNoMasked": None,
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "studentId": order.student_id,
+        "personIdNo": person_id_no,
+        "customerId": order.customer_id,
+        "studentName": order.customer_name,
+        "phone": order.phone,
+        "productId": order.product_id,
+        "productName": order.product_name,
+        "orderQuantity": order_quantity,
+        "orderAmount": _money(order.amount),
+        "receivedAmount": _money(received),
+        "issuedAmount": _money(issued),
+        "approvingAmount": _money(approving),
+        "availableAmount": _money(available),
+        "businessSubjectId": seller_snapshot["invoiceSubjectId"],
+        "businessSubjectName": seller_snapshot["invoiceSubjectName"],
+        "businessSubjectSnapshot": seller_snapshot["subjectSnapshot"],
+        "paymentStatus": order.payment_status,
+        "invoiceStatus": order.invoice_status if order.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED",
+        "paidAt": order.paid_at,
+        "createdAt": order.created_at.isoformat() if order.created_at else None,
+    }
+
+
+def _order_invoice_candidates(db: Session, order: COrder) -> list[dict[str, Any]]:
+    """Build invoice candidates for one order, split by receipt ledger when available."""
+    ledger_sources = _order_income_ledger_sources(db, order)
+    if ledger_sources:
+        return [_order_ledger_invoice_candidate(db, order, ledger, allocation) for ledger, allocation in ledger_sources]
+    return [_order_invoice_candidate(db, order)]
+
+
+def _order_invoice_candidate_for_payload_item(db: Session, order: COrder, payload_item) -> dict[str, Any]:
+    """Resolve the invoice candidate selected by one order invoice payload item."""
+    candidates = _order_invoice_candidates(db, order)
+    fund_ledger_id = getattr(payload_item, "fund_ledger_id", None)
+    allocation_id = getattr(payload_item, "allocation_id", None)
+    if fund_ledger_id is None:
+        if len(candidates) == 1:
+            return candidates[0]
+        raise AppError("FINANCE-INVOICE-SUBJECT-007", "该订单存在多笔收款流水，请按流水选择开票主体后再提交", 400)
+    for candidate in candidates:
+        if candidate.get("fundLedgerId") != int(fund_ledger_id):
+            continue
+        candidate_allocation_id = candidate.get("allocationId")
+        if allocation_id is None and candidate_allocation_id is None:
+            return candidate
+        if allocation_id is not None and candidate_allocation_id == int(allocation_id):
+            return candidate
+    raise AppError("FINANCE-INVOICE-LEDGER-404", f"订单【{order.order_no}】未找到对应收款流水", 404)
 
 
 def list_finance_invoice_order_candidates(
@@ -1668,7 +2440,10 @@ def list_finance_invoice_order_candidates(
         query = query.filter(or_(COrder.order_no.ilike(pattern), COrder.customer_name.ilike(pattern), COrder.phone.ilike(pattern), COrder.product_name.ilike(pattern)))
     total = query.count()
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    return [_order_invoice_candidate(db, row) for row in rows], total
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        items.extend(_order_invoice_candidates(db, row))
+    return items, total
 
 
 def _allocation_invoice_candidate(db: Session, allocation: FinanceFundLedgerAllocation, ledger: FinanceFundLedger, order: COrder | None) -> dict[str, Any]:
@@ -1682,6 +2457,7 @@ def _allocation_invoice_candidate(db: Session, allocation: FinanceFundLedgerAllo
         order_issued = _sum_invoice_item_amount(db, order_id=order.id)
         order_approving = _sum_invoice_request_amount(db, order_id=order.id)
         allocation_available = min(allocation_available, max(order_received - order_issued - order_approving, Decimal("0.00")))
+    seller_snapshot = _invoice_subject_snapshot_from_ledger(db, ledger)
     return {
         "sourceType": "LEDGER_ALLOCATION",
         "sourceKey": f"allocation-{allocation.id}",
@@ -1697,6 +2473,9 @@ def _allocation_invoice_candidate(db: Session, allocation: FinanceFundLedgerAllo
         "studentName": order.customer_name if order else None,
         "phone": order.phone if order else None,
         "orderQuantity": _order_invoice_quantity(db, order) if order else 1,
+        "businessSubjectId": seller_snapshot["invoiceSubjectId"],
+        "businessSubjectName": seller_snapshot["invoiceSubjectName"],
+        "businessSubjectSnapshot": seller_snapshot["subjectSnapshot"],
         "issuedAmount": _money(issued),
         "approvingAmount": _money(approving),
         "availableAmount": _money(allocation_available),
@@ -1721,6 +2500,7 @@ def _direct_ledger_invoice_candidate(db: Session, ledger: FinanceFundLedger) -> 
             if row[0]
         ]
         order_no = order_nos[0] if len(order_nos) == 1 else f"已关联{len(order_nos)}单"
+    seller_snapshot = _invoice_subject_snapshot_from_ledger(db, ledger)
     return {
         "sourceType": "CHANNEL_LEDGER",
         "sourceKey": f"ledger-{ledger.id}",
@@ -1736,6 +2516,9 @@ def _direct_ledger_invoice_candidate(db: Session, ledger: FinanceFundLedger) -> 
         "studentName": None,
         "phone": None,
         "orderQuantity": len(linked_order_ids) or 1,
+        "businessSubjectId": seller_snapshot["invoiceSubjectId"],
+        "businessSubjectName": seller_snapshot["invoiceSubjectName"],
+        "businessSubjectSnapshot": seller_snapshot["subjectSnapshot"],
         "issuedAmount": _money(issued),
         "approvingAmount": _money(approving),
         "availableAmount": _money(available),
@@ -2431,7 +3214,6 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     if application_mode == "BATCH" and batch_invoice_mode not in {"INDEPENDENT", "UNIFIED"}:
         raise AppError("FINANCE-INVOICE-MODE-002", "批量开票请选择独立开票或统一开票", 400)
     payload.advance_invoice = application_mode == "SINGLE" and len(payload.items) == 1
-    seller_snapshot = _validate_invoice_subject(db, payload)
     if payload.advance_invoice and application_mode != "SINGLE":
         raise AppError("FINANCE-INVOICE-ADVANCE-002", "批量开票不支持提前开票", 400)
     if batch_invoice_mode == "INDEPENDENT":
@@ -2446,10 +3228,19 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     else:
         _validate_invoice_tax_fields(payload)
     order_ids = [int(item.order_id) for item in payload.items]
-    orders = _filter_visible_orders(db, current_user).filter(COrder.id.in_(order_ids)).all()
+    unique_order_ids = sorted(set(order_ids))
+    orders = _filter_visible_orders(db, current_user).filter(COrder.id.in_(unique_order_ids)).all()
     order_map = {order.id: order for order in orders}
-    if len(order_map) != len(set(order_ids)):
+    if len(order_map) != len(unique_order_ids):
         raise AppError("FINANCE-INVOICE-ORDER-404", "存在不可访问或不存在的订单", 404)
+    selected_candidates = [
+        (payload_item, order_map[int(payload_item.order_id)], _order_invoice_candidate_for_payload_item(db, order_map[int(payload_item.order_id)], payload_item))
+        for payload_item in payload.items
+    ]
+    subject_id = _assert_single_business_subject(
+        {candidate.get("businessSubjectId") for _, _, candidate in selected_candidates}
+    )
+    seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
     if application_mode == "BATCH" and any(order.payment_status == "UNPAID" for order in order_map.values()):
         raise AppError("FINANCE-INVOICE-BATCH-UNPAID-001", "未支付订单不可参与批量开票", 400)
     if payload.advance_invoice:
@@ -2459,14 +3250,14 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
         if advance_order.payment_status != "UNPAID":
             payload.advance_invoice = False
     items: list[FinanceInvoiceApprovalRequestItem] = []
-    for payload_item in payload.items:
-        order = order_map[int(payload_item.order_id)]
-        candidate = _order_invoice_candidate(db, order)
+    for payload_item, order, candidate in selected_candidates:
+        fund_ledger_id = candidate.get("fundLedgerId")
+        allocation_id = candidate.get("allocationId")
         item = FinanceInvoiceApprovalRequestItem(
-            item_type="ORDER",
-            source_table="c_orders",
-            source_id=order.id,
-            source_no=order.order_no,
+            item_type="ORDER_LEDGER" if fund_ledger_id else "ORDER",
+            source_table="finance_fund_ledgers" if fund_ledger_id else "c_orders",
+            source_id=fund_ledger_id or order.id,
+            source_no=candidate.get("ledgerNo") or order.order_no,
             order_id=order.id,
             order_no=order.order_no,
             student_id=order.student_id,
@@ -2476,6 +3267,9 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
             customer_name_snapshot=order.customer_name,
             product_id=order.product_id,
             product_name_snapshot=order.product_name,
+            fund_ledger_id=fund_ledger_id,
+            ledger_no=candidate.get("ledgerNo"),
+            allocation_id=allocation_id,
             received_amount=candidate["receivedAmount"],
             issued_amount=candidate["issuedAmount"],
             approving_amount=candidate["approvingAmount"],
@@ -2492,7 +3286,17 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
             },
         )
         items.append(item)
-    source_no = items[0].order_no if len(items) == 1 else f"成交订单{len(items)}单"
+    if not payload.advance_invoice:
+        for order_id in unique_order_ids:
+            order_requested = sum((_to_decimal(item.requested_amount) for item in items if item.order_id == order_id), Decimal("0.00"))
+            order = order_map[order_id]
+            order_available = max(
+                _to_decimal(order.paid_amount) - _sum_invoice_item_amount(db, order_id=order_id) - _sum_invoice_request_amount(db, order_id=order_id),
+                Decimal("0.00"),
+            )
+            if order_requested > order_available:
+                raise AppError("FINANCE-INVOICE-AMOUNT-003", f"订单【{order.order_no}】可开票金额不足", 400)
+    source_no = items[0].order_no if len(items) == 1 else f"成交订单{len(unique_order_ids)}单{len(items)}笔"
     try:
         request = _create_invoice_request(
             db,
@@ -2528,7 +3332,6 @@ def submit_finance_invoice_contract_approval_request(db: Session, contract_id: i
         raise AppError("FINANCE-INVOICE-CONTRACT-404", "合同不存在", 404)
     _assert_related_visible(contract.owner_id, contract.created_by, _get_scope_user_ids(db, current_user, "crm:contract")[1])
     payload.advance_invoice = False
-    seller_snapshot = _validate_invoice_subject(db, payload)
     _validate_invoice_tax_fields(payload)
     ledger_ids = [int(item.fund_ledger_id) for item in payload.items]
     if len(ledger_ids) != len(set(ledger_ids)):
@@ -2551,6 +3354,8 @@ def submit_finance_invoice_contract_approval_request(db: Session, contract_id: i
     ledger_map = {ledger.id: ledger for ledger in ledgers}
     if len(ledger_map) != len(set(ledger_ids)):
         raise AppError("FINANCE-INVOICE-LEDGER-404", "存在不可开票或不属于当前合同渠道的收款流水", 404)
+    subject_id = _assert_single_business_subject({_invoice_subject_snapshot_from_ledger(db, ledger)["invoiceSubjectId"] for ledger in ledger_map.values()})
+    seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
     items: list[FinanceInvoiceApprovalRequestItem] = []
     for payload_item in payload.items:
         ledger = ledger_map[int(payload_item.fund_ledger_id)]
@@ -2613,7 +3418,6 @@ def submit_finance_invoice_channel_approval_request(db: Session, channel_id: int
         raise AppError("FINANCE-INVOICE-CHANNEL-404", "渠道不存在", 404)
     entity = db.query(ContractEntity).filter(ContractEntity.id == channel.entity_id, ContractEntity.is_deleted.is_(False)).first() if channel.entity_id else None
     payload.advance_invoice = False
-    seller_snapshot = _validate_invoice_subject(db, payload)
     _validate_invoice_tax_fields(payload)
     ledger_ids = [int(item.fund_ledger_id) for item in payload.items]
     if len(ledger_ids) != len(set(ledger_ids)):
@@ -2632,6 +3436,8 @@ def submit_finance_invoice_channel_approval_request(db: Session, channel_id: int
     ledger_map = {ledger.id: ledger for ledger in ledgers}
     if len(ledger_map) != len(set(ledger_ids)):
         raise AppError("FINANCE-INVOICE-LEDGER-404", "存在不可开票或不属于当前渠道的收款流水", 404)
+    subject_id = _assert_single_business_subject({_invoice_subject_snapshot_from_ledger(db, ledger)["invoiceSubjectId"] for ledger in ledger_map.values()})
+    seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
     items: list[FinanceInvoiceApprovalRequestItem] = []
     for payload_item in payload.items:
         ledger = ledger_map[int(payload_item.fund_ledger_id)]
