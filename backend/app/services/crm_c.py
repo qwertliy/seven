@@ -8,6 +8,8 @@ import re
 import secrets
 import time
 from urllib.parse import urlencode
+from html import escape
+from pathlib import Path
 
 from sqlalchemy import String, and_, case, cast, func, inspect, not_, or_, tuple_
 from sqlalchemy.orm import Session, load_only
@@ -971,6 +973,138 @@ def _content_hash(content: str) -> str:
     """Return a stable SHA-256 hash for contract content."""
     return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
 
+
+def _safe_contract_pdf_filename(contract: CContract) -> str:
+    """Return a browser-safe PDF filename for one C-end contract."""
+    raw_name = contract.contract_name or contract.contract_no or "电子合同"
+    filename = re.sub(r'[\\/:*?"<>|]+', "_", raw_name).strip(" ._") or "电子合同"
+    return f"{filename}.pdf"
+
+
+def _contract_pdf_html(contract: CContract) -> str:
+    """Build the complete HTML document used for C-end contract PDF rendering."""
+    content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>{escape(_safe_contract_pdf_filename(contract))}</title>
+  <style>
+    @page {{ size: A4; margin: 0; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      background: #fff;
+      color: #0f172a;
+      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif;
+    }}
+    .contract-print-page {{
+      width: 794px;
+      min-height: 1123px;
+      margin: 0 auto;
+      padding: 74px 72px;
+      background: #fff;
+      font-size: 16px;
+      line-height: 2;
+    }}
+    .contract-page-break {{ break-after: page; page-break-after: always; }}
+    .contract-signature-result {{
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+    }}
+    .contract-signature-result img {{
+      width: 120px;
+      height: auto;
+      max-height: 48px;
+      object-fit: contain;
+    }}
+    img {{ max-width: 100%; }}
+  </style>
+</head>
+<body>
+  <main class="contract-print-page">{content or ""}</main>
+</body>
+</html>"""
+
+
+def _contract_pdf_browser_executable() -> str | None:
+    """Return a locally installed Chromium browser executable for PDF rendering."""
+    from os import environ
+
+    candidates = [
+        environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
+        environ.get("CHROME_EXECUTABLE"),
+        environ.get("EDGE_EXECUTABLE"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        str(Path.home() / "AppData/Local/Google/Chrome/Application/chrome.exe"),
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        str(Path.home() / "AppData/Local/Microsoft/Edge/Application/msedge.exe"),
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return candidate
+    return None
+
+def _render_contract_pdf_bytes(contract: CContract) -> bytes:
+    """Render one C-end contract as PDF bytes with Playwright."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:  # pragma: no cover - depends on runtime packaging
+        raise AppError("CRM-C-CONTRACT-PDF-001", "PDF\u751f\u6210\u7ec4\u4ef6\u4e0d\u53ef\u7528\uff0c\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458", 500) from exc
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                executable_path=_contract_pdf_browser_executable(),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--no-sandbox"],
+            )
+            try:
+                page = browser.new_page(viewport={"width": 794, "height": 1123})
+                page.set_content(_contract_pdf_html(contract), wait_until="networkidle", timeout=30000)
+                return page.pdf(
+                    format="A4",
+                    print_background=True,
+                    prefer_css_page_size=True,
+                    margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+                )
+            finally:
+                browser.close()
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError("CRM-C-CONTRACT-PDF-002", "PDF\u6587\u4ef6\u751f\u6210\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5", 500) from exc
+
+
+def build_c_contract_pdf_download(db: Session, contract_id: int, current_user: UnifiedUser) -> tuple[bytes, str]:
+    """Build a downloadable C-end electronic contract PDF after permission checks."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    _audit_target(
+        "c_contract",
+        contract.id,
+        contract.contract_no,
+        f"下载C端电子合同《{contract.contract_no}》PDF",
+    )
+    return _render_contract_pdf_bytes(contract), _safe_contract_pdf_filename(contract)
+
+
+def build_public_c_contract_pdf_download(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> tuple[bytes, str]:
+    """Build a downloadable signed C-end contract PDF from a public signing token."""
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status != "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PDF-001", "合同尚未完成签署，暂不能下载PDF", 409)
+    record_c_contract_access(db, contract=contract, access_type="DOWNLOAD_PDF", ip=ip, user_agent=user_agent)
+    return _render_contract_pdf_bytes(contract), _safe_contract_pdf_filename(contract)
 
 def _signature_image_src(signature_image_url: str) -> str:
     """Return a browser-readable signature image source."""

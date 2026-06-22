@@ -86,6 +86,7 @@ from app.services.crm_c import (
     batch_assign_c_leads,
     batch_claim_c_leads,
     batch_release_c_leads,
+    build_c_contract_pdf_download,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
@@ -277,6 +278,15 @@ def _xlsx_response(content: bytes, filename: str) -> Response:
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
     )
 
+
+def _pdf_response(content: bytes, filename: str) -> Response:
+    """Build a downloadable PDF response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
 
 def _csv_response(filename: str, rows: list[dict[str, object]]) -> Response:
     """Build a UTF-8 BOM CSV download response."""
@@ -1501,6 +1511,26 @@ def get_c_contract_detail_route(
 ):
     """Fetch one C-end electronic contract detail."""
     return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+
+@router.get("/crm/c-contracts/{contract_id}/download")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="DOWNLOAD",
+    action="crm:c-contract:download",
+    default_content="下载C端电子合同PDF",
+    is_sensitive=True,
+)
+def download_c_contract_pdf_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:download")),
+):
+    """Download one C-end electronic contract as a PDF file."""
+    content, filename = build_c_contract_pdf_download(db, contract_id, current_user)
+    return _pdf_response(content, filename)
 
 
 @router.post("/crm/c-contracts/{contract_id}/download-log")

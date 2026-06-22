@@ -19,7 +19,7 @@ import {
   fetchCContractDetail,
   fetchCContracts,
   fetchCDealProductOptions,
-  recordCContractDownload,
+  downloadCContractPdf,
   signCContract,
   type CContractItem,
   type CDealProductOption,
@@ -80,88 +80,18 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 }
 
 /**
- * Escape text for a small print window HTML document.
+ * Trigger a browser download for generated PDF bytes.
  */
-function escapeHtml(value?: string | null) {
-  return String(value || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+function savePdfBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename || "电子合同.pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-
-/**
- * Return a filesystem-safe PDF filename for one contract.
- */
-function contractPdfFilename(contract: CContractItem) {
-  const baseName = contract.contractName || contract.contractNo || "电子合同";
-  return `${baseName.replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
-}
-
-/**
- * Open a blank print window from the user gesture.
- */
-function openContractPrintWindow() {
-  return window.open("", "_blank", "width=960,height=720");
-}
-
-/**
- * Render one printable contract document and trigger the browser PDF flow.
- */
-function printContractPdf(contract: CContractItem, printWindow: Window) {
-  const filename = contractPdfFilename(contract);
-  printWindow.document.write(`<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(filename)}</title>
-  <style>
-    @page { size: A4; margin: 0; }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: #f8fafc;
-      color: #0f172a;
-      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-    }
-    .contract-print-page {
-      width: 794px;
-      min-height: 1123px;
-      margin: 0 auto;
-      padding: 74px 72px;
-      background: #fff;
-      font-size: 16px;
-      line-height: 2;
-    }
-    .contract-page-break { break-after: page; page-break-after: always; }
-    .contract-signature-result {
-      display: inline-flex;
-      align-items: center;
-      vertical-align: middle;
-    }
-    .contract-signature-result img {
-      width: 120px;
-      height: auto;
-      max-height: 48px;
-      object-fit: contain;
-    }
-    img { max-width: 100%; }
-    @media print {
-      body { background: #fff; }
-      .contract-print-page { width: auto; min-height: auto; margin: 0; }
-    }
-  </style>
-</head>
-<body>
-  <main class="contract-print-page">${contract.content || ""}</main>
-</body>
-</html>`);
-  printWindow.document.close();
-  printWindow.focus();
-  window.setTimeout(() => printWindow.print(), 250);
-}
-
 /**
  * Render C-end electronic contract management page.
  */
@@ -550,18 +480,12 @@ function CContractListPage() {
   };
 
   const downloadPreviewPdf = async (contract: CContractItem) => {
-    const printWindow = openContractPrintWindow();
-    if (!printWindow) {
-      messageApi.warning("浏览器拦截了下载窗口，请允许弹窗后重试");
-      return;
-    }
     setPdfDownloadingId(contract.id);
     try {
-      await recordCContractDownload(contract.id);
-      printContractPdf(contract, printWindow);
+      const { blob, filename } = await downloadCContractPdf(contract.id);
+      savePdfBlob(blob, filename);
     } catch (error) {
-      printWindow.close();
-      messageApi.error(error instanceof Error ? error.message : "下载记录失败");
+      messageApi.error(error instanceof Error ? error.message : "下载PDF失败");
     } finally {
       setPdfDownloadingId(null);
     }
