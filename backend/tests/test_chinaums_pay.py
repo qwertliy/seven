@@ -20,6 +20,7 @@ from app.models.product import CourseProduct
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
 from app.services.chinaums_pay import (
+    create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
     get_chinaums_payment_status,
     handle_chinaums_payment_notify,
@@ -29,6 +30,8 @@ from app.services.chinaums_pay import (
 from app.services.crm_c import list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
 from app.services.finance import list_finance_invoice_order_candidates, submit_finance_invoice_order_approval_request
+from app.services.finance import create_payment_channel_config
+from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
 
 class _FakeChinaumsClient:
@@ -40,7 +43,7 @@ class _FakeChinaumsClient:
     last_path: str | None = None
     last_payload: dict[str, object] | None = None
 
-    def __init__(self) -> None:
+    def __init__(self, *_args, **_kwargs) -> None:
         self._settings = get_settings()
 
     def post(self, path: str, payload: dict[str, object]) -> dict:
@@ -189,6 +192,37 @@ def _seed_payment_config(db, subject_id: int = 1) -> SystemPaymentChannelConfig:
     return config
 
 
+def _seed_appraisal_advance_payment(db, *, source_order: COrder, advance_no: str = "AFAP202606220001") -> int:
+    """Seed one unpaid appraisal advance payment for a source order."""
+    from app.models.business import FinanceAppraisalFeeAdvancePayment
+
+    advance = FinanceAppraisalFeeAdvancePayment(
+        advance_no=advance_no,
+        source_order_id=source_order.id,
+        source_order_no=source_order.order_no,
+        student_id=source_order.student_id,
+        customer_id=source_order.customer_id,
+        student_name_snapshot=source_order.customer_name,
+        phone_snapshot=source_order.phone,
+        certificate_id=source_order.certificate_id,
+        certificate_name=source_order.certificate_name,
+        amount=295,
+        paid_amount=0,
+        payment_status="UNPAID",
+        payout_status="WAIT_PAYMENT",
+        payout_count=0,
+        payout_limit=1,
+        owner_id=source_order.owner_id,
+        source_snapshot={"sourceOrderId": source_order.id, "sourceOrderNo": source_order.order_no},
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(advance)
+    db.commit()
+    return advance.id
+
+
 def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
     """Verify status polling only reads local data."""
     os.environ.update(
@@ -298,6 +332,236 @@ def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch
     finally:
         os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
         os.environ.pop("CHINAUMS_RETURN_URL", None)
+        get_settings.cache_clear()
+        db.close()
+
+
+def test_create_appraisal_advance_qrcode_uses_source_order_payment_subject(monkeypatch) -> None:
+    """Verify advance payment QR uses the source order's payment subject."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+            "CHINAUMS_ENV": "test",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        payment_config = _seed_payment_config(db, subject_id=2)
+        customer = Customer(customer_name="张三", phone="13800138000", owner_id=1, status="DEAL", is_deleted=False, created_by=1, updated_by=1)
+        db.add(customer)
+        db.flush()
+        source_order = COrder(
+            order_no="CO202606220001",
+            customer_id=customer.id,
+            owner_id=1,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=1,
+            product_name="消防设施操作员精品班",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(source_order)
+        db.flush()
+        payment_order = CPaymentOrder(
+            payment_no="PO202606220001",
+            order_id=source_order.id,
+            business_subject_id=2,
+            business_subject_name="支付主体2",
+            business_subject_snapshot={"id": 2, "subjectName": "支付主体2"},
+            payment_config_id=1,
+            payment_config_snapshot={
+                "id": 1,
+                "businessSubjectId": 2,
+                "merchantNo": "mid",
+                "terminalNo": "tid",
+                "msgSrcId": "103A",
+                "settings": {"appId": "app", "appKey": "key", "commKey": "comm", "env": "test"},
+            },
+            provider="CHINAUMS",
+            channel="BILLS_QR",
+            bill_no="MSG202606220001",
+            bill_date="2026-06-22",
+            qr_code_id="qr001",
+            bill_qrcode="https://example.test/pay",
+            amount_cent=128000,
+            status="PAID",
+            expire_at=datetime.now(UTC) + timedelta(minutes=30),
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(payment_order)
+        db.commit()
+        advance_payment_id = _seed_appraisal_advance_payment(db, source_order=source_order)
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/advance"}
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_appraisal_fee_advance_payment_qrcode(db, advance_payment_id, ChinaumsBillQrCodeCreateRequest.model_validate({"expireMinutes": 30}), user)
+
+        assert _FakeChinaumsClient.post_called == 1
+        assert result["billQRCode"] == "https://pay.example/advance"
+        created = db.query(CPaymentOrder).filter(CPaymentOrder.target_id == advance_payment_id).one()
+        assert created.business_subject_id == 2
+        assert created.payment_config_id == payment_config.id
+    finally:
+        get_settings.cache_clear()
+        db.close()
+
+
+def test_create_appraisal_advance_qrcode_uses_source_order_receipt_account_subject(monkeypatch) -> None:
+    """Verify advance payment QR can resolve subject from the source order receipt account."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+            "CHINAUMS_ENV": "test",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        payment_config = _seed_payment_config(db, subject_id=4)
+        receipt_account = SystemReceiptAccount(
+            business_subject_id=4,
+            business_subject_name="支付主体4",
+            business_subject_snapshot={"id": 4, "subjectName": "支付主体4"},
+            account_name="主体4收款账户",
+            bank_name="测试银行",
+            account_no="100000000004",
+            account_no_masked="0004",
+            account_type="BANK",
+            status="ACTIVE",
+            is_default=False,
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        customer = Customer(customer_name="张三", phone="13800138000", owner_id=1, status="DEAL", is_deleted=False, created_by=1, updated_by=1)
+        db.add_all([receipt_account, customer])
+        db.flush()
+        source_order = COrder(
+            order_no="CO202606220003",
+            customer_id=customer.id,
+            owner_id=1,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=1,
+            product_name="消防设施操作员精品班",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            deal_pay_method="BANK_TRANSFER",
+            receipt_account_id=receipt_account.id,
+            receipt_account_snapshot={
+                "id": receipt_account.id,
+                "accountName": receipt_account.account_name,
+                "businessSubjectId": 4,
+                "businessSubjectName": "支付主体4",
+            },
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(source_order)
+        db.commit()
+        advance_payment_id = _seed_appraisal_advance_payment(db, source_order=source_order, advance_no="AFAP202606220003")
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/advance-receipt"}
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_appraisal_fee_advance_payment_qrcode(db, advance_payment_id, ChinaumsBillQrCodeCreateRequest.model_validate({"expireMinutes": 30}), user)
+
+        assert _FakeChinaumsClient.post_called == 1
+        assert result["billQRCode"] == "https://pay.example/advance-receipt"
+        created = db.query(CPaymentOrder).filter(CPaymentOrder.target_id == advance_payment_id).one()
+        assert created.business_subject_id == 4
+        assert created.payment_config_id == payment_config.id
+    finally:
+        get_settings.cache_clear()
+        db.close()
+
+
+def test_create_appraisal_advance_qrcode_errors_when_source_subject_missing_payment_config(monkeypatch) -> None:
+    """Verify advance payment QR fails clearly when the source payment subject has no online config."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+            "CHINAUMS_ENV": "test",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 3, "支付主体3")
+        customer = Customer(customer_name="张三", phone="13800138000", owner_id=1, status="DEAL", is_deleted=False, created_by=1, updated_by=1)
+        db.add(customer)
+        db.flush()
+        source_order = COrder(
+            order_no="CO202606220002",
+            customer_id=customer.id,
+            owner_id=1,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=1,
+            product_name="消防设施操作员精品班",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(source_order)
+        db.flush()
+        payment_order = CPaymentOrder(
+            payment_no="PO202606220002",
+            order_id=source_order.id,
+            business_subject_id=3,
+            business_subject_name="支付主体3",
+            business_subject_snapshot={"id": 3, "subjectName": "支付主体3"},
+            provider="CHINAUMS",
+            channel="BILLS_QR",
+            bill_no="MSG202606220002",
+            bill_date="2026-06-22",
+            qr_code_id="qr002",
+            bill_qrcode="https://example.test/pay",
+            amount_cent=128000,
+            status="PAID",
+            expire_at=datetime.now(UTC) + timedelta(minutes=30),
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(payment_order)
+        db.commit()
+        advance_payment_id = _seed_appraisal_advance_payment(db, source_order=source_order, advance_no="AFAP202606220002")
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        with pytest.raises(AppError, match="未配置启用的在线支付参数|请先到主体管理配置"):
+            create_appraisal_fee_advance_payment_qrcode(db, advance_payment_id, ChinaumsBillQrCodeCreateRequest.model_validate({"expireMinutes": 30}), user)
+    finally:
         get_settings.cache_clear()
         db.close()
 
@@ -442,6 +706,46 @@ def test_invoice_order_candidate_resolves_subject_from_ledger_receipt_account() 
         }
         result = submit_finance_invoice_order_approval_request(db, FinanceInvoiceOrderApprovalSubmitRequest.model_validate(payload), user)
         assert result["request"]["invoiceSubjectName"] == "重庆锦辉职业培训学校"
+    finally:
+        db.close()
+
+
+def test_create_payment_channel_config_rejects_duplicate_code() -> None:
+    """Verify payment channel config code duplication is rejected with a business error."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 11, "主体A")
+        _seed_business_subject(db, 12, "主体B")
+        create_payment_channel_config(
+            db,
+            SystemPaymentChannelConfigSaveRequest.model_validate(
+                {
+                    "businessSubjectId": 11,
+                    "configCode": "PAYCHINAUMSDEFAULT",
+                    "configName": "配置A",
+                    "channelType": "CHINAUMS_BILLS_QR",
+                    "status": "ACTIVE",
+                    "sortOrder": 0,
+                }
+            ),
+            user,
+        )
+        with pytest.raises(AppError, match="配置编码已存在"):
+            create_payment_channel_config(
+                db,
+                SystemPaymentChannelConfigSaveRequest.model_validate(
+                    {
+                        "businessSubjectId": 12,
+                        "configCode": "PAYCHINAUMSDEFAULT",
+                        "configName": "配置B",
+                        "channelType": "CHINAUMS_BILLS_QR",
+                        "status": "ACTIVE",
+                        "sortOrder": 0,
+                    }
+                ),
+                user,
+            )
     finally:
         db.close()
 

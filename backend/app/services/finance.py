@@ -7,6 +7,7 @@ from typing import Any
 import json
 
 from sqlalchemy import and_, case, exists, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -1858,17 +1859,35 @@ def _unset_other_default_payment_configs(db: Session, *, subject_id: int, except
     query.update({"is_default": False}, synchronize_session=False)
 
 
+def _payment_channel_config_code_exists(db: Session, config_code: str, *, except_id: int | None = None) -> bool:
+    """Return whether one payment channel config code already exists."""
+    query = db.query(SystemPaymentChannelConfig.id).filter(
+        SystemPaymentChannelConfig.config_code == config_code,
+        SystemPaymentChannelConfig.is_deleted.is_(False),
+    )
+    if except_id is not None:
+        query = query.filter(SystemPaymentChannelConfig.id != except_id)
+    return query.first() is not None
+
+
 def create_payment_channel_config(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Create one online payment channel configuration."""
     subject = _active_business_subject_or_error(db, payload.business_subject_id)
     _assert_payment_config_subject_available(db, payload.business_subject_id)
+    config_code = _normalize_text(payload.config_code)
+    if config_code and _payment_channel_config_code_exists(db, config_code):
+        raise AppError("SETTINGS-PAYMENT-CONFIG-CODE-001", "配置编码已存在", 400)
     row = SystemPaymentChannelConfig(
-        config_code=_normalize_text(payload.config_code) or _generate_biz_no(db, SystemPaymentChannelConfig, "config_code", "PAYCFG"),
+        config_code=config_code or _generate_biz_no(db, SystemPaymentChannelConfig, "config_code", "PAYCFG"),
         created_by=current_user.id,
     )
     _apply_payment_channel_config_payload(row, payload, current_user)
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("SETTINGS-PAYMENT-CONFIG-CODE-001", "配置编码已存在", 400) from exc
     if row.is_default:
         _unset_other_default_payment_configs(db, subject_id=row.business_subject_id, except_id=row.id)
     db.commit()
@@ -1889,10 +1908,17 @@ def update_payment_channel_config(db: Session, config_id: int, payload, current_
     before = _serialize_payment_channel_config(row)
     _assert_payment_config_subject_available(db, payload.business_subject_id, except_id=row.id)
     if payload.config_code:
-        row.config_code = _normalize_text(payload.config_code) or row.config_code
+        config_code = _normalize_text(payload.config_code)
+        if config_code and _payment_channel_config_code_exists(db, config_code, except_id=row.id):
+            raise AppError("SETTINGS-PAYMENT-CONFIG-CODE-001", "配置编码已存在", 400)
+        row.config_code = config_code or row.config_code
     _apply_payment_channel_config_payload(row, payload, current_user)
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("SETTINGS-PAYMENT-CONFIG-CODE-001", "配置编码已存在", 400) from exc
     if row.is_default:
         _unset_other_default_payment_configs(db, subject_id=row.business_subject_id, except_id=row.id)
     db.commit()

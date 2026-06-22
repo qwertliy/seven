@@ -147,6 +147,17 @@ def rows_receipt_account_name(rows: list[dict[str, Any]]) -> str:
     return Counter(names).most_common(1)[0][0]
 
 
+def rows_fallback_receipt_account_name(rows: list[dict[str, Any]]) -> str:
+    """Return a fallback receipt account name from mixed summary and detail rows."""
+    summary_name = rows_receipt_account_name(rows)
+    if summary_name:
+        return summary_name
+    detail_names = [normalize_text(row.get("payChannel")) for row in rows if normalize_text(row.get("payChannel"))]
+    if not detail_names:
+        return ""
+    return Counter(detail_names).most_common(1)[0][0]
+
+
 def compact_source_row(row: dict[str, Any]) -> dict[str, Any]:
     """Return one source row summary while preserving original ledger row data."""
     return {
@@ -509,6 +520,7 @@ def grouped_order_correction_action(order: dict[str, Any], rows: list[dict[str, 
         }
         action = "按聚合台账金额修正订单"
     source_rows = [compact_source_row(row) for row in rows]
+    receipt_account_name = rows_fallback_receipt_account_name(rows)
     return {
         "kind": "ORDER_CORRECTION",
         "action": action,
@@ -518,7 +530,7 @@ def grouped_order_correction_action(order: dict[str, Any], rows: list[dict[str, 
         "orderId": order["id"],
         "orderNo": order["order_no"],
         "ownerName": rows_owner_name(rows),
-        "receiptAccountName": rows_receipt_account_name(rows),
+        "receiptAccountName": receipt_account_name,
         "before": {
             "amount": money_text(order.get("amount")),
             "paidAmount": money_text(order.get("paid_amount")),
@@ -650,6 +662,34 @@ def fund_ledger_action(row: dict[str, Any], order: dict[str, Any] | None, batch_
     }
 
 
+def detail_order_correction_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Convert one detail ledger row into an order-correction-friendly row."""
+    return {
+        "sourceFile": row.get("sourceFile", ""),
+        "sourceSheet": row.get("sourceSheet", ""),
+        "row": row.get("row"),
+        "studentName": row.get("studentName", ""),
+        "rawIdCard": row.get("rawIdCard", ""),
+        "baseIdCard": row.get("baseIdCard", ""),
+        "idCardSuffix": row.get("idCardSuffix", ""),
+        "paymentProject": row.get("classType", ""),
+        "classType": row.get("classType", ""),
+        "salesperson": row.get("salesperson", ""),
+        "channel": row.get("channel", ""),
+        "receiptAccount": row.get("receiptAccount", ""),
+        "paymentDateRaw": row.get("paymentDateRaw", ""),
+        "paymentDate": row.get("paymentDate", ""),
+        "courseFeeAmount": row.get("courseFeeAmount", Decimal("0.00")),
+        "appraisalFeeAmount": row.get("appraisalFeeAmount", Decimal("0.00")),
+        "otherAmount": row.get("otherAmount", Decimal("0.00")),
+        "totalAmount": row.get("totalAmount", Decimal("0.00")),
+        "examUnpaidAmount": row.get("examUnpaidAmount", Decimal("0.00")),
+        "refundTags": row.get("refundTags", []),
+        "invoiceTags": row.get("invoiceTags", []),
+        "originalRow": row.get("originalRow", {}),
+    }
+
+
 def resolve_detail_order(row: dict[str, Any], index: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     """Resolve an order candidate for one 收款明细 row."""
     orders_by_id = index["ordersByIdCard"]
@@ -692,6 +732,7 @@ def build_import_plan(paths: list[Path], batch_no: str) -> dict[str, Any]:
     old_identity_cache: dict[str, list[dict[str, str]]] = {}
     actions: list[dict[str, Any]] = []
     order_correction_groups: dict[int, dict[str, Any]] = {}
+    detail_order_correction_groups: dict[int, list[dict[str, Any]]] = {}
     status_counter: Counter[str] = Counter()
     for row in summary_rows:
         match = match_orders_for_row(row, base_totals=base_totals, index=index, old_identity_cache=old_identity_cache)
@@ -732,8 +773,15 @@ def build_import_plan(paths: list[Path], batch_no: str) -> dict[str, Any]:
         if rebate:
             actions.append(rebate)
 
+    for row in detail_rows:
+        order, _reason = resolve_detail_order(row, index)
+        if order is None:
+            continue
+        detail_order_correction_groups.setdefault(int(order["id"]), []).append(detail_order_correction_row(row))
+
     for group in order_correction_groups.values():
-        action = grouped_order_correction_action(group["order"], group["rows"], batch_no)
+        detail_rows_for_order = detail_order_correction_groups.get(int(group["order"]["id"]), [])
+        action = grouped_order_correction_action(group["order"], [*group["rows"], *detail_rows_for_order], batch_no)
         if action:
             actions.append(action)
 
