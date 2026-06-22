@@ -77,6 +77,8 @@ from app.schemas.crm import (
     SystemTagUpdateRequest,
 )
 from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest, SystemInvoiceSubjectsUpdateRequest
+from app.schemas.admin_manage import SystemBusinessSubjectSaveRequest, SystemBusinessSubjectStatusRequest
+from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest, SystemPaymentChannelConfigStatusRequest
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.crm_c import (
     add_c_contract_template_variable,
@@ -191,11 +193,23 @@ from app.services.c_order_student_replacements import (
 )
 from app.services.finance import (
     bind_fund_ledger_to_channel,
+    create_business_subject,
+    create_payment_channel_config,
     get_invoice_subject_options,
+    list_business_subject_options,
+    list_business_subjects,
     list_invoice_subject_settings,
     list_channel_matchable_fund_ledgers,
     list_contract_fund_allocations,
+    list_payment_business_subject_options,
+    list_payment_channel_configs,
+    set_default_business_subject,
+    set_default_payment_channel_config,
+    update_business_subject,
+    update_business_subject_status,
     update_invoice_subject_options,
+    update_payment_channel_config,
+    update_payment_channel_config_status,
 )
 from app.services.crm import (
     create_bidding_library,
@@ -1597,7 +1611,7 @@ def list_receipt_account_options_route(
 @router.get("/settings/invoice-subjects")
 def get_invoice_subjects_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply", "system:order-channel:invoice-apply")),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:business-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply", "system:order-channel:invoice-apply")),
 ):
     """List configured invoice subjects."""
     _ = current_user
@@ -1605,15 +1619,165 @@ def get_invoice_subjects_route(
 
 
 @router.put("/settings/invoice-subjects")
-@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="UPDATE", action="settings:invoice-subject:update", default_content="缂栬緫寮€绁ㄤ富浣撻厤缃?")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:update", default_content="编辑主体配置")
 def update_invoice_subjects_route(
     payload: SystemInvoiceSubjectsUpdateRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("settings:invoice-subject:update")),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:update")),
 ):
     """Update configured invoice subjects."""
     items = update_invoice_subject_options(db, payload, current_user)
     return success_response({"subjects": [item["subjectName"] for item in items], "items": items}, get_request_id())
+
+
+@router.get("/settings/business-subjects")
+def list_business_subjects_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject")),
+):
+    """List business subjects."""
+    _ = current_user
+    items, total = list_business_subjects(db, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/settings/business-subjects/options")
+def list_business_subject_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:business-subject", "settings:receipt-account", "crm:c-deal:create", "crm:c-deal:invoice-apply")),
+):
+    """List active business subject options."""
+    _ = current_user
+    return success_response(list_business_subject_options(db), get_request_id())
+
+
+@router.get("/settings/business-subjects/payment-options")
+def list_payment_business_subject_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:payment-channel-config", "crm:c-deal:create", "crm:c-deal:pay")),
+):
+    """List active business subjects that can be used for online payment."""
+    _ = current_user
+    return success_response(list_payment_business_subject_options(db), get_request_id())
+
+
+@router.post("/settings/business-subjects")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:business-subject:create", default_content="新增主体")
+def create_business_subject_route(
+    payload: SystemBusinessSubjectSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:create")),
+):
+    """Create one business subject."""
+    return success_response(create_business_subject(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/business-subjects/{subject_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:update", default_content="编辑主体")
+def update_business_subject_route(
+    subject_id: int,
+    payload: SystemBusinessSubjectSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:update")),
+):
+    """Update one business subject."""
+    return success_response(update_business_subject(db, subject_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/business-subjects/{subject_id}/status")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:status", default_content="启停主体")
+def update_business_subject_status_route(
+    subject_id: int,
+    payload: SystemBusinessSubjectStatusRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:status")),
+):
+    """Enable or disable one business subject."""
+    return success_response(update_business_subject_status(db, subject_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/business-subjects/{subject_id}/default")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:default", default_content="设置默认主体")
+def set_default_business_subject_route(
+    subject_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:default")),
+):
+    """Set one active business subject as default."""
+    return success_response(set_default_business_subject(db, subject_id, current_user), get_request_id())
+
+
+@router.get("/settings/payment-channel-configs")
+def list_payment_channel_configs_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    business_subject_id: int | None = Query(default=None, alias="businessSubjectId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config")),
+):
+    """List online payment channel configurations."""
+    _ = current_user
+    items, total = list_payment_channel_configs(
+        db,
+        keyword=keyword,
+        status=status,
+        business_subject_id=business_subject_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/settings/payment-channel-configs")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:payment-channel-config:create", default_content="新增在线支付配置")
+def create_payment_channel_config_route(
+    payload: SystemPaymentChannelConfigSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:create")),
+):
+    """Create one online payment channel configuration."""
+    return success_response(create_payment_channel_config(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/payment-channel-configs/{config_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:payment-channel-config:update", default_content="编辑在线支付配置")
+def update_payment_channel_config_route(
+    config_id: int,
+    payload: SystemPaymentChannelConfigSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:update")),
+):
+    """Update one online payment channel configuration."""
+    return success_response(update_payment_channel_config(db, config_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/payment-channel-configs/{config_id}/status")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:payment-channel-config:status", default_content="启停在线支付配置")
+def update_payment_channel_config_status_route(
+    config_id: int,
+    payload: SystemPaymentChannelConfigStatusRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:status")),
+):
+    """Enable or disable one online payment channel configuration."""
+    return success_response(update_payment_channel_config_status(db, config_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/payment-channel-configs/{config_id}/default")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:payment-channel-config:default", default_content="设置默认在线支付配置")
+def set_default_payment_channel_config_route(
+    config_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:default")),
+):
+    """Set one online payment channel configuration as subject default."""
+    return success_response(set_default_payment_channel_config(db, config_id, current_user), get_request_id())
 
 
 @router.post("/settings/receipt-accounts")
@@ -2545,5 +2709,3 @@ def create_project_follow_record_route(
     """Create one project follow record."""
     item = create_project_follow_record(db, project_id, payload, current_user)
     return success_response(serialize_follow_record(item), get_request_id(), status_code=201)
-
-

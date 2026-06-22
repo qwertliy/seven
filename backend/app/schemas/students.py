@@ -1,18 +1,28 @@
 from pydantic import BaseModel, Field
 
 
+class FileAssetUploadedByRequest(BaseModel):
+    """Validate one uploaded-by user payload for a stored file asset."""
+
+    id: int
+    name: str
+    avatar: str | None = Field(default=None, max_length=2000)
+
+
 class FileAssetRequest(BaseModel):
     """Validate one stored file asset payload."""
 
     name: str | None = Field(default=None, max_length=255)
     key: str = Field(min_length=1, max_length=512)
     url: str | None = Field(default=None, max_length=2000)
+    preview_url: str | None = Field(default=None, alias="previewUrl", max_length=2000)
     size: int | None = Field(default=None, ge=0)
     type: str | None = Field(default=None, max_length=255)
     hash: str | None = Field(default=None, max_length=255)
     provider: str | None = Field(default=None, max_length=32)
     visibility: str | None = Field(default="PRIVATE", max_length=32)
     uploaded_at: str | None = Field(default=None, alias="uploadedAt", max_length=64)
+    uploaded_by: FileAssetUploadedByRequest | None = Field(default=None, alias="uploadedBy")
 
 
 class StudentSaveRequest(BaseModel):

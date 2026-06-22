@@ -2,11 +2,14 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_permission
+from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
+from app.models.business import Student
 from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
+from app.schemas.student_portal import StudentBasicProfileRequest, StudentEducationCertificateOcrRequest, StudentIdCardOcrRequest
 from app.schemas.students import (
     StudentChangeApplicationCreateRequest,
     StudentOrderSupplierAssignRequest,
@@ -14,6 +17,13 @@ from app.schemas.students import (
     StudentUpdateRequest,
 )
 from app.services.education_lifecycle import get_student_material_context, save_student_material_context
+from app.services.student_portal import (
+    run_student_education_certificate_ocr,
+    run_student_id_card_ocr,
+    save_student_basic_profile,
+    serialize_student_basic_profile,
+)
+from app.services.crm import _get_scope_user_ids
 from app.services.students import (
     assign_student_order_suppliers,
     create_student,
@@ -21,6 +31,8 @@ from app.services.students import (
     list_student_order_supplier_assignable,
     list_student_orders,
     list_students,
+    _can_access_student,
+    _can_access_student_by_related_order,
 )
 from app.services.student_change_applications import (
     create_student_change_application,
@@ -160,6 +172,97 @@ def get_student_detail_route(
 ):
     """Fetch one student detail page payload."""
     return success_response(get_student_detail(db, current_user, student_id), get_request_id())
+
+
+@router.get("/students/{student_id}/basic-profile")
+def get_student_basic_profile_route(
+    student_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:detail")),
+):
+    """Fetch one student's basic identity profile payload."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(student, visible_user_ids) and not _can_access_student_by_related_order(db, student.id, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权查看该学员", 403)
+    return success_response(serialize_student_basic_profile(student), get_request_id())
+
+
+@router.put("/students/{student_id}/basic-profile")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:student:update",
+    default_content="编辑学员基础资料",
+    is_sensitive=True,
+)
+def save_student_basic_profile_route(
+    student_id: int,
+    payload: StudentBasicProfileRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:update")),
+):
+    """Save one student's basic identity profile."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(student, visible_user_ids) and not _can_access_student_by_related_order(db, student.id, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权编辑该学员", 403)
+    return success_response(save_student_basic_profile(db, student, payload), get_request_id())
+
+
+@router.post("/students/{student_id}/id-card-ocr")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="OCR",
+    action="education:student:id-card-ocr",
+    default_content="触发学员身份证OCR",
+    is_sensitive=True,
+)
+def run_student_id_card_ocr_route(
+    student_id: int,
+    payload: StudentIdCardOcrRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:id-card-ocr")),
+):
+    """Run one student's ID-card OCR and persist recognized fields."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(student, visible_user_ids) and not _can_access_student_by_related_order(db, student.id, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权操作该学员", 403)
+    return success_response(run_student_id_card_ocr(db, student, payload), get_request_id())
+
+
+@router.post("/students/{student_id}/education-certificate-ocr")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="OCR",
+    action="education:student:education-certificate-ocr",
+    default_content="触发学员学历证明OCR",
+    is_sensitive=True,
+)
+def run_student_education_certificate_ocr_route(
+    student_id: int,
+    payload: StudentEducationCertificateOcrRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:education-certificate-ocr")),
+):
+    """Run one student's education-certificate OCR and persist recognized fields."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(student, visible_user_ids) and not _can_access_student_by_related_order(db, student.id, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权操作该学员", 403)
+    return success_response(run_student_education_certificate_ocr(db, student, payload), get_request_id())
 
 
 @router.get("/students/{student_id}/materials")

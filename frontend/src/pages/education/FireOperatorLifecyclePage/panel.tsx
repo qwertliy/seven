@@ -43,7 +43,7 @@ import { submitOnEnter } from "@/utils/form";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import ScoreImportModal from "../WorkLifecyclePage/ScoreImportModal";
-import StudentMaterialDrawer from "./StudentMaterialDrawer";
+import StudentMaterialModal from "./StudentMaterialModal";
 import SyncTaskHistoryDrawer from "./SyncTaskHistoryDrawer";
 
 type FilterValues = {
@@ -1288,7 +1288,7 @@ function FireOperatorLifecyclePanel({
         />
       </Card>
 
-      <StudentMaterialDrawer
+      <StudentMaterialModal
         open={materialDrawerOpen}
         mode={materialDrawerMode}
         record={materialDrawerRecord}

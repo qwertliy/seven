@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { FileAsset } from "./storage";
 import type { COrderItem } from "./crm";
 import type { MaterialSubmissionItemPayload, WorkMaterialTemplate } from "./educationLifecycle";
 
@@ -163,6 +164,62 @@ export type StudentDetail = StudentListItem & {
   learningRecords: StudentLearningRecord[];
   learningCertificates: StudentLearningCertificate[];
   learningStats: StudentLearningStats;
+};
+
+export type StudentBasicProfile = {
+  id: number;
+  studentNo: string;
+  studentName: string;
+  phone: string;
+  idCardNo?: string | null;
+  gender?: string;
+  age?: number | null;
+  nation?: string | null;
+  householdRegion?: Record<string, unknown> | null;
+  idCardAddress?: string | null;
+  idCardFrontFile?: FileAsset | null;
+  idCardBackFile?: FileAsset | null;
+  idCardOcrStatus?: string | null;
+  idCardOcrAt?: string | null;
+  idCardOcrRaw?: Record<string, unknown> | null;
+  schoolName?: string | null;
+  graduationDate?: string | null;
+  educationCertificateFile?: FileAsset | null;
+  educationCertificateOcrStatus?: string | null;
+  educationCertificateOcrAt?: string | null;
+  educationCertificateOcrRaw?: Record<string, unknown> | null;
+  wechat?: string | null;
+  educationLevel?: string | null;
+  region?: string | null;
+  isEmployed?: boolean | null;
+  companyName?: string | null;
+  companyPost?: string | null;
+  contactAddress?: string | null;
+};
+
+export type StudentBasicProfilePayload = {
+  nation?: string;
+  householdRegion?: Record<string, unknown> | null;
+  idCardAddress?: string;
+  idCardFrontFile?: FileAsset | null;
+  idCardBackFile?: FileAsset | null;
+  schoolName?: string;
+  graduationDate?: string;
+  educationCertificateFile?: FileAsset | null;
+};
+
+export type StudentIdCardOcrResult = {
+  status: string;
+  message: string;
+  recognized?: Record<string, unknown>;
+  profile: StudentBasicProfile;
+};
+
+export type StudentEducationCertificateOcrResult = {
+  status: string;
+  message: string;
+  recognized?: Record<string, unknown>;
+  profile: StudentBasicProfile;
 };
 
 export type StudentOrderPreview = {
@@ -486,6 +543,32 @@ export async function updateStudent(id: number, payload: StudentUpdatePayload) {
     `/api/admin/students/${id}`,
     payload,
   );
+  return response.data.data;
+}
+
+export async function fetchStudentBasicProfile(id: number) {
+  const response = await apiClient.get<ApiResponse<StudentBasicProfile>>(`/api/admin/students/${id}/basic-profile`);
+  return response.data.data;
+}
+
+export async function saveStudentBasicProfile(id: number, payload: StudentBasicProfilePayload) {
+  const response = await apiClient.put<ApiResponse<StudentBasicProfile>>(`/api/admin/students/${id}/basic-profile`, payload);
+  return response.data.data;
+}
+
+export async function runStudentIdCardOcr(
+  id: number,
+  payload: { frontFile?: FileAsset | null; backFile?: FileAsset | null },
+) {
+  const response = await apiClient.post<ApiResponse<StudentIdCardOcrResult>>(`/api/admin/students/${id}/id-card-ocr`, payload);
+  return response.data.data;
+}
+
+export async function runStudentEducationCertificateOcr(
+  id: number,
+  payload: { file?: FileAsset | null },
+) {
+  const response = await apiClient.post<ApiResponse<StudentEducationCertificateOcrResult>>(`/api/admin/students/${id}/education-certificate-ocr`, payload);
   return response.data.data;
 }
 

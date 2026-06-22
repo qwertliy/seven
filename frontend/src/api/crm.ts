@@ -423,6 +423,8 @@ export type COrderItem = {
   channelAssignedAt?: string;
   channelAssignedBy?: number;
   dealPayMethod?: string;
+  paymentBusinessSubjectId?: number;
+  paymentBusinessSubjectName?: string;
   receiptAccountId?: number;
   receiptAccountSnapshot?: ReceiptAccountSnapshot;
   fundLedgerId?: number;
@@ -651,6 +653,7 @@ export type ProductChangePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "
 };
 
 export type ChinaumsPaymentQrCodePayload = {
+  businessSubjectId?: number;
   expireMinutes?: number;
   remark?: string;
 };
@@ -1242,6 +1245,7 @@ export type CConfirmDealPayload = {
   channelId?: number;
   supplierProductPriceId?: number;
   dealPayMethod?: "ONLINE" | "BANK_TRANSFER" | "FREE_SERVICE";
+  businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;
   fundLedgerAllocatedAmount?: number;
@@ -1949,6 +1953,9 @@ export type CrmLeadRule = {
 
 export type ReceiptAccountItem = {
   id: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
   accountName: string;
   bankName?: string;
   accountNoMasked?: string;
@@ -1963,6 +1970,7 @@ export type ReceiptAccountItem = {
 };
 
 export type ReceiptAccountPayload = {
+  businessSubjectId: number;
   accountName: string;
   bankName?: string;
   accountNo: string;
@@ -1983,6 +1991,14 @@ export type InvoiceSubjectItem = {
   id?: number;
   subjectCode?: string;
   subjectName: string;
+  shortName?: string;
+  legalPerson?: string;
+  businessLicenseNo?: string;
+  registeredAddress?: string;
+  registeredPhone?: string;
+  bankName?: string;
+  bankAccount?: string;
+  bankAccountName?: string;
   sellerTaxNo: string;
   taxUserName?: string;
   orgCode?: string;
@@ -2011,6 +2027,43 @@ export type InvoiceSubjectItem = {
 export type InvoiceSubjectSettings = {
   subjects: string[];
   items: InvoiceSubjectItem[];
+};
+
+export type BusinessSubjectItem = InvoiceSubjectItem;
+
+export type BusinessSubjectListResponse = {
+  items: BusinessSubjectItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type PaymentChannelConfigItem = {
+  id?: number;
+  businessSubjectId: number;
+  businessSubjectName?: string;
+  configCode?: string;
+  configName: string;
+  channelType: string;
+  merchantNo?: string;
+  terminalNo?: string;
+  msgSrcId?: string;
+  notifyUrl?: string;
+  returnUrl?: string;
+  settings?: Record<string, unknown>;
+  isDefault: boolean;
+  status: string;
+  sortOrder: number;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PaymentChannelConfigListResponse = {
+  items: PaymentChannelConfigItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export type SystemTagGroup = {
@@ -2834,7 +2887,7 @@ export async function fetchCFollowReminders(params?: {
 export async function confirmCDeal(payload: CConfirmDealPayload) {
   const response = await apiClient.post<ApiResponse<{
     order: COrderItem;
-    contract: CContractItem;
+    contract?: CContractItem | null;
     requiresApproval: boolean;
   }>>("/api/admin/crm/c-deals/confirm", payload);
   return response.data.data;
@@ -3741,6 +3794,109 @@ export async function updateInvoiceSubjects(subjects: InvoiceSubjectItem[]) {
   const response = await apiClient.put<ApiResponse<InvoiceSubjectSettings>>(
     "/api/admin/settings/invoice-subjects",
     { subjects },
+  );
+  return response.data.data;
+}
+
+export async function fetchBusinessSubjects(params?: {
+  keyword?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<BusinessSubjectListResponse>>(
+    "/api/admin/settings/business-subjects",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchBusinessSubjectOptions() {
+  const response = await apiClient.get<ApiResponse<BusinessSubjectItem[]>>(
+    "/api/admin/settings/business-subjects/options",
+  );
+  return response.data.data;
+}
+
+export async function fetchPaymentBusinessSubjectOptions() {
+  const response = await apiClient.get<ApiResponse<BusinessSubjectItem[]>>(
+    "/api/admin/settings/business-subjects/payment-options",
+  );
+  return response.data.data;
+}
+
+export async function createBusinessSubject(payload: BusinessSubjectItem) {
+  const response = await apiClient.post<ApiResponse<BusinessSubjectItem>>(
+    "/api/admin/settings/business-subjects",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateBusinessSubject(id: number, payload: BusinessSubjectItem) {
+  const response = await apiClient.put<ApiResponse<BusinessSubjectItem>>(
+    `/api/admin/settings/business-subjects/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateBusinessSubjectStatus(id: number, status: string) {
+  const response = await apiClient.patch<ApiResponse<BusinessSubjectItem>>(
+    `/api/admin/settings/business-subjects/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function setDefaultBusinessSubject(id: number) {
+  const response = await apiClient.patch<ApiResponse<BusinessSubjectItem>>(
+    `/api/admin/settings/business-subjects/${id}/default`,
+  );
+  return response.data.data;
+}
+
+export async function fetchPaymentChannelConfigs(params?: {
+  keyword?: string;
+  status?: string;
+  businessSubjectId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<PaymentChannelConfigListResponse>>(
+    "/api/admin/settings/payment-channel-configs",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createPaymentChannelConfig(payload: PaymentChannelConfigItem) {
+  const response = await apiClient.post<ApiResponse<PaymentChannelConfigItem>>(
+    "/api/admin/settings/payment-channel-configs",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updatePaymentChannelConfig(id: number, payload: PaymentChannelConfigItem) {
+  const response = await apiClient.put<ApiResponse<PaymentChannelConfigItem>>(
+    `/api/admin/settings/payment-channel-configs/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updatePaymentChannelConfigStatus(id: number, status: string) {
+  const response = await apiClient.patch<ApiResponse<PaymentChannelConfigItem>>(
+    `/api/admin/settings/payment-channel-configs/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function setDefaultPaymentChannelConfig(id: number) {
+  const response = await apiClient.patch<ApiResponse<PaymentChannelConfigItem>>(
+    `/api/admin/settings/payment-channel-configs/${id}/default`,
   );
   return response.data.data;
 }

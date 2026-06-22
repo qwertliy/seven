@@ -113,6 +113,8 @@ VIEW_PERMISSION_COMPAT_CODES = {
 
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
+    "settings:invoice-subject",
+    "settings:invoice-subject:update",
 }
 
 
@@ -1004,13 +1006,31 @@ def seed_initial_data(db: Session) -> None:
             55,
         ),
         (
+            "settings:business-subject",
+            "主体管理",
+            "MENU",
+            "/settings?tab=business-subject",
+            "SystemBusinessSubject",
+            "settings:crm-lead-rule",
+            56,
+        ),
+        (
+            "settings:payment-channel-config",
+            "在线支付配置",
+            "MENU",
+            "/settings?tab=payment-channel-config",
+            "SystemPaymentChannelConfig",
+            "settings:crm-lead-rule",
+            57,
+        ),
+        (
             "settings:tag",
             "标签管理",
             "MENU",
             "/settings?tab=tag",
             "SystemTagManagement",
             "settings:crm-lead-rule",
-            56,
+            57,
         ),
         ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
         (
@@ -1632,6 +1652,14 @@ def seed_initial_data(db: Session) -> None:
         ("settings:receipt-account:create", "新增收款账户", "BUTTON", None, None, "settings:receipt-account", 1),
         ("settings:receipt-account:update", "编辑收款账户", "BUTTON", None, None, "settings:receipt-account", 2),
         ("settings:receipt-account:status", "启停收款账户", "BUTTON", None, None, "settings:receipt-account", 3),
+        ("settings:business-subject:create", "新增主体", "BUTTON", None, None, "settings:business-subject", 1),
+        ("settings:business-subject:update", "编辑主体", "BUTTON", None, None, "settings:business-subject", 2),
+        ("settings:business-subject:status", "启停主体", "BUTTON", None, None, "settings:business-subject", 3),
+        ("settings:business-subject:default", "设置默认主体", "BUTTON", None, None, "settings:business-subject", 4),
+        ("settings:payment-channel-config:create", "新增支付配置", "BUTTON", None, None, "settings:payment-channel-config", 1),
+        ("settings:payment-channel-config:update", "编辑支付配置", "BUTTON", None, None, "settings:payment-channel-config", 2),
+        ("settings:payment-channel-config:status", "启停支付配置", "BUTTON", None, None, "settings:payment-channel-config", 3),
+        ("settings:payment-channel-config:default", "设置默认支付配置", "BUTTON", None, None, "settings:payment-channel-config", 4),
         ("settings:tag-group:create", "新增分组", "BUTTON", None, None, "settings:tag", 1),
         ("settings:tag-group:update", "编辑分组", "BUTTON", None, None, "settings:tag", 2),
         ("settings:tag-group:status", "启停分组", "BUTTON", None, None, "settings:tag", 3),
