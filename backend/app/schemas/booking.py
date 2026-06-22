@@ -95,10 +95,11 @@ class EducationTeachingPlanPullStudentsRequest(BaseModel):
 class EducationTeachingPlanImportStudentRow(BaseModel):
     row_no: int = Field(alias="rowNo", ge=2)
     student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    phone: str | None = Field(default=None, max_length=32)
     student_no: str | None = Field(default=None, alias="studentNo", max_length=64)
     certificate_info: str | None = Field(default=None, alias="certificateInfo", max_length=200)
 
-    @field_validator("student_name", "student_no", "certificate_info")
+    @field_validator("student_name", "phone", "student_no", "certificate_info")
     @classmethod
     def strip_optional_text(cls, value: str | None) -> str | None:
         """Normalize imported teaching plan student text cells."""

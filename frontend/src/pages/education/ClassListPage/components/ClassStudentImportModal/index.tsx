@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Modal, Space, Tag, Upload, message, type TableColumnsType, type UploadProps } from "antd";
 import { Download, UploadCloud } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -18,6 +18,11 @@ type ClassStudentImportModalProps = {
   open: boolean;
   onClose: () => void;
   onImported: (detail: EducationClassDetail) => void;
+};
+
+type ClassImportPreviewState = {
+  result?: EducationClassStudentImportPreviewResult;
+  selectedOrderIds: number[];
 };
 
 const TEMPLATE_COLUMNS = ["学员名称", "手机号", "证书名称"];
@@ -86,6 +91,19 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<EducationClassStudentImportPreviewResult>();
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
+  const [previewStateByClass, setPreviewStateByClass] = useState<Record<number, ClassImportPreviewState>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    if (!classItem) {
+      setResult(undefined);
+      setSelectedOrderIds([]);
+      return;
+    }
+    const cachedState = previewStateByClass[classItem.id];
+    setResult(cachedState?.result);
+    setSelectedOrderIds(cachedState?.selectedOrderIds ?? []);
+  }, [classItem, open, previewStateByClass]);
 
   const sortedItems = useMemo(
     () =>
@@ -128,9 +146,16 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
           }
           setPreviewing(true);
           const previewResult = await previewEducationClassStudentImport(classItem.id, rows);
+          const nextSelectedOrderIds = previewResult.items.filter((item) => item.status === "SUCCESS" && item.orderId).map((item) => item.orderId as number);
           setResult(previewResult);
-          setSelectedOrderIds(previewResult.items.filter((item) => item.status === "SUCCESS" && item.orderId).map((item) => item.orderId as number));
-          messageApi.success(`已校验 ${previewResult.total} 条，成功 ${previewResult.successCount} 条，失败 ${previewResult.failedCount} 条`);
+          setSelectedOrderIds(nextSelectedOrderIds);
+          setPreviewStateByClass((prev) => ({
+            ...prev,
+            [classItem.id]: { result: previewResult, selectedOrderIds: nextSelectedOrderIds },
+          }));
+          messageApi.success(
+            `已校验 ${previewResult.total} 条，可导入 ${previewResult.successCount} 条，不可导入 ${previewResult.failedCount} 条`,
+          );
         } catch (error) {
           messageApi.error(error instanceof Error ? error.message : "Excel解析失败");
         } finally {
@@ -157,9 +182,14 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
     try {
       const nextResult = await confirmEducationClassStudentImport(classItem.id, selectedOrderIds);
       onImported(nextResult.detail);
-      messageApi.success(`导入完成：成功 ${nextResult.successCount} 人`);
+      messageApi.success(`导入完成：已导入 ${nextResult.successCount} 人`);
       setResult(undefined);
       setSelectedOrderIds([]);
+      setPreviewStateByClass((prev) => {
+        const next = { ...prev };
+        delete next[classItem.id];
+        return next;
+      });
       onClose();
     } finally {
       setImporting(false);
@@ -210,8 +240,8 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
           <div className="space-y-3">
             <Space wrap>
               <Tag color="blue">全部数量：{result.total}</Tag>
-              <Tag color="green">成功数量：{result.successCount}</Tag>
-              <Tag color="red">失败数量：{result.failedCount}</Tag>
+              <Tag color="green">可导入数量：{result.successCount}</Tag>
+              <Tag color="red">不可导入数量：{result.failedCount}</Tag>
             </Space>
             <DataTable<EducationClassStudentImportPreviewRow>
               rowKey={importRowKey}
@@ -220,7 +250,16 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
               loading={previewing}
               rowSelection={{
                 selectedRowKeys: selectedOrderIds,
-                onChange: (keys) => setSelectedOrderIds(keys.filter((key): key is number => typeof key === "number")),
+                onChange: (keys) => {
+                  const nextSelectedOrderIds = keys.filter((key): key is number => typeof key === "number");
+                  setSelectedOrderIds(nextSelectedOrderIds);
+                  if (classItem && result) {
+                    setPreviewStateByClass((prev) => ({
+                      ...prev,
+                      [classItem.id]: { result, selectedOrderIds: nextSelectedOrderIds },
+                    }));
+                  }
+                },
                 getCheckboxProps: (record) => ({ disabled: record.status !== "SUCCESS" || !record.orderId }),
               }}
               pagination={{ pageSize: 10, showSizeChanger: false }}

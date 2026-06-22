@@ -16,7 +16,7 @@ type StudentImportPanelProps = {
   onImported: (detail: TeachingPlanDetail) => void;
 };
 
-const TEMPLATE_COLUMNS = ["学员名称", "学员编号", "证书信息"];
+const TEMPLATE_COLUMNS = ["学员名称", "手机号", "证书名称"];
 
 function normalizeCellValue(value: unknown) {
   if (value === null || value === undefined) return "";
@@ -48,10 +48,10 @@ function rowsFromSheet(sheet: XLSX.WorkSheet): TeachingPlanStudentImportRowPaylo
     .map((row, index) => ({
       rowNo: index + 2,
       studentName: normalizeCellValue(row["学员名称"]),
-      studentNo: normalizeCellValue(row["学员编号"]),
-      certificateInfo: normalizeCellValue(row["证书信息"]),
+      phone: normalizeCellValue(row["手机号"]),
+      certificateInfo: normalizeCellValue(row["证书名称"]),
     }))
-    .filter((row) => row.studentName || row.studentNo || row.certificateInfo);
+    .filter((row) => row.studentName || row.phone || row.certificateInfo);
 }
 
 function validateHeaders(headers: string[]) {
@@ -64,8 +64,8 @@ function downloadTemplate(plan: TeachingPlanDetail | null) {
     [
       {
         学员名称: "张三",
-        学员编号: "STU000001",
-        证书信息: plan?.certificateShortName || "消防设施操作员",
+        手机号: "13800000000",
+        证书名称: plan?.certificateShortName || "消防设施操作员",
       },
     ],
     { header: TEMPLATE_COLUMNS },
@@ -149,8 +149,8 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
   const columns: TableColumnsType<TeachingPlanStudentImportResultRow> = [
     { title: "行号", dataIndex: "rowNo", width: 80, render: (value) => `第${value}行` },
     { title: "学员名称", dataIndex: "studentName", width: 140, render: (value) => value || "-" },
-    { title: "学员编号", dataIndex: "studentNo", width: 140, render: (value) => value || "-" },
-    { title: "证书信息", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
+    { title: "手机号", dataIndex: "phone", width: 140, render: (value) => value || "-" },
+    { title: "证书名称", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
     { title: "结果", dataIndex: "status", width: 90, render: resultStatusTag },
     { title: "说明", dataIndex: "message", width: 220, render: (value) => value || "-" },
   ];
@@ -158,8 +158,8 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
   const previewColumns: TableColumnsType<TeachingPlanStudentImportRowPayload> = [
     { title: "行号", dataIndex: "rowNo", width: 80, render: (value) => `第${value}行` },
     { title: "学员名称", dataIndex: "studentName", width: 140, render: (value) => value || "-" },
-    { title: "学员编号", dataIndex: "studentNo", width: 140, render: (value) => value || "-" },
-    { title: "证书信息", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
+    { title: "手机号", dataIndex: "phone", width: 140, render: (value) => value || "-" },
+    { title: "证书名称", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
   ];
 
   async function confirmImport() {
@@ -219,7 +219,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
           已从Excel读取 {confirmRows.length} 条学员数据，请确认学员信息无误后再导入。
         </div>
         <DataTable<TeachingPlanStudentImportRowPayload>
-          rowKey={(record) => `${record.rowNo}-${record.studentNo || record.studentName || record.certificateInfo}`}
+          rowKey={(record) => `${record.rowNo}-${record.phone || record.studentName || record.certificateInfo}`}
           columns={previewColumns}
           dataSource={confirmRows}
           pagination={{ pageSize: 10, showSizeChanger: false }}
@@ -247,7 +247,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
               <Tag color="red">失败：{result.failedCount}</Tag>
             </Space>
             <DataTable<TeachingPlanStudentImportResultRow>
-              rowKey={(record) => `${record.rowNo}-${record.studentNo || record.studentName || record.certificateInfo}`}
+              rowKey={(record) => `${record.rowNo}-${record.phone || record.studentName || record.certificateInfo}`}
               columns={columns}
               dataSource={sortedItems}
               pagination={{ pageSize: 10, showSizeChanger: false }}

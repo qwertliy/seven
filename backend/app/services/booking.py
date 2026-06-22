@@ -3228,32 +3228,39 @@ def _normalize_class_student_import_rows(rows: list[EducationClassStudentImportR
 
 def _class_student_import_query(db: Session, rows: list[dict[str, Any]]) -> list[tuple[COrder, Student]]:
     """Return candidate orders for class student import matching."""
-    names = [row["studentName"] for row in rows if row["studentName"]]
-    phones = [row["phone"] for row in rows if row["phone"]]
-    certificate_names = [row["certificateName"] for row in rows if row["certificateName"]]
-    conditions = []
-    if names:
-        conditions.append(Student.student_name.in_(list(set(names))))
-    if phones:
-        conditions.append(Student.phone.in_(list(set(phones))))
-    if certificate_names:
-        conditions.append(COrder.certificate_name.in_(list(set(certificate_names))))
-    if not conditions:
+    names = {row["studentName"] for row in rows if row["studentName"]}
+    phones = {row["phone"] for row in rows if row["phone"]}
+    certificate_names = {row["certificateName"] for row in rows if row["certificateName"]}
+    if not names or not phones or not certificate_names:
         return []
     return (
         db.query(COrder, Student)
         .join(Student, Student.id == COrder.student_id)
-        .filter(Student.is_deleted.is_(False), or_(*conditions))
+        .filter(
+            Student.is_deleted.is_(False),
+            Student.student_name.in_(list(names)),
+            Student.phone.in_(list(phones)),
+            COrder.certificate_name.in_(list(certificate_names)),
+        )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
+
+
+def _class_student_import_candidate_map(candidates: list[tuple[COrder, Student]]) -> dict[tuple[str, str, str], list[tuple[COrder, Student]]]:
+    """Group class import candidate orders by student name, phone and certificate name."""
+    candidate_map: dict[tuple[str, str, str], list[tuple[COrder, Student]]] = {}
+    for order, student in candidates:
+        key = (student.student_name or "", student.phone or "", order.certificate_name or "")
+        candidate_map.setdefault(key, []).append((order, student))
+    return candidate_map
 
 
 def _match_class_student_import_row(
     db: Session,
     class_id: int,
     row: dict[str, Any],
-    candidates: list[tuple[COrder, Student]],
+    candidate_map: dict[tuple[str, str, str], list[tuple[COrder, Student]]],
     seen_order_ids: set[int],
 ) -> dict[str, Any]:
     """Match one import row to a class-pullable order and explain the result."""
@@ -3263,13 +3270,7 @@ def _match_class_student_import_row(
         return {**row, "status": "FAILED", "reason": "手机号不能为空"}
     if not row["certificateName"]:
         return {**row, "status": "FAILED", "reason": "证书名称不能为空"}
-    matched = [
-        (order, student)
-        for order, student in candidates
-        if student.student_name == row["studentName"]
-        and (student.phone or "") == row["phone"]
-        and (order.certificate_name or "") == row["certificateName"]
-    ]
+    matched = candidate_map.get((row["studentName"], row["phone"], row["certificateName"]), [])
     if not matched:
         return {**row, "status": "FAILED", "reason": "未找到匹配的报名订单"}
     eligible = [(order, student) for order, student in matched if _is_class_pull_candidate_order(order)]
@@ -3316,8 +3317,9 @@ def preview_class_student_import(
     item = _get_class_or_404(db, class_id)
     normalized_rows = _normalize_class_student_import_rows(rows)
     candidates = _class_student_import_query(db, normalized_rows)
+    candidate_map = _class_student_import_candidate_map(candidates)
     seen_order_ids: set[int] = set()
-    items = [_match_class_student_import_row(db, class_id, row, candidates, seen_order_ids) for row in normalized_rows]
+    items = [_match_class_student_import_row(db, class_id, row, candidate_map, seen_order_ids) for row in normalized_rows]
     success_count = sum(1 for row in items if row["status"] == "SUCCESS")
     failed_count = len(items) - success_count
     set_audit_target("education_class", item.id, item.class_name)
@@ -3731,28 +3733,33 @@ def _find_teaching_plan_import_student(
     db: Session,
     *,
     student_name: str,
-    student_no: str,
+    phone: str,
     certificate_info: str,
 ) -> tuple[Student | None, str | None]:
     """Find one student for a teaching plan import row."""
-    query = db.query(Student.id).filter(Student.is_deleted.is_(False))
-    if student_no:
-        query = query.filter(Student.student_no == student_no)
-    elif student_name:
-        query = query.filter(Student.student_name == student_name)
-    else:
-        return None, "请填写学员名称或学员编号"
-    if certificate_info:
-        query = (
-            query.join(COrder, COrder.student_id == Student.id)
-            .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
-            .filter(COrder.is_deleted.is_(False), _import_certificate_filter(certificate_info))
+    if not student_name:
+        return None, "请填写学员名称"
+    if not phone:
+        return None, "请填写手机号"
+    if not certificate_info:
+        return None, "请填写证书信息"
+    query = (
+        db.query(Student.id)
+        .join(COrder, COrder.student_id == Student.id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .filter(
+            Student.is_deleted.is_(False),
+            Student.student_name == student_name,
+            Student.phone == phone,
+            COrder.is_deleted.is_(False),
+            _import_certificate_filter(certificate_info),
         )
+    )
     student_ids = [row_id for row_id, in query.order_by(Student.id.asc()).distinct().limit(2).all()]
     if not student_ids:
         return None, "未匹配到学员"
     if len(student_ids) > 1:
-        return None, "匹配到多名学员，请补充学员编号或证书信息"
+        return None, "匹配到多名学员，请检查姓名、手机号和证书信息"
     student = db.query(Student).filter(Student.id == student_ids[0], Student.is_deleted.is_(False)).first()
     return student, None
 
@@ -3778,12 +3785,13 @@ def import_teaching_plan_students(
 
     for row in payload.rows:
         student_name = _normalize_import_cell(row.student_name)
-        student_no = _normalize_import_cell(row.student_no)
+        phone = _normalize_import_cell(row.phone)
         certificate_info = _normalize_import_cell(row.certificate_info)
         result = {
             "rowNo": row.row_no,
             "studentName": student_name,
-            "studentNo": student_no,
+            "phone": phone,
+            "studentNo": _normalize_import_cell(row.student_no),
             "certificateInfo": certificate_info,
             "status": "FAILED",
             "message": "",
@@ -3793,7 +3801,7 @@ def import_teaching_plan_students(
         student, error = _find_teaching_plan_import_student(
             db,
             student_name=student_name,
-            student_no=student_no,
+            phone=phone,
             certificate_info=certificate_info,
         )
         if error or student is None:
@@ -3802,6 +3810,7 @@ def import_teaching_plan_students(
             continue
         result["studentId"] = student.id
         result["studentName"] = student.student_name
+        result["phone"] = student.phone
         result["studentNo"] = student.student_no
         if _has_passed_teaching_plan_certificate(db, schedule, student.id):
             result["status"] = "SKIPPED"
