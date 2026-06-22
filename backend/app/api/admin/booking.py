@@ -1,4 +1,7 @@
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
@@ -15,6 +18,8 @@ from app.schemas.booking import (
     EducationClassAssignmentBackfillRequest,
     EducationClassCreateRequest,
     EducationClassPullStudentsRequest,
+    EducationClassStudentImportConfirmRequest,
+    EducationClassStudentImportRequest,
     EducationClassTransferStudentRequest,
     EducationClassRuleCreateRequest,
     EducationClassRuleUpdateRequest,
@@ -36,6 +41,8 @@ from app.services.booking import (
     confirm_schedules,
     backfill_unassigned_effective_orders,
     batch_assign_class_assignment_records,
+    build_class_student_import_template_workbook,
+    confirm_class_student_import,
     create_auto_schedule_rule,
     create_class,
     create_class_rule,
@@ -47,6 +54,7 @@ from app.services.booking import (
     delete_schedule,
     delete_site,
     delete_teacher,
+    export_class_students_workbook,
     generate_auto_schedule_plan,
     get_auto_schedule_rule_detail,
     get_class_detail,
@@ -75,6 +83,7 @@ from app.services.booking import (
     list_teaching_plans,
     pull_teaching_plan_students,
     pull_class_students,
+    preview_class_student_import,
     remove_class_student,
     transfer_class_student,
     reset_auto_generated_pending_schedules,
@@ -97,6 +106,16 @@ from app.services.booking import (
 )
 
 router = APIRouter()
+
+
+def _xlsx_response(content: bytes, filename: str) -> Response:
+    """Build a downloadable xlsx response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
 
 
 def _serialize_teacher_user_option(
@@ -506,6 +525,15 @@ def list_classes_route(
     return success_response({"items": [serialize_class(item, qr_code_map.get(item.head_teacher_id)) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
+@router.get("/education/classes/students/import-template")
+@audit_log(module="education", module_name="教务管理", operation_type="EXPORT", action="education:class:student:import", default_content="下载班级学员导入模板")
+def download_class_student_import_template_route(
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:import")),
+):
+    """Download the class student import template."""
+    return _xlsx_response(build_class_student_import_template_workbook(), "班级学员导入模板.xlsx")
+
+
 @router.get("/education/classes/{class_id}")
 def get_class_detail_route(
     class_id: int,
@@ -514,6 +542,24 @@ def get_class_detail_route(
 ):
     """Return one education class detail."""
     return success_response(get_class_detail(db, class_id), get_request_id())
+
+
+@router.get("/education/classes/{class_id}/students/export")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="EXPORT",
+    action="education:class:student:export",
+    default_content="导出班级学员",
+    is_sensitive=True,
+)
+def export_class_students_route(
+    class_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:export")),
+):
+    """Export all students in one education class."""
+    return _xlsx_response(export_class_students_workbook(db, class_id), "班级学员信息.xlsx")
 
 
 @router.get("/education/classes/{class_id}/eligible-students")
@@ -659,6 +705,30 @@ def pull_class_students_route(
 ):
     """Pull enrolled students into one education class."""
     return success_response(pull_class_students(db, class_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/classes/{class_id}/students/import-preview")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:class:student:import", default_content="预览班级学员导入", is_sensitive=True)
+def preview_class_student_import_route(
+    class_id: int,
+    payload: EducationClassStudentImportRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:import")),
+):
+    """Preview class student Excel import matching and eligibility."""
+    return success_response(preview_class_student_import(db, class_id, payload.rows), get_request_id())
+
+
+@router.post("/education/classes/{class_id}/students/import-confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:class:student:import", default_content="确认导入班级学员", is_sensitive=True)
+def confirm_class_student_import_route(
+    class_id: int,
+    payload: EducationClassStudentImportConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:import")),
+):
+    """Confirm class student Excel import after preview."""
+    return success_response(confirm_class_student_import(db, class_id, payload, current_user.id), get_request_id())
 
 
 @router.post("/education/class-rules")

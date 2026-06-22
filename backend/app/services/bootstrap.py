@@ -1813,6 +1813,8 @@ def seed_initial_data(db: Session) -> None:
         ("education:class:student:add", "拉取班级学员", "BUTTON", None, None, "education:class:menu", 3),
         ("education:class:student:remove", "移除班级学员", "BUTTON", None, None, "education:class:menu", 4),
         ("education:class:student:transfer", "转出班级学员", "BUTTON", None, None, "education:class:menu", 5),
+        ("education:class:student:import", "导入班级学员", "BUTTON", None, None, "education:class:menu", 6),
+        ("education:class:student:export", "导出班级学员", "BUTTON", None, None, "education:class:menu", 7),
         ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
         ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
         ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),

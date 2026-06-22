@@ -52,6 +52,8 @@ from app.schemas.booking import (
     EducationClassAssignmentBackfillRequest,
     EducationClassAssignmentIgnoreRequest,
     EducationClassPullStudentsRequest,
+    EducationClassStudentImportConfirmRequest,
+    EducationClassStudentImportRowRequest,
     EducationClassTransferStudentRequest,
     EducationClassRuleCreateRequest,
     EducationClassRuleUpdateRequest,
@@ -106,6 +108,9 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:class:update", "编辑班级", "BUTTON", None, None, "education:class:menu", 2),
     ("education:class:student:add", "拉取班级学员", "BUTTON", None, None, "education:class:menu", 3),
     ("education:class:student:remove", "移除班级学员", "BUTTON", None, None, "education:class:menu", 4),
+    ("education:class:student:transfer", "转出班级学员", "BUTTON", None, None, "education:class:menu", 5),
+    ("education:class:student:import", "导入班级学员", "BUTTON", None, None, "education:class:menu", 6),
+    ("education:class:student:export", "导出班级学员", "BUTTON", None, None, "education:class:menu", 7),
     ("education:class-rule:menu", "分班规则", "MENU", "/education/class-rules", "EducationClassRuleList", "education:class:group", 2),
     ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
     ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
@@ -120,6 +125,7 @@ CLASS_GENERATION_METHODS = {"MANUAL", "RULE", "SYSTEM"}
 CLASS_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_RULE_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED"}
+CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "手机号", "证书名称"]
 
 def _normalize_text(value: str | None) -> str | None:
     """Return trimmed text or None."""
@@ -3154,6 +3160,172 @@ def list_class_eligible_students(
     return items, total
 
 
+def build_class_student_import_template_workbook() -> bytes:
+    """Build the Excel import template for education class students."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "班级学员导入模板"
+    worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
+    worksheet.append(["张三", "13800000000", "消防设施操作员"])
+    worksheet.column_dimensions["A"].width = 18
+    worksheet.column_dimensions["B"].width = 18
+    worksheet.column_dimensions["C"].width = 28
+    stream = BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def _write_class_student_export_sheet(rows: list[dict[str, Any]]) -> bytes:
+    """Build an Excel workbook for class student export rows."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "班级学员"
+    worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
+    for row in rows:
+        worksheet.append([row.get("studentName") or "", row.get("phone") or "", row.get("certificateName") or ""])
+    worksheet.column_dimensions["A"].width = 18
+    worksheet.column_dimensions["B"].width = 18
+    worksheet.column_dimensions["C"].width = 28
+    stream = BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def export_class_students_workbook(db: Session, class_id: int) -> bytes:
+    """Export all active students in one education class as an Excel workbook."""
+    item = _get_class_or_404(db, class_id)
+    rows = [serialize_class_student(row) for row in _class_student_map(db, [class_id]).get(class_id, [])]
+    set_audit_target("education_class", item.id, item.class_name)
+    set_audit_content(f"导出班级【{item.class_name}】学员信息，共{len(rows)}人")
+    set_audit_diff({"classId": item.id, "className": item.class_name, "total": len(rows)})
+    return _write_class_student_export_sheet(rows)
+
+
+def _normalize_class_student_import_rows(rows: list[EducationClassStudentImportRowRequest]) -> list[dict[str, Any]]:
+    """Normalize class student import rows before matching."""
+    normalized_rows: list[dict[str, Any]] = []
+    for item in rows:
+        row = {
+            "rowNo": item.row_no,
+            "studentName": _normalize_text(item.student_name),
+            "phone": _normalize_text(item.phone),
+            "certificateName": _normalize_text(item.certificate_name),
+        }
+        if row["studentName"] or row["phone"] or row["certificateName"]:
+            normalized_rows.append(row)
+    if not normalized_rows:
+        raise AppError("EDU-CLASS-STUDENT-IMPORT-EMPTY", "导入数据为空，请至少填写一行学员信息", 400)
+    return normalized_rows
+
+
+def _class_student_import_query(db: Session, rows: list[dict[str, Any]]) -> list[tuple[COrder, Student]]:
+    """Return candidate orders for class student import matching."""
+    names = [row["studentName"] for row in rows if row["studentName"]]
+    phones = [row["phone"] for row in rows if row["phone"]]
+    certificate_names = [row["certificateName"] for row in rows if row["certificateName"]]
+    conditions = []
+    if names:
+        conditions.append(Student.student_name.in_(list(set(names))))
+    if phones:
+        conditions.append(Student.phone.in_(list(set(phones))))
+    if certificate_names:
+        conditions.append(COrder.certificate_name.in_(list(set(certificate_names))))
+    if not conditions:
+        return []
+    return (
+        db.query(COrder, Student)
+        .join(Student, Student.id == COrder.student_id)
+        .filter(Student.is_deleted.is_(False), or_(*conditions))
+        .order_by(COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+
+
+def _match_class_student_import_row(
+    db: Session,
+    class_id: int,
+    row: dict[str, Any],
+    candidates: list[tuple[COrder, Student]],
+    seen_order_ids: set[int],
+) -> dict[str, Any]:
+    """Match one import row to a class-pullable order and explain the result."""
+    if not row["studentName"]:
+        return {**row, "status": "FAILED", "reason": "学员名称不能为空"}
+    if not row["phone"]:
+        return {**row, "status": "FAILED", "reason": "手机号不能为空"}
+    if not row["certificateName"]:
+        return {**row, "status": "FAILED", "reason": "证书名称不能为空"}
+    matched = [
+        (order, student)
+        for order, student in candidates
+        if student.student_name == row["studentName"]
+        and (student.phone or "") == row["phone"]
+        and (order.certificate_name or "") == row["certificateName"]
+    ]
+    if not matched:
+        return {**row, "status": "FAILED", "reason": "未找到匹配的报名订单"}
+    eligible = [(order, student) for order, student in matched if _is_class_pull_candidate_order(order)]
+    if not eligible:
+        reasons: list[str] = []
+        for order, _student in matched[:5]:
+            if order.teaching_class_id == class_id:
+                reasons.append("学员已在当前班级")
+            elif order.teaching_class_id is not None:
+                reasons.append("学员已分配到其他班级")
+            elif order.certificate_status == "CERTIFICATE_RECEIVED":
+                reasons.append("学员已领证")
+            elif not _is_effective_order(order):
+                reasons.append("订单未生效")
+            else:
+                reasons.append("不满足入班条件")
+        return {**row, "status": "FAILED", "reason": "；".join(dict.fromkeys(reasons)) or "不满足入班条件"}
+    if len(eligible) > 1:
+        return {**row, "status": "FAILED", "reason": "匹配到多个可导入报名订单，请人工处理"}
+    order, student = eligible[0]
+    if order.id in seen_order_ids:
+        return {**row, "status": "FAILED", "reason": "Excel中存在重复学员报名订单"}
+    seen_order_ids.add(order.id)
+    return {
+        **row,
+        "status": "SUCCESS",
+        "reason": "可导入",
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "studentId": student.id,
+        "productName": order.product_name,
+        "matchedStudentName": student.student_name,
+        "matchedPhone": student.phone,
+        "matchedCertificateName": order.certificate_name,
+    }
+
+
+def preview_class_student_import(
+    db: Session,
+    class_id: int,
+    rows: list[EducationClassStudentImportRowRequest],
+) -> dict[str, Any]:
+    """Preview class student Excel import matching and eligibility results."""
+    item = _get_class_or_404(db, class_id)
+    normalized_rows = _normalize_class_student_import_rows(rows)
+    candidates = _class_student_import_query(db, normalized_rows)
+    seen_order_ids: set[int] = set()
+    items = [_match_class_student_import_row(db, class_id, row, candidates, seen_order_ids) for row in normalized_rows]
+    success_count = sum(1 for row in items if row["status"] == "SUCCESS")
+    failed_count = len(items) - success_count
+    set_audit_target("education_class", item.id, item.class_name)
+    set_audit_content(f"预览班级【{item.class_name}】Excel导入学员，成功{success_count}人，失败{failed_count}人")
+    set_audit_diff({"classId": item.id, "total": len(items), "successCount": success_count, "failedCount": failed_count, "items": items[:100]})
+    return {"total": len(items), "successCount": success_count, "failedCount": failed_count, "items": items}
+
+
 def _parse_system_log_diff(log: SystemLog) -> dict[str, Any]:
     """Parse a system log diff payload as a dict."""
     if not log.diff_data:
@@ -3706,15 +3878,16 @@ def import_teaching_plan_students(
     }
 
 
-def pull_class_students(
+def _add_class_students_by_order_ids(
     db: Session,
-    class_id: int,
-    payload: EducationClassPullStudentsRequest,
+    item: EducationClass,
+    order_ids: list[int],
     operator_id: int,
+    *,
+    join_method: str = "MANUAL",
 ) -> dict[str, Any]:
-    """Pull selected enrolled order students into one education class."""
-    item = _get_class_or_404(db, class_id)
-    order_ids = list(dict.fromkeys(payload.order_ids))
+    """Add selected enrolled order students into one education class."""
+    order_ids = list(dict.fromkeys(order_ids))
     rows = (
         db.query(COrder, Student)
         .join(Student, Student.id == COrder.student_id)
@@ -3746,7 +3919,7 @@ def pull_class_students(
     existing = {
         row.student_id: row
         for row in db.query(EducationClassStudent)
-        .filter(EducationClassStudent.class_id == class_id, EducationClassStudent.student_id.in_(student_ids))
+        .filter(EducationClassStudent.class_id == item.id, EducationClassStudent.student_id.in_(student_ids))
         .all()
     }
     duplicate_ids = [student_id for student_id, row in existing.items() if not row.is_deleted and row.status == "ACTIVE"]
@@ -3769,7 +3942,7 @@ def pull_class_students(
             "student_name_snapshot": student.student_name,
             "phone_snapshot": student.phone,
             "joined_at": now,
-            "join_method": "MANUAL",
+            "join_method": join_method,
             "status": "ACTIVE",
             "is_deleted": False,
             "updated_by": operator_id,
@@ -3777,7 +3950,7 @@ def pull_class_students(
         }
         if row is None:
             row = EducationClassStudent(
-                class_id=class_id,
+                class_id=item.id,
                 student_id=student.id,
                 created_by=operator_id,
                 **row_payload,
@@ -3795,22 +3968,59 @@ def pull_class_students(
         order.updated_by = operator_id
         db.add(order)
         student_names.append(student.student_name)
-    _update_class_student_count(db, class_id)
+    _update_class_student_count(db, item.id)
+    return {
+        "orderIds": order_ids,
+        "studentIds": student_ids,
+        "studentNames": student_names,
+        "addedIds": added_ids,
+        "restoredIds": restored_ids,
+    }
+
+
+def pull_class_students(
+    db: Session,
+    class_id: int,
+    payload: EducationClassPullStudentsRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Pull selected enrolled order students into one education class."""
+    item = _get_class_or_404(db, class_id)
+    result = _add_class_students_by_order_ids(db, item, payload.order_ids, operator_id, join_method="MANUAL")
     db.commit()
     db.refresh(item)
     set_audit_target("education_class", item.id, item.class_name)
-    set_audit_content(f"班级【{item.class_name}】拉取{len(added_ids) + len(restored_ids)}名学员")
+    set_audit_content(f"班级【{item.class_name}】拉取{len(result['addedIds']) + len(result['restoredIds'])}名学员")
     set_audit_diff(
         {
             "classId": item.id,
-            "orderIds": order_ids,
-            "studentIds": student_ids,
-            "studentNames": student_names,
-            "addedIds": added_ids,
-            "restoredIds": restored_ids,
+            **result,
         }
     )
     return get_class_detail(db, class_id)
+
+
+def confirm_class_student_import(
+    db: Session,
+    class_id: int,
+    payload: EducationClassStudentImportConfirmRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Confirm and import previously previewed eligible class students."""
+    item = _get_class_or_404(db, class_id)
+    result = _add_class_students_by_order_ids(db, item, payload.order_ids, operator_id, join_method="IMPORT")
+    db.commit()
+    db.refresh(item)
+    imported_count = len(result["addedIds"]) + len(result["restoredIds"])
+    set_audit_target("education_class", item.id, item.class_name)
+    set_audit_content(f"班级【{item.class_name}】Excel导入{imported_count}名学员")
+    set_audit_diff({"classId": item.id, **result})
+    return {
+        "total": len(payload.order_ids),
+        "successCount": imported_count,
+        "failedCount": len(payload.order_ids) - imported_count,
+        "detail": get_class_detail(db, class_id),
+    }
 
 
 def remove_class_student(db: Session, class_id: int, class_student_id: int, operator_id: int) -> dict[str, Any]:
