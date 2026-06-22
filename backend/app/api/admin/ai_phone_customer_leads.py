@@ -8,6 +8,7 @@ from app.core.operation_audit import audit_log, set_audit_content, set_audit_dif
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
+from app.services.ai_phone import list_local_enterprise_users
 from app.services.ai_phone_customer_leads import (
     assign_ai_phone_customer_leads,
     claim_ai_phone_customer_leads,
@@ -52,6 +53,28 @@ def list_customer_lead_departments_route(
 ):
     """Return cached AI phone departments for lead filters."""
     return success_response({"items": list_ai_phone_customer_departments(db)}, get_request_id())
+
+
+@router.get("/owner-options")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="PRIVATE_ACCESS",
+    action="crm:ai-customer-lead:list",
+    default_content="查看AI手机客户线索负责人选项",
+    is_sensitive=True,
+    record_query=True,
+)
+def list_customer_lead_owner_options_route(
+    keyword: str | None = Query(None, max_length=80),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, alias="pageSize", ge=1, le=100),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:ai-customer-lead:list")),
+):
+    """Return locally cached AI phone employees for customer lead owner filters."""
+    data = list_local_enterprise_users(db, page=page, page_size=page_size, keyword=keyword)
+    return success_response(data, get_request_id())
 
 
 @router.get("/all-customers")

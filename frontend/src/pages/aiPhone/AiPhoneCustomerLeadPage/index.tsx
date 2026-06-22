@@ -35,6 +35,7 @@ import {
 import { fetchUsers, type UserListItem } from "@/api/auth";
 import {
   confirmCDeal,
+  fetchAiPhoneCustomerLeadOwnerOptions,
   fetchCFieldOptions,
   createCCustomer,
   fetchCCrmMetaOptions,
@@ -52,7 +53,6 @@ import {
   checkAiPhoneCustomerLeadConsistency,
   createAiPhonePendingCustomer,
   deleteAiPhoneCustomerLeads,
-  fetchAiPhoneEmployees,
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomerLeadDepartments,
   fetchAiPhoneCustomerLeads,
@@ -67,7 +67,6 @@ import {
   syncAiPhoneCustomerDetailsForLeads,
   updateAiPhoneCustomerLead,
   type AiPhoneCustomerDetail,
-  type AiPhoneEmployeeItem,
   type AiPhoneCustomerLeadItem,
   type AiPhoneCustomerSyncLogItem,
   type AiPhoneDepartmentItem,
@@ -97,7 +96,6 @@ const { RangePicker } = DatePicker;
 
 type LeadView = "pending" | "assigned" | "pool";
 type ActionMode = "assign" | "recycle";
-type ConvertMode = "customer";
 type DateRangeValue = [Dayjs, Dayjs] | null;
 
 const CREATED_RANGE_OPTIONS = [
@@ -418,7 +416,16 @@ export default function AiPhoneCustomerLeadPage({
   const [editRecord, setEditRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
-  const [aiPhoneEmployees, setAiPhoneEmployees] = useState<AiPhoneEmployeeItem[]>([]);
+  const [ownerEmployeeItems, setOwnerEmployeeItems] = useState<
+    Array<{
+      employeeId?: string | number;
+      employeeName?: string;
+      appNickName?: string;
+      appAccount?: string;
+      mobile?: string;
+      department?: string;
+    }>
+  >([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
@@ -569,7 +576,7 @@ export default function AiPhoneCustomerLeadPage({
   const ownerEmployeeOptions = useMemo(
     () => {
       const seen = new Set<string>();
-      return aiPhoneEmployees
+      return ownerEmployeeItems
         .filter((item) => item.employeeId !== undefined && item.employeeId !== null)
         .map((item) => {
           const value = String(item.employeeId);
@@ -586,19 +593,22 @@ export default function AiPhoneCustomerLeadPage({
           return true;
         });
     },
-    [aiPhoneEmployees],
+    [ownerEmployeeItems],
   );
 
   async function loadAiPhoneEmployeeOptions() {
     const pageSizeForOptions = 100;
-    const firstPage = await fetchAiPhoneEmployees({ page: 1, pageSize: pageSizeForOptions });
+    const firstPage = await fetchAiPhoneCustomerLeadOwnerOptions({ page: 1, pageSize: pageSizeForOptions });
     const mergedItems = [...(firstPage.items || [])];
     const totalPages = Math.ceil((firstPage.total || mergedItems.length) / pageSizeForOptions);
     for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
-      const response = await fetchAiPhoneEmployees({ page: nextPage, pageSize: pageSizeForOptions });
+      const response = await fetchAiPhoneCustomerLeadOwnerOptions({
+        page: nextPage,
+        pageSize: pageSizeForOptions,
+      });
       mergedItems.push(...(response.items || []));
     }
-    setAiPhoneEmployees(mergedItems);
+    setOwnerEmployeeItems(mergedItems);
   }
 
   async function loadData(nextPage = page, nextPageSize = pageSize) {
@@ -703,9 +713,9 @@ export default function AiPhoneCustomerLeadPage({
       ownerName: record.ownerName || undefined,
       sex: undefined,
       age: undefined,
-      wechat: record.wechat || undefined,
-      city: record.city || undefined,
-      address: record.address || undefined,
+      wechat: undefined,
+      city: undefined,
+      address: undefined,
       email: undefined,
       companyName: undefined,
       education: undefined,
@@ -905,7 +915,6 @@ export default function AiPhoneCustomerLeadPage({
         setRepairSyncing(true);
         try {
           const result = await syncAiPhoneAllCustomersFullRepair({
-            view,
             pageSize: 100,
             maxPages: 200,
             pageConcurrency: 5,
@@ -1144,7 +1153,7 @@ export default function AiPhoneCustomerLeadPage({
 
   useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
-    loadAiPhoneEmployeeOptions().catch(() => setAiPhoneEmployees([]));
+    loadAiPhoneEmployeeOptions().catch(() => setOwnerEmployeeItems([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
     fetchCFieldOptions().then(setDealFieldOptions).catch(() => setDealFieldOptions({}));
     fetchCCrmMetaOptions()

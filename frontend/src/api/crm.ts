@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { AiPhoneEmployeeItem } from "./aiPhone";
 import type { FileAsset, UploadCredential } from "./storage";
 import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
@@ -179,6 +180,13 @@ export type CCrmMetaOptions = {
   customerOwnerScopeType: string;
   leadUsers: OptionItem[];
   customerUsers: OptionItem[];
+};
+
+export type AiPhoneOwnerOptionsResponse = {
+  items: AiPhoneEmployeeItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export async function fetchBusinessEnrollmentReport(params: {
@@ -2582,6 +2590,19 @@ export async function fetchCrmMetaOptions() {
 export async function fetchCCrmMetaOptions() {
   const response =
     await apiClient.get<ApiResponse<CCrmMetaOptions>>("/api/admin/crm/c-meta-options");
+  return response.data.data;
+}
+
+/** 获取 AI 手机客户线索负责人选项。 */
+export async function fetchAiPhoneCustomerLeadOwnerOptions(params?: {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhoneOwnerOptionsResponse>>(
+    "/api/admin/ai-phone/customer-leads/owner-options",
+    { params },
+  );
   return response.data.data;
 }
 
