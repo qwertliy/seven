@@ -25,7 +25,7 @@ type ClassImportPreviewState = {
   selectedOrderIds: number[];
 };
 
-const TEMPLATE_COLUMNS = ["学员名称", "手机号", "证书名称"];
+const TEMPLATE_COLUMNS = ["学员名称", "身份证号", "证书名称"];
 
 function normalizeCellValue(value: unknown) {
   if (value === null || value === undefined) return "";
@@ -53,10 +53,10 @@ function rowsFromSheet(sheet: XLSX.WorkSheet): EducationClassStudentImportRowPay
     .map((row, index) => ({
       rowNo: index + 2,
       studentName: normalizeCellValue(row["学员名称"]),
-      phone: normalizeCellValue(row["手机号"]),
+      idCardNo: normalizeCellValue(row["身份证号"]),
       certificateName: normalizeCellValue(row["证书名称"]),
     }))
-    .filter((row) => row.studentName || row.phone || row.certificateName);
+    .filter((row) => row.studentName || row.idCardNo || row.certificateName);
 }
 
 function validateHeaders(headers: string[]) {
@@ -80,7 +80,7 @@ function resultStatusTag(status: EducationClassStudentImportPreviewRow["status"]
 function importRowKey(record: EducationClassStudentImportPreviewRow) {
   return record.status === "SUCCESS" && record.orderId
     ? record.orderId
-    : `failed-${record.rowNo}-${record.phone || record.studentName || record.certificateName || ""}`;
+    : `failed-${record.rowNo}-${record.idCardNo || record.studentName || record.certificateName || ""}`;
 }
 
 /** Import students into an education class through the confirmed Excel workflow. */
@@ -199,7 +199,7 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
   const columns: TableColumnsType<EducationClassStudentImportPreviewRow> = [
     { title: "行号", dataIndex: "rowNo", width: 80, render: (value) => `第${value}行` },
     { title: "学员名称", dataIndex: "studentName", width: 130, render: (value) => value || "-" },
-    { title: "手机号", dataIndex: "phone", width: 130, render: (value) => value || "-" },
+    { title: "身份证号", dataIndex: "idCardNo", width: 180, render: (value) => value || "-" },
     { title: "证书名称", dataIndex: "certificateName", width: 180, render: (value) => value || "-" },
     { title: "结果", dataIndex: "status", width: 100, render: resultStatusTag },
     { title: "失败原因", dataIndex: "reason", width: 220, render: (value) => value || "-" },

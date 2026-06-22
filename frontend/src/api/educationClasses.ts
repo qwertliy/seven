@@ -192,7 +192,7 @@ export type EducationClassAssignmentBatchAssignResult = {
 export type EducationClassStudentImportRowPayload = {
   rowNo: number;
   studentName?: string;
-  phone?: string;
+  idCardNo?: string;
   certificateName?: string;
 };
 
@@ -204,6 +204,7 @@ export type EducationClassStudentImportPreviewRow = EducationClassStudentImportR
   studentId?: number;
   productName?: string;
   matchedStudentName?: string;
+  matchedIdCardNo?: string;
   matchedPhone?: string;
   matchedCertificateName?: string;
 };

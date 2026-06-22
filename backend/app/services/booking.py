@@ -125,7 +125,7 @@ CLASS_GENERATION_METHODS = {"MANUAL", "RULE", "SYSTEM"}
 CLASS_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_RULE_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED"}
-CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "手机号", "证书名称"]
+CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "身份证号", "证书名称"]
 
 def _normalize_text(value: str | None) -> str | None:
     """Return trimmed text or None."""
@@ -3170,7 +3170,7 @@ def build_class_student_import_template_workbook() -> bytes:
     worksheet = workbook.active
     worksheet.title = "班级学员导入模板"
     worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
-    worksheet.append(["张三", "13800000000", "消防设施操作员"])
+    worksheet.append(["张三", "110101199001011234", "消防设施操作员"])
     worksheet.column_dimensions["A"].width = 18
     worksheet.column_dimensions["B"].width = 18
     worksheet.column_dimensions["C"].width = 28
@@ -3190,7 +3190,7 @@ def _write_class_student_export_sheet(rows: list[dict[str, Any]]) -> bytes:
     worksheet.title = "班级学员"
     worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
     for row in rows:
-        worksheet.append([row.get("studentName") or "", row.get("phone") or "", row.get("certificateName") or ""])
+        worksheet.append([row.get("studentName") or "", row.get("idCardNo") or "", row.get("certificateName") or ""])
     worksheet.column_dimensions["A"].width = 18
     worksheet.column_dimensions["B"].width = 18
     worksheet.column_dimensions["C"].width = 28
@@ -3202,7 +3202,20 @@ def _write_class_student_export_sheet(rows: list[dict[str, Any]]) -> bytes:
 def export_class_students_workbook(db: Session, class_id: int) -> bytes:
     """Export all active students in one education class as an Excel workbook."""
     item = _get_class_or_404(db, class_id)
-    rows = [serialize_class_student(row) for row in _class_student_map(db, [class_id]).get(class_id, [])]
+    rows = [
+        {
+            "studentName": class_student.student_name_snapshot,
+            "idCardNo": student.id_card_no if student else "",
+            "certificateName": class_student.certificate_name_snapshot,
+        }
+        for class_student, student in (
+            db.query(EducationClassStudent, Student)
+            .outerjoin(Student, Student.id == EducationClassStudent.student_id)
+            .filter(EducationClassStudent.class_id == class_id, EducationClassStudent.is_deleted.is_(False), EducationClassStudent.status == "ACTIVE")
+            .order_by(EducationClassStudent.joined_at.desc(), EducationClassStudent.id.desc())
+            .all()
+        )
+    ]
     set_audit_target("education_class", item.id, item.class_name)
     set_audit_content(f"导出班级【{item.class_name}】学员信息，共{len(rows)}人")
     set_audit_diff({"classId": item.id, "className": item.class_name, "total": len(rows)})
@@ -3216,10 +3229,10 @@ def _normalize_class_student_import_rows(rows: list[EducationClassStudentImportR
         row = {
             "rowNo": item.row_no,
             "studentName": _normalize_text(item.student_name),
-            "phone": _normalize_text(item.phone),
+            "idCardNo": _normalize_text(item.id_card_no),
             "certificateName": _normalize_text(item.certificate_name),
         }
-        if row["studentName"] or row["phone"] or row["certificateName"]:
+        if row["studentName"] or row["idCardNo"] or row["certificateName"]:
             normalized_rows.append(row)
     if not normalized_rows:
         raise AppError("EDU-CLASS-STUDENT-IMPORT-EMPTY", "导入数据为空，请至少填写一行学员信息", 400)
@@ -3229,9 +3242,9 @@ def _normalize_class_student_import_rows(rows: list[EducationClassStudentImportR
 def _class_student_import_query(db: Session, rows: list[dict[str, Any]]) -> list[tuple[COrder, Student]]:
     """Return candidate orders for class student import matching."""
     names = {row["studentName"] for row in rows if row["studentName"]}
-    phones = {row["phone"] for row in rows if row["phone"]}
+    id_card_nos = {row["idCardNo"] for row in rows if row["idCardNo"]}
     certificate_names = {row["certificateName"] for row in rows if row["certificateName"]}
-    if not names or not phones or not certificate_names:
+    if not names or not id_card_nos or not certificate_names:
         return []
     return (
         db.query(COrder, Student)
@@ -3239,7 +3252,7 @@ def _class_student_import_query(db: Session, rows: list[dict[str, Any]]) -> list
         .filter(
             Student.is_deleted.is_(False),
             Student.student_name.in_(list(names)),
-            Student.phone.in_(list(phones)),
+            Student.id_card_no.in_(list(id_card_nos)),
             COrder.certificate_name.in_(list(certificate_names)),
         )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
@@ -3248,10 +3261,10 @@ def _class_student_import_query(db: Session, rows: list[dict[str, Any]]) -> list
 
 
 def _class_student_import_candidate_map(candidates: list[tuple[COrder, Student]]) -> dict[tuple[str, str, str], list[tuple[COrder, Student]]]:
-    """Group class import candidate orders by student name, phone and certificate name."""
+    """Group class import candidate orders by student name, ID card number and certificate name."""
     candidate_map: dict[tuple[str, str, str], list[tuple[COrder, Student]]] = {}
     for order, student in candidates:
-        key = (student.student_name or "", student.phone or "", order.certificate_name or "")
+        key = (student.student_name or "", student.id_card_no or "", order.certificate_name or "")
         candidate_map.setdefault(key, []).append((order, student))
     return candidate_map
 
@@ -3266,11 +3279,11 @@ def _match_class_student_import_row(
     """Match one import row to a class-pullable order and explain the result."""
     if not row["studentName"]:
         return {**row, "status": "FAILED", "reason": "学员名称不能为空"}
-    if not row["phone"]:
-        return {**row, "status": "FAILED", "reason": "手机号不能为空"}
+    if not row["idCardNo"]:
+        return {**row, "status": "FAILED", "reason": "身份证号不能为空"}
     if not row["certificateName"]:
         return {**row, "status": "FAILED", "reason": "证书名称不能为空"}
-    matched = candidate_map.get((row["studentName"], row["phone"], row["certificateName"]), [])
+    matched = candidate_map.get((row["studentName"], row["idCardNo"], row["certificateName"]), [])
     if not matched:
         return {**row, "status": "FAILED", "reason": "未找到匹配的报名订单"}
     eligible = [(order, student) for order, student in matched if _is_class_pull_candidate_order(order)]
@@ -3303,6 +3316,7 @@ def _match_class_student_import_row(
         "studentId": student.id,
         "productName": order.product_name,
         "matchedStudentName": student.student_name,
+        "matchedIdCardNo": student.id_card_no,
         "matchedPhone": student.phone,
         "matchedCertificateName": order.certificate_name,
     }
@@ -3733,14 +3747,14 @@ def _find_teaching_plan_import_student(
     db: Session,
     *,
     student_name: str,
-    phone: str,
+    id_card_no: str,
     certificate_info: str,
 ) -> tuple[Student | None, str | None]:
     """Find one student for a teaching plan import row."""
     if not student_name:
         return None, "请填写学员名称"
-    if not phone:
-        return None, "请填写手机号"
+    if not id_card_no:
+        return None, "请填写身份证号"
     if not certificate_info:
         return None, "请填写证书信息"
     query = (
@@ -3750,7 +3764,7 @@ def _find_teaching_plan_import_student(
         .filter(
             Student.is_deleted.is_(False),
             Student.student_name == student_name,
-            Student.phone == phone,
+            Student.id_card_no == id_card_no,
             COrder.is_deleted.is_(False),
             _import_certificate_filter(certificate_info),
         )
@@ -3759,7 +3773,7 @@ def _find_teaching_plan_import_student(
     if not student_ids:
         return None, "未匹配到学员"
     if len(student_ids) > 1:
-        return None, "匹配到多名学员，请检查姓名、手机号和证书信息"
+        return None, "匹配到多名学员，请检查姓名、身份证号和证书信息"
     student = db.query(Student).filter(Student.id == student_ids[0], Student.is_deleted.is_(False)).first()
     return student, None
 
@@ -3785,12 +3799,13 @@ def import_teaching_plan_students(
 
     for row in payload.rows:
         student_name = _normalize_import_cell(row.student_name)
-        phone = _normalize_import_cell(row.phone)
+        id_card_no = _normalize_import_cell(row.id_card_no)
         certificate_info = _normalize_import_cell(row.certificate_info)
         result = {
             "rowNo": row.row_no,
             "studentName": student_name,
-            "phone": phone,
+            "idCardNo": id_card_no,
+            "phone": _normalize_import_cell(row.phone),
             "studentNo": _normalize_import_cell(row.student_no),
             "certificateInfo": certificate_info,
             "status": "FAILED",
@@ -3801,7 +3816,7 @@ def import_teaching_plan_students(
         student, error = _find_teaching_plan_import_student(
             db,
             student_name=student_name,
-            phone=phone,
+            id_card_no=id_card_no,
             certificate_info=certificate_info,
         )
         if error or student is None:
@@ -3810,6 +3825,7 @@ def import_teaching_plan_students(
             continue
         result["studentId"] = student.id
         result["studentName"] = student.student_name
+        result["idCardNo"] = student.id_card_no
         result["phone"] = student.phone
         result["studentNo"] = student.student_no
         if _has_passed_teaching_plan_certificate(db, schedule, student.id):

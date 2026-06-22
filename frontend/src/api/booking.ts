@@ -125,7 +125,7 @@ export type TeachingPlanDetail = TeachingPlanItem & {
 export type TeachingPlanStudentImportRowPayload = {
   rowNo: number;
   studentName?: string;
-  phone?: string;
+  idCardNo?: string;
   studentNo?: string;
   certificateInfo?: string;
 };
