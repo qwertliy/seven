@@ -3170,7 +3170,6 @@ def build_class_student_import_template_workbook() -> bytes:
     worksheet = workbook.active
     worksheet.title = "班级学员导入模板"
     worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
-    worksheet.append(["张三", "110101199001011234", "消防设施操作员"])
     worksheet.column_dimensions["A"].width = 18
     worksheet.column_dimensions["B"].width = 18
     worksheet.column_dimensions["C"].width = 28

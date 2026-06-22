@@ -59,17 +59,8 @@ function validateHeaders(headers: string[]) {
   return TEMPLATE_COLUMNS.filter((header) => !headerSet.has(header));
 }
 
-function downloadTemplate(plan: TeachingPlanDetail | null) {
-  const worksheet = XLSX.utils.json_to_sheet(
-    [
-      {
-        学员名称: "张三",
-        身份证号: "110101199001011234",
-        证书名称: plan?.certificateShortName || "消防设施操作员",
-      },
-    ],
-    { header: TEMPLATE_COLUMNS },
-  );
+function downloadTemplate() {
+  const worksheet = XLSX.utils.aoa_to_sheet([TEMPLATE_COLUMNS]);
   worksheet["!cols"] = [{ wch: 18 }, { wch: 18 }, { wch: 28 }];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "上课学员导入模板");
@@ -190,7 +181,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
           <div className="mt-1 text-xs text-slate-600">模板列：{TEMPLATE_COLUMNS.join("、")}</div>
         </div>
         <Space wrap>
-          <Button icon={<Download size={16} />} onClick={() => downloadTemplate(plan)}>
+          <Button icon={<Download size={16} />} onClick={downloadTemplate}>
             下载模板
           </Button>
           <Upload {...uploadProps} disabled={uploading || !plan}>
