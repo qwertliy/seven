@@ -33,6 +33,7 @@ import {
 } from "@/api/educationClasses";
 import { formatDateTimeSecond } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
+import "./index.css";
 
 const STATUS_LABELS: Record<EducationClassStatus, string> = {
   ACTIVE: "启用",
@@ -53,10 +54,12 @@ function teacherSummary(teachers: EducationClassRuleTeacher[]) {
     return "";
   }
   return (
-    <Space size={[4, 4]} wrap>
+    <Space className="class-rule-teacher-list" size={[6, 6]} wrap>
       {teachers.map((item) => (
-        <Tag key={item.teacherId}>
-          <UserProfilePopover userId={item.teacherId} name={item.teacherName || `用户${item.teacherId}`} compact />：{item.weight}
+        <Tag className="class-rule-teacher-tag" key={item.teacherId}>
+          <UserProfilePopover userId={item.teacherId} name={item.teacherName || `用户${item.teacherId}`} compact />
+          <span className="class-rule-teacher-separator">:</span>
+          <span className="class-rule-teacher-weight">{item.weight}</span>
         </Tag>
       ))}
     </Space>
@@ -213,15 +216,15 @@ function ClassRulePage() {
   }, [selectedProducts, selectedTeachers]);
 
   const columns: TableColumnsType<EducationClassRuleItem> = [
-    { title: "规则名称", dataIndex: "ruleName", width: 180 },
-    { title: "证书", dataIndex: "certificateName", width: 180 },
+    { title: "规则名称", dataIndex: "ruleName", width: 220 },
+    { title: "证书", dataIndex: "certificateName", width: 260 },
     { title: "适用产品数", dataIndex: "productCount", width: 110, render: (value) => `${value || 0}个` },
-    { title: "班主任配置", dataIndex: "teachers", width: 260, render: (value: EducationClassRuleTeacher[]) => teacherSummary(value) },
-    { title: "默认容量", dataIndex: "defaultCapacity", width: 100 },
+    { title: "班主任配置", dataIndex: "teachers", width: 420, render: (value: EducationClassRuleTeacher[]) => teacherSummary(value) },
+    { title: "默认容量", dataIndex: "defaultCapacity", width: 96 },
     {
       title: "状态",
       dataIndex: "status",
-      width: 120,
+      width: 112,
       render: (value: EducationClassStatus, record) => (
         <PermissionControl permission="education:class-rule:update" fallback={statusTag(value)}>
           <Switch
@@ -234,11 +237,11 @@ function ClassRulePage() {
         </PermissionControl>
       ),
     },
-    { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value) },
+    { title: "创建时间", dataIndex: "createdAt", width: 168, render: (value) => formatDateTimeSecond(value) },
     {
       title: "操作",
       key: "actions",
-      width: 160,
+      width: 132,
       render: (_, record) => (
         <div className="prototype-table-actions">
           <PermissionControl permission="education:class-rule:update">
@@ -307,6 +310,7 @@ function ClassRulePage() {
 
       <div className="prototype-table-card">
         <DataTable<EducationClassRuleItem>
+          className="class-rule-table"
           rowKey="id"
           columns={columns}
           dataSource={items}
