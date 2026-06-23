@@ -187,6 +187,8 @@ def _appraisal_fee_approval_dsl() -> dict:
         ],
         "variables": [
             {"field": "applicationNo", "label": "申请单号", "type": "string", "required": True},
+            {"field": "businessSubjectId", "label": "支出主体ID", "type": "number", "required": False},
+            {"field": "businessSubjectName", "label": "支出主体名称", "type": "string", "required": False},
             {"field": "amount", "label": "支出金额", "type": "number", "required": True},
             {"field": "totalAmount", "label": "鉴定费总额", "type": "number", "required": True},
             {"field": "itemCount", "label": "学员人数", "type": "number", "required": True},

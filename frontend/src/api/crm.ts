@@ -961,6 +961,8 @@ export type FinanceAppraisalFeeApplicationItem = {
   certificateName?: string;
   appraisalOrgId?: number;
   appraisalOrgName?: string;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
   payeeType?: string;
   payeeId?: number;
   payeeName?: string;
@@ -978,6 +980,7 @@ export type FinanceAppraisalFeeApplicationItem = {
     orderId?: number;
     orderNo?: string;
   }>;
+  siteSummaries?: AppraisalFeeSiteSummary[];
   applyReason?: string;
   approvalStatus: string;
   paymentStatus: string;
@@ -1014,6 +1017,7 @@ export type FinanceAppraisalFeeApplicationDetailItem = {
   feeAmount: number;
   payoutRoundNo: number;
   appraisalOrgName?: string;
+  examSite?: string;
   examArrangementId?: number;
   validationStatus: string;
   validationMessage?: string;
@@ -1038,6 +1042,7 @@ export type AppraisalFeePreviewItem = {
   orderNo?: string;
   studentId?: number;
   studentName?: string;
+  idCardNo?: string;
   studentPhone?: string;
   productId?: number;
   productName?: string;
@@ -1050,9 +1055,29 @@ export type AppraisalFeePreviewItem = {
   payoutStatus?: string;
   payableStatus?: string;
   appraisalOrgName?: string;
+  examSite?: string;
   examArrangementId?: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
   eligible: boolean;
   reason?: string;
+};
+
+export type AppraisalFeeSiteSummary = {
+  examSite: string;
+  totalAmount: number;
+  itemCount: number;
+};
+
+export type AppraisalFeeBusinessSubjectGroup = {
+  businessSubjectId?: number;
+  businessSubjectName: string;
+  eligibleItems: AppraisalFeePreviewItem[];
+  ineligibleItems: AppraisalFeePreviewItem[];
+  eligibleCount: number;
+  ineligibleCount: number;
+  totalAmount: number;
+  siteSummaries: AppraisalFeeSiteSummary[];
 };
 
 export type AppraisalFeePreviewResponse = {
@@ -1060,6 +1085,14 @@ export type AppraisalFeePreviewResponse = {
   ineligibleItems: AppraisalFeePreviewItem[];
   eligibleCount: number;
   ineligibleCount: number;
+  totalAmount: number;
+  siteSummaries?: AppraisalFeeSiteSummary[];
+  businessSubjectGroups?: AppraisalFeeBusinessSubjectGroup[];
+};
+
+export type AppraisalFeeCreateResponse = {
+  applications: FinanceAppraisalFeeApplicationItem[];
+  applicationCount: number;
   totalAmount: number;
 };
 

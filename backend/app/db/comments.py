@@ -126,6 +126,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "student_change_applications": "学员信息变更申请表",
     "students": "学员表",
     "education_exam_arrangements": "教务考试安排表",
+    "education_exam_rule_sites": "教务考试规则站点表",
     "education_exam_rule_subjects": "教务考试规则科目表",
     "education_exam_rule_time_nodes": "教务考试规则时间节点表",
     "education_exam_rules": "教务考试规则表",

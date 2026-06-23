@@ -13,10 +13,12 @@ from app.core.exceptions import AppError
 from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
+from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
-from app.models.product import CourseProduct
+from app.models.education_lifecycle import EducationExamArrangement
+from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
 from app.services.chinaums_pay import (
@@ -29,7 +31,7 @@ from app.services.chinaums_pay import (
 )
 from app.services.crm_c import list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
-from app.services.finance import list_finance_invoice_order_candidates, submit_finance_invoice_order_approval_request
+from app.services.finance import create_finance_appraisal_fee_application_from_orders, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
@@ -221,6 +223,197 @@ def _seed_appraisal_advance_payment(db, *, source_order: COrder, advance_no: str
     db.add(advance)
     db.commit()
     return advance.id
+
+
+def _seed_appraisal_fee_approval_definition(db) -> None:
+    """Seed an active appraisal fee approval definition for payout tests."""
+    dsl_json = {
+        "meta": {"definitionCode": "FINANCE_APPRAISAL_FEE_APPROVAL", "version": 1, "bizType": "finance_appraisal_fee"},
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_finance",
+                "type": "approval",
+                "name": "鉴定费支出审批",
+                "approvalMode": "ANY_ONE",
+                "assigneeRule": {"type": "USER", "userIds": [2]},
+                "actions": {"allowReject": True},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_finance"},
+            {"source": "approve_finance", "target": "end_1"},
+        ],
+        "variables": [
+            {"field": "applicationNo", "label": "申请单号", "type": "string", "required": True},
+            {"field": "businessSubjectId", "label": "支出主体ID", "type": "number", "required": False},
+            {"field": "businessSubjectName", "label": "支出主体名称", "type": "string", "required": False},
+            {"field": "amount", "label": "支出金额", "type": "number", "required": True},
+            {"field": "totalAmount", "label": "鉴定费总额", "type": "number", "required": True},
+            {"field": "itemCount", "label": "学员人数", "type": "number", "required": True},
+            {"field": "applicantDepartmentId", "label": "提交部门ID", "type": "number", "required": False},
+        ],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        code="FINANCE_APPRAISAL_FEE_APPROVAL",
+        name="鉴定费支出审批",
+        biz_type="finance_appraisal_fee",
+        category="finance",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(definition)
+    db.flush()
+    version = ApprovalDefinitionVersion(
+        definition_id=definition.id,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(version)
+    db.flush()
+    definition.current_version_id = version.id
+    db.add(definition)
+    db.commit()
+
+
+def _seed_paid_appraisal_order(db, *, order_no: str, student_no: str, subject_id: int, subject_name: str, fee_amount: float, exam_site: str) -> COrder:
+    """Seed one paid order that can apply for appraisal fee payout."""
+    product = CourseProduct(
+        product_name=f"{student_no}测试产品",
+        product_code=f"CP{student_no[-6:]}",
+        certificate_id=1,
+        product_type="FIRE_OPERATOR",
+        sales_channel="ONLINE",
+        sale_price=1280,
+        base_price=1280,
+        original_price=1280,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(product)
+    db.flush()
+    db.add(
+        CourseProductFeeComponent(
+            product_id=product.id,
+            component_code=f"JDF{student_no[-6:]}",
+            component_name="鉴定费",
+            component_type="APPRAISAL_FEE",
+            amount=295,
+            payable_required=True,
+            payable_type="APPRAISAL_FEE",
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+    )
+    db.flush()
+    customer = Customer(
+        customer_name=f"{student_no}客户",
+        phone=f"138{subject_id:02d}{len(order_no):06d}"[:11],
+        owner_id=1,
+        status="DEAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    student = Student(
+        student_no=student_no,
+        student_name=f"{student_no}学员",
+        phone=f"139{subject_id:02d}{len(order_no):06d}"[:11],
+        owner_id=1,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add_all([customer, student])
+    db.flush()
+    order = COrder(
+        order_no=order_no,
+        customer_id=customer.id,
+        student_id=student.id,
+        owner_id=1,
+        customer_name=student.student_name,
+        phone=student.phone,
+        product_id=product.id,
+        product_name=product.product_name,
+        amount=1280,
+        paid_amount=1280,
+        payment_status="PAID",
+        status="PAID",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(order)
+    db.flush()
+    db.add_all(
+        [
+            CPaymentOrder(
+                payment_no=f"PO{order_no}",
+                order_id=order.id,
+                business_subject_id=subject_id,
+                business_subject_name=subject_name,
+                business_subject_snapshot={"id": subject_id, "subjectName": subject_name},
+                provider="CHINAUMS",
+                channel="BILLS_QR",
+                bill_no=f"BILL{order_no}",
+                bill_date="2026-06-22",
+                qr_code_id=f"QR{order_no}",
+                bill_qrcode="https://example.test/pay",
+                amount_cent=128000,
+                status="PAID",
+                paid_at=datetime.now(UTC),
+                created_by=1,
+                updated_by=1,
+            ),
+            COrderFeeItem(
+                order_id=order.id,
+                product_id=product.id,
+                component_code="APPRAISAL_FEE",
+                component_name="鉴定费",
+                component_type="APPRAISAL_FEE",
+                amount=fee_amount,
+                paid_amount=fee_amount,
+                payable_required=True,
+                payable_type="APPRAISAL_FEE",
+                payable_status="PENDING",
+                payout_limit=1,
+                payout_count=0,
+                payout_status="NONE",
+                owner_id=1,
+                is_deleted=False,
+                created_by=1,
+                updated_by=1,
+            ),
+            EducationExamArrangement(
+                order_id=order.id,
+                student_id=student.id,
+                round_no=1,
+                payment_no=1,
+                attempt_no=1,
+                makeup_type="NORMAL",
+                registration_status="SHORTLISTED",
+                is_shortlisted=True,
+                exam_site=exam_site,
+                created_by=1,
+                updated_by=1,
+            ),
+        ]
+    )
+    db.commit()
+    return order
 
 
 def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
@@ -563,6 +756,99 @@ def test_create_appraisal_advance_qrcode_errors_when_source_subject_missing_paym
             create_appraisal_fee_advance_payment_qrcode(db, advance_payment_id, ChinaumsBillQrCodeCreateRequest.model_validate({"expireMinutes": 30}), user)
     finally:
         get_settings.cache_clear()
+        db.close()
+
+
+def test_appraisal_fee_application_groups_by_payment_subject_and_site() -> None:
+    """Verify batch appraisal fee payout preview and creation are grouped by payment subject."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 21, "重庆瀚联主体")
+        _seed_business_subject(db, 22, "重庆锦辉主体")
+        _seed_appraisal_fee_approval_definition(db)
+        order_a = _seed_paid_appraisal_order(
+            db,
+            order_no="CO202606220101",
+            student_no="ST202606220101",
+            subject_id=21,
+            subject_name="重庆瀚联主体",
+            fee_amount=290,
+            exam_site="江北鉴定站",
+        )
+        order_b = _seed_paid_appraisal_order(
+            db,
+            order_no="CO202606220102",
+            student_no="ST202606220102",
+            subject_id=22,
+            subject_name="重庆锦辉主体",
+            fee_amount=310,
+            exam_site="沙坪坝鉴定站",
+        )
+
+        preview = preview_finance_appraisal_fee_application(db, user, [order_a.id, order_b.id])
+
+        assert preview["eligibleCount"] == 2
+        assert preview["totalAmount"] == 590.0
+        group_by_subject = {item["businessSubjectId"]: item for item in preview["businessSubjectGroups"]}
+        assert set(group_by_subject) == {21, 22}
+        assert group_by_subject[21]["businessSubjectName"] == "重庆瀚联主体"
+        assert group_by_subject[21]["siteSummaries"] == [{"examSite": "江北鉴定站", "totalAmount": 295.0, "itemCount": 1}]
+        assert group_by_subject[22]["siteSummaries"] == [{"examSite": "沙坪坝鉴定站", "totalAmount": 295.0, "itemCount": 1}]
+
+        result = create_finance_appraisal_fee_application_from_orders(
+            db,
+            user,
+            order_ids=[order_a.id, order_b.id],
+            appraisal_org_name="重庆鉴定中心",
+            apply_reason="批量申请鉴定费支出",
+        )
+
+        assert result["applicationCount"] == 2
+        assert result["totalAmount"] == 590.0
+        applications = db.query(FinanceAppraisalFeeApplication).order_by(FinanceAppraisalFeeApplication.business_subject_id.asc()).all()
+        assert [item.business_subject_id for item in applications] == [21, 22]
+        assert [float(item.total_amount) for item in applications] == [295.0, 295.0]
+        instances = db.query(ApprovalInstance).order_by(ApprovalInstance.biz_id.asc()).all()
+        assert len(instances) == 2
+        assert {item.variables_json["businessSubjectId"] for item in instances} == {21, 22}
+        assert {item.snapshot_json["businessSubjectName"] for item in instances} == {"重庆瀚联主体", "重庆锦辉主体"}
+        assert all(item.snapshot_json["siteSummaries"] for item in instances)
+        assert all("鉴定费支出申请" in item.title and "¥" in item.title for item in instances)
+    finally:
+        db.close()
+
+
+def test_appraisal_fee_application_uses_config_amount_over_legacy_snapshot_amount() -> None:
+    """Verify appraisal payout amount uses current product config instead of duplicated legacy fee item amount."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 23, "重庆锦辉职业培训学校")
+        _seed_appraisal_fee_approval_definition(db)
+        order = _seed_paid_appraisal_order(
+            db,
+            order_no="CO202606230101",
+            student_no="ST202606230101",
+            subject_id=23,
+            subject_name="重庆锦辉职业培训学校",
+            fee_amount=590,
+            exam_site="巴南鉴定站",
+        )
+
+        preview = preview_finance_appraisal_fee_application(db, user, [order.id])
+
+        assert preview["eligibleCount"] == 1
+        assert preview["totalAmount"] == 295.0
+        assert preview["eligibleItems"][0]["feeAmount"] == 295.0
+
+        result = create_finance_appraisal_fee_application_from_orders(db, user, order_ids=[order.id])
+
+        assert result["totalAmount"] == 295.0
+        application = db.query(FinanceAppraisalFeeApplication).one()
+        assert float(application.total_amount) == 295.0
+        assert result["applications"][0]["items"][0]["feeAmount"] == 295.0
+    finally:
         db.close()
 
 

@@ -109,15 +109,17 @@ type AppraisalFeeSnapshotItem = {
   order_no?: string;
   studentName?: string;
   student_name?: string;
+  idCardNo?: string;
+  id_card_no?: string;
   phone?: string;
-  productName?: string;
-  product_name?: string;
+  certificateName?: string;
+  certificate_name?: string;
   feeAmount?: number;
   fee_amount?: number;
   payoutRoundNo?: number;
   payout_round_no?: number;
-  appraisalOrgName?: string;
-  appraisal_org_name?: string;
+  examSite?: string;
+  exam_site?: string;
   advancePaymentId?: number;
   advance_payment_id?: number;
 };
@@ -1321,7 +1323,7 @@ function ApprovalDetailDrawer({
       {
         title: "学员",
         dataIndex: "studentName",
-        width: 180,
+        width: 120,
         render: (_, record) => (
           <StudentProfilePopover
             name={record.studentName || record.student_name}
@@ -1330,11 +1332,18 @@ function ApprovalDetailDrawer({
         ),
       },
       {
-        title: "报名项目",
-        dataIndex: "productName",
-        width: 200,
+        title: "身份证号",
+        dataIndex: "idCardNo",
+        width: 180,
         render: (value: string | undefined, record) =>
-          value || record.product_name || "-",
+          value || record.id_card_no || "-",
+      },
+      {
+        title: "报考证书",
+        dataIndex: "certificateName",
+        width: 180,
+        render: (value: string | undefined, record) =>
+          value || record.certificate_name || "-",
       },
       {
         title: "鉴定费",
@@ -1358,10 +1367,10 @@ function ApprovalDetailDrawer({
       },
       {
         title: "鉴定站",
-        dataIndex: "appraisalOrgName",
-        width: 180,
+        dataIndex: "examSite",
+        width: 170,
         render: (value: string | undefined, record) =>
-          value || record.appraisal_org_name || "-",
+          value || record.exam_site || "-",
       },
     ],
     [],
@@ -2243,7 +2252,7 @@ function ApprovalDetailDrawer({
                         columns={appraisalFeeColumns}
                         dataSource={appraisalFeeItems}
                         pagination={false}
-                        scroll={{ x: 980 }}
+                        scroll={{ x: 1070 }}
                       />
                     </div>
                   ) : null}

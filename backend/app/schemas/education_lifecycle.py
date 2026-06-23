@@ -63,12 +63,19 @@ class ExamRuleSubjectRequest(BaseModel):
     remark: str | None = None
 
 
+class ExamRuleSiteRequest(BaseModel):
+    site_name: str = Field(alias="siteName", min_length=1, max_length=255)
+    sort: int = Field(default=0, ge=0)
+    remark: str | None = None
+
+
 class ExamRuleSaveRequest(BaseModel):
     work_type_id: int = Field(alias="workTypeId", ge=1)
     rule_name: str | None = Field(default=None, alias="ruleName", max_length=100)
     subject_mode: str = Field(default="SINGLE", alias="subjectMode", max_length=20)
     time_nodes: list[ExamRuleTimeNodeRequest] = Field(default_factory=list, alias="timeNodes")
     subjects: list[ExamRuleSubjectRequest] = Field(default_factory=list)
+    sites: list[ExamRuleSiteRequest] = Field(default_factory=list)
     free_makeup_count: int = Field(default=0, alias="freeMakeupCount", ge=0, le=100)
     free_makeup_valid_days: int | None = Field(default=None, alias="freeMakeupValidDays", ge=0, le=3650)
     status: str = Field(default="ACTIVE", max_length=20)

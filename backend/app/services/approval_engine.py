@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -1019,8 +1019,10 @@ def serialize_approval_instance(
     applicant_name: str | None = None,
     applicant_avatar: str | None = None,
     todo_count: int | None = None,
+    db: Session | None = None,
 ) -> dict[str, Any]:
     """Serialize one approval instance."""
+    snapshot_json = _serialize_instance_snapshot_json(item, db)
     return {
         "id": item.id,
         "instanceNo": item.instance_no,
@@ -1038,7 +1040,7 @@ def serialize_approval_instance(
         "applicantName": applicant_name,
         "applicantAvatar": applicant_avatar,
         "submitSource": item.submit_source,
-        "snapshotJson": item.snapshot_json,
+        "snapshotJson": snapshot_json,
         "variablesJson": item.variables_json,
         "latestAction": item.latest_action,
         "latestActionAt": item.latest_action_at,
@@ -1051,6 +1053,53 @@ def serialize_approval_instance(
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
+
+
+def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None = None) -> dict[str, Any]:
+    """Return display-friendly snapshot JSON for one approval instance."""
+    snapshot = deepcopy(item.snapshot_json) if isinstance(item.snapshot_json, dict) else {}
+    if item.biz_type != "finance_appraisal_fee":
+        return snapshot
+    items = snapshot.get("appraisalFeeItems") or snapshot.get("appraisal_fee_items")
+    if not isinstance(items, list):
+        return snapshot
+    normalized_items = [dict(value) for value in items if isinstance(value, dict)]
+    if db is not None:
+        order_nos = [str(value.get("orderNo") or value.get("order_no") or "").strip() for value in normalized_items]
+        order_rows = (
+            db.query(COrder.order_no, COrder.certificate_name)
+            .filter(COrder.order_no.in_([order_no for order_no in order_nos if order_no]))
+            .all()
+        )
+        certificate_map = {row.order_no: row.certificate_name for row in order_rows}
+        app_item_rows = (
+            db.query(FinanceAppraisalFeeApplicationItem.order_no, FinanceAppraisalFeeApplicationItem.source_snapshot)
+            .filter(
+                FinanceAppraisalFeeApplicationItem.application_id == item.biz_id,
+                FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+            )
+            .all()
+        )
+        snapshot_map = {row.order_no: row.source_snapshot if isinstance(row.source_snapshot, dict) else {} for row in app_item_rows}
+        for value in normalized_items:
+            order_no = str(value.get("orderNo") or value.get("order_no") or "").strip()
+            source_snapshot = snapshot_map.get(order_no) or {}
+            value["certificateName"] = value.get("certificateName") or value.get("certificate_name") or source_snapshot.get("certificateName") or certificate_map.get(order_no)
+            value["examSite"] = value.get("examSite") or value.get("exam_site") or source_snapshot.get("examSite")
+    site_summaries = snapshot.get("siteSummaries") or snapshot.get("site_summaries")
+    if isinstance(site_summaries, list):
+        site_names = [
+            str(value.get("examSite") or value.get("exam_site") or "").strip()
+            for value in site_summaries
+            if isinstance(value, dict) and (value.get("examSite") or value.get("exam_site"))
+        ]
+        if site_names:
+            snapshot["appraisalOrgName"] = "、".join(site_names)
+    snapshot["appraisalFeeItems"] = normalized_items
+    snapshot.pop("appraisal_fee_items", None)
+    snapshot.pop("businessSubjectId", None)
+    snapshot.pop("business_subject_id", None)
+    return snapshot
 
 
 def _get_definition_or_404(db: Session, definition_id: int) -> ApprovalDefinition:
@@ -3167,6 +3216,7 @@ def get_approval_instance_detail(
             instance,
             applicant_name=applicant.real_name if applicant else None,
             applicant_avatar=applicant.avatar if applicant else None,
+            db=db,
         ),
         "tasks": process_tasks,
         "logs": [
