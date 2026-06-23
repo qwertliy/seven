@@ -870,7 +870,7 @@ export async function retryAutoRedFlushFinanceInvoiceApplication(id: number) {
   return response.data.data;
 }
 
-export async function syncBaiwangFinanceInvoiceApplicationStatus(id: number) {
+export async function syncFinanceInvoiceApplicationStatus(id: number) {
   const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}/sync-status`,
   );

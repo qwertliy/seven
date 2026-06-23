@@ -332,6 +332,10 @@ class CPaymentRecordCreateRequest(BaseModel):
     remark: str | None = None
 
 
+class COrderCancelRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class COrderRefundApplicationCreateRequest(BaseModel):
     refund_method: str = Field(alias="refundMethod", min_length=1, max_length=32)
     refund_amount: float | None = Field(default=None, alias="refundAmount", gt=0)

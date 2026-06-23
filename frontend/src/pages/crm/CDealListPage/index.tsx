@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
+import { Button, DatePicker, Input, Modal, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
+  cancelCDealOrder,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
   fetchCContractDetail,
@@ -82,12 +83,14 @@ const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "d
   INVOICE_APPROVING: "warning",
   PARTIAL_INVOICED: "warning",
   INVOICED: "success",
+  RED_FLUSHED: "danger",
 };
 const INVOICE_STATUS_OPTIONS = [
   { label: "未开票", value: "NOT_INVOICED" },
   { label: "开票审批中", value: "INVOICE_APPROVING" },
   { label: "部分开票", value: "PARTIAL_INVOICED" },
   { label: "已开票", value: "INVOICED" },
+  { label: "已红冲", value: "RED_FLUSHED" },
 ];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
@@ -230,6 +233,36 @@ function CDealListPage() {
     } finally {
       setContractSigningOrderId(undefined);
     }
+  };
+
+  const handleCancelOrder = (record: COrderItem) => {
+    let reason = "";
+    Modal.confirm({
+      title: "取消订单",
+      content: (
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          placeholder="请输入取消原因"
+          onChange={(event) => {
+            reason = event.target.value;
+          }}
+        />
+      ),
+      okText: "确认取消",
+      cancelText: "返回",
+      centered: true,
+      onOk: async () => {
+        const normalizedReason = reason.trim();
+        if (!normalizedReason) {
+          throw new Error("取消原因不能为空");
+        }
+        await cancelCDealOrder(record.id, { reason: normalizedReason });
+        messageApi.success("订单已取消");
+        setQueryKey((previous) => previous + 1);
+      },
+    });
   };
 
   const handleViewSignedContract = async (record: COrderItem) => {
@@ -397,7 +430,7 @@ function CDealListPage() {
         title: "订单编号",
         dataIndex: "orderNo",
         fixed: "left",
-        width: 240,
+        width: 180,
         render: (value: string | undefined, record) => (
           <Button type="link" size="small" className="h-auto px-0 text-left" onClick={() => navigate(`/crm/deals/${record.id}`)}>
             {value || "-"}
@@ -440,6 +473,21 @@ function CDealListPage() {
           </span>
         ),
       },
+      {
+        title: "订单状态",
+        dataIndex: "status",
+        width: 160,
+        render: (value: string | undefined, record) => (
+          <COrderStatusTag
+            status={value}
+            refundStatus={record.refundStatus}
+            orderEffectStatus={record.orderEffectStatus}
+            orderEffectReason={record.orderEffectReason}
+            paidAmount={record.paidAmount}
+            refundedAmount={record.refundedAmount}
+          />
+        ),
+      },
       { title: "成交渠道", dataIndex: "channelName", width: 160, render: textOrDash },
       { title: "成交站点", dataIndex: "siteName", width: 150, render: textOrDash },
       {
@@ -453,9 +501,17 @@ function CDealListPage() {
         dataIndex: "invoiceStatus",
         width: 170,
         render: (value: string | undefined, record) => {
-          const statusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
+          const paidAmount = Number(record.paidAmount || 0);
+          const rawStatusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
+          const statusValue = rawStatusValue === "INVOICE_APPROVING" && approvingAmount <= 0
+            ? issuedAmount <= 0
+              ? "NOT_INVOICED"
+              : issuedAmount >= paidAmount && paidAmount > 0
+                ? "INVOICED"
+                : "PARTIAL_INVOICED"
+            : rawStatusValue;
           const invoiceAmountTooltip =
             issuedAmount > 0 || approvingAmount > 0 ? (
               <div className="flex flex-col gap-1 px-1 py-0.5 text-xs leading-5 text-slate-600">
@@ -486,21 +542,6 @@ function CDealListPage() {
             )
           );
         },
-      },
-      {
-        title: "订单状态",
-        dataIndex: "status",
-        width: 160,
-        render: (value: string | undefined, record) => (
-          <COrderStatusTag
-            status={value}
-            refundStatus={record.refundStatus}
-            orderEffectStatus={record.orderEffectStatus}
-            orderEffectReason={record.orderEffectReason}
-            paidAmount={record.paidAmount}
-            refundedAmount={record.refundedAmount}
-          />
-        ),
       },
       {
         title: "审批",
@@ -575,6 +616,7 @@ function CDealListPage() {
             onView={setDetailOrder}
             onSign={(order) => void handleStartContractSign(order)}
             onPay={setPaymentOrder}
+            onCancel={handleCancelOrder}
             onRefund={setRefundOrder}
             onProductChange={setProductChangeOrder}
             onStudentReplacement={setStudentReplacementOrder}

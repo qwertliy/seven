@@ -10,7 +10,15 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRefund, Customer
+from app.models.business import (
+    COrder,
+    COrderRefundApplication,
+    CPaymentOrder,
+    CPaymentRefund,
+    Customer,
+    FinanceInvoiceApplication,
+    FinanceInvoiceApplicationItem,
+)
 
 
 class _DummyLarkModel:
@@ -95,6 +103,8 @@ def _install_lark_stub() -> None:
 _install_lark_stub()
 
 from app.services.c_order_refunds import get_c_order_refundable
+from app.services.crm_c import serialize_c_order
+from app.services.finance import _sync_order_invoice_status
 
 
 def _make_db():
@@ -222,5 +232,119 @@ def test_product_change_refund_does_not_reduce_later_order_refundable_amount() -
         assert result["paidAmount"] == 1850.0
         assert result["refundableAmount"] == 1850.0
         assert result["refundedAmount"] == 0.0
+    finally:
+        db.close()
+
+
+def test_refundable_uses_existing_invoice_no_without_requiring_manual_input() -> None:
+    """Verify a system-issued invoice number is reused instead of asking users to retype it."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_paid_order(db, order_amount=7800.0)
+        order.order_no = "CO202606230008"
+        order.invoice_status = "INVOICED"
+        invoice = FinanceInvoiceApplication(
+            application_no="KP202606230003",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=7800,
+            issued_amount=7800,
+            status="ISSUED",
+            invoice_no="25081919842717921280",
+            external_platform="FAPIAOYUN",
+            external_serial_no="KP202606230003",
+            external_status="SUCCEEDED",
+            e_invoice_url="https://api-dev.piaozone.com/doc/free/fileInfo/preview/nf1519001549389615104",
+            pdf_status="PDF_READY",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, invoice])
+        db.commit()
+
+        result = get_c_order_refundable(db, order.id, user)
+
+        assert result["needsOriginalInvoiceNo"] is False
+        assert result["originalInvoiceNo"] == "25081919842717921280"
+    finally:
+        db.close()
+
+
+def test_red_flushed_order_serializes_invoice_status_as_red_flushed() -> None:
+    """Verify refunded orders with completed red-flush invoices display as red-flushed."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_paid_order(db, order_amount=7800.0)
+        order.order_no = "CO202606230008"
+        order.invoice_status = "INVOICE_APPROVING"
+        order.payment_business_subject_id = 1
+        order.payment_business_subject_name = "重庆瀚联教育科技有限公司"
+        order.payment_business_subject_snapshot = {"subjectName": "重庆瀚联教育科技有限公司"}
+        application = FinanceInvoiceApplication(
+            application_no="KP202606230003",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=7800,
+            issued_amount=7800,
+            red_flushed_amount=7800,
+            status="RED_FLUSHED",
+            invoice_no="25081919842717921280",
+            external_platform="FAPIAOYUN",
+            external_serial_no="KP202606230003",
+            external_status="SUCCEEDED",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(application)
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="C_ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                invoice_amount=7800,
+                issued_amount=7800,
+                red_flushed_amount=7800,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        _sync_order_invoice_status(db, order.id, user.id)
+        db.flush()
+        db.refresh(order)
+        result = serialize_c_order(order, db=db)
+
+        assert order.invoice_status == "RED_FLUSHED"
+        assert result["invoiceStatus"] == "RED_FLUSHED"
+        assert result["issuedInvoiceAmount"] == 0.0
     finally:
         db.close()

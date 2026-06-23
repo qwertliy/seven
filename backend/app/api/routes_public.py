@@ -13,12 +13,13 @@ from app.core.request_context import get_request_id
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
 from app.core.config import get_settings
+from app.core.operation_audit import audit_log
 from app.schemas.booking import EducationPublicScheduleSignRequest
 from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
 from app.services.approval_engine import approve_task, get_approval_instance_detail, reject_task
 from app.services.chinaums_pay import handle_chinaums_payment_notify
-from app.services.baiwang_invoice import handle_baiwang_invoice_callback
+from app.services.invoice_platform_service import handle_invoice_callback
 from app.services.crm_c import (
     build_public_c_contract_pdf_download,
     create_public_c_contract_payment_qrcode,
@@ -375,12 +376,22 @@ async def chinaums_payment_notify_route(
         )
 
 
-@router.post("/invoices/baiwang/callback")
-async def baiwang_invoice_callback_route(
+@router.post("/invoices/callback")
+@router.post("/invoices/baiwang/callback", include_in_schema=False)
+@audit_log(
+    module="finance",
+    module_name="财务管理",
+    operation_type="CALLBACK",
+    action="finance:invoice:callback",
+    default_content="接收发票云开票回调",
+    is_sensitive=True,
+    source="PUBLIC",
+)
+async def invoice_callback_route(
     request: Request,
     db: Session = Depends(db_dependency),
 ):
-    """Handle one public Baiwang invoice callback."""
+    """Handle one public invoice callback."""
     try:
         content_type = request.headers.get("content-type", "").lower()
         if "application/json" in content_type:
@@ -396,7 +407,8 @@ async def baiwang_invoice_callback_route(
                     payload_data = dict(await request.form())
             else:
                 payload_data = {}
-        result = handle_baiwang_invoice_callback(db, payload_data, request.headers.get("x-baiwang-verify-token"))
+        verify_token = request.headers.get("x-invoice-verify-token") or request.headers.get("x-baiwang-verify-token")
+        result = handle_invoice_callback(db, payload_data, verify_token)
         return JSONResponse(content=jsonable_encoder(result))
     except AppError as exc:
         return JSONResponse(

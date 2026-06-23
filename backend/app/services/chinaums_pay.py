@@ -732,6 +732,10 @@ def finalize_paid_order(
         payment_order.paid_at = paid_at
         payment_order.pay_seq_id = transaction_no
         payment_order.updated_by = current_user.id if current_user else (payment_order.updated_by or 1)
+        if payment_order.business_subject_id is not None:
+            order.payment_business_subject_id = payment_order.business_subject_id
+            order.payment_business_subject_name = payment_order.business_subject_name
+            order.payment_business_subject_snapshot = payment_order.business_subject_snapshot
     if order.service_first:
         from app.services.finance import sync_order_receivable_after_payment
 
@@ -777,8 +781,11 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         raise AppError("CHINAUMS-PAY-003", "免费服务订单无需生成支付码", 409)
     if order.payment_status == "PAID":
         raise AppError("CHINAUMS-PAY-001", "订单已支付，无需重复生成支付码", 409)
+    if order.payment_status == "CANCELLED" or order.status in {"CANCELLED", "CANCELED"}:
+        raise AppError("CHINAUMS-PAY-008", "已取消订单不能重新生成支付码", 409)
 
-    payment_config = _default_payment_config_for_subject(db, payload.business_subject_id)
+    subject_id = order.payment_business_subject_id or payload.business_subject_id
+    payment_config = _default_payment_config_for_subject(db, subject_id)
     if payment_config is None:
         raise AppError("CHINAUMS-PAY-CONFIG-001", "请先在主体管理中配置启用的在线支付参数", 400)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
@@ -830,6 +837,9 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
     )
+    order.payment_business_subject_id = payment_subject.id
+    order.payment_business_subject_name = payment_subject.subject_name
+    order.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
     request_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
         "mid": client._settings.chinaums_mid,
@@ -862,9 +872,11 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     payment_order.bill_qrcode = bill_qrcode
     payment_order.status = "QR_CREATED"
     payment_order.updated_by = current_user.id
+    db.add(order)
     db.add(payment_order)
     db.commit()
     db.refresh(payment_order)
+    db.refresh(order)
     set_audit_target("c_payment_order", payment_order.id, payment_order.payment_no)
     set_audit_content(f"为订单【{order.order_no}】生成银联支付码")
     set_audit_diff({"orderNo": order.order_no, "paymentNo": payment_order.payment_no, "billNo": payment_order.bill_no, "amountCent": payment_order.amount_cent})
@@ -987,6 +999,8 @@ def get_chinaums_payment_status(db: Session, payload: ChinaumsPaymentSyncRequest
         raise AppError("CHINAUMS-PAY-PARAM-002", "订单ID不能为空", 400)
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_payment_order_access(db, current_user, order)
+    if order.payment_status == "CANCELLED" or order.status in {"CANCELLED", "CANCELED"}:
+        raise AppError("CHINAUMS-PAY-009", "已取消订单不能同步支付状态", 409)
     payment_order = _active_payment_order(db, order.id) or _latest_payment_order(db, order.id)
     if payment_order is None:
         raise AppError("CHINAUMS-PAY-ORDER-404", "该订单尚未生成支付单", 404)

@@ -392,6 +392,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     INVOICE_APPROVING: "开票审批中",
     PARTIAL_INVOICED: "部分开票",
     INVOICED: "已开票",
+    RED_FLUSHED: "已红冲",
   },
   DEAL_PAY_METHOD: {
     ONLINE: "在线支付",
@@ -1593,9 +1594,6 @@ export function ConfirmDealModal({
       return;
     }
     form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
-    if (!selectedDealPayMethod) {
-      form.setFieldValue("dealPayMethod", "ONLINE");
-    }
   }, [availableChannelOptions, form, open, selectedChannelId, selectedDealPayMethod, selectedProductId, selectedServiceFirst]);
 
   useEffect(() => {
@@ -1606,8 +1604,7 @@ export function ConfirmDealModal({
     }
     if (effectiveDealPayMethod === "ONLINE") {
       const currentSubjectId = form.getFieldValue("businessSubjectId");
-      const currentAvailable = businessSubjects.some((item) => item.id === currentSubjectId);
-      if (defaultBusinessSubject && (!currentSubjectId || !currentAvailable)) {
+      if (defaultBusinessSubject && !currentSubjectId) {
         form.setFieldValue("businessSubjectId", defaultBusinessSubject.id);
       }
       if (!defaultBusinessSubject && currentSubjectId) {

@@ -367,8 +367,9 @@ function BusinessSubjectPanel() {
     const values = await form.validateFields();
     setLoading(true);
     try {
+      const basePayload = editing ? { ...editing } : createEmptyBusinessSubject();
       const payload: BusinessSubjectItem = {
-        ...createEmptyBusinessSubject(),
+        ...basePayload,
         ...values,
         subjectName: values.subjectName.trim(),
         shortName: values.shortName?.trim() || "",
@@ -420,12 +421,12 @@ function BusinessSubjectPanel() {
         ...editing,
         ...values,
       });
-      messageApi.success("百望云配置已保存");
+      messageApi.success("开票配置已保存");
       setAdvancedModalOpen(false);
       advancedForm.resetFields();
       setRefreshKey((value) => value + 1);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "保存百望云配置失败");
+      messageApi.error(error instanceof Error ? error.message : "保存开票配置失败");
     } finally {
       setLoading(false);
     }
@@ -516,7 +517,7 @@ function BusinessSubjectPanel() {
           </PermissionControl>
           <PermissionControl permission="settings:business-subject:update">
             <Button size="small" color="default" variant="filled" onClick={() => openAdvancedConfig(record)}>
-              百望配置
+              开票配置
             </Button>
           </PermissionControl>
         </div>
@@ -664,7 +665,7 @@ function BusinessSubjectPanel() {
         destroyOnHidden
         width={960}
         open={advancedModalOpen}
-        title="百望云配置"
+        title="开票配置"
         onCancel={() => {
           setAdvancedModalOpen(false);
           advancedForm.resetFields();
@@ -672,23 +673,24 @@ function BusinessSubjectPanel() {
         onOk={submitAdvancedConfig}
       >
         <Form form={advancedForm} layout="vertical" onKeyDown={submitOnEnter(submitAdvancedConfig)}>
+          <Alert
+            className="mb-4"
+            type="info"
+            showIcon
+            message="发票云自动开票需要维护纳税人识别号、税收分类编码、税率和开票人；税收分类编码会作为 revenueCode 传给发票云，百望兼容字段会继续保留。"
+          />
+          <div className="mb-3 text-sm font-semibold text-slate-700">发票云必填</div>
           <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-3">
-            <Form.Item name="taxUserName" label="数电账号" rules={[{ max: 64, message: "数电账号不能超过64个字符" }]}>
-              <Input maxLength={64} placeholder="请输入数电账号" />
+            <Form.Item name="sellerTaxNo" label="纳税人识别号" rules={[{ required: true, message: "请输入纳税人识别号" }, { max: 64, message: "纳税人识别号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入纳税人识别号" />
             </Form.Item>
-            <Form.Item name="orgCode" label="组织机构编码" rules={[{ max: 64, message: "组织机构编码不能超过64个字符" }]}>
-              <Input maxLength={64} placeholder="请输入组织机构编码" />
+            <Form.Item name="goodsCode" label="税收分类编码 revenueCode" rules={[{ required: true, message: "请输入税收分类编码" }, { max: 64, message: "税收分类编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入税收分类编码" />
             </Form.Item>
-            <Form.Item name="businessCode" label="业务单元编码" rules={[{ max: 64, message: "业务单元编码不能超过64个字符" }]}>
-              <Input maxLength={64} placeholder="请输入业务单元编码" />
+            <Form.Item name="defaultTaxRate" label="税率" rules={[{ required: true, message: "请输入税率" }]}>
+              <InputNumber min={0} max={1} precision={4} step={0.01} className="w-full" />
             </Form.Item>
-            <Form.Item name="invoiceTerminalCode" label="开票终端代码" rules={[{ max: 64, message: "开票终端代码不能超过64个字符" }]}>
-              <Input maxLength={64} placeholder="请输入开票终端代码" />
-            </Form.Item>
-            <Form.Item name="taxDiskNo" label="税控设备编号" rules={[{ max: 64, message: "税控设备编号不能超过64个字符" }]}>
-              <Input maxLength={64} placeholder="请输入税控设备编号" />
-            </Form.Item>
-            <Form.Item name="drawer" label="开票人" rules={[{ max: 128, message: "开票人不能超过128个字符" }]}>
+            <Form.Item name="drawer" label="开票人" rules={[{ required: true, message: "请输入开票人" }, { max: 128, message: "开票人不能超过128个字符" }]}>
               <Input maxLength={128} placeholder="请输入开票人" />
             </Form.Item>
             <Form.Item name="checker" label="复核人" rules={[{ max: 128, message: "复核人不能超过128个字符" }]}>
@@ -708,6 +710,24 @@ function BusinessSubjectPanel() {
             </Form.Item>
             <Form.Item name="sellerBankAccount" label="销方账号" rules={[{ max: 128, message: "销方账号不能超过128个字符" }]}>
               <Input maxLength={128} placeholder="请输入销方账号" />
+            </Form.Item>
+          </div>
+          <div className="mb-3 text-sm font-semibold text-slate-700">平台兼容字段</div>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-3">
+            <Form.Item name="taxUserName" label="数电账号" rules={[{ max: 64, message: "数电账号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入数电账号" />
+            </Form.Item>
+            <Form.Item name="orgCode" label="组织机构编码" rules={[{ max: 64, message: "组织机构编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入组织机构编码" />
+            </Form.Item>
+            <Form.Item name="businessCode" label="业务单元编码" rules={[{ max: 64, message: "业务单元编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入业务单元编码" />
+            </Form.Item>
+            <Form.Item name="invoiceTerminalCode" label="开票终端代码" rules={[{ max: 64, message: "开票终端代码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入开票终端代码" />
+            </Form.Item>
+            <Form.Item name="taxDiskNo" label="税控设备编号" rules={[{ max: 64, message: "税控设备编号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入税控设备编号" />
             </Form.Item>
           </div>
         </Form>

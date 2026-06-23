@@ -3032,6 +3032,14 @@ export async function simulateCDealPayment(id: number) {
   return response.data.data;
 }
 
+export async function cancelCDealOrder(id: number, payload: { reason: string }) {
+  const response = await apiClient.post<ApiResponse<{ order: COrderItem }>>(
+    `/api/admin/crm/c-deals/${id}/cancel`,
+    payload,
+  );
+  return response.data.data;
+}
+
 export async function createCDealPaymentQrCode(
   id: number,
   payload?: ChinaumsPaymentQrCodePayload,

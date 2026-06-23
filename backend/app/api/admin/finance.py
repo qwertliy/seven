@@ -389,7 +389,7 @@ def retry_auto_issue_finance_invoice_application_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:retry-auto-issue")),
 ):
-    """Retry one failed Baiwang automatic invoice issue."""
+    """Retry one failed automatic invoice issue."""
     return success_response(retry_auto_issue_finance_invoice_application(db, application_id, current_user), get_request_id())
 
 
@@ -400,29 +400,29 @@ def retry_auto_red_flush_finance_invoice_application_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:retry-auto-red-flush")),
 ):
-    """Retry one failed Baiwang automatic red flush."""
+    """Retry one failed automatic red flush."""
     return success_response(retry_auto_red_flush_finance_invoice_application(db, application_id, current_user), get_request_id())
 
 
 @router.post("/finance/invoice-applications/{application_id}/sync-status")
-@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="finance:invoice-application:sync-status", default_content="同步百望开票状态", is_sensitive=True)
+@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="finance:invoice-application:sync-status", default_content="同步开票状态", is_sensitive=True)
 def sync_baiwang_invoice_application_status_route(
     application_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:sync-status")),
 ):
-    """Synchronize one Baiwang invoice application status."""
+    """Synchronize one invoice application status."""
     return success_response(sync_baiwang_invoice_application_status(db, application_id, current_user), get_request_id())
 
 
 @router.get("/finance/invoice-applications/{application_id}/external-records")
-@audit_log(module="finance", module_name="财务管理", operation_type="READ", action="finance:invoice-application:external-record", default_content="查看百望开票调用记录", is_sensitive=True)
+@audit_log(module="finance", module_name="财务管理", operation_type="READ", action="finance:invoice-application:external-record", default_content="查看开票调用记录", is_sensitive=True)
 def list_baiwang_invoice_external_records_route(
     application_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:external-record")),
 ):
-    """List Baiwang call records for one invoice application."""
+    """List invoice platform call records for one invoice application."""
     return success_response(list_baiwang_invoice_external_records(db, application_id, current_user), get_request_id())
 
 

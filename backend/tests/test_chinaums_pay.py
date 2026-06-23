@@ -489,6 +489,55 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
         db.close()
 
 
+def test_create_qrcode_prefers_order_bound_business_subject(monkeypatch) -> None:
+    """Verify an order-bound subject is reused when creating a Chinaums payment QR code."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+            "CHINAUMS_ENV": "test",
+            "CHINAUMS_RETURN_URL": "https://fns.hlxfjy.cn/",
+            "CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT": "1",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 12, "重庆瀚联科技有限公司")
+        _seed_business_subject(db, 13, "重庆锦辉职业培训学校")
+        _seed_payment_config(db, 12)
+        _seed_payment_config(db, 13)
+        order, payment_order = _seed_payment_order(db)
+        order.payment_business_subject_id = 12
+        order.payment_business_subject_name = "重庆瀚联科技有限公司"
+        order.payment_business_subject_snapshot = {"id": 12, "subjectName": "重庆瀚联科技有限公司"}
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.add(order)
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/new"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_chinaums_payment_qrcode(db, ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}), user)
+
+        assert _FakeChinaumsClient.post_called == 1
+        assert _FakeChinaumsClient.last_payload["totalAmount"] == 1
+        assert result["paymentOrderId"] != payment_order.id
+        assert result["billQRCode"] == "https://pay.example/new"
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one().business_subject_id == 12
+    finally:
+        os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
+        os.environ.pop("CHINAUMS_RETURN_URL", None)
+        get_settings.cache_clear()
+        db.close()
+
+
 def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch) -> None:
     """Verify online test amount creates a fresh QR order instead of reusing old full-amount QR."""
     os.environ.update(
@@ -996,6 +1045,33 @@ def test_invoice_order_candidate_resolves_subject_from_ledger_receipt_account() 
         db.close()
 
 
+def test_submit_invoice_approval_request_keeps_selected_candidates_initialized() -> None:
+    """Verify order invoice submission no longer crashes on selected candidates lookup."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        payload = FinanceInvoiceOrderApprovalSubmitRequest.model_validate(
+            {
+                "applicationMode": "SINGLE",
+                "titleType": "PERSONAL",
+                "invoiceTitle": "张三",
+                "invoiceType": "NORMAL",
+                "personIdNo": "110101199001011234",
+                "items": [{"orderId": order.id, "requestedAmount": 100}],
+                "buyerMobile": "13800138000",
+            }
+        )
+
+        result = submit_finance_invoice_order_approval_request(db, payload, user)
+
+        assert result["request"]["sourceNo"] == order.order_no
+        assert result["request"]["invoiceSubjectName"] == "支付主体1"
+    finally:
+        db.close()
+
+
 def test_create_payment_channel_config_rejects_duplicate_code() -> None:
     """Verify payment channel config code duplication is rejected with a business error."""
     db = _make_db()
@@ -1151,6 +1227,59 @@ def test_paid_order_syncs_to_hanlian_academy_after_payment(monkeypatch) -> None:
                 "teacher_phone": None,
             }
         ]
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_simulate_c_order_payment_backfills_deal_pay_method() -> None:
+    """Verify simulated order payment backfills the order deal pay method."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+
+        simulate_c_order_payment(db, order.id, user)
+
+        db.refresh(order)
+        assert order.deal_pay_method == "ONLINE"
+    finally:
+        db.close()
+
+
+def test_create_c_deal_payment_qrcode_keeps_selected_business_subject(monkeypatch) -> None:
+    """Verify payment QR creation respects the selected payment subject."""
+    os.environ.update(
+        {
+            "CHINAUMS_APP_ID": "app",
+            "CHINAUMS_APP_KEY": "key",
+            "CHINAUMS_MID": "mid",
+            "CHINAUMS_TID": "tid",
+            "CHINAUMS_COMM_KEY": "comm",
+        }
+    )
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_payment_config(db, subject_id=12)
+        _seed_payment_config(db, subject_id=13)
+        app = create_app()
+        client = TestClient(app)
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/pay"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        response = client.post(
+            f"/api/admin/crm/c-deals/{order.id}/payment/qrcode",
+            json={"businessSubjectId": 12, "expireMinutes": 30},
+        )
+
+        assert response.status_code == 200
+        payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id).order_by(CPaymentOrder.id.desc()).first()
+        assert payment_order is not None
+        assert payment_order.business_subject_id == 12
+        assert payment_order.payment_config_id is not None
     finally:
         db.close()
         get_settings.cache_clear()

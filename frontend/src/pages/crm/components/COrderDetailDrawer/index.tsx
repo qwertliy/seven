@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, Descriptions, Drawer, Empty, Modal, Tag, message } from "antd";
+import { Button, Descriptions, Drawer, Empty, Modal, Tag, message, Input } from "antd";
 import {
   fetchCDealDetail,
+  cancelCDealOrder,
   fetchCOrderProductChangeApplications,
   signCContract,
   type AppraisalFeeAdvancePaymentItem,
@@ -30,8 +31,8 @@ import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePayme
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
-import { dateTimeOrDash, enumLabel, textOrDash } from "../../cCrmShared";
-import { canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
+import { dateTimeOrDash, enumLabel, fixedEnumLabels, textOrDash } from "../../cCrmShared";
+import { canCancelCOrder, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
 
 type LabelMap = Record<string, string>;
 
@@ -56,6 +57,7 @@ function productChangeStatusVariant(status?: string) {
 }
 
 const HIDDEN_PRODUCT_CHANGE_STATUSES = new Set(["APPROVAL_REJECTED"]);
+const DEAL_PAY_METHOD_LABELS = { ONLINE: "在线支付", BANK_TRANSFER: "对公转账", FREE_SERVICE: "免费服务" };
 
 /**
  * Shared drawer for viewing C-end deal order details from CRM pages.
@@ -91,6 +93,7 @@ function COrderDetailDrawer({
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
   const canPay = canShowCOrderOnlinePay(detailOrder);
+  const canCancel = canCancelCOrder(detailOrder);
   const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
   const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
@@ -179,6 +182,40 @@ function COrderDetailDrawer({
     }
   }
 
+  async function handleCancelOrder() {
+    if (!detailOrder) return;
+    let reason = "";
+    Modal.confirm({
+      title: "取消订单",
+      content: (
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          placeholder="请输入取消原因"
+          onChange={(event) => {
+            reason = event.target.value;
+          }}
+        />
+      ),
+      okText: "确认取消",
+      cancelText: "返回",
+      centered: true,
+      onOk: async () => {
+        const normalizedReason = reason.trim();
+        if (!normalizedReason) {
+          throw new Error("取消原因不能为空");
+        }
+        await cancelCDealOrder(detailOrder.id, { reason: normalizedReason });
+        messageApi.success("订单已取消");
+        const latest = await fetchCDealDetail(detailOrder.id);
+        setDetailOrder(latest.order);
+        setFeeItems(latest.feeItems || latest.order.feeItems || []);
+        setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+      },
+    });
+  }
+
   return (
     <Drawer
       open={open}
@@ -212,6 +249,13 @@ function COrderDetailDrawer({
               </Button>
             </PermissionControl>
           ) : null}
+          {canCancel ? (
+            <PermissionControl permission="crm:c-deal:cancel">
+              <Button danger loading={false} onClick={handleCancelOrder}>
+                取消订单
+              </Button>
+            </PermissionControl>
+          ) : null}
         </div>
       }
       onClose={onClose}
@@ -242,7 +286,7 @@ function COrderDetailDrawer({
             <Descriptions.Item label="已收金额">{formatCurrency(detailOrder?.paidAmount)}</Descriptions.Item>
             <Descriptions.Item label="返费基数">{formatCurrency(detailOrder?.commissionBaseAmount)}</Descriptions.Item>
             <Descriptions.Item label="计收入金额">{formatCurrency(detailOrder?.revenueAmount)}</Descriptions.Item>
-            <Descriptions.Item label="支付方式">{enumLabel({}, "DEAL_PAY_METHOD", detailOrder?.dealPayMethod)}</Descriptions.Item>
+            <Descriptions.Item label="支付方式">{enumLabel({ DEAL_PAY_METHOD: fixedEnumLabels.DEAL_PAY_METHOD }, "DEAL_PAY_METHOD", detailOrder?.dealPayMethod)}</Descriptions.Item>
             <Descriptions.Item label="支付状态">
               <StatusTag
                 variant={detailOrder?.paymentStatus === "PAID" ? "success" : detailOrder?.paymentStatus === "FREE_SERVICE" ? "info" : "warning"}
