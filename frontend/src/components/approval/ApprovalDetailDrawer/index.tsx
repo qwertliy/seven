@@ -5,18 +5,12 @@ import {
   Button,
   Input,
   Modal,
+  Skeleton,
   message,
   type TableColumnsType,
 } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
-import {
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  Clock3,
-  Hourglass,
-  X,
-} from "lucide-react";
+import { ArrowRight, Check, Clock3, Hourglass, X } from "lucide-react";
 import {
   approveApprovalTask,
   fetchApprovalInstanceDetail,
@@ -36,6 +30,7 @@ import UserProfilePopover from "@/components/UserProfilePopover";
 import { FEE_COMPONENT_TYPE_LABELS } from "@/constants/product";
 import { formatDateTime } from "@/utils/date";
 import type { FileAsset } from "@/api/storage";
+import "./index.css";
 
 type ApprovalDetailDrawerProps = {
   open: boolean;
@@ -856,6 +851,43 @@ function approvalStatusLabel(status?: string) {
 }
 
 /**
+ * Render a compact skeleton while approval detail data is being fetched.
+ */
+function ApprovalDetailSkeleton() {
+  return (
+    <div className="space-y-5 p-6">
+      <section className="rounded-[8px] border border-[#dfe7f2] bg-white px-7 py-7">
+        <div className="flex flex-wrap items-start gap-5">
+          <Skeleton.Input active size="small" className="!h-8 !w-24" />
+          <Skeleton.Input active size="small" className="!h-7 !w-72" />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-5">
+          <Skeleton.Input active size="small" className="!h-5 !w-36" />
+          <Skeleton.Input active size="small" className="!h-5 !w-40" />
+          <Skeleton.Input active size="small" className="!h-5 !w-36" />
+        </div>
+        <div className="mt-6 grid grid-cols-1 gap-4 border-t border-[#e7edf5] pt-4 md:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton
+              key={index}
+              active
+              paragraph={false}
+              title={{ width: "70%" }}
+            />
+          ))}
+        </div>
+      </section>
+      <section className="rounded-[8px] border border-[#dfe7f2] bg-white px-7 py-6">
+        <Skeleton active paragraph={{ rows: 6 }} />
+      </section>
+      <section className="rounded-[8px] border border-[#dfe7f2] bg-white px-7 py-6">
+        <Skeleton active paragraph={{ rows: 4 }} />
+      </section>
+    </div>
+  );
+}
+
+/**
  * Render one shared approval detail drawer with approval data and timeline.
  */
 function ApprovalDetailDrawer({
@@ -869,6 +901,7 @@ function ApprovalDetailDrawer({
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [previewFiles, setPreviewFiles] = useState<FileAsset[]>([]);
 
@@ -877,31 +910,43 @@ function ApprovalDetailDrawer({
     setPreviewFile(file);
   };
 
+  /**
+   * Fetch the approval detail payload and keep the drawer state in sync.
+   */
+  async function loadApprovalDetail(
+    targetInstanceId: number,
+    isActive: () => boolean = () => true,
+  ) {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const response = await fetchApprovalInstanceDetail(targetInstanceId);
+      if (isActive()) {
+        setDetail(response as ApprovalDetailData);
+      }
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "加载审批详情失败";
+      if (isActive()) {
+        setDetail(null);
+        setLoadError(errorMessage);
+        messageApi.error(errorMessage);
+      }
+    } finally {
+      if (isActive()) {
+        setLoading(false);
+      }
+    }
+  }
+
   useEffect(() => {
     if (!open || !instanceId) {
       return;
     }
     let active = true;
-    setLoading(true);
-    void fetchApprovalInstanceDetail(instanceId)
-      .then((response) => {
-        if (active) {
-          setDetail(response as ApprovalDetailData);
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setDetail(null);
-          messageApi.error(
-            error instanceof Error ? error.message : "加载审批详情失败",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+    void (async () => {
+      await loadApprovalDetail(instanceId, () => active);
+    })();
     return () => {
       active = false;
     };
@@ -1870,29 +1915,41 @@ function ApprovalDetailDrawer({
             borderRadius: "8px 8px 0 0",
             background: "#fff",
           },
-          body: { padding: 0 },
+          body: { padding: 0, overflow: "visible" },
           footer: {
-            marginTop: 0,
-            padding: "18px 26px 18px",
+            margin: "0 -24px",
+            padding: "18px 26px 0",
             borderTop: "1px solid #e7edf5",
             background: "#fff",
             borderRadius: "0 0 8px 8px",
           },
-          content: {
-            padding: 0,
-            borderRadius: "8px",
-            overflow: "hidden",
-            boxShadow: "0 24px 80px rgba(15, 23, 42, 0.16)",
-          },
           mask: { backgroundColor: "rgba(15, 23, 42, 0.28)" },
         }}
       >
-        {loading || !detail || !instance ? (
-          <div className="px-8 py-8 text-sm text-slate-500">
-            正在加载审批详情...
+        {loading ? (
+          <ApprovalDetailSkeleton />
+        ) : !detail || !instance ? (
+          <div className="flex min-h-[240px] items-center justify-center px-8 py-10">
+            <div className="text-center">
+              <div className="text-sm font-medium text-slate-700">
+                {loadError || "暂无审批详情"}
+              </div>
+              {loadError ? (
+                <Button
+                  className="mt-4"
+                  onClick={() => {
+                    if (instanceId) {
+                      void loadApprovalDetail(instanceId);
+                    }
+                  }}
+                >
+                  重试
+                </Button>
+              ) : null}
+            </div>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="approval-detail-scroll space-y-5">
             <section className="rounded-lg border border-[#dfe7f2] bg-white px-7 py-7">
               <div className="min-w-0 flex-1">
                 <div className="text-[21px] flex flex-wrap items-start gap-5 font-semibold leading-8 text-[#101828]">
@@ -2420,39 +2477,6 @@ function ApprovalDetailDrawer({
           </div>
         )}
       </Modal>
-      <style>{`
-        .approval-detail-modal .ant-modal-close {
-          top: 20px;
-          inset-inline-end: 24px;
-          width: 32px;
-          height: 32px;
-          color: #667085;
-          border: 0;
-          box-shadow: none;
-        }
-        .approval-detail-modal .ant-modal-close:focus,
-        .approval-detail-modal .ant-modal-close:focus-visible {
-          outline: none;
-          box-shadow: none;
-        }
-        .approval-detail-modal .ant-modal-close:hover {
-          color: #344054;
-          background: transparent;
-        }
-        .approval-detail-modal .ant-modal-footer .ant-btn {
-          border-color: #d0d7e2;
-          color: #101828;
-          font-weight: 500;
-        }
-        .approval-detail-modal .ant-table-wrapper .ant-table {
-          color: #101828;
-        }
-        .approval-detail-modal .ant-table-wrapper .ant-table-thead > tr > th {
-          background: #f7f9fc;
-          color: #344054;
-          font-weight: 600;
-        }
-      `}</style>
       <FilePreviewModal
         open={Boolean(previewFile)}
         file={previewFile}
