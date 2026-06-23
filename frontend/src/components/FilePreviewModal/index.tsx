@@ -99,6 +99,10 @@ function previewCacheKey(file: FileAsset, bizType?: string, bizId?: number) {
   ].join("|");
 }
 
+function getPreviewUrl(file?: FileAsset | null) {
+  return file?.url || file?.previewUrl || "";
+}
+
 function FilePreviewModal({
   open,
   file,
@@ -185,8 +189,9 @@ function FilePreviewModal({
             bizId,
           });
           nextPreviewHtml = html;
-          if (currentFile.url) {
-            nextAccessUrl = currentFile.url;
+          const previewUrl = getPreviewUrl(currentFile);
+          if (previewUrl) {
+            nextAccessUrl = previewUrl;
           } else {
             const response = await fetchFileAccessUrl({
               key: currentFile.key,
@@ -198,8 +203,9 @@ function FilePreviewModal({
             nextAccessUrl = response.url;
           }
         } else {
-          if (currentFile.url) {
-            nextAccessUrl = currentFile.url;
+          const previewUrl = getPreviewUrl(currentFile);
+          if (previewUrl) {
+            nextAccessUrl = previewUrl;
           } else {
             const response = await fetchFileAccessUrl({
               key: currentFile.key,
@@ -287,7 +293,7 @@ function FilePreviewModal({
       <div className="h-[70vh] overflow-hidden rounded-[8px] border border-slate-200 bg-slate-50">
         {loading ? (
           <div className="flex h-full items-center justify-center">
-            <Spin tip="正在获取临时访问地址" />
+            <Spin description="正在获取临时访问地址" />
           </div>
         ) : null}
         {!loading && accessUrl && previewType === "image" ? (

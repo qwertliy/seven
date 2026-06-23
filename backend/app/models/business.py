@@ -1766,6 +1766,8 @@ class FinanceAppraisalFeeApplication(AuditMixin, Base):
     certificate_name: Mapped[str | None] = mapped_column(String(200))
     appraisal_org_id: Mapped[int | None] = mapped_column(Integer)
     appraisal_org_name: Mapped[str | None] = mapped_column(String(200))
+    business_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_business_subjects.id"), index=True)
+    business_subject_name: Mapped[str | None] = mapped_column(String(128))
     payee_type: Mapped[str | None] = mapped_column(String(32))
     payee_id: Mapped[int | None] = mapped_column(Integer)
     payee_name: Mapped[str | None] = mapped_column(String(200))

@@ -6,13 +6,13 @@ import secrets
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
-from app.models.business import Customer, CContract, COrder, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceAppraisalFeeAdvancePayment, FinanceFundLedger, SystemInvoiceSubject, SystemPaymentChannelConfig
+from app.models.business import Customer, CContract, COrder, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceAppraisalFeeAdvancePayment, FinanceFundLedger, FinanceFundLedgerAllocation, SystemInvoiceSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate
 from app.models.product import CourseProduct
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
@@ -215,6 +215,155 @@ def _latest_target_payment_order(db: Session, target_type: str, target_id: int) 
         .order_by(CPaymentOrder.id.desc())
         .first()
     )
+
+
+def _payment_order_subject_id(db: Session, payment_order: CPaymentOrder) -> int | None:
+    """Return the business subject id configured on one payment order."""
+    if payment_order.business_subject_id:
+        return payment_order.business_subject_id
+    if payment_order.payment_config_id:
+        return (
+            db.query(SystemPaymentChannelConfig.business_subject_id)
+            .filter(
+                SystemPaymentChannelConfig.id == payment_order.payment_config_id,
+                SystemPaymentChannelConfig.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+    snapshot = payment_order.payment_config_snapshot if isinstance(payment_order.payment_config_snapshot, dict) else {}
+    return snapshot.get("businessSubjectId")
+
+
+def _payment_subject_id_from_order_payments(db: Session, order_id: int) -> int | None:
+    """Return the unique payment subject id used by one source order's payment orders."""
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order_id)
+        .order_by(CPaymentOrder.paid_at.desc().nullslast(), CPaymentOrder.id.desc())
+        .all()
+    )
+    subject_ids = {int(subject_id) for subject_id in (_payment_order_subject_id(db, row) for row in payment_orders) if subject_id}
+    if len(subject_ids) > 1:
+        raise AppError("CHINAUMS-ADVANCE-PAY-SUBJECT-002", "原订单关联的支付主体不一致，请先拆分或修正原订单支付记录", 400)
+    if not subject_ids:
+        return None
+    return next(iter(subject_ids))
+
+
+def _receipt_account_subject_id(db: Session, receipt_account_id: int | None) -> int | None:
+    """Return the business subject id configured on one active receipt account."""
+    if receipt_account_id is None:
+        return None
+    account = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.id == receipt_account_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .first()
+    )
+    if account is None:
+        return None
+    return account.business_subject_id
+
+
+def _receipt_account_subject_id_from_snapshot(snapshot: dict | None) -> int | None:
+    """Return the business subject id stored in one receipt account snapshot."""
+    if not isinstance(snapshot, dict):
+        return None
+    value = snapshot.get("businessSubjectId") or snapshot.get("business_subject_id")
+    try:
+        return int(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _receipt_account_subject_id_from_ledger(db: Session, ledger: FinanceFundLedger) -> int | None:
+    """Return the business subject id resolved from one fund ledger's receipt account."""
+    raw_payload = _coerce_mapping(ledger.raw_payload)
+    subject_id = _receipt_account_subject_id(db, raw_payload.get("receiptAccountId") or raw_payload.get("receipt_account_id"))
+    if subject_id:
+        return subject_id
+    account_name = _normalize_text(ledger.account_name)
+    if not account_name:
+        return None
+    rows = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.account_name == account_name,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .all()
+    )
+    if ledger.account_no_masked:
+        rows = [row for row in rows if row.account_no_masked == ledger.account_no_masked]
+    subject_ids = {int(row.business_subject_id) for row in rows if row.business_subject_id}
+    if len(subject_ids) > 1:
+        raise AppError("CHINAUMS-ADVANCE-PAY-SUBJECT-004", f"原订单收款流水【{ledger.ledger_no}】到账账户匹配到多个主体，请先补齐账号后再生成支付码", 400)
+    return next(iter(subject_ids)) if subject_ids else None
+
+
+def _payment_subject_id_from_order_receipts(db: Session, order: COrder) -> int | None:
+    """Return the unique payment subject id from the source order's receipt account or ledgers."""
+    subject_ids: set[int] = set()
+    for subject_id in (
+        _receipt_account_subject_id(db, order.receipt_account_id),
+        _receipt_account_subject_id_from_snapshot(order.receipt_account_snapshot),
+    ):
+        if subject_id:
+            subject_ids.add(int(subject_id))
+    ledgers = (
+        db.query(FinanceFundLedger)
+        .outerjoin(FinanceFundLedgerAllocation, FinanceFundLedgerAllocation.fund_ledger_id == FinanceFundLedger.id)
+        .filter(
+            FinanceFundLedger.is_deleted.is_(False),
+            FinanceFundLedger.direction == "INCOME",
+            or_(
+                FinanceFundLedger.id == order.fund_ledger_id,
+                FinanceFundLedger.order_id == order.id,
+                and_(
+                    FinanceFundLedgerAllocation.target_type == "C_ORDER",
+                    FinanceFundLedgerAllocation.target_id == order.id,
+                    FinanceFundLedgerAllocation.is_deleted.is_(False),
+                ),
+            ),
+        )
+        .all()
+    )
+    for ledger in ledgers:
+        subject_id = _receipt_account_subject_id_from_ledger(db, ledger)
+        if subject_id:
+            subject_ids.add(int(subject_id))
+    if len(subject_ids) > 1:
+        raise AppError("CHINAUMS-ADVANCE-PAY-SUBJECT-003", "原订单关联的收款主体不一致，请先拆分或修正原订单收款记录", 400)
+    return next(iter(subject_ids)) if subject_ids else None
+
+
+def _payment_subject_id_from_source_order(db: Session, source_order: COrder) -> int | None:
+    """Return the payment subject id from online payment records or receipt accounts."""
+    return _payment_subject_id_from_order_payments(db, source_order.id) or _payment_subject_id_from_order_receipts(db, source_order)
+
+
+def _advance_payment_config_for_source_order(db: Session, source_order: COrder) -> tuple[int, SystemPaymentChannelConfig]:
+    """Return the payment subject id and active config for one advance-payment source order."""
+    subject_id = _payment_subject_id_from_source_order(db, source_order)
+    if subject_id is None:
+        raise AppError("CHINAUMS-ADVANCE-PAY-SUBJECT-001", "原订单未找到支付主体，无法生成代缴鉴定费支付码", 400)
+    payment_config = _default_payment_config_for_subject(db, subject_id)
+    if payment_config is None:
+        subject_name = (
+            db.query(SystemInvoiceSubject.subject_name)
+            .filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False))
+            .scalar()
+        )
+        raise AppError(
+            "CHINAUMS-ADVANCE-PAY-CONFIG-001",
+            f"支付主体【{subject_name or subject_id}】未配置启用的在线支付参数，请先到主体管理配置",
+            400,
+        )
+    return subject_id, payment_config
 
 
 def _china_now() -> datetime:
@@ -750,6 +899,8 @@ def create_appraisal_fee_advance_payment_qrcode(db: Session, advance_payment_id:
     assert_appraisal_fee_advance_access(db, current_user, advance)
     if advance.payment_status == "PAID":
         raise AppError("CHINAUMS-ADVANCE-PAY-001", "代缴鉴定费已支付，无需重复生成支付码", 409)
+    if advance.source_order_id is None:
+        raise AppError("CHINAUMS-ADVANCE-PAY-ORDER-404", "代缴鉴定费单据缺少原订单信息，无法生成支付码", 400)
     active = _active_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id)
     if active and active.expire_at and active.expire_at > datetime.now(UTC) and active.bill_qrcode:
         return {
@@ -761,7 +912,10 @@ def create_appraisal_fee_advance_payment_qrcode(db: Session, advance_payment_id:
             "expireAt": active.expire_at.isoformat() if active.expire_at else None,
             "status": active.status,
         }
-    client = _chinaums_client_from_snapshot(payment_order.payment_config_snapshot)
+    source_order = _get_c_order_or_404(db, advance.source_order_id)
+    _, payment_config = _advance_payment_config_for_source_order(db, source_order)
+    payment_config_snapshot = _payment_config_snapshot(payment_config)
+    client = _chinaums_client_from_snapshot(payment_config_snapshot)
     china_now = _china_now()
     bill_date = china_now.strftime("%Y-%m-%d")
     payment_order = CPaymentOrder(
@@ -770,6 +924,19 @@ def create_appraisal_fee_advance_payment_qrcode(db: Session, advance_payment_id:
         target_type=APPRAISAL_ADVANCE_TARGET_TYPE,
         target_id=advance.id,
         target_no=advance.advance_no,
+        business_subject_id=payment_config.business_subject_id,
+        business_subject_name=(
+            db.query(SystemInvoiceSubject.subject_name)
+            .filter(SystemInvoiceSubject.id == payment_config.business_subject_id, SystemInvoiceSubject.is_deleted.is_(False))
+            .scalar()
+        ),
+        business_subject_snapshot=_business_subject_snapshot(
+            db.query(SystemInvoiceSubject)
+            .filter(SystemInvoiceSubject.id == payment_config.business_subject_id, SystemInvoiceSubject.is_deleted.is_(False))
+            .first()
+        ),
+        payment_config_id=payment_config.id,
+        payment_config_snapshot=payment_config_snapshot,
         provider="CHINAUMS",
         channel="BILLS_QR",
         bill_no=_bill_no(client),

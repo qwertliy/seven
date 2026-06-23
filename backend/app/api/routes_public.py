@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -19,6 +21,7 @@ from app.services.approval_engine import approve_task, get_approval_instance_det
 from app.services.chinaums_pay import handle_chinaums_payment_notify
 from app.services.invoice_platform_service import handle_invoice_callback
 from app.services.crm_c import (
+    build_public_c_contract_pdf_download,
     create_public_c_contract_payment_qrcode,
     create_public_c_contract_signature_upload_credential,
     get_public_c_contract_signing,
@@ -37,6 +40,15 @@ from app.services.public_orders import get_hanlian_product_class_sync_data, list
 router = APIRouter(prefix="/api/public", tags=["Public"])
 legacy_router = APIRouter(tags=["Public"])
 
+
+def _pdf_response(content: bytes, filename: str) -> Response:
+    """Build a public downloadable PDF response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
 
 class FeishuPublicApprovalActionRequest(BaseModel):
     """Validate one public Feishu approval action request."""
@@ -264,6 +276,28 @@ def get_public_c_contract_signing_route(
             content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
         )
 
+
+
+@router.get("/contracts/signing/download")
+def download_public_c_contract_pdf_route(
+    request: Request,
+    token: str = Query(min_length=16),
+    db: Session = Depends(db_dependency),
+):
+    """Download the signed public C-end contract as a PDF file."""
+    try:
+        content, filename = build_public_c_contract_pdf_download(
+            db,
+            token,
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
+        return _pdf_response(content, filename)
+    except AppError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
+        )
 
 @router.post("/contracts/signing/scroll-bottom")
 def record_public_c_contract_scroll_route(

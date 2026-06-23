@@ -3,6 +3,7 @@ import { Alert, Button, Spin, message } from "antd";
 import {
   createPublicCContractPaymentQrCode,
   fetchPublicCContractSigning,
+  publicCContractPdfDownloadUrl,
   recordPublicCContractScroll,
   type PublicCContractSigning,
 } from "@/api/crm";
@@ -159,9 +160,7 @@ function ContractSignPage() {
                   {signed ? `已签署：${formatDateTime(contract.signedAt)}` : "待签署"}
                 </div>
                 {signed ? (
-                  <Button onClick={() => window.print()}>
-                    下载 PDF
-                  </Button>
+                  <Button onClick={() => { window.location.href = publicCContractPdfDownloadUrl(token); }}>下载 PDF</Button>
                 ) : null}
               </div>
             </section>

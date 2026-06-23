@@ -127,6 +127,7 @@ from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkTy
 from app.models.education_lifecycle import (
     EducationExamArrangement,
     EducationExamRule,
+    EducationExamRuleSite,
     EducationExamRuleSubject,
     EducationExamRuleTimeNode,
     EducationExamScore,
@@ -239,6 +240,7 @@ __all__ = [
     "CrmLeadRule",
     "EducationExamArrangement",
     "EducationExamRule",
+    "EducationExamRuleSite",
     "EducationExamRuleSubject",
     "EducationExamRuleTimeNode",
     "EducationExamScore",

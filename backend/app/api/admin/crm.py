@@ -1,3 +1,5 @@
+import csv
+from io import StringIO
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -85,6 +87,7 @@ from app.services.crm_c import (
     batch_assign_c_leads,
     batch_claim_c_leads,
     batch_release_c_leads,
+    build_c_contract_pdf_download,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
@@ -98,6 +101,8 @@ from app.services.crm_c import (
     create_tag_group,
     delete_field_option,
     create_lead_follow_record,
+    export_c_customers,
+    export_c_leads,
     get_c_customer_detail,
     get_c_contract_detail,
     get_c_lead_detail,
@@ -274,6 +279,34 @@ def _xlsx_response(content: bytes, filename: str) -> Response:
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
     )
+
+
+def _pdf_response(content: bytes, filename: str) -> Response:
+    """Build a downloadable PDF response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
+def _csv_response(filename: str, rows: list[dict[str, object]]) -> Response:
+    """Build a UTF-8 BOM CSV download response."""
+    output = StringIO()
+    headers = list(rows[0].keys()) if rows else ["提示"]
+    writer = csv.DictWriter(output, fieldnames=headers)
+    writer.writeheader()
+    if rows:
+        writer.writerows(rows)
+    else:
+        writer.writerow({"提示": "暂无数据"})
+    encoded_filename = quote(filename)
+    return Response(
+        content="\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
 
 @router.get("/crm/business-reports/work-type-settings")
 def get_business_report_work_type_settings_route(
@@ -489,6 +522,56 @@ def list_c_leads_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-leads/export")
+@audit_log(
+    module="crm",
+    module_name="C端线索",
+    operation_type="EXPORT",
+    action="crm:c-lead:export",
+    default_content="导出C端线索列表",
+    record_query=True,
+)
+def export_c_leads_route(
+    keyword: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
+    stage: str | None = Query(default=None),
+    deal_status: str | None = Query(default=None, alias="dealStatus"),
+    follow_status: str | None = Query(default=None, alias="followStatus"),
+    assign_status: str | None = Query(default=None, alias="assignStatus"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    city: str | None = Query(default=None),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:export")),
+):
+    """Export C-end lead records by current filters."""
+    rows = export_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        assign_status=assign_status,
+        owner_id=owner_id,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        created_from=created_from,
+        created_to=created_to,
+        tag_ids=tag_ids,
+        in_public_pool=False,
+    )
+    return _csv_response("C端线索列表.csv", rows)
 
 
 @router.post("/crm/c-leads")
@@ -724,6 +807,41 @@ def list_c_customers_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-customers/export")
+@audit_log(
+    module="crm",
+    module_name="客户跟进",
+    operation_type="EXPORT",
+    action="crm:c-customer:export",
+    default_content="导出客户列表",
+    record_query=True,
+)
+def export_c_customers_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    city: str | None = Query(default=None),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:export")),
+):
+    """Export C-end customer records by current filters."""
+    rows = export_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+    )
+    return _csv_response("客户列表.csv", rows)
 
 
 @router.post("/crm/c-customers")
@@ -1412,6 +1530,26 @@ def get_c_contract_detail_route(
 ):
     """Fetch one C-end electronic contract detail."""
     return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
+
+
+
+@router.get("/crm/c-contracts/{contract_id}/download")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="DOWNLOAD",
+    action="crm:c-contract:download",
+    default_content="下载C端电子合同PDF",
+    is_sensitive=True,
+)
+def download_c_contract_pdf_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:download")),
+):
+    """Download one C-end electronic contract as a PDF file."""
+    content, filename = build_c_contract_pdf_download(db, contract_id, current_user)
+    return _pdf_response(content, filename)
 
 
 @router.post("/crm/c-contracts/{contract_id}/download-log")

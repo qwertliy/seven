@@ -108,12 +108,20 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "supplier_groups": "供应商收款账户",
     "appraisalOrgName": "鉴定站名称",
     "appraisal_org_name": "鉴定站名称",
+    "businessSubjectId": "支出主体ID",
+    "business_subject_id": "支出主体ID",
+    "businessSubjectName": "支出主体",
+    "business_subject_name": "支出主体",
     "totalAmount": "鉴定费总额",
     "total_amount": "鉴定费总额",
     "itemCount": "学员人数",
     "item_count": "学员人数",
     "appraisalFeeItems": "鉴定费明细",
     "appraisal_fee_items": "鉴定费明细",
+    "siteSummaries": "考试站点汇总",
+    "site_summaries": "考试站点汇总",
+    "examSite": "考试站点",
+    "exam_site": "考试站点",
     "payoutRoundNo": "支出次数",
     "payout_round_no": "支出次数",
     "feeAmount": "鉴定费金额",
@@ -582,6 +590,29 @@ def _format_supplier_account_group(value: dict[str, Any], index: int) -> str:
     return f"{index + 1}. {supplier_name}，{order_count} 单，合计：{total_amount}，{account_text or '-'}"
 
 
+def _format_appraisal_site_summary(value: dict[str, Any]) -> str:
+    """Format one appraisal fee site summary."""
+    exam_site = value.get("examSite") or value.get("exam_site") or "未填写考试站点"
+    total_amount_value = value.get("totalAmount") if "totalAmount" in value else value.get("total_amount")
+    total_amount = _format_money(total_amount_value) if isinstance(total_amount_value, (int, float)) else (total_amount_value or "-")
+    item_count = value.get("itemCount") or value.get("item_count") or 0
+    return f"{exam_site}：{total_amount} / {item_count}人"
+
+
+def _format_appraisal_fee_item(value: dict[str, Any], index: int) -> str:
+    """Format one appraisal fee approval snapshot item."""
+    order_no = value.get("orderNo") or value.get("order_no") or "-"
+    student_name = value.get("studentName") or value.get("student_name") or "-"
+    id_card_no = value.get("idCardNo") or value.get("id_card_no") or "-"
+    phone = value.get("phone") or "-"
+    certificate_name = value.get("certificateName") or value.get("certificate_name") or "-"
+    fee_amount_value = value.get("feeAmount") if "feeAmount" in value else value.get("fee_amount")
+    fee_amount = _format_money(fee_amount_value) if isinstance(fee_amount_value, (int, float)) else (fee_amount_value or "-")
+    payout_round_no = value.get("payoutRoundNo") or value.get("payout_round_no")
+    exam_site = value.get("examSite") or value.get("exam_site") or "-"
+    return f"{index + 1}. {order_no}，学员：{student_name} / {id_card_no} / {phone}，报考证书：{certificate_name}，鉴定费：{fee_amount}，支出次数：{f'第{payout_round_no}次' if payout_round_no else '-'}，鉴定站：{exam_site}"
+
+
 def _format_invoice_item(value: dict[str, Any], index: int) -> str:
     """Format one invoice approval snapshot item."""
     order_no = value.get("orderNo") or value.get("order_no") or "-"
@@ -655,6 +686,18 @@ def format_snapshot_value(key: Any, value: Any) -> str:
         if field_key in {"supplierGroups", "supplier_groups"}:
             return "；".join(
                 _format_supplier_account_group(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
+        if field_key in {"siteSummaries", "site_summaries"}:
+            return "；".join(
+                _format_appraisal_site_summary(item)
+                for item in value
+                if isinstance(item, dict)
+            )
+        if field_key in {"appraisalFeeItems", "appraisal_fee_items"}:
+            return "；".join(
+                _format_appraisal_fee_item(item, index)
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )

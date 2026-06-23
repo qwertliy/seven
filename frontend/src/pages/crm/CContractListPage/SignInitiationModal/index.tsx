@@ -1,7 +1,14 @@
 import { Button, Input, Modal, QRCode, Steps, message } from "antd";
-import type { CContractSignInitiation } from "@/api/crm";
+import { publicCContractPdfDownloadUrl, type CContractSignInitiation } from "@/api/crm";
 import { dateTimeOrDash } from "../../cCrmShared";
 
+function tokenFromSignUrl(signUrl: string) {
+  try {
+    return new URL(signUrl).searchParams.get("token") || "";
+  } catch {
+    return new URLSearchParams(signUrl.split("?")[1] || "").get("token") || "";
+  }
+}
 type SignInitiationModalProps = {
   value: CContractSignInitiation | null;
   onClose: () => void;
@@ -16,6 +23,7 @@ function SignInitiationModal({ value, onClose, onNextPayment }: SignInitiationMo
   const signed = value?.contract.signStatus === "SIGNED";
   const signUrl = value?.signUrl || "";
   const canShowSignUrl = Boolean(signUrl);
+  const signToken = signUrl ? tokenFromSignUrl(signUrl) : "";
   const canViewSignedContract = Boolean(signed && !canShowSignUrl && value?.contract.content);
   return (
     <Modal
@@ -44,9 +52,17 @@ function SignInitiationModal({ value, onClose, onNextPayment }: SignInitiationMo
         {canShowSignUrl ? (
           <div className="flex flex-col items-center gap-4">
             <QRCode value={signUrl} size={220} />
-            <div className={signed ? "text-sm font-medium text-emerald-600" : "text-sm font-medium text-amber-600"}>
+                        <div className={signed ? "text-sm font-medium text-emerald-600" : "text-sm font-medium text-amber-600"}>
               签署状态：{signed ? "已签署" : "等待签署"}
             </div>
+            {signed && signToken ? (
+              <Button
+                type="primary"
+                onClick={() => { window.location.href = publicCContractPdfDownloadUrl(signToken); }}
+              >
+                下载 PDF
+              </Button>
+            ) : null}
           </div>
         ) : canViewSignedContract ? (
           <div className="flex flex-col gap-3">

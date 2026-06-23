@@ -8,8 +8,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
+from app.api.deps import db_dependency, get_current_user
+from app.main import app
 from app.services import ai_phone
 from app.services import ai_phone_messages
+from app.models.auth import UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUserRole
 from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCallRecordDetail,
@@ -23,6 +26,7 @@ from app.models.ai_phone import (
 from app.db.base import Base
 from app.models.auth import UnifiedUser
 from app.models.business import Customer, FollowRecord, Lead
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
@@ -97,6 +101,58 @@ def test_extract_list_items_accepts_empty_list() -> None:
     }
 
     assert ai_phone._extract_list_items(response) == []
+
+
+def test_ai_phone_customer_lead_owner_options_use_crm_permission_only(db_session: Session) -> None:
+    """Verify lead owner options are available without AI phone employee list permission."""
+    role = UnifiedRole(code="CRM_LEAD_ROLE", name="AI客户线索角色", status="ACTIVE", is_system=False, is_deleted=False)
+    permission = UnifiedPermission(
+        code="crm:ai-customer-lead:list",
+        name="查看AI客户线索",
+        type="BUTTON",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    user = UnifiedUser(
+        username="lead_owner_user",
+        password_hash="x",
+        real_name="线索权限用户",
+        status="ACTIVE",
+        token_version=0,
+    )
+    employee = AiPhoneEmployee(
+        external_id="EMP001",
+        employee_name="王负责人",
+        employee_status="ACTIVE",
+        bind_status="BOUND",
+        local_user_id=None,
+        is_deleted=False,
+    )
+    db_session.add_all([role, permission, user, employee])
+    db_session.flush()
+    db_session.add_all(
+        [
+            UnifiedUserRole(user_id=user.id, role_id=role.id),
+            UnifiedRolePermission(role_id=role.id, permission_id=permission.id),
+        ]
+    )
+    db_session.commit()
+
+    client = TestClient(app)
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[db_dependency] = lambda: db_session
+
+    try:
+        response = client.get("/api/admin/crm/ai-phone/customer-leads/owner-options?page=1&pageSize=100")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()["data"]
+    assert payload["total"] == 1
+    assert payload["items"][0]["employeeName"] == "王负责人"
 
 
 def test_sync_ai_phone_employees_upserts_local_cache(monkeypatch, db_session: Session) -> None:

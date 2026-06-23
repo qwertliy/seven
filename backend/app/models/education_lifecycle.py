@@ -111,6 +111,19 @@ class EducationExamRuleSubject(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class EducationExamRuleSite(AuditMixin, Base):
+    __tablename__ = "education_exam_rule_sites"
+    __table_args__ = (UniqueConstraint("rule_id", "site_name", name="uq_education_exam_rule_sites_name"),)
+
+    rule_id: Mapped[int] = mapped_column(ForeignKey("education_exam_rules.id"), nullable=False, index=True)
+    site_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class StudentMaterialSubmission(AuditMixin, Base):
     __tablename__ = "student_material_submissions"
     __table_args__ = (UniqueConstraint("order_id", "field_id", name="uq_student_material_submissions_order_field"),)

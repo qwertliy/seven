@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type Key } from "react";
-import { Button, Card, DatePicker, Descriptions, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
+import { useEffect, useMemo, useState, type ComponentProps, type Key } from "react";
+import { Button, Card, DatePicker, Descriptions, Dropdown, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Tooltip, message, type MenuProps, type TableColumnsType, type TableProps } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
 import { UploadCloud } from "lucide-react";
 import dayjs from "dayjs";
@@ -21,6 +21,7 @@ import {
   createFireOperatorAppraisalFeeApplication,
   createFireOperatorSyncTask,
   fetchLifecycles,
+  fetchExamRules,
   importFireOperatorExamTimeShortlist,
   fetchFireOperatorLifecycles,
   fetchLifecycleOverview,
@@ -36,14 +37,15 @@ import {
   type LifecycleNode,
   type LifecycleStudent,
   type LifecycleFlowType,
+  type ExamRuleSitePayload,
 } from "@/api/educationLifecycle";
-import type { AppraisalFeeAdvancePaymentItem, AppraisalFeePreviewResponse } from "@/api/crm";
+import type { AppraisalFeeAdvancePaymentItem, AppraisalFeeBusinessSubjectGroup, AppraisalFeePreviewResponse } from "@/api/crm";
 import { formatDate, formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import ScoreImportModal from "../WorkLifecyclePage/ScoreImportModal";
-import StudentMaterialDrawer from "./StudentMaterialDrawer";
+import StudentMaterialModal from "./StudentMaterialModal";
 import SyncTaskHistoryDrawer from "./SyncTaskHistoryDrawer";
 
 type FilterValues = {
@@ -89,6 +91,27 @@ type LifecycleSummaryTab = {
   dotClassName: string;
   onClick?: () => void;
 };
+
+function getAppraisalSubjectGroups(preview?: AppraisalFeePreviewResponse): AppraisalFeeBusinessSubjectGroup[] {
+  if (preview?.businessSubjectGroups?.length) return preview.businessSubjectGroups;
+  if (!preview) return [];
+  return [
+    {
+      businessSubjectId: undefined,
+      businessSubjectName: "未分组",
+      eligibleItems: preview.eligibleItems,
+      ineligibleItems: preview.ineligibleItems,
+      eligibleCount: preview.eligibleCount,
+      ineligibleCount: preview.ineligibleCount,
+      totalAmount: preview.totalAmount,
+      siteSummaries: preview.siteSummaries || [],
+    },
+  ];
+}
+
+function getAppraisalSubjectGroupKey(group: AppraisalFeeBusinessSubjectGroup, index: number) {
+  return String(group.businessSubjectId ?? `unknown-${index}`);
+}
 
 const FIRE_NODE_OPTIONS: Array<{ value: LifecycleNode; label: string }> = [
   { value: "MATERIAL_REGISTRATION", label: "资料填写" },
@@ -298,17 +321,70 @@ function FireOperatorLifecyclePanel({
   const [examArrangementOpen, setExamArrangementOpen] = useState(false);
   const [examArrangementSaving, setExamArrangementSaving] = useState(false);
   const [examArrangementRecord, setExamArrangementRecord] = useState<LifecycleStudent | null>(null);
+  const [examSiteOptions, setExamSiteOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [examSiteLoading, setExamSiteLoading] = useState(false);
   const [syncLoadingKey, setSyncLoadingKey] = useState<string | null>(null);
   const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
   const [syncHistoryRecord, setSyncHistoryRecord] = useState<LifecycleStudent | null>(null);
   const [appraisalPreviewOpen, setAppraisalPreviewOpen] = useState(false);
   const [appraisalPreview, setAppraisalPreview] = useState<AppraisalFeePreviewResponse>();
-  const [appraisalOrderIds, setAppraisalOrderIds] = useState<number[]>([]);
   const [selectedAppraisalOrderIds, setSelectedAppraisalOrderIds] = useState<number[]>([]);
+  const [visibleAppraisalSubjectKeys, setVisibleAppraisalSubjectKeys] = useState<string[]>([]);
+  const [activeAppraisalSubjectKey, setActiveAppraisalSubjectKey] = useState<string>();
   const [appraisalApplyReason, setAppraisalApplyReason] = useState("");
   const [appraisalSubmitting, setAppraisalSubmitting] = useState(false);
   const [advancePaymentLoadingId, setAdvancePaymentLoadingId] = useState<number | null>(null);
   const [advancePayment, setAdvancePayment] = useState<AppraisalFeeAdvancePaymentItem | null>(null);
+  const appraisalSubjectGroups = useMemo(() => getAppraisalSubjectGroups(appraisalPreview), [appraisalPreview]);
+  const keyedAppraisalSubjectGroups = useMemo(
+    () =>
+      appraisalSubjectGroups.map((group, index) => ({
+        key: getAppraisalSubjectGroupKey(group, index),
+        group,
+      })),
+    [appraisalSubjectGroups],
+  );
+  const visibleAppraisalSubjectGroups = useMemo(() => {
+    const visibleKeySet = new Set(visibleAppraisalSubjectKeys);
+    return keyedAppraisalSubjectGroups.filter((item) => visibleKeySet.has(item.key));
+  }, [keyedAppraisalSubjectGroups, visibleAppraisalSubjectKeys]);
+  const visibleAppraisalEligibleItems = useMemo(
+    () => visibleAppraisalSubjectGroups.flatMap((item) => item.group.eligibleItems),
+    [visibleAppraisalSubjectGroups],
+  );
+  const visibleAppraisalIneligibleItems = useMemo(
+    () => visibleAppraisalSubjectGroups.flatMap((item) => item.group.ineligibleItems),
+    [visibleAppraisalSubjectGroups],
+  );
+  const visibleAppraisalTotalAmount = useMemo(
+    () => visibleAppraisalSubjectGroups.reduce((total, item) => total + item.group.totalAmount, 0),
+    [visibleAppraisalSubjectGroups],
+  );
+
+  async function loadExamSiteOptions(nextWorkTypeId?: number, fallbackSite?: string | null) {
+    const normalizedFallback = fallbackSite?.trim();
+    if (!nextWorkTypeId) {
+      setExamSiteOptions(normalizedFallback ? [{ value: normalizedFallback, label: normalizedFallback }] : []);
+      return;
+    }
+    setExamSiteLoading(true);
+    try {
+      const result = await fetchExamRules({ workTypeId: nextWorkTypeId, status: "ACTIVE", page: 1, pageSize: 1 });
+      const options = (result.items[0]?.sites || []).map((item: ExamRuleSitePayload & { id: number }) => ({
+        value: item.siteName,
+        label: item.siteName,
+      }));
+      if (normalizedFallback && !options.some((item) => item.value === normalizedFallback)) {
+        options.unshift({ value: normalizedFallback, label: normalizedFallback });
+      }
+      setExamSiteOptions(options);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "考试站点加载失败");
+      setExamSiteOptions(normalizedFallback ? [{ value: normalizedFallback, label: normalizedFallback }] : []);
+    } finally {
+      setExamSiteLoading(false);
+    }
+  }
 
   async function loadData(
     nextPage = page,
@@ -393,6 +469,10 @@ function FireOperatorLifecyclePanel({
   useEffect(() => {
     loadOverview();
   }, [workTypeId, flowType]);
+
+  useEffect(() => {
+    loadExamSiteOptions(workTypeId);
+  }, [workTypeId]);
 
   function currentScopedFilters(): LifecycleScopedFilters {
     const values = form.getFieldsValue();
@@ -613,6 +693,7 @@ function FireOperatorLifecyclePanel({
 
   function openExamArrangementModal(record: LifecycleStudent) {
     setExamArrangementRecord(record);
+    loadExamSiteOptions(workTypeId || record.workTypeId, record.examSite);
     examArrangementForm.setFieldsValue({
       preselectedExamTime: record.preselectedExamTime ? dayjs(record.preselectedExamTime) : null,
       admissionExamTime: record.admissionExamTime ? dayjs(record.admissionExamTime) : null,
@@ -743,21 +824,54 @@ function FireOperatorLifecyclePanel({
     const preview = await previewFireOperatorAppraisalFeeApplication({
       orderIds: uniqueIds,
     });
-    setAppraisalOrderIds(uniqueIds);
     setAppraisalPreview(preview);
+    const subjectKeys = getAppraisalSubjectGroups(preview).map((group, index) => getAppraisalSubjectGroupKey(group, index));
+    setVisibleAppraisalSubjectKeys(subjectKeys);
+    setActiveAppraisalSubjectKey(subjectKeys[0]);
     setAppraisalPreviewOpen(true);
   }
 
+  function closeAppraisalPreview() {
+    setAppraisalPreviewOpen(false);
+    setVisibleAppraisalSubjectKeys([]);
+    setActiveAppraisalSubjectKey(undefined);
+  }
+
+  const handleAppraisalSubjectTabEdit: NonNullable<ComponentProps<typeof Tabs>["onEdit"]> = (targetKey, action) => {
+    if (action !== "remove") return;
+    const removingKey = String(targetKey);
+    setVisibleAppraisalSubjectKeys((previousKeys) => {
+      if (previousKeys.length <= 1) return previousKeys;
+      const remainingKeys = previousKeys.filter((key) => key !== removingKey);
+      if (activeAppraisalSubjectKey === removingKey) {
+        const removingIndex = previousKeys.indexOf(removingKey);
+        setActiveAppraisalSubjectKey(remainingKeys[Math.min(removingIndex, remainingKeys.length - 1)]);
+      }
+      return remainingKeys;
+    });
+  };
+
   async function submitAppraisalFeeApplication() {
-    if (!appraisalPreview?.eligibleItems.length) return;
+    const orderIds = Array.from(
+      new Set(
+        visibleAppraisalEligibleItems
+          .map((item) => item.orderId)
+          .filter((orderId): orderId is number => typeof orderId === "number" && orderId > 0),
+      ),
+    );
+    if (!orderIds.length) {
+      message.warning("请至少保留一个可申请的支出主体");
+      return;
+    }
     setAppraisalSubmitting(true);
     try {
-      const application = await createFireOperatorAppraisalFeeApplication({
-        orderIds: appraisalOrderIds,
+      const result = await createFireOperatorAppraisalFeeApplication({
+        orderIds,
         applyReason: appraisalApplyReason || undefined,
       });
-      message.success(`已发起鉴定费支出申请 ${application.applicationNo}`);
-      setAppraisalPreviewOpen(false);
+      const applicationNos = result.applications.map((item) => item.applicationNo).join("、");
+      message.success(`已按支付主体发起 ${result.applicationCount} 张鉴定费支出申请：${applicationNos}`);
+      closeAppraisalPreview();
       setAppraisalApplyReason("");
       loadData(page, pageSize, activeNode, currentScopedFilters());
       loadOverview();
@@ -1288,7 +1402,7 @@ function FireOperatorLifecyclePanel({
         />
       </Card>
 
-      <StudentMaterialDrawer
+      <StudentMaterialModal
         open={materialDrawerOpen}
         mode={materialDrawerMode}
         record={materialDrawerRecord}
@@ -1333,8 +1447,16 @@ function FireOperatorLifecyclePanel({
           <Form.Item name="admissionTicketNo" label="准考证号" rules={[{ max: 100, message: "准考证号不能超过 100 个字符" }]}>
             <Input placeholder="请输入准考证号" />
           </Form.Item>
-          <Form.Item name="examSite" label="考点" rules={[{ max: 255, message: "考点不能超过 255 个字符" }]}>
-            <Input placeholder="请输入考点" />
+          <Form.Item name="examSite" label="考试站点" rules={[{ max: 255, message: "考试站点不能超过 255 个字符" }]}>
+            <Select
+              allowClear
+              showSearch
+              loading={examSiteLoading}
+              optionFilterProp="label"
+              options={examSiteOptions}
+              placeholder="请选择考试站点"
+              notFoundContent={examSiteLoading ? "正在加载考试站点" : "暂无可选考试站点"}
+            />
           </Form.Item>
           <Form.Item name="examAddress" label="考试地址" rules={[{ max: 500, message: "考试地址不能超过 500 个字符" }]}>
             <Input.TextArea rows={2} placeholder="请输入考试地址" />
@@ -1415,47 +1537,89 @@ function FireOperatorLifecyclePanel({
       <Modal
         title="批量申请鉴定费支出"
         open={appraisalPreviewOpen}
-        width={860}
+        width={1040}
         okText="发起申请"
         cancelText="稍后处理"
         confirmLoading={appraisalSubmitting}
-        okButtonProps={{ disabled: !appraisalPreview?.eligibleItems.length }}
+        okButtonProps={{ disabled: !visibleAppraisalEligibleItems.length }}
         onOk={submitAppraisalFeeApplication}
-        onCancel={() => setAppraisalPreviewOpen(false)}
+        onCancel={closeAppraisalPreview}
         destroyOnClose
       >
         <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="rounded-md bg-emerald-50 px-3 py-2">
             <div className="text-xs text-emerald-700">可申请人数</div>
-            <div className="mt-1 text-lg font-semibold text-emerald-900">{appraisalPreview?.eligibleCount ?? 0}</div>
+            <div className="mt-1 text-lg font-semibold text-emerald-900">{visibleAppraisalEligibleItems.length}</div>
           </div>
           <div className="rounded-md bg-rose-50 px-3 py-2">
             <div className="text-xs text-rose-700">不可申请人数</div>
-            <div className="mt-1 text-lg font-semibold text-rose-900">{appraisalPreview?.ineligibleCount ?? 0}</div>
+            <div className="mt-1 text-lg font-semibold text-rose-900">{visibleAppraisalIneligibleItems.length}</div>
           </div>
           <div className="rounded-md bg-slate-50 px-3 py-2">
             <div className="text-xs text-slate-600">申请金额</div>
-            <div className="mt-1 text-lg font-semibold text-slate-900">¥{(appraisalPreview?.totalAmount ?? 0).toFixed(2)}</div>
+            <div className="mt-1 text-lg font-semibold text-slate-900">¥{visibleAppraisalTotalAmount.toFixed(2)}</div>
           </div>
         </div>
         <div className="mb-4 grid grid-cols-1 gap-3">
           <Input value={appraisalApplyReason} maxLength={500} placeholder="申请原因，可选" onChange={(event) => setAppraisalApplyReason(event.target.value)} />
         </div>
-        <Table
-          size="small"
-          rowKey={(record) => `${record.orderId}-${record.orderFeeItemId ?? record.reason}`}
-          pagination={false}
-          scroll={{ x: 760, y: 360 }}
-          columns={[
-            { title: "订单号", dataIndex: "orderNo", width: 150 },
-            { title: "学员", dataIndex: "studentName", width: 140 },
-            { title: "产品", dataIndex: "productName", width: 180 },
-            { title: "金额", dataIndex: "feeAmount", width: 100, render: (value?: number) => `¥${(value ?? 0).toFixed(2)}` },
-            { title: "次数", dataIndex: "payoutRoundNo", width: 90, render: (value?: number) => (value ? `第${value}次` : "-") },
-            { title: "状态", dataIndex: "eligible", width: 100, render: (value: boolean) => <StatusTag variant={value ? "success" : "danger"} label={value ? "可申请" : "不可申请"} /> },
-            { title: "原因", dataIndex: "reason", width: 180, render: (value?: string) => value || "-" },
-          ]}
-          dataSource={[...(appraisalPreview?.eligibleItems ?? []), ...(appraisalPreview?.ineligibleItems ?? [])]}
+        <Tabs
+          type="editable-card"
+          hideAdd
+          activeKey={activeAppraisalSubjectKey}
+          onChange={setActiveAppraisalSubjectKey}
+          onEdit={handleAppraisalSubjectTabEdit}
+          items={visibleAppraisalSubjectGroups.map(({ key, group }) => {
+            const rows = group.eligibleItems;
+            return {
+              key,
+              closable: visibleAppraisalSubjectGroups.length > 1,
+              label: `${group.businessSubjectName}（${group.eligibleCount}人 / ¥${group.totalAmount.toFixed(2)}）`,
+              children: (
+                <div>
+                  <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                    <div className="rounded-md bg-slate-50 px-3 py-2">
+                      <div className="text-xs text-slate-600">支出主体</div>
+                      <div className="mt-1 font-semibold text-slate-900">{group.businessSubjectName}</div>
+                    </div>
+                    <div className="rounded-md bg-emerald-50 px-3 py-2">
+                      <div className="text-xs text-emerald-700">主体申请金额</div>
+                      <div className="mt-1 font-semibold text-emerald-900">¥{group.totalAmount.toFixed(2)}</div>
+                    </div>
+                    <div className="rounded-md bg-blue-50 px-3 py-2">
+                      <div className="text-xs text-blue-700">主体订单数</div>
+                      <div className="mt-1 font-semibold text-blue-900">{group.eligibleCount} 可申请 / {group.ineligibleCount} 不可申请</div>
+                    </div>
+                  </div>
+                  {group.siteSummaries.length ? (
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      {group.siteSummaries.map((site) => (
+                        <Tag key={site.examSite} color="cyan">
+                          {site.examSite}：¥{site.totalAmount.toFixed(2)} / {site.itemCount}人
+                        </Tag>
+                      ))}
+                    </div>
+                  ) : null}
+                  <Table
+                    size="small"
+                    rowKey={(record) => `${record.orderId}-${record.orderFeeItemId ?? record.advancePaymentId ?? record.reason}`}
+                    pagination={false}
+                    scroll={{ x: 900, y: 360 }}
+                    columns={[
+                      { title: "订单号", dataIndex: "orderNo", width: 150 },
+                      { title: "学员", dataIndex: "studentName", width: 120 },
+                      { title: "身份证号", dataIndex: "idCardNo", width: 180, render: (value?: string) => value || "-" },
+                      { title: "产品", dataIndex: "productName", width: 160 },
+                      { title: "考试站点", dataIndex: "examSite", width: 160, render: (value?: string) => value || "-" },
+                      { title: "金额", dataIndex: "feeAmount", width: 100, render: (value?: number) => `¥${(value ?? 0).toFixed(2)}` },
+                      { title: "次数", dataIndex: "payoutRoundNo", width: 90, render: (value?: number) => (value ? `第${value}次` : "-") },
+                    ]}
+                    dataSource={rows}
+                  />
+                </div>
+              ),
+            };
+          })}
         />
       </Modal>
       <AppraisalFeeAdvancePaymentModal

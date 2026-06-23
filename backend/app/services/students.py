@@ -246,7 +246,19 @@ def _file_asset_payload(value: object | None) -> dict | None:
         data = {key: item for key, item in value.items() if item is not None}
     else:
         return None
-    return data if data.get("key") else None
+    if not data.get("key"):
+        return None
+    preview_url = data.pop("preview_url", None)
+    if preview_url and not data.get("previewUrl"):
+        data["previewUrl"] = preview_url
+    uploaded_by = data.get("uploadedBy")
+    if isinstance(uploaded_by, dict):
+        uploaded_by = {key: item for key, item in uploaded_by.items() if item is not None}
+        if uploaded_by.get("id") and uploaded_by.get("name"):
+            data["uploadedBy"] = uploaded_by
+        else:
+            data.pop("uploadedBy", None)
+    return data
 
 
 def _normalize_phone(value: str) -> str:

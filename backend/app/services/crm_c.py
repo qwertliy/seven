@@ -8,8 +8,10 @@ import re
 import secrets
 import time
 from urllib.parse import urlencode
+from html import escape
+from pathlib import Path
 
-from sqlalchemy import String, and_, cast, exists, func, inspect, not_, or_, tuple_
+from sqlalchemy import String, and_, case, cast, exists, func, inspect, not_, or_, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -152,6 +154,7 @@ DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
+CRM_C_EXPORT_LIMIT = 10000
 
 STUDENT_REGION_LABELS = {
     "MAIN_CITY": "主城",
@@ -487,6 +490,27 @@ def _serialize_timestamp(value: object | None) -> str | None:
     return str(value)
 
 
+def _export_text(value: object | None) -> str:
+    """Return a CSV-safe display string for nullable export values."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return str(value)
+
+
+def _export_region(value: object | None) -> str:
+    """Return a readable region path string for CSV exports."""
+    if isinstance(value, list):
+        return " / ".join(str(item) for item in value if item)
+    return _export_text(value)
+
+
+def _export_tags(tags: list[dict] | None) -> str:
+    """Return saved tag names for CSV exports."""
+    return "、".join(_tag_names(tags))
+
+
 def _parse_datetime_text(value: str | None) -> datetime | None:
     """Parse common ISO or SQL datetime text into a datetime object."""
     if not value:
@@ -746,6 +770,23 @@ def _order_is_effective(order: COrder) -> bool:
     return True
 
 
+def _c_order_display_status_expr():
+    """Return the SQL expression used by the list page to display order status."""
+    return case(
+        (COrder.refund_status.in_(["REFUNDED", "PARTIAL_REFUNDED"]), COrder.refund_status),
+        (
+            and_(
+                COrder.paid_amount.is_not(None),
+                COrder.refunded_amount.is_not(None),
+                COrder.paid_amount > 0,
+                COrder.refunded_amount >= COrder.paid_amount,
+            ),
+            "REFUNDED",
+        ),
+        else_=COrder.status,
+    )
+
+
 def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None) -> None:
     """Raise when the same student already owns an effective order for the selected certificate."""
     if certificate_id is None:
@@ -979,6 +1020,138 @@ def _content_hash(content: str) -> str:
     """Return a stable SHA-256 hash for contract content."""
     return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
 
+
+def _safe_contract_pdf_filename(contract: CContract) -> str:
+    """Return a browser-safe PDF filename for one C-end contract."""
+    raw_name = contract.contract_name or contract.contract_no or "电子合同"
+    filename = re.sub(r'[\\/:*?"<>|]+', "_", raw_name).strip(" ._") or "电子合同"
+    return f"{filename}.pdf"
+
+
+def _contract_pdf_html(contract: CContract) -> str:
+    """Build the complete HTML document used for C-end contract PDF rendering."""
+    content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>{escape(_safe_contract_pdf_filename(contract))}</title>
+  <style>
+    @page {{ size: A4; margin: 0; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      background: #fff;
+      color: #0f172a;
+      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif;
+    }}
+    .contract-print-page {{
+      width: 794px;
+      min-height: 1123px;
+      margin: 0 auto;
+      padding: 74px 72px;
+      background: #fff;
+      font-size: 16px;
+      line-height: 2;
+    }}
+    .contract-page-break {{ break-after: page; page-break-after: always; }}
+    .contract-signature-result {{
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+    }}
+    .contract-signature-result img {{
+      width: 120px;
+      height: auto;
+      max-height: 48px;
+      object-fit: contain;
+    }}
+    img {{ max-width: 100%; }}
+  </style>
+</head>
+<body>
+  <main class="contract-print-page">{content or ""}</main>
+</body>
+</html>"""
+
+
+def _contract_pdf_browser_executable() -> str | None:
+    """Return a locally installed Chromium browser executable for PDF rendering."""
+    from os import environ
+
+    candidates = [
+        environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
+        environ.get("CHROME_EXECUTABLE"),
+        environ.get("EDGE_EXECUTABLE"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        str(Path.home() / "AppData/Local/Google/Chrome/Application/chrome.exe"),
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        str(Path.home() / "AppData/Local/Microsoft/Edge/Application/msedge.exe"),
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return candidate
+    return None
+
+def _render_contract_pdf_bytes(contract: CContract) -> bytes:
+    """Render one C-end contract as PDF bytes with Playwright."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:  # pragma: no cover - depends on runtime packaging
+        raise AppError("CRM-C-CONTRACT-PDF-001", "PDF\u751f\u6210\u7ec4\u4ef6\u4e0d\u53ef\u7528\uff0c\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458", 500) from exc
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                executable_path=_contract_pdf_browser_executable(),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--no-sandbox"],
+            )
+            try:
+                page = browser.new_page(viewport={"width": 794, "height": 1123})
+                page.set_content(_contract_pdf_html(contract), wait_until="networkidle", timeout=30000)
+                return page.pdf(
+                    format="A4",
+                    print_background=True,
+                    prefer_css_page_size=True,
+                    margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+                )
+            finally:
+                browser.close()
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError("CRM-C-CONTRACT-PDF-002", "PDF\u6587\u4ef6\u751f\u6210\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5", 500) from exc
+
+
+def build_c_contract_pdf_download(db: Session, contract_id: int, current_user: UnifiedUser) -> tuple[bytes, str]:
+    """Build a downloadable C-end electronic contract PDF after permission checks."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    _audit_target(
+        "c_contract",
+        contract.id,
+        contract.contract_no,
+        f"下载C端电子合同《{contract.contract_no}》PDF",
+    )
+    return _render_contract_pdf_bytes(contract), _safe_contract_pdf_filename(contract)
+
+
+def build_public_c_contract_pdf_download(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> tuple[bytes, str]:
+    """Build a downloadable signed C-end contract PDF from a public signing token."""
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status != "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PDF-001", "合同尚未完成签署，暂不能下载PDF", 409)
+    record_c_contract_access(db, contract=contract, access_type="DOWNLOAD_PDF", ip=ip, user_agent=user_agent)
+    return _render_contract_pdf_bytes(contract), _safe_contract_pdf_filename(contract)
 
 def _signature_image_src(signature_image_url: str) -> str:
     """Return a browser-readable signature image source."""
@@ -1603,6 +1776,56 @@ def serialize_c_customer(
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def _build_c_lead_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end lead row with Chinese CSV headers."""
+    latest_follow = item.get("latestFollowRecord") if isinstance(item.get("latestFollowRecord"), dict) else {}
+    channel_value = item.get("channel") or item.get("sourceCode")
+    return {
+        "线索ID": f"X{int(item.get('id') or 0):06d}",
+        "客户姓名": _export_text(item.get("leadName")),
+        "联系电话": _export_text(item.get("phone")),
+        "性别": _label(labels, "SEX", item.get("sex")),
+        "年龄": _export_text(item.get("age")),
+        "学历": _label(labels, "EDUCATION", item.get("education")),
+        "微信": _export_text(item.get("wechat")),
+        "所在城市": _export_region(item.get("city")),
+        "来源渠道": _label(labels, "CLUE_CHANNEL", channel_value),
+        "渠道明细": _export_text(item.get("channelDetail")),
+        "阶段": _label(labels, "CLUE_STAGE", item.get("stage")),
+        "负责人": _export_text(item.get("ownerName")),
+        "分配状态": _export_text(item.get("assignStatus")),
+        "跟进状态": _label(labels, "FOLLOW_STATUS", item.get("followStatus")),
+        "成交状态": _export_text(item.get("dealStatusLabel")),
+        "意向证书": _export_text(item.get("profession") or item.get("certificateName")),
+        "线索标签": _export_tags(item.get("tags")),
+        "最近跟进时间": _export_text(item.get("lastFollowTime")),
+        "最新跟进内容": _export_text(latest_follow.get("content")),
+        "下次跟进时间": _export_text(item.get("nextFollowTime")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
+    }
+
+
+def _build_c_customer_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end customer row with Chinese CSV headers."""
+    return {
+        "客户ID": f"K{int(item.get('id') or 0):06d}",
+        "客户姓名": _export_text(item.get("customerName")),
+        "手机号": _export_text(item.get("phone")),
+        "微信": _export_text(item.get("wechat")),
+        "负责人": _export_text(item.get("ownerName")),
+        "客户状态": _label(labels, "CUSTOMER_STATUS", item.get("status")),
+        "学历": _label(labels, "EDUCATION", item.get("education")),
+        "客户标签": _export_tags(item.get("tags")),
+        "所在城市": _export_region(item.get("city")),
+        "来源": _export_text(item.get("sourceCode")),
+        "最近跟进": _export_text(item.get("lastFollowTime")),
+        "下次跟进": _export_text(item.get("nextFollowTime")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
     }
 
 
@@ -2779,6 +3002,53 @@ def list_c_leads(
     ], total, stats
 
 
+def export_c_leads(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    channel: str | None = None,
+    stage: str | None = None,
+    deal_status: str | None = None,
+    follow_status: str | None = None,
+    assign_status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    tag_ids: str | None = None,
+    in_public_pool: bool | None = False,
+) -> list[dict[str, object]]:
+    """Export C-end leads using the same filters and data scope as the list page."""
+    items, total, _ = list_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        assign_status=assign_status,
+        owner_id=owner_id,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        created_from=created_from,
+        created_to=created_to,
+        tag_ids=tag_ids,
+        in_public_pool=in_public_pool,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_lead", "export", "C端线索列表导出")
+    set_audit_content(f"导出C端线索列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_lead_export_row(item, labels) for item in items]
+
+
 def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: UnifiedUser) -> Lead:
     """Create one C-end lead."""
     data = payload.model_dump(by_alias=False)
@@ -3632,6 +3902,37 @@ def list_c_customers(
         "pendingFollow": summary_query.filter(Customer.next_follow_time.is_not(None)).count(),
     }
     return [serialize_c_customer(row, labels, owner_map.get(row.owner_id, {}).get("name")) for row in rows], total, stats
+
+
+def export_c_customers(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    tag_ids: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+) -> list[dict[str, object]]:
+    """Export C-end customers using the same filters and data scope as the list page."""
+    items, total, _ = list_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_customer", "export", "客户列表导出")
+    set_audit_content(f"导出客户列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_customer_export_row(item, labels) for item in items]
 
 
 def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user: UnifiedUser) -> Customer:
@@ -6566,14 +6867,15 @@ def list_c_orders(
     summary_query = _c_order_query(db).filter(*base_conditions)
     query = _apply_c_order_scope(query, current_user, db)
     summary_query = _apply_c_order_scope(summary_query, current_user, db)
+    display_status_expr = _c_order_display_status_expr()
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
         query = query.filter(keyword_condition)
         summary_query = summary_query.filter(keyword_condition)
     if status:
-        query = query.filter(COrder.status == status)
-        summary_query = summary_query.filter(COrder.status == status)
+        query = query.filter(display_status_expr == status)
+        summary_query = summary_query.filter(display_status_expr == status)
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
@@ -6673,8 +6975,8 @@ def list_c_orders(
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
         "statusCounts": {
             status_value: count
-            for status_value, count in summary_query.with_entities(COrder.status, func.count(COrder.id))
-            .group_by(COrder.status)
+            for status_value, count in summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
+            .group_by(display_status_expr)
             .all()
         },
     }

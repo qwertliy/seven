@@ -16,12 +16,7 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import {
-  PlusOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  UserAddOutlined,
-} from "@ant-design/icons";
+import { FileDown, FileUp, Plus, RefreshCw, Search, UserPlus } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import PageHeader from "@/components/PageHeader";
@@ -33,6 +28,7 @@ import { submitOnEnter } from "@/utils/form";
 import type { OperationLogItem } from "@/api/operationLogs";
 import {
   createEducationClass,
+  exportEducationClassStudents,
   fetchClassEligibleStudents,
   fetchEducationClass,
   fetchEducationClassOperationLogs,
@@ -52,6 +48,7 @@ import {
   type EligibleClassStudent,
 } from "@/api/educationClasses";
 import { fetchCourseProductOptions, type CourseProductOption } from "@/api/courseProduct";
+import ClassStudentImportModal from "./components/ClassStudentImportModal";
 
 const GENERATION_METHOD_LABELS: Record<EducationClassGenerationMethod, string> = {
   MANUAL: "手动创建",
@@ -156,6 +153,8 @@ function ClassListPage() {
   const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
   const [operationLogLoading, setOperationLogLoading] = useState(false);
   const [statusUpdatingIds, setStatusUpdatingIds] = useState<Set<number>>(new Set());
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   async function loadProducts(keyword?: string) {
     const data = await fetchCourseProductOptions({ keyword, page: 1, pageSize: 50 });
@@ -380,6 +379,29 @@ function ClassListPage() {
     }
   }
 
+  function downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function exportClassStudents() {
+    if (!activeClass) {
+      return;
+    }
+    setExporting(true);
+    try {
+      const blob = await exportEducationClassStudents(activeClass.id);
+      downloadBlob(blob, `${activeClass.className || "班级"}学员信息.xlsx`);
+      messageApi.success("班级学员已导出");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   useEffect(() => {
     void loadProducts();
     void loadClassRules();
@@ -504,11 +526,11 @@ function ClassListPage() {
         title="班级列表"
         actions={
           <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={() => loadClasses(page, pageSize)}>
+            <Button icon={<RefreshCw size={16} />} onClick={() => loadClasses(page, pageSize)}>
               刷新
             </Button>
             <PermissionControl permission="education:class:create">
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
+              <Button type="primary" icon={<Plus size={16} />} onClick={openCreateModal}>
                 新增班级
               </Button>
             </PermissionControl>
@@ -528,11 +550,11 @@ function ClassListPage() {
             <Select allowClear options={STATUS_OPTIONS} placeholder="全部状态" />
           </Form.Item>
           <div className="flex items-end justify-end gap-3">
-            <Button type="primary" icon={<SearchOutlined />} onClick={() => loadClasses(1, pageSize)}>
+            <Button type="primary" icon={<Search size={16} />} onClick={() => loadClasses(1, pageSize)}>
               查询
             </Button>
             <Button
-              icon={<ReloadOutlined />}
+              icon={<RefreshCw size={16} />}
               onClick={() => {
                 filterForm.resetFields();
                 void loadClasses(1, pageSize);
@@ -651,8 +673,18 @@ function ClassListPage() {
           activeClass ? (
             <Space wrap>
               <PermissionControl permission="education:class:student:add">
-                <Button icon={<UserAddOutlined />} onClick={openPullModal}>
+                <Button icon={<UserPlus size={16} />} onClick={openPullModal}>
                   拉取学员
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="education:class:student:import">
+                <Button icon={<FileUp size={16} />} onClick={() => setImportModalOpen(true)}>
+                  导入
+                </Button>
+              </PermissionControl>
+              <PermissionControl permission="education:class:student:export">
+                <Button icon={<FileDown size={16} />} loading={exporting} onClick={exportClassStudents}>
+                  导出
                 </Button>
               </PermissionControl>
               <Button onClick={openOperationLogs}>操作日志</Button>
@@ -712,11 +744,11 @@ function ClassListPage() {
               <Select allowClear showSearch filterOption={false} options={productSelectOptions} placeholder="全部产品" onSearch={(value) => loadProducts(value)} />
             </Form.Item>
             <div className="flex items-end justify-end gap-3">
-              <Button type="primary" icon={<SearchOutlined />} onClick={() => loadEligibleStudents(1, studentPageSize)}>
+              <Button type="primary" icon={<Search size={16} />} onClick={() => loadEligibleStudents(1, studentPageSize)}>
                 查询
               </Button>
               <Button
-                icon={<ReloadOutlined />}
+                icon={<RefreshCw size={16} />}
                 onClick={() => {
                   studentFilterForm.resetFields();
                   void loadEligibleStudents(1, studentPageSize);
@@ -783,6 +815,16 @@ function ClassListPage() {
       <Modal title="操作日志" open={operationLogOpen} footer={null} width={860} destroyOnHidden onCancel={() => setOperationLogOpen(false)}>
         {operationLogList(operationLogLoading, operationLogs)}
       </Modal>
+
+      <ClassStudentImportModal
+        classItem={activeClass}
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={(detail) => {
+          setActiveClass(detail);
+          void loadClasses(page, pageSize);
+        }}
+      />
     </div>
   );
 }

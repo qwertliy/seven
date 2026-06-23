@@ -1,8 +1,27 @@
 import { apiClient } from "./client";
+import type { AiPhoneEmployeeItem } from "./aiPhone";
 import type { FileAsset, UploadCredential } from "./storage";
 import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const FINANCE_REFUND_BADGE_REFRESH_EVENT = "finance-refund-badge-refresh";
+
+function filenameFromContentDisposition(value?: string) {
+  const disposition = value || "";
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    return decodeURIComponent(utf8Match[1].replace(/\"/g, ""));
+  }
+  const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  return plainMatch?.[1] ? decodeURIComponent(plainMatch[1]) : "电子合同.pdf";
+}
+
+function resolveApiDownloadUrl(path: string) {
+  const base = String(apiClient.defaults.baseURL || "").replace(/\/$/, "");
+  if (!base) return path;
+  if (/^https?:\/\//i.test(base)) return new URL(path, base).toString();
+  return `${base}${path}`;
+}
+
 
 type ApiResponse<T> = {
   code: string;
@@ -179,6 +198,13 @@ export type CCrmMetaOptions = {
   customerOwnerScopeType: string;
   leadUsers: OptionItem[];
   customerUsers: OptionItem[];
+};
+
+export type AiPhoneOwnerOptionsResponse = {
+  items: AiPhoneEmployeeItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export async function fetchBusinessEnrollmentReport(params: {
@@ -953,6 +979,8 @@ export type FinanceAppraisalFeeApplicationItem = {
   certificateName?: string;
   appraisalOrgId?: number;
   appraisalOrgName?: string;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
   payeeType?: string;
   payeeId?: number;
   payeeName?: string;
@@ -970,6 +998,7 @@ export type FinanceAppraisalFeeApplicationItem = {
     orderId?: number;
     orderNo?: string;
   }>;
+  siteSummaries?: AppraisalFeeSiteSummary[];
   applyReason?: string;
   approvalStatus: string;
   paymentStatus: string;
@@ -1006,6 +1035,7 @@ export type FinanceAppraisalFeeApplicationDetailItem = {
   feeAmount: number;
   payoutRoundNo: number;
   appraisalOrgName?: string;
+  examSite?: string;
   examArrangementId?: number;
   validationStatus: string;
   validationMessage?: string;
@@ -1030,6 +1060,7 @@ export type AppraisalFeePreviewItem = {
   orderNo?: string;
   studentId?: number;
   studentName?: string;
+  idCardNo?: string;
   studentPhone?: string;
   productId?: number;
   productName?: string;
@@ -1042,9 +1073,29 @@ export type AppraisalFeePreviewItem = {
   payoutStatus?: string;
   payableStatus?: string;
   appraisalOrgName?: string;
+  examSite?: string;
   examArrangementId?: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
   eligible: boolean;
   reason?: string;
+};
+
+export type AppraisalFeeSiteSummary = {
+  examSite: string;
+  totalAmount: number;
+  itemCount: number;
+};
+
+export type AppraisalFeeBusinessSubjectGroup = {
+  businessSubjectId?: number;
+  businessSubjectName: string;
+  eligibleItems: AppraisalFeePreviewItem[];
+  ineligibleItems: AppraisalFeePreviewItem[];
+  eligibleCount: number;
+  ineligibleCount: number;
+  totalAmount: number;
+  siteSummaries: AppraisalFeeSiteSummary[];
 };
 
 export type AppraisalFeePreviewResponse = {
@@ -1052,6 +1103,14 @@ export type AppraisalFeePreviewResponse = {
   ineligibleItems: AppraisalFeePreviewItem[];
   eligibleCount: number;
   ineligibleCount: number;
+  totalAmount: number;
+  siteSummaries?: AppraisalFeeSiteSummary[];
+  businessSubjectGroups?: AppraisalFeeBusinessSubjectGroup[];
+};
+
+export type AppraisalFeeCreateResponse = {
+  applications: FinanceAppraisalFeeApplicationItem[];
+  applicationCount: number;
   totalAmount: number;
 };
 
@@ -2585,6 +2644,19 @@ export async function fetchCCrmMetaOptions() {
   return response.data.data;
 }
 
+/** 获取 AI 手机客户线索负责人选项。 */
+export async function fetchAiPhoneCustomerLeadOwnerOptions(params?: {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhoneOwnerOptionsResponse>>(
+    "/api/admin/ai-phone/customer-leads/owner-options",
+    { params },
+  );
+  return response.data.data;
+}
+
 export async function fetchCFieldOptions() {
   const response = await apiClient.get<ApiResponse<FieldOptionGroups>>(
     "/api/admin/crm/c-leads/options",
@@ -2592,7 +2664,7 @@ export async function fetchCFieldOptions() {
   return response.data.data;
 }
 
-export async function fetchCLeads(params?: {
+export type CLeadQueryParams = {
   keyword?: string;
   channel?: string;
   stage?: string;
@@ -2609,12 +2681,22 @@ export async function fetchCLeads(params?: {
   tagIds?: string;
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCLeads(params?: CLeadQueryParams) {
   const response = await apiClient.get<ApiResponse<CLeadListResponse>>(
     "/api/admin/crm/c-leads",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCLeads(params?: Omit<CLeadQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-leads/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function fetchCLeadPool(params?: {
@@ -2773,7 +2855,7 @@ export async function fetchCLeadAssignments(params?: {
   return response.data.data;
 }
 
-export async function fetchCCustomers(params?: {
+export type CCustomerQueryParams = {
   keyword?: string;
   status?: string;
   ownerId?: number;
@@ -2783,12 +2865,22 @@ export async function fetchCCustomers(params?: {
   createdTo?: string;
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCCustomers(params?: CCustomerQueryParams) {
   const response = await apiClient.get<ApiResponse<CCustomerListResponse>>(
     "/api/admin/crm/c-customers",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCCustomers(params?: Omit<CCustomerQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-customers/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function createCCustomer(payload: CCustomerFormPayload) {
@@ -3180,6 +3272,16 @@ export async function signCContract(id: number) {
   return response.data.data;
 }
 
+export async function downloadCContractPdf(id: number) {
+  const response = await apiClient.get<Blob>(
+    `/api/admin/crm/c-contracts/${id}/download`,
+    { responseType: "blob" },
+  );
+  return {
+    blob: response.data,
+    filename: filenameFromContentDisposition(response.headers["content-disposition"]),
+  };
+}
 export async function recordCContractDownload(id: number) {
   const response = await apiClient.post<ApiResponse<{ id: number; contractNo: string }>>(
     `/api/admin/crm/c-contracts/${id}/download-log`,
@@ -3274,6 +3376,11 @@ export async function updateCContractTemplate(payload: CContractTemplatePayload)
   return response.data.data;
 }
 
+export function publicCContractPdfDownloadUrl(token: string) {
+  return resolveApiDownloadUrl(
+    `/api/public/contracts/signing/download?token=${encodeURIComponent(token)}`,
+  );
+}
 export async function fetchPublicCContractSigning(token: string) {
   const response = await apiClient.get<ApiResponse<PublicCContractSigning>>(
     "/api/public/contracts/signing",
