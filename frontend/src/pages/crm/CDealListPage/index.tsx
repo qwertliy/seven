@@ -123,6 +123,11 @@ type DealSearchFilters = {
   paidAtRange: DateRangeValue;
 };
 
+type DealSearchFilterPatch = Partial<Omit<DealSearchFilters, "createdAtRange" | "paidAtRange">> & {
+  createdAtRange?: DateRangeValue;
+  paidAtRange?: DateRangeValue;
+};
+
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
   if (key === "today") return [now.startOf("day"), now.endOf("day")];
@@ -172,6 +177,7 @@ function CDealListPage() {
     paidAmount: 0,
     statusCounts: {},
   });
+  const [statusShortcutCounts, setStatusShortcutCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
@@ -263,9 +269,8 @@ function CDealListPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const response = await fetchCDeals({
+      const baseParams = {
         keyword: submittedFilters.keyword || undefined,
-        status: submittedFilters.status,
         siteId: submittedFilters.siteId,
         channelId: submittedFilters.channelId,
         hasInvoice: submittedFilters.hasInvoice,
@@ -280,13 +285,35 @@ function CDealListPage() {
         paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
         paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
         invoiceStatus: submittedFilters.invoiceStatus,
-        sortField: createdAtSortOrder ? "createdAt" : undefined,
-        sortOrder: createdAtSortOrder,
-        page,
-        pageSize,
-      });
+      };
+      const [response, statusCountResponse] = await Promise.all([
+        fetchCDeals({
+          ...baseParams,
+          status: submittedFilters.status,
+          sortField: createdAtSortOrder ? "createdAt" : undefined,
+          sortOrder: createdAtSortOrder,
+          page,
+          pageSize,
+        }),
+        submittedFilters.status
+          ? fetchCDeals({
+              ...baseParams,
+              page: 1,
+              pageSize: 1,
+            })
+          : Promise.resolve(null),
+      ]);
+      const statusCounts = (
+        statusCountResponse?.stats.statusCounts
+        ?? response.stats.statusCounts
+        ?? {}
+      );
       setItems(response.items);
-      setStats(response.stats);
+      setStats({
+        ...response.stats,
+        statusCounts: response.stats.statusCounts ?? {},
+      });
+      setStatusShortcutCounts(statusCounts);
       setTotal(response.total);
       const visibleOrderIds = new Set(response.items.map((item) => item.id));
       setSelectedOrderIds((previous) => previous.filter((id) => visibleOrderIds.has(id)));
@@ -297,6 +324,25 @@ function CDealListPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const submitSearch = (patch: DealSearchFilterPatch = {}) => {
+    const hasPatch = <K extends keyof DealSearchFilterPatch>(key: K) =>
+      Object.prototype.hasOwnProperty.call(patch, key);
+    const nextFilters: DealSearchFilters = {
+      keyword: hasPatch("keyword") ? patch.keyword : keyword || undefined,
+      status: hasPatch("status") ? patch.status : status,
+      siteId: hasPatch("siteId") ? patch.siteId : siteId,
+      channelId: hasPatch("channelId") ? patch.channelId : channelId,
+      hasInvoice: hasPatch("hasInvoice") ? patch.hasInvoice : hasInvoice,
+      invoiceStatus: hasPatch("invoiceStatus") ? patch.invoiceStatus : invoiceStatus,
+      productSelection: hasPatch("productSelection") ? patch.productSelection : productSelection,
+      ownerId: hasPatch("ownerId") ? patch.ownerId : ownerId,
+      createdAtRange: hasPatch("createdAtRange") ? patch.createdAtRange : createdAtRange,
+      paidAtRange: hasPatch("paidAtRange") ? patch.paidAtRange : paidAtRange,
+    };
+    setSubmittedFilters(nextFilters);
+    setPage(1);
   };
 
   useEffect(() => {
@@ -544,19 +590,7 @@ function CDealListPage() {
   }, [createdAtSortOrder, navigate, contractSigningOrderId]);
 
   const search = () => {
-    setSubmittedFilters({
-      keyword: keyword || undefined,
-      status,
-      siteId,
-      channelId,
-      hasInvoice,
-      invoiceStatus,
-      productSelection,
-      ownerId,
-      createdAtRange,
-      paidAtRange,
-    });
-    setPage(1);
+    submitSearch();
   };
 
   const resetSearch = () => {
@@ -595,17 +629,17 @@ function CDealListPage() {
   };
 
   const applyCreatedRangeAll = () => {
+    const nextRange: DateRangeValue = null;
     setCreatedRangeKey("all");
-    setCreatedAtRange(null);
-    setPage(1);
-    setQueryKey((previous) => previous + 1);
+    setCreatedAtRange(nextRange);
+    submitSearch({ createdAtRange: nextRange });
   };
 
   const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    const nextRange = createdRangeFor(key);
     setCreatedRangeKey(key);
-    setCreatedAtRange(createdRangeFor(key));
-    setPage(1);
-    setQueryKey((previous) => previous + 1);
+    setCreatedAtRange(nextRange);
+    submitSearch({ createdAtRange: nextRange });
   };
 
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
@@ -799,8 +833,7 @@ function CDealListPage() {
                 type={!status ? "primary" : "default"}
                 onClick={() => {
                   setStatus(undefined);
-                  setPage(1);
-                  setQueryKey((previous) => previous + 1);
+                  submitSearch({ status: undefined });
                 }}
               >
                 全部
@@ -812,13 +845,12 @@ function CDealListPage() {
                   type={status === option.value ? "primary" : "default"}
                   onClick={() => {
                     setStatus(option.value);
-                    setPage(1);
-                    setQueryKey((previous) => previous + 1);
+                    submitSearch({ status: option.value });
                   }}
                 >
                   {option.label}
                   <span className={`ml-1 text-xs font-medium ${DEAL_STATUS_COUNT_COLOR[option.value] || "text-slate-500"}`}>
-                    ({stats.statusCounts?.[option.value] || 0})
+                    ({statusShortcutCounts[option.value] || 0})
                   </span>
                 </Button>
               ))}
