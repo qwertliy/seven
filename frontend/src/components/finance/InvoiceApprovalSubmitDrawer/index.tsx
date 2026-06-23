@@ -99,6 +99,18 @@ function validateInvoiceInfoComplete(info: InvoiceInfoValues) {
   return "";
 }
 
+function requestedAmountTooLargeMessage(
+  candidate: FinanceInvoiceOrderCandidate | FinanceInvoiceContractLedgerCandidate,
+  requestedAmount: number,
+) {
+  const availableAmount = Number(candidate.availableAmount || 0);
+  if (requestedAmount <= availableAmount + 0.000001) {
+    return "";
+  }
+  const sourceNo = "orderNo" in candidate && candidate.orderNo ? candidate.orderNo : candidate.ledgerNo || candidate.sourceKey;
+  return `【${sourceNo}】本次开票金额 ${formatCurrency(requestedAmount)} 超过可开票金额 ${formatCurrency(availableAmount)}`;
+}
+
 /**
  * Render the shared invoice approval submit drawer for deal orders and contract ledgers.
  */
@@ -504,6 +516,15 @@ function InvoiceApprovalSubmitDrawer({
           messageApi.warning("本次开票金额必须大于 0");
           return;
         }
+        if (!advanceInvoice) {
+          const overLimit = activeOrderCandidates
+            .map((candidate) => requestedAmountTooLargeMessage(candidate, Number(amounts[candidate.sourceKey] || 0)))
+            .find(Boolean);
+          if (overLimit) {
+            messageApi.warning(overLimit);
+            return;
+          }
+        }
         if (!independentMode) {
           const invalidMessage = validateInvoiceInfoComplete(values);
           if (invalidMessage) {
@@ -545,6 +566,13 @@ function InvoiceApprovalSubmitDrawer({
         }
         if (items.some((item) => item.requestedAmount <= 0)) {
           messageApi.warning("本次开票金额必须大于 0");
+          return;
+        }
+        const overLimit = activeLedgerCandidates
+          .map((candidate) => requestedAmountTooLargeMessage(candidate, Number(amounts[candidate.sourceKey] || 0)))
+          .find(Boolean);
+        if (overLimit) {
+          messageApi.warning(overLimit);
           return;
         }
         if (isChannelMode) {
@@ -662,7 +690,7 @@ function InvoiceApprovalSubmitDrawer({
                       <Input placeholder="请输入身份证号" />
                     </Form.Item>
                   )}
-                  <Form.Item label="接收手机号" name="buyerMobile" rules={[{ max: 64, message: "手机号不能超过 64 个字符" }]}>
+                  <Form.Item label="接收手机号" name="buyerMobile" rules={[{ required: true, message: "请输入接收手机号" }, { max: 64, message: "手机号不能超过 64 个字符" }]}>
                     <Input />
                   </Form.Item>
                 </>

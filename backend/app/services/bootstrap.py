@@ -858,7 +858,7 @@ def seed_initial_data(db: Session) -> None:
         ("finance:invoice-application:void", "作废发票", "BUTTON", None, None, "finance:invoice-application:menu", 5),
         ("finance:invoice-application:retry-auto-issue", "重试自动开票", "BUTTON", None, None, "finance:invoice-application:menu", 6),
         ("finance:invoice-application:sync-status", "同步开票状态", "BUTTON", None, None, "finance:invoice-application:menu", 7),
-        ("finance:invoice-application:external-record", "查看百望调用记录", "BUTTON", None, None, "finance:invoice-application:menu", 8),
+        ("finance:invoice-application:external-record", "查看开票调用记录", "BUTTON", None, None, "finance:invoice-application:menu", 8),
         ("finance:invoice-application:retry-auto-red-flush", "重试自动红冲", "BUTTON", None, None, "finance:invoice-application:menu", 9),
         ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
         ("finance:payable:menu", "应付账款", "MENU", "/finance/payables", None, "finance:menu", 11),
@@ -2312,7 +2312,7 @@ def seed_initial_data(db: Session) -> None:
         },
         {
             "job_code": "BAIWANG_INVOICE_COMPENSATION",
-            "job_name": "百望开票结果与PDF补偿",
+            "job_name": "开票结果与PDF补偿",
             "category": "PAYMENT",
             "handler_key": "baiwang_invoice_compensation",
             "interval_minutes": 10,
@@ -2323,6 +2323,16 @@ def seed_initial_data(db: Session) -> None:
                 "redConfirmDocsReady": False,
                 "autoSendPdfReserved": True,
             },
+        },
+        {
+            "job_code": "C_ORDER_EXPIRE_CANCEL_DAILY",
+            "job_name": "C端订单超期自动取消",
+            "category": "PAYMENT",
+            "handler_key": "c_order_expire_cancel",
+            "interval_minutes": 1440,
+            "lookback_minutes": 1440,
+            "enabled": True,
+            "settings": {"expireDays": 7},
         },
     ]
     for payload in default_jobs:

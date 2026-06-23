@@ -1209,7 +1209,7 @@ def _active_invoice_application_statuses() -> set[str]:
 
 def _active_invoice_request_statuses() -> set[str]:
     """Return invoice approval request statuses that occupy invoice amount."""
-    return {"PENDING_APPROVAL", "APPROVING", "APPROVED"}
+    return {"PENDING_APPROVAL", "APPROVING"}
 
 
 def _sum_invoice_item_amount(db: Session, *, order_id: int | None = None, allocation_id: int | None = None) -> Decimal:
@@ -1227,7 +1227,56 @@ def _sum_invoice_item_amount(db: Session, *, order_id: int | None = None, alloca
         query = query.filter(FinanceInvoiceApplicationItem.order_id == order_id)
     if allocation_id is not None:
         query = query.filter(FinanceInvoiceApplicationItem.allocation_id == allocation_id)
-    return _to_decimal(query.scalar())
+    total = _to_decimal(query.scalar())
+    if order_id is not None and allocation_id is None:
+        direct_total = (
+            db.query(func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount - FinanceInvoiceApplication.red_flushed_amount), 0))
+            .filter(
+                FinanceInvoiceApplication.is_deleted.is_(False),
+                FinanceInvoiceApplication.source_table == "c_orders",
+                FinanceInvoiceApplication.source_id == order_id,
+                FinanceInvoiceApplication.status.in_(list(_active_invoice_application_statuses())),
+                ~exists()
+                .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+                .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+            )
+            .scalar()
+        )
+        total += _to_decimal(direct_total)
+    return total
+
+
+def _order_has_red_flushed_invoice(db: Session, order_id: int | None) -> bool:
+    """Return whether one order has any completed red-flushed invoice application."""
+    if not order_id:
+        return False
+    item_exists = (
+        db.query(FinanceInvoiceApplication.id)
+        .join(FinanceInvoiceApplicationItem, FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+        )
+        .first()
+    )
+    if item_exists is not None:
+        return True
+    direct_exists = (
+        db.query(FinanceInvoiceApplication.id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id == order_id,
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .first()
+    )
+    return direct_exists is not None
 
 
 def _sum_direct_ledger_invoice_item_amount(db: Session, fund_ledger_id: int) -> Decimal:
@@ -1415,6 +1464,8 @@ def _sync_order_invoice_status(db: Session, order_id: int | None, operator_id: i
     base_amount = _to_decimal(order.paid_amount)
     if approving > Decimal("0"):
         status = "INVOICE_APPROVING"
+    elif issued <= Decimal("0") and _order_has_red_flushed_invoice(db, order.id):
+        status = "RED_FLUSHED"
     elif issued <= Decimal("0"):
         status = "NOT_INVOICED"
     elif issued >= base_amount and base_amount > Decimal("0"):
@@ -2225,6 +2276,31 @@ def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None
                 missing.append(label)
         if missing:
             raise AppError("FINANCE-INVOICE-TAX-002", f"专票信息不完整：{'、'.join(missing)}", 400)
+    from app.services.invoice_platform import InvoicePlatformName, get_invoice_platform_name
+
+    if get_invoice_platform_name() == InvoicePlatformName.FAPIAOYUN and not (
+        _normalize_text(getattr(payload, "buyer_email", None)) or _normalize_text(getattr(payload, "buyer_mobile", None))
+    ):
+        raise AppError("FINANCE-INVOICE-BUYER-CONTACT-001", "请填写购买方邮箱或接收手机号", 400)
+
+
+def _validate_invoice_subject_for_current_platform(seller_snapshot: dict[str, Any] | None) -> None:
+    """Validate platform-specific invoice subject config before creating an approval request."""
+    from app.services.invoice_platform import InvoicePlatformName, get_invoice_platform_name
+
+    if get_invoice_platform_name() != InvoicePlatformName.FAPIAOYUN:
+        return
+    subject_snapshot = (seller_snapshot or {}).get("subjectSnapshot")
+    subject_snapshot = subject_snapshot if isinstance(subject_snapshot, dict) else {}
+    checks = [
+        (subject_snapshot.get("subjectName") or (seller_snapshot or {}).get("invoiceSubjectName"), "开票主体未配置销方名称"),
+        (subject_snapshot.get("sellerTaxNo") or (seller_snapshot or {}).get("sellerTaxNo"), "开票主体未配置纳税人识别号"),
+        (subject_snapshot.get("goodsCode"), "开票主体未配置培训费税收分类编码"),
+        (subject_snapshot.get("drawer"), "开票主体未配置开票人"),
+    ]
+    for value, message in checks:
+        if not _normalize_text(value):
+            raise AppError("FINANCE-INVOICE-SUBJECT-FAPIAOYUN-001", message, 400)
 
 
 def _order_person_id_no_for_invoice(db: Session, order: COrder) -> str | None:
@@ -2241,6 +2317,21 @@ def _order_person_id_no_for_invoice(db: Session, order: COrder) -> str | None:
         phone_student = db.query(Student.id_card_no).filter(Student.phone == order.phone, Student.is_deleted.is_(False)).first()
         if phone_student and _normalize_text(phone_student.id_card_no):
             return _normalize_text(phone_student.id_card_no)
+    return None
+
+
+def _order_buyer_mobile_for_invoice(db: Session, order: COrder) -> str | None:
+    """Return the best available buyer mobile for one order invoice."""
+    if _normalize_text(order.phone):
+        return _normalize_text(order.phone)
+    if order.student_id:
+        student = db.query(Student.phone).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first()
+        if student and _normalize_text(student.phone):
+            return _normalize_text(student.phone)
+    snapshot = order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
+    snapshot_phone = _normalize_text(snapshot.get("phone") or snapshot.get("mobile") or snapshot.get("studentPhone"))
+    if snapshot_phone:
+        return snapshot_phone
     return None
 
 
@@ -2301,10 +2392,21 @@ def _order_income_ledger_sources(db: Session, order: COrder) -> list[tuple[Finan
     return sources
 
 
-def _order_ledger_invoice_candidate(db: Session, order: COrder, ledger: FinanceFundLedger, allocation: FinanceFundLedgerAllocation | None = None) -> dict[str, Any]:
+def _order_ledger_invoice_candidate(
+    db: Session,
+    order: COrder,
+    ledger: FinanceFundLedger,
+    allocation: FinanceFundLedgerAllocation | None = None,
+    *,
+    extra_issued_amount: Decimal | None = None,
+) -> dict[str, Any]:
     """Build one order invoice candidate from a concrete receipt ledger."""
     received = _to_decimal(allocation.allocated_amount if allocation is not None else ledger.amount)
-    issued = _sum_order_ledger_invoice_item_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
+    issued = min(
+        received,
+        _sum_order_ledger_invoice_item_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
+        + max(_to_decimal(extra_issued_amount), Decimal("0.00")),
+    )
     approving = _sum_order_ledger_invoice_request_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
     source_available = max(received - issued - approving, Decimal("0.00"))
     order_available = max(
@@ -2396,7 +2498,19 @@ def _order_invoice_candidates(db: Session, order: COrder) -> list[dict[str, Any]
     """Build invoice candidates for one order, split by receipt ledger when available."""
     ledger_sources = _order_income_ledger_sources(db, order)
     if ledger_sources:
-        return [_order_ledger_invoice_candidate(db, order, ledger, allocation) for ledger, allocation in ledger_sources]
+        issued_by_source = [
+            _sum_order_ledger_invoice_item_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
+            for ledger, allocation in ledger_sources
+        ]
+        unassigned_issued = max(_sum_invoice_item_amount(db, order_id=order.id) - sum(issued_by_source, Decimal("0.00")), Decimal("0.00"))
+        candidates: list[dict[str, Any]] = []
+        for ledger, allocation in ledger_sources:
+            received = _to_decimal(allocation.allocated_amount if allocation is not None else ledger.amount)
+            source_issued = _sum_order_ledger_invoice_item_amount(db, order.id, ledger.id, allocation.id if allocation is not None else None)
+            extra_issued = min(max(received - source_issued, Decimal("0.00")), unassigned_issued)
+            unassigned_issued = max(unassigned_issued - extra_issued, Decimal("0.00"))
+            candidates.append(_order_ledger_invoice_candidate(db, order, ledger, allocation, extra_issued_amount=extra_issued))
+        return candidates
     return [_order_invoice_candidate(db, order)]
 
 
@@ -3237,10 +3351,14 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
         (payload_item, order_map[int(payload_item.order_id)], _order_invoice_candidate_for_payload_item(db, order_map[int(payload_item.order_id)], payload_item))
         for payload_item in payload.items
     ]
+    for payload_item, order, _candidate in selected_candidates:
+        if not _normalize_text(payload_item.buyer_mobile):
+            payload_item.buyer_mobile = _order_buyer_mobile_for_invoice(db, order)
     subject_id = _assert_single_business_subject(
         {candidate.get("businessSubjectId") for _, _, candidate in selected_candidates}
     )
     seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
+    _validate_invoice_subject_for_current_platform(seller_snapshot)
     if application_mode == "BATCH" and any(order.payment_status == "UNPAID" for order in order_map.values()):
         raise AppError("FINANCE-INVOICE-BATCH-UNPAID-001", "未支付订单不可参与批量开票", 400)
     if payload.advance_invoice:
@@ -3356,6 +3474,7 @@ def submit_finance_invoice_contract_approval_request(db: Session, contract_id: i
         raise AppError("FINANCE-INVOICE-LEDGER-404", "存在不可开票或不属于当前合同渠道的收款流水", 404)
     subject_id = _assert_single_business_subject({_invoice_subject_snapshot_from_ledger(db, ledger)["invoiceSubjectId"] for ledger in ledger_map.values()})
     seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
+    _validate_invoice_subject_for_current_platform(seller_snapshot)
     items: list[FinanceInvoiceApprovalRequestItem] = []
     for payload_item in payload.items:
         ledger = ledger_map[int(payload_item.fund_ledger_id)]
@@ -3438,6 +3557,7 @@ def submit_finance_invoice_channel_approval_request(db: Session, channel_id: int
         raise AppError("FINANCE-INVOICE-LEDGER-404", "存在不可开票或不属于当前渠道的收款流水", 404)
     subject_id = _assert_single_business_subject({_invoice_subject_snapshot_from_ledger(db, ledger)["invoiceSubjectId"] for ledger in ledger_map.values()})
     seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
+    _validate_invoice_subject_for_current_platform(seller_snapshot)
     items: list[FinanceInvoiceApprovalRequestItem] = []
     for payload_item in payload.items:
         ledger = ledger_map[int(payload_item.fund_ledger_id)]
@@ -3760,7 +3880,7 @@ def handle_invoice_approval_finished(db: Session, instance: ApprovalInstance, ta
                 application = _create_invoice_application_from_items(db, request, items, operator.id)
                 applications = [application]
                 request.application_id = application.id
-            from app.services.baiwang_invoice import execute_auto_issue
+            from app.services.invoice_platform_service import execute_auto_issue
 
             for application in applications:
                 execute_auto_issue(db, application, operator_id=operator.id)
@@ -4026,26 +4146,39 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     return result
 
 
+def _refresh_invoice_application_subject_snapshot(db: Session, application: FinanceInvoiceApplication) -> None:
+    """Refresh one failed invoice application's seller snapshot from current subject config."""
+    if not application.invoice_subject_id:
+        return
+    seller_snapshot = _invoice_subject_snapshot_from_subject(db, application.invoice_subject_id)
+    application.invoice_subject_name = seller_snapshot.get("invoiceSubjectName")
+    application.invoice_subject_snapshot = seller_snapshot.get("subjectSnapshot")
+    application.seller_tax_no_snapshot = seller_snapshot.get("sellerTaxNo")
+    application.seller_address_snapshot = seller_snapshot.get("sellerAddress")
+    application.seller_phone_snapshot = seller_snapshot.get("sellerPhone")
+    application.seller_bank_name_snapshot = seller_snapshot.get("sellerBankName")
+    application.seller_bank_account_snapshot = seller_snapshot.get("sellerBankAccount")
+
+
 def retry_auto_issue_finance_invoice_application(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
-    """Retry one failed Baiwang automatic invoice issue."""
+    """Retry one failed automatic invoice issue."""
     application = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:retry-auto-issue")[1])
-    if application.external_serial_no:
-        raise AppError("BAIWANG-INVOICE-RETRY-SERIAL-001", "该开票申请已提交百望，请使用同步状态，不要重复开票", 409)
     if application.status not in {"PENDING_ISSUE", "EXCEPTION"} or application.external_status not in {"NOT_SUBMITTED", "FAILED"}:
         raise AppError("BAIWANG-INVOICE-RETRY-STATUS-001", "当前开票申请不可重试自动开票", 400)
-    from app.services.baiwang_invoice import execute_auto_issue
+    from app.services.invoice_platform_service import execute_auto_issue
 
+    _refresh_invoice_application_subject_snapshot(db, application)
     execute_auto_issue(db, application, operator_id=current_user.id)
     db.commit()
     set_audit_target("finance_invoice_application", application.id, application.application_no)
-    set_audit_content(f"重试开票申请【{application.application_no}】百望自动开票")
+    set_audit_content(f"重试开票申请【{application.application_no}】自动开票")
     set_audit_diff({"applicationNo": application.application_no, "externalStatus": application.external_status})
     return get_finance_invoice_application_detail(db, application.id, current_user)
 
 
 def retry_auto_red_flush_finance_invoice_application(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
-    """Retry the latest pending Baiwang refund-triggered red flush."""
+    """Retry the latest pending refund-triggered red flush."""
     application = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:retry-auto-red-flush")[1])
     adjustment = (
@@ -4063,18 +4196,18 @@ def retry_auto_red_flush_finance_invoice_application(db: Session, application_id
         raise AppError("BAIWANG-RED-RETRY-404", "未找到待重试的自动红冲记录", 404)
     if adjustment.external_status in {"SUBMITTING", "PROCESSING", "SUCCEEDED"}:
         raise AppError("BAIWANG-RED-RETRY-STATUS-001", "当前自动红冲正在处理或已经完成，不可重复提交", 409)
-    from app.services.baiwang_invoice import execute_auto_red_flush
+    from app.services.invoice_platform_service import execute_auto_red_flush
 
     execute_auto_red_flush(db, application, adjustment, operator_id=current_user.id)
     db.commit()
     set_audit_target("finance_invoice_application", application.id, application.application_no)
-    set_audit_content(f"重试开票申请【{application.application_no}】百望自动红冲")
+    set_audit_content(f"重试开票申请【{application.application_no}】自动红冲")
     set_audit_diff({"applicationNo": application.application_no, "adjustmentNo": adjustment.adjustment_no, "externalStatus": adjustment.external_status})
     return get_finance_invoice_application_detail(db, application.id, current_user)
 
 
 def sync_baiwang_invoice_application_status(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
-    """Synchronize one Baiwang invoice application status."""
+    """Synchronize one invoice application status."""
     application = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:sync-status")[1])
     pending_red_adjustment = (
@@ -4089,7 +4222,7 @@ def sync_baiwang_invoice_application_status(db: Session, application_id: int, cu
         .order_by(FinanceInvoiceAdjustmentRecord.updated_at.desc().nullslast(), FinanceInvoiceAdjustmentRecord.id.desc())
         .first()
     )
-    from app.services.baiwang_invoice import sync_invoice_result, sync_red_flush_result, sync_red_invoice_number
+    from app.services.invoice_platform_service import sync_invoice_result, sync_red_flush_result, sync_red_invoice_number
 
     if application.source_table == "finance_invoice_adjustment_records" and application.source_id:
         adjustment = (
@@ -4104,14 +4237,35 @@ def sync_baiwang_invoice_application_status(db: Session, application_id: int, cu
         if adjustment is None:
             raise AppError("BAIWANG-RED-SYNC-ADJUSTMENT-404", "未找到红票关联的红冲调整记录", 404)
         blue_application = _get_invoice_application_or_404(db, adjustment.application_id)
+        if (application.external_platform or blue_application.external_platform or "").upper() == "FAPIAOYUN":
+            set_audit_target("finance_invoice_application", application.id, application.application_no)
+            set_audit_content(f"查看发票云红冲发票【{application.application_no}】回调状态")
+            set_audit_diff({
+                "applicationNo": application.application_no,
+                "externalStatus": application.external_status,
+                "status": application.status,
+                "message": "发票云红票结果以回调为准，不主动同步红票号码",
+            })
+            return get_finance_invoice_application_detail(db, application.id, current_user)
         sync_red_invoice_number(db, blue_application, adjustment, operator_id=current_user.id)
         db.commit()
         set_audit_target("finance_invoice_application", application.id, application.application_no)
-        set_audit_content(f"同步红冲发票【{application.application_no}】百望红票号码")
+        set_audit_content(f"同步红冲发票【{application.application_no}】红票号码")
         set_audit_diff({"applicationNo": application.application_no, "externalStatus": application.external_status, "status": application.status})
         return get_finance_invoice_application_detail(db, application.id, current_user)
 
     if pending_red_adjustment is not None:
+        if (application.external_platform or "").upper() == "FAPIAOYUN":
+            set_audit_target("finance_invoice_application", application.id, application.application_no)
+            set_audit_content(f"查看发票云开票申请【{application.application_no}】红冲回调状态")
+            set_audit_diff({
+                "applicationNo": application.application_no,
+                "externalStatus": application.external_status,
+                "status": application.status,
+                "adjustmentNo": pending_red_adjustment.adjustment_no,
+                "message": "发票云红冲结果以回调为准，不主动同步红冲结果",
+            })
+            return get_finance_invoice_application_detail(db, application.id, current_user)
         sync_red_flush_result(db, application, pending_red_adjustment, operator_id=current_user.id)
     else:
         done_red_adjustments = (
@@ -4138,6 +4292,8 @@ def sync_baiwang_invoice_application_status(db: Session, application_id: int, cu
                 .first()
             )
             if red_application is not None and (not red_application.invoice_no or not red_application.e_invoice_url):
+                if (red_application.external_platform or application.external_platform or "").upper() == "FAPIAOYUN":
+                    continue
                 sync_red_invoice_number(db, application, adjustment, operator_id=current_user.id)
                 red_number_synced = True
                 break
@@ -4145,13 +4301,13 @@ def sync_baiwang_invoice_application_status(db: Session, application_id: int, cu
             sync_invoice_result(db, application, operator_id=current_user.id)
     db.commit()
     set_audit_target("finance_invoice_application", application.id, application.application_no)
-    set_audit_content(f"同步开票申请【{application.application_no}】百望开票结果")
+    set_audit_content(f"同步开票申请【{application.application_no}】开票结果")
     set_audit_diff({"applicationNo": application.application_no, "externalStatus": application.external_status, "status": application.status})
     return get_finance_invoice_application_detail(db, application.id, current_user)
 
 
 def list_baiwang_invoice_external_records(db: Session, application_id: int, current_user: UnifiedUser) -> list[dict[str, Any]]:
-    """List Baiwang call records for one visible invoice application."""
+    """List invoice platform call records for one visible invoice application."""
     application = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:external-record")[1])
     from app.services.baiwang_invoice import serialize_external_record
@@ -4396,7 +4552,7 @@ def auto_adjust_invoices_after_refund(db: Session, *, order_id: int, refund_amou
         )
         db.add(adjustment)
         db.flush()
-        from app.services.baiwang_invoice import execute_auto_red_flush
+        from app.services.invoice_platform_service import execute_auto_red_flush
 
         execute_auto_red_flush(db, application, adjustment, operator_id=operator.id)
         touched_application_ids.add(application.id)

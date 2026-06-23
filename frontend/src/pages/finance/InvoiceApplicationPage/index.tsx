@@ -19,7 +19,7 @@ import {
   issueFinanceInvoiceApplication,
   retryAutoIssueFinanceInvoiceApplication,
   retryAutoRedFlushFinanceInvoiceApplication,
-  syncBaiwangFinanceInvoiceApplicationStatus,
+  syncFinanceInvoiceApplicationStatus,
   voidFinanceInvoiceApplication,
   type FinanceInvoiceApplication,
   type FinanceInvoiceApplicationItem,
@@ -77,6 +77,11 @@ const EXTERNAL_STATUS_LABELS: Record<string, string> = {
   SUCCEEDED: "处理成功",
   FAILED: "处理失败",
   WAITING_RED_CONFIRM: "等待红字确认",
+};
+
+const displayExternalPlatform = (value?: string) => {
+  if (!value) return "-";
+  return value === "FAPIAOYUN" ? "发票云" : "开票平台";
 };
 
 const PDF_STATUS_LABELS: Record<string, string> = {
@@ -327,7 +332,7 @@ function InvoiceApplicationPage() {
 
   const syncStatus = async (record: FinanceInvoiceApplication) => {
     try {
-      await syncBaiwangFinanceInvoiceApplicationStatus(record.id);
+      await syncFinanceInvoiceApplicationStatus(record.id);
       messageApi.success("已同步开票状态");
       await loadData();
     } catch (error) {
@@ -340,7 +345,7 @@ function InvoiceApplicationPage() {
       setExternalRecords(await fetchFinanceInvoiceExternalRecords(record.id));
       setExternalRecordsOpen(true);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载百望调用记录失败");
+      messageApi.error(error instanceof Error ? error.message : "加载开票调用记录失败");
     }
   };
 
@@ -354,13 +359,12 @@ function InvoiceApplicationPage() {
   };
 
   const canRetryAutoIssue = (record: FinanceInvoiceApplication) => (
-    !record.externalSerialNo
-    && ["PENDING_ISSUE", "EXCEPTION"].includes(record.status)
+    ["PENDING_ISSUE", "EXCEPTION"].includes(record.status)
     && ["NOT_SUBMITTED", "FAILED"].includes(record.externalStatus || "")
   );
 
   const moreItems = (record: FinanceInvoiceApplication): MenuProps["items"] => [
-    { key: "external", label: "百望调用记录" },
+    { key: "external", label: "开票调用记录" },
     ...(canSyncExternalStatus(record) ? [{ key: "sync", label: "同步状态" }] : []),
     ...(record.status === "EXCEPTION" ? [{ key: "manual-issue", label: "人工登记开票" }] : []),
   ];
@@ -502,7 +506,7 @@ function InvoiceApplicationPage() {
           </Button>
         ) : "-",
       },
-      { title: "百望状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" },
+      { title: "平台状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" },
       { title: "PDF状态", dataIndex: "pdfStatus", width: 130, render: (value?: string) => PDF_STATUS_LABELS[value || ""] || value || "-" },
       { title: "红冲原因", dataIndex: "redFlushReason", width: 240, render: (value?: string) => value || "-" },
       { title: "开票时间", dataIndex: "issuedAt", width: 180, render: dateTimeOrDash },
@@ -770,11 +774,11 @@ function InvoiceApplicationPage() {
               <Info label="发票形式" value={PAPER_INVOICE_FLAG_LABELS[textFromSnapshot("paperInvoiceFlag")] || textFromSnapshot("paperInvoiceFlag")} />
               <Info label="自动发送PDF" value={BOOLEAN_LABELS[textFromSnapshot("autoSendPdfToStudent")] || textFromSnapshot("autoSendPdfToStudent")} />
             </DetailSection>
-            <DetailSection title="百望与票据结果">
-              <Info label="第三方平台" value={detail.externalPlatform || "-"} />
-              <Info label="百望流水号" value={detail.externalSerialNo || "-"} />
-              <Info label="百望请求ID" value={detail.externalRequestId || "-"} />
-              <Info label="百望状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} />
+            <DetailSection title="开票平台与票据结果">
+              <Info label="开票平台" value={displayExternalPlatform(detail.externalPlatform)} />
+              <Info label="平台流水号" value={detail.externalSerialNo || "-"} />
+              <Info label="平台请求ID" value={detail.externalRequestId || "-"} />
+              <Info label="平台状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} />
               <Info label="错误码" value={detail.externalErrorCode || "-"} />
               <Info label="错误信息" value={detail.externalErrorMessage || detail.exceptionReason || "-"} />
               <Info label="发票号码" value={detail.invoiceNo || "-"} />
@@ -832,7 +836,7 @@ function InvoiceApplicationPage() {
       >
         {relatedDetail ? <RelatedInvoiceDetail detail={relatedDetail} /> : null}
       </Drawer>
-      <Drawer title="百望调用记录" width={1040} open={externalRecordsOpen} onClose={() => setExternalRecordsOpen(false)}>
+      <Drawer title="开票调用记录" width={1040} open={externalRecordsOpen} onClose={() => setExternalRecordsOpen(false)}>
         <DataTable<FinanceInvoiceExternalRecord>
           rowKey="id"
           pagination={false}
@@ -946,7 +950,7 @@ function RelatedInvoiceDetail({ detail }: { detail: FinanceInvoiceApplication })
       <DetailSection title="票据结果">
         <Info label="发票号码" value={detail.invoiceNo || "-"} />
         <Info label="发票代码" value={detail.invoiceCode || "-"} />
-        <Info label="百望流水号" value={detail.externalSerialNo || "-"} />
+        <Info label="平台流水号" value={detail.externalSerialNo || "-"} />
         <Info label="开票时间" value={dateTimeOrDash(detail.issuedAt)} />
         <Info
           label="电子发票"

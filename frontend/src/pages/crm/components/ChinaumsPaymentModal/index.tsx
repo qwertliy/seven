@@ -86,6 +86,8 @@ function ChinaumsPaymentModal({
   );
   const isDev = import.meta.env.DEV;
   const selectedBusinessSubjectName = businessSubjects.find((item) => item.id === selectedBusinessSubjectId)?.subjectName;
+  const fixedBusinessSubjectId = order?.paymentBusinessSubjectId;
+  const fixedBusinessSubjectName = order?.paymentBusinessSubjectName;
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
     [payment?.expireAt],
@@ -109,7 +111,10 @@ function ChinaumsPaymentModal({
         if (ignore) return;
         setBusinessSubjects(items);
         const orderSubjectAvailable = items.some((item) => item.id === order.paymentBusinessSubjectId);
-        const initialSubjectId = (orderSubjectAvailable ? order.paymentBusinessSubjectId : undefined) || items.find((item) => item.isDefault)?.id || items[0]?.id;
+        const initialSubjectId =
+          (orderSubjectAvailable ? order.paymentBusinessSubjectId : undefined) ||
+          items.find((item) => item.isDefault)?.id ||
+          items[0]?.id;
         setSelectedBusinessSubjectId(initialSubjectId);
       })
       .catch(() => {
@@ -138,7 +143,7 @@ function ChinaumsPaymentModal({
       try {
         const result = await createCDealPaymentQrCode(order.id, {
           expireMinutes: 30,
-          businessSubjectId: selectedBusinessSubjectId,
+          businessSubjectId: fixedBusinessSubjectId || selectedBusinessSubjectId,
         });
         if (!ignore) {
           setPayment(result);
@@ -273,7 +278,9 @@ function ChinaumsPaymentModal({
               <div className="md:col-span-2">
                 <div className="text-xs text-slate-500">支付主体</div>
                 {payment ? (
-                  <div className="mt-1 font-medium text-slate-900">{textOrDash(selectedBusinessSubjectName || order?.paymentBusinessSubjectName)}</div>
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(selectedBusinessSubjectName || fixedBusinessSubjectName || order?.paymentBusinessSubjectName)}</div>
+                ) : fixedBusinessSubjectId ? (
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(fixedBusinessSubjectName || selectedBusinessSubjectName)}</div>
                 ) : (
                   <Select
                     showSearch

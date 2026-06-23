@@ -40,6 +40,7 @@ from app.schemas.crm import (
     COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
+    COrderCancelRequest,
     CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
     EnterpriseContactCreateRequest,
@@ -133,6 +134,7 @@ from app.services.crm_c import (
     release_c_lead,
     confirm_c_deal,
     initiate_c_contract_signing,
+    cancel_c_order,
     simulate_c_order_payment,
     sort_field_options,
     sync_c_customers_to_ai_phone,
@@ -941,6 +943,18 @@ def simulate_c_order_payment_route(
     return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
 
 
+@router.post("/crm/c-deals/{order_id}/cancel")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-deal:cancel", default_content="取消成交订单")
+def cancel_c_order_route(
+    order_id: int,
+    payload: COrderCancelRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:cancel")),
+):
+    """Cancel one C-end deal order."""
+    return success_response(cancel_c_order(db, order_id, payload.reason, current_user), get_request_id())
+
+
 @router.post("/crm/c-deals/{order_id}/payment/qrcode")
 @audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-deal:pay", default_content="鐢熸垚閾惰仈鏀粯鐮?")
 def create_c_deal_payment_qrcode_route(
@@ -952,7 +966,12 @@ def create_c_deal_payment_qrcode_route(
     """Create one Chinaums payment QR code for a C-end deal order."""
     payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
     payload = ChinaumsBillQrCodeCreateRequest.model_validate(
-        {"orderId": order_id, "expireMinutes": payload.expire_minutes, "remark": payload.remark}
+        {
+            "orderId": order_id,
+            "businessSubjectId": payload.business_subject_id,
+            "expireMinutes": payload.expire_minutes,
+            "remark": payload.remark,
+        }
     )
     return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
 

@@ -192,6 +192,8 @@ def _default_meta_for_request(request: Request) -> AuditMeta | None:
         return AuditMeta("auth", "系统管理", "LOGOUT", "auth:logout", "用户退出系统", False, False, "WEB_ADMIN")
     if path.startswith("/api/public/approval/feishu/action"):
         return AuditMeta("approval", "审批中心", "APPROVE", "approval:feishu-action", "飞书审批动作", True, False, "FEISHU")
+    if path.startswith("/api/public/invoices/callback") or path.startswith("/api/public/invoices/baiwang/callback"):
+        return AuditMeta("finance", "财务管理", "CALLBACK", "finance:invoice:callback", "接收发票云开票回调", True, False, "PUBLIC")
     if path.startswith("/api/public/contracts/signing") and method != "GET":
         return AuditMeta("crm", "CRM管理", "SIGN", "crm:c-contract:public-sign", "公开合同签署动作", True, False, "PUBLIC")
     if path.startswith("/api/public/education/schedules/") and path.endswith("/signing/submit"):
@@ -228,6 +230,20 @@ def _should_record(request: Request, meta: AuditMeta | None) -> bool:
 async def _request_payload(request: Request) -> dict[str, Any]:
     payload: dict[str, Any] = {"query": dict(request.query_params)}
     return payload
+
+
+def _decode_request_body(body: bytes, content_type: str | None) -> Any:
+    """Decode one request body for audit storage."""
+    if not body:
+        return None
+    text = body.decode("utf-8", errors="replace")
+    lowered = (content_type or "").lower()
+    if "application/json" in lowered:
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+    return text
 
 
 def write_operation_log(
@@ -289,16 +305,34 @@ class OperationAuditMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        request = Request(scope, receive)
         start = time.perf_counter()
+        request = Request(scope, receive)
         meta = _route_meta(request)
         reset_audit_context(meta)
         request_params: dict[str, Any] | None = None
+        body_bytes = b""
+        content_type = request.headers.get("content-type")
         if _should_record(request, meta):
+            payload = await request.body()
+            body_bytes = payload
             request_params = await _request_payload(request)
+            body = _decode_request_body(payload, content_type)
+            if body is not None:
+                request_params["body"] = body
+        else:
+            body_bytes = await request.body()
         status_code: int | None = None
         result_code: str | None = None
         result_message: str | None = None
+
+        body_sent = False
+
+        async def receive_wrapper() -> Message:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body_bytes, "more_body": False}
+            return {"type": "http.disconnect"}
 
         async def send_wrapper(message: Message) -> None:
             nonlocal status_code
@@ -307,7 +341,7 @@ class OperationAuditMiddleware:
             await send(message)
 
         try:
-            await self.app(scope, receive, send_wrapper)
+            await self.app(scope, receive_wrapper, send_wrapper)
         except Exception as exc:
             status_code = getattr(exc, "status_code", 500)
             result_code = getattr(exc, "code", None) or exc.__class__.__name__

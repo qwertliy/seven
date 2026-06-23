@@ -7,6 +7,7 @@ import {
   canApplyCOrderProductChange,
   canApplyCOrderRefund,
   canApplyCOrderStudentReplacement,
+  canCancelCOrder,
   canShowCOrderOnlinePay,
   canStartCOrderContractSign,
 } from "@/pages/crm/cOrderActions";
@@ -18,6 +19,7 @@ type COrderActionsProps = {
   onSign?: (order: COrderItem) => void;
   onContractPreview?: (order: COrderItem) => void;
   onPay?: (order: COrderItem) => void;
+  onCancel?: (order: COrderItem) => void;
   onRefund?: (order: COrderItem) => void;
   onProductChange?: (order: COrderItem) => void;
   onStudentReplacement?: (order: COrderItem) => void;
@@ -35,6 +37,7 @@ function COrderActions({
   onSign,
   onContractPreview,
   onPay,
+  onCancel,
   onRefund,
   onProductChange,
   onStudentReplacement,
@@ -49,7 +52,7 @@ function COrderActions({
   if (onSign && canStartCOrderContractSign(order) && can("crm:c-contract:sign")) {
     moreItems.push({
       key: "sign",
-      label: "签署支付",
+      label: "签署合同",
       disabled: contractSigningOrderId === order.id,
     });
   }
@@ -60,7 +63,10 @@ function COrderActions({
     });
   }
   if (onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
-    moreItems.push({ key: "pay", label: "签署支付" });
+    moreItems.push({ key: "pay", label: "在线支付" });
+  }
+  if (onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
+    moreItems.push({ key: "cancel", label: "取消订单" });
   }
   if (onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
     moreItems.push({ key: "refund", label: "申请退款" });
@@ -86,6 +92,7 @@ function COrderActions({
     if (key === "sign") onSign?.(order);
     if (key === "contract-preview") onContractPreview?.(order);
     if (key === "pay") onPay?.(order);
+    if (key === "cancel") onCancel?.(order);
     if (key === "refund") onRefund?.(order);
     if (key === "product-change") onProductChange?.(order);
     if (key === "student-replacement") onStudentReplacement?.(order);

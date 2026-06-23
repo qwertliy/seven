@@ -139,7 +139,15 @@ function RefundApplicationModal({
       Promise.all(batchEligibleOrders.map(async (item) => [item.id, await fetchCOrderRefundable(item.id)] as const))
         .then((entries) => {
           if (!cancelled) {
-            setBatchRefundableMap(Object.fromEntries(entries));
+            const refundableMap = Object.fromEntries(entries) as Record<number, COrderRefundable>;
+            setBatchRefundableMap(refundableMap);
+            form.setFieldValue(
+              "batchItems",
+              orders.map((item) => ({
+                orderId: item.id,
+                originalInvoiceNo: refundableMap[item.id]?.originalInvoiceNo || "",
+              })),
+            );
           }
         })
         .catch((error) => {
@@ -164,6 +172,7 @@ function RefundApplicationModal({
         if (!cancelled) {
           setRefundable(data);
           form.setFieldValue("refundAmount", data.refundableAmount);
+          form.setFieldValue("originalInvoiceNo", data.originalInvoiceNo || "");
         }
       })
       .catch((error) => {

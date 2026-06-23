@@ -570,7 +570,12 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
         .order_by(FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc())
         .first()
     )
-    needs_original_invoice_no = bool(latest_invoice) and not (order.source_type == "legacy_student" and bool(latest_invoice.e_invoice_url))
+    latest_invoice_no = _normalize_text(latest_invoice.invoice_no) if latest_invoice else None
+    needs_original_invoice_no = (
+        bool(latest_invoice)
+        and not latest_invoice_no
+        and not (order.source_type == "legacy_student" and bool(latest_invoice.e_invoice_url))
+    )
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
@@ -579,7 +584,7 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
         "refundableAmount": float(refundable_amount),
         "refundSourceType": _refund_source_type(order, payment_order),
         "needsOriginalInvoiceNo": needs_original_invoice_no,
-        "originalInvoiceNo": latest_invoice.invoice_no if latest_invoice else None,
+        "originalInvoiceNo": latest_invoice_no,
         "skuItems": _refundable_sku_items(db, order),
         "hasRebate": rebate_summary is not None,
         "rebateSummary": rebate_summary,
@@ -769,7 +774,7 @@ def create_c_order_refund_application(
     else:
         refund_amount = _to_decimal(payload.refund_amount)
         _assert_refund_amount_available(refund_amount, refundable_amount)
-    original_invoice_no = _normalize_text(payload.original_invoice_no)
+    original_invoice_no = _normalize_text(payload.original_invoice_no) or _normalize_text(refundable.get("originalInvoiceNo"))
     if refundable.get("needsOriginalInvoiceNo") and not original_invoice_no:
         raise AppError("C-ORDER-REFUND-ORIGINAL-001", "当前订单已开票，请填写原始发票号码", 400)
 
