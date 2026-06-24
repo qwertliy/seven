@@ -15,6 +15,7 @@ from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkTy
 from app.models.education_lifecycle import (
     EducationExamArrangement,
     EducationExamRule,
+    EducationExamRuleSite,
     EducationExamRuleSubject,
     EducationExamScore,
     EducationExamRuleTimeNode,
@@ -27,9 +28,9 @@ from app.models.education_lifecycle import (
 from app.schemas.education_lifecycle import (
     CertificateReceiveRequest,
     ExamArrangementUpdateRequest,
+    ExamRuleSiteRequest,
     ExamRuleSubjectRequest,
     ExamRuleSaveRequest,
-    ExamRuleSubjectRequest,
     ExamScoreSaveRequest,
     LifecycleScoreImportRequest,
     LifecycleScoreImportRowRequest,
@@ -613,11 +614,35 @@ def _exam_rule_subjects(db: Session, rule_ids: list[int]) -> dict[int, list[dict
     return grouped
 
 
+def _exam_rule_sites(db: Session, rule_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """Return exam rule sites grouped by rule id."""
+    if not rule_ids:
+        return {}
+    rows = (
+        db.query(EducationExamRuleSite)
+        .filter(EducationExamRuleSite.rule_id.in_(rule_ids), EducationExamRuleSite.is_deleted.is_(False))
+        .order_by(EducationExamRuleSite.sort.asc(), EducationExamRuleSite.id.asc())
+        .all()
+    )
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for item in rows:
+        grouped.setdefault(item.rule_id, []).append(
+            {
+                "id": item.id,
+                "siteName": item.site_name,
+                "sort": item.sort,
+                "remark": item.remark,
+            }
+        )
+    return grouped
+
+
 def serialize_exam_rule(
     item: EducationExamRule,
     work_type_name: str | None,
     time_nodes: list[dict[str, Any]] | None = None,
     subjects: list[dict[str, Any]] | None = None,
+    sites: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Serialize one exam rule for API responses."""
     return {
@@ -632,6 +657,7 @@ def serialize_exam_rule(
         "remark": item.remark,
         "timeNodes": time_nodes or [],
         "subjects": subjects or [],
+        "sites": sites or [],
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
     }
@@ -700,6 +726,44 @@ def _sync_exam_rule_subjects(
             db.add(row)
 
 
+def _sync_exam_rule_sites(
+    db: Session,
+    rule_id: int,
+    sites: list[ExamRuleSiteRequest],
+    operator_id: int,
+) -> None:
+    """Update rule sites while retaining soft-deleted history rows."""
+    existing_rows = (
+        db.query(EducationExamRuleSite)
+        .filter(EducationExamRuleSite.rule_id == rule_id)
+        .order_by(EducationExamRuleSite.id.asc())
+        .all()
+    )
+    existing_by_name = {item.site_name: item for item in existing_rows}
+    keep_ids: set[int] = set()
+    for index, site in enumerate(sites):
+        site_name = _normalize_text(site.site_name)
+        if site_name is None:
+            raise AppError("EXAM-RULE-SITE-NAME-REQUIRED", "考试站点名称不能为空", 400)
+        row = existing_by_name.get(site_name)
+        if row is None:
+            row = EducationExamRuleSite(rule_id=rule_id, site_name=site_name, created_by=operator_id)
+            db.add(row)
+        row.site_name = site_name
+        row.sort = site.sort or index + 1
+        row.is_deleted = False
+        row.updated_by = operator_id
+        row.remark = site.remark
+        db.add(row)
+        db.flush()
+        keep_ids.add(row.id)
+    for row in existing_rows:
+        if row.id not in keep_ids:
+            row.is_deleted = True
+            row.updated_by = operator_id
+            db.add(row)
+
+
 def _validate_exam_rule_payload(db: Session, payload: ExamRuleSaveRequest, rule_id: int | None = None) -> WorkType:
     """Validate an exam rule save request and return its work type."""
     work_type = db.query(WorkType).filter(WorkType.id == payload.work_type_id, WorkType.is_deleted.is_(False)).first()
@@ -718,6 +782,12 @@ def _validate_exam_rule_payload(db: Session, payload: ExamRuleSaveRequest, rule_
         raise AppError("EXAM-RULE-SUBJECT-DUPLICATED", "考试科目编码不能重复", 400)
     if any((_normalize_text(item.subject_name) is None and len(payload.subjects) > 1) for item in payload.subjects):
         raise AppError("EXAM-RULE-SUBJECT-NAME-REQUIRED", "考试科目名称不能为空", 400)
+    site_names = [_normalize_text(item.site_name) for item in payload.sites]
+    if any(item is None for item in site_names):
+        raise AppError("EXAM-RULE-SITE-NAME-REQUIRED", "考试站点名称不能为空", 400)
+    normalized_site_names = [item for item in site_names if item is not None]
+    if len(normalized_site_names) != len(set(normalized_site_names)):
+        raise AppError("EXAM-RULE-SITE-DUPLICATED", "考试站点名称不能重复", 400)
     exam_dates = [item.exam_month_day.strip() for item in payload.time_nodes]
     invalid_dates = [item for item in exam_dates if not EXAM_MONTH_DAY_PATTERN.fullmatch(item)]
     if invalid_dates:
@@ -764,8 +834,9 @@ def list_exam_rules(
     rule_ids = [row[0].id for row in rows]
     time_node_map = _exam_rule_time_nodes(db, rule_ids)
     subject_map = _exam_rule_subjects(db, rule_ids)
+    site_map = _exam_rule_sites(db, rule_ids)
     return [
-        serialize_exam_rule(item, work_type_name, time_node_map.get(item.id, []), subject_map.get(item.id, []))
+        serialize_exam_rule(item, work_type_name, time_node_map.get(item.id, []), subject_map.get(item.id, []), site_map.get(item.id, []))
         for item, work_type_name in rows
     ], total
 
@@ -786,6 +857,7 @@ def get_exam_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:
         work_type_name,
         _exam_rule_time_nodes(db, [item.id]).get(item.id, []),
         _exam_rule_subjects(db, [item.id]).get(item.id, []),
+        _exam_rule_sites(db, [item.id]).get(item.id, []),
     )
 
 
@@ -843,16 +915,18 @@ def save_exam_rule(db: Session, current_user: UnifiedUser, payload: ExamRuleSave
             )
         )
     _sync_exam_rule_subjects(db, item.id, payload.subjects, current_user.id)
+    _sync_exam_rule_sites(db, item.id, payload.sites, current_user.id)
     db.commit()
     db.refresh(item)
     data = get_exam_rule_detail(db, item.id)
     set_audit_target("education_exam_rule", item.id, item.rule_name)
-    set_audit_content(f"{action}工种【{work_type.name}】考试规则，科目数 {len(payload.subjects)}")
+    set_audit_content(f"{action}工种【{work_type.name}】考试规则，科目数 {len(payload.subjects)}，站点数 {len(payload.sites)}")
     set_audit_diff(
         {
             "workTypeId": item.work_type_id,
             "subjectMode": item.subject_mode,
             "subjectCount": len(payload.subjects),
+            "siteCount": len(payload.sites),
             "timeNodeCount": len(payload.time_nodes),
             "freeMakeupCount": item.free_makeup_count,
             "freeMakeupValidDays": item.free_makeup_valid_days,

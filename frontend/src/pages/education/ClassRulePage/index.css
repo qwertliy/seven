@@ -1,0 +1,42 @@
+.class-rule-table .ant-table-cell {
+  vertical-align: middle;
+}
+
+.class-rule-teacher-list {
+  max-width: 100%;
+}
+
+.class-rule-teacher-tag.ant-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: 0;
+  padding: 2px 8px;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.class-rule-teacher-tag .user-profile-trigger {
+  align-items: center;
+  line-height: 1;
+}
+
+.class-rule-teacher-tag .user-profile-name {
+  max-width: 72px;
+  line-height: 18px;
+}
+
+.class-rule-teacher-separator,
+.class-rule-teacher-weight {
+  display: inline-flex;
+  align-items: center;
+  color: #475569;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.class-rule-teacher-weight {
+  min-width: 8px;
+  justify-content: center;
+  font-weight: 600;
+}

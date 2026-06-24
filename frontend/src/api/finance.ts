@@ -471,6 +471,14 @@ export type FinanceInvoiceApplicationItem = {
 };
 
 export type FinanceInvoiceOrderCandidate = {
+  sourceType?: "ORDER_LEDGER" | "ORDER_PAYMENT";
+  sourceKey: string;
+  fundLedgerId?: number;
+  ledgerNo?: string;
+  allocationId?: number;
+  occurredAt?: string;
+  accountName?: string;
+  accountNoMasked?: string;
   orderId: number;
   orderNo: string;
   studentId?: number;
@@ -486,6 +494,9 @@ export type FinanceInvoiceOrderCandidate = {
   issuedAmount: number;
   approvingAmount: number;
   availableAmount: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
   paymentStatus?: string;
   invoiceStatus?: string;
 };
@@ -507,6 +518,9 @@ export type FinanceInvoiceContractLedgerCandidate = {
   issuedAmount: number;
   approvingAmount: number;
   availableAmount: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
 };
 
 export type FinanceInvoiceApplication = {
@@ -691,6 +705,8 @@ export type FinanceInvoiceOrderApprovalPayload = {
   remark?: string;
   items: Array<{
     orderId: number;
+    fundLedgerId?: number;
+    allocationId?: number;
     requestedAmount: number;
     invoiceTitle?: string;
     titleType?: string;
@@ -854,7 +870,7 @@ export async function retryAutoRedFlushFinanceInvoiceApplication(id: number) {
   return response.data.data;
 }
 
-export async function syncBaiwangFinanceInvoiceApplicationStatus(id: number) {
+export async function syncFinanceInvoiceApplicationStatus(id: number) {
   const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}/sync-status`,
   );

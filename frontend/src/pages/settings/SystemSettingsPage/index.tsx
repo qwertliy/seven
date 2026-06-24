@@ -4,24 +4,34 @@ import { Edit3, GripVertical, Search } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
 import {
+  createBusinessSubject,
+  createPaymentChannelConfig,
   createReceiptAccount,
   createSystemTag,
   createSystemTagGroup,
-  fetchInvoiceSubjects,
+  fetchBusinessSubjectOptions,
+  fetchBusinessSubjects,
   fetchCrmLeadRule,
+  fetchPaymentChannelConfigs,
   fetchReceiptAccounts,
+  setDefaultBusinessSubject,
+  setDefaultPaymentChannelConfig,
   fetchSystemTagGroups,
   fetchSystemTags,
-  updateInvoiceSubjects,
+  updateBusinessSubject,
+  updateBusinessSubjectStatus,
   updateCrmLeadRule,
+  updatePaymentChannelConfig,
+  updatePaymentChannelConfigStatus,
   updateReceiptAccount,
   updateReceiptAccountStatus,
   updateSystemTag,
   updateSystemTagGroup,
   updateSystemTagGroupStatus,
+  type BusinessSubjectItem,
   type CrmLeadRule,
-  type InvoiceSubjectItem,
   type LeadRulePayload,
+  type PaymentChannelConfigItem,
   type ReceiptAccountItem,
   type ReceiptAccountPayload,
   type SystemTag,
@@ -51,7 +61,8 @@ type SettingsTabKey =
   | "notification"
   | "receipt-account"
   | "tag"
-  | "invoice-subject"
+  | "business-subject"
+  | "payment-channel-config"
   | "dictionary"
   | "site"
   | "student-material"
@@ -91,7 +102,8 @@ const SETTINGS_TABS: Array<{
   },
   { key: "receipt-account", label: "收款账户", permission: "settings:receipt-account" },
   { key: "tag", label: "标签管理", permission: "settings:tag" },
-  { key: "invoice-subject", label: "开票主体", permission: "settings:invoice-subject" },
+  { key: "business-subject", label: "主体管理", permission: "settings:business-subject" },
+  { key: "payment-channel-config", label: "在线支付配置", permission: "settings:payment-channel-config" },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
   { key: "site", label: "站点管理", permission: "settings:crm-lead-rule" },
   { key: "student-material", label: "学员资料", permission: "education:student-material:menu" },
@@ -233,26 +245,502 @@ function statusLabel(value?: string) {
   return value === "ACTIVE" ? "启用" : "停用";
 }
 
-function createEmptyInvoiceSubject(): InvoiceSubjectItem {
+function createEmptyBusinessSubject(): BusinessSubjectItem {
   return {
     subjectName: "",
+    shortName: "",
+    legalPerson: "",
+    registeredPhone: "",
     sellerTaxNo: "",
     normalInvoiceTypeCode: "02",
     specialInvoiceTypeCode: "01",
     defaultTaxRate: 0,
     goodsCode: "",
+    registeredAddress: "",
+    bankName: "",
+    bankAccount: "",
+    taxUserName: "",
+    orgCode: "",
+    businessCode: "",
+    invoiceTerminalCode: "",
+    taxDiskNo: "",
+    drawer: "",
+    checker: "",
+    payee: "",
+    sellerAddress: "",
+    sellerPhone: "",
+    sellerBankName: "",
+    sellerBankAccount: "",
     paperInvoiceFlag: "N",
     autoSendPdfToStudent: false,
     isDefault: false,
     sortOrder: 0,
     status: "ACTIVE",
+    remark: "",
   };
+}
+
+/**
+ * Render the business subject management table and editor modal.
+ */
+function BusinessSubjectPanel() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [items, setItems] = useState<BusinessSubjectItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [advancedModalOpen, setAdvancedModalOpen] = useState(false);
+  const [editing, setEditing] = useState<BusinessSubjectItem | null>(null);
+  const [form] = Form.useForm<BusinessSubjectItem>();
+  const [advancedForm] = Form.useForm<BusinessSubjectItem>();
+
+  const loadList = async () => {
+    setLoading(true);
+    try {
+      const response = await fetchBusinessSubjects({
+        keyword: keyword || undefined,
+        status,
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setTotal(response.total);
+      setPage(response.page);
+      setPageSize(response.pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载主体失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadList();
+  }, [page, pageSize, refreshKey]);
+
+  const search = () => {
+    setPage(1);
+    setRefreshKey((value) => value + 1);
+  };
+
+  const resetSearch = () => {
+    setKeyword("");
+    setStatus(undefined);
+    setPage(1);
+    setRefreshKey((value) => value + 1);
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    const maxSortOrder = items.reduce((max, item) => Math.max(max, item.sortOrder || 0), 0);
+    form.setFieldsValue({
+      ...createEmptyBusinessSubject(),
+      sortOrder: maxSortOrder + 1,
+    });
+    setModalOpen(true);
+  };
+
+  const openEdit = (record: BusinessSubjectItem) => {
+    setEditing(record);
+    form.setFieldsValue({
+      ...createEmptyBusinessSubject(),
+      ...record,
+    });
+    setModalOpen(true);
+  };
+
+  const openAdvancedConfig = (record: BusinessSubjectItem) => {
+    setEditing(record);
+    advancedForm.setFieldsValue({
+      ...createEmptyBusinessSubject(),
+      ...record,
+    });
+    setAdvancedModalOpen(true);
+  };
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    setLoading(true);
+    try {
+      const basePayload = editing ? { ...editing } : createEmptyBusinessSubject();
+      const payload: BusinessSubjectItem = {
+        ...basePayload,
+        ...values,
+        subjectName: values.subjectName.trim(),
+        shortName: values.shortName?.trim() || "",
+        legalPerson: values.legalPerson?.trim() || "",
+        registeredPhone: values.registeredPhone?.trim() || "",
+        sellerTaxNo: values.sellerTaxNo?.trim() || "",
+        goodsCode: values.goodsCode?.trim() || "",
+        registeredAddress: values.registeredAddress?.trim() || "",
+        bankName: values.bankName?.trim() || "",
+        bankAccount: values.bankAccount?.trim() || "",
+        taxUserName: values.taxUserName?.trim() || "",
+        orgCode: values.orgCode?.trim() || "",
+        businessCode: values.businessCode?.trim() || "",
+        invoiceTerminalCode: values.invoiceTerminalCode?.trim() || "",
+        taxDiskNo: values.taxDiskNo?.trim() || "",
+        drawer: values.drawer?.trim() || "",
+        checker: values.checker?.trim() || "",
+        payee: values.payee?.trim() || "",
+        sellerAddress: values.sellerAddress?.trim() || "",
+        sellerPhone: values.sellerPhone?.trim() || "",
+        sellerBankName: values.sellerBankName?.trim() || "",
+        sellerBankAccount: values.sellerBankAccount?.trim() || "",
+        remark: values.remark?.trim() || "",
+      };
+      if (editing?.id) {
+        await updateBusinessSubject(editing.id, payload);
+      } else {
+        await createBusinessSubject(payload);
+      }
+      messageApi.success(editing ? "主体已更新" : "主体已新增");
+      setModalOpen(false);
+      form.resetFields();
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存主体失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitAdvancedConfig = async () => {
+    if (!editing?.id) {
+      return;
+    }
+    const values = await advancedForm.validateFields();
+    setLoading(true);
+    try {
+      await updateBusinessSubject(editing.id, {
+        ...editing,
+        ...values,
+      });
+      messageApi.success("开票配置已保存");
+      setAdvancedModalOpen(false);
+      advancedForm.resetFields();
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存开票配置失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleStatus = async (record: BusinessSubjectItem) => {
+    const nextStatus = record.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
+    try {
+      await updateBusinessSubjectStatus(record.id as number, nextStatus);
+      messageApi.success(nextStatus === "ACTIVE" ? "主体已启用" : "主体已停用");
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新主体状态失败");
+    }
+  };
+
+  const setDefault = async (record: BusinessSubjectItem) => {
+    try {
+      await setDefaultBusinessSubject(record.id as number);
+      messageApi.success("默认主体已设置");
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "设置默认主体失败");
+    }
+  };
+
+  const columns: TableColumnsType<BusinessSubjectItem> = [
+    { title: "排序", dataIndex: "sortOrder", width: 80 },
+    { title: "主体名称", dataIndex: "subjectName", width: 220 },
+    { title: "主体简称", dataIndex: "shortName", width: 160 },
+    { title: "纳税人识别号", dataIndex: "sellerTaxNo", width: 180 },
+    {
+      title: "税率",
+      dataIndex: "defaultTaxRate",
+      width: 100,
+      render: (value?: number) => (value === undefined || value === null ? "-" : `${(value * 100).toFixed(2)}%`),
+    },
+    { title: "普票代码", dataIndex: "normalInvoiceTypeCode", width: 120 },
+    { title: "专票代码", dataIndex: "specialInvoiceTypeCode", width: 120 },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (value?: string, record?: BusinessSubjectItem) => (
+        <PermissionControl permission="settings:business-subject:status">
+          <Switch
+            checked={value === "ACTIVE"}
+            checkedChildren="启用"
+            unCheckedChildren="停用"
+            onChange={() => {
+              if (record) {
+                void toggleStatus(record);
+              }
+            }}
+          />
+        </PermissionControl>
+      ),
+    },
+    {
+      title: "默认",
+      dataIndex: "isDefault",
+      width: 100,
+      render: (value?: boolean) => (value ? <Tag color="blue">默认主体</Tag> : "-"),
+    },
+    {
+      title: "更新时间",
+      dataIndex: "updatedAt",
+      width: 180,
+      render: (value?: string) => (value ? formatDateTime(value) : "-"),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 220,
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="settings:business-subject:update">
+            <Tooltip title="编辑主体">
+              <Button size="small" color="default" variant="filled" icon={<Edit3 size={14} />} onClick={() => openEdit(record)} />
+            </Tooltip>
+          </PermissionControl>
+          <PermissionControl permission="settings:business-subject:default">
+            {!record.isDefault ? (
+              <Button size="small" color="default" variant="filled" onClick={() => void setDefault(record)}>
+                设默认
+              </Button>
+            ) : null}
+          </PermissionControl>
+          <PermissionControl permission="settings:business-subject:update">
+            <Button size="small" color="default" variant="filled" onClick={() => openAdvancedConfig(record)}>
+              开票配置
+            </Button>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      {contextHolder}
+      <SettingsCard title="主体管理">
+        <Alert
+          className="mb-4"
+          type="info"
+          showIcon
+          message="主体是支付、收款和开票共用的财务主数据，支付、开票都会基于这里统一管理。"
+        />
+        <div className="prototype-filter-card mb-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-4">
+            <div>
+              <label className="prototype-filter-label">关键词</label>
+              <Input
+                allowClear
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                placeholder="主体名称 / 简称 / 纳税人识别号"
+                prefix={<Search size={15} className="text-slate-400" />}
+                onPressEnter={search}
+              />
+            </div>
+            <div>
+              <label className="prototype-filter-label">状态</label>
+              <Select
+                allowClear
+                searchMode="off"
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { label: "启用", value: "ACTIVE" },
+                  { label: "停用", value: "DISABLED" },
+                ]}
+              />
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button type="primary" onClick={search}>
+              查询
+            </Button>
+            <Button onClick={resetSearch}>重置</Button>
+            <PermissionControl permission="settings:business-subject:create">
+              <Button type="primary" onClick={openCreate}>
+                新增主体
+              </Button>
+            </PermissionControl>
+          </div>
+        </div>
+        <div className="prototype-table-card">
+          <DataTable<BusinessSubjectItem>
+            rowKey="id"
+            columns={columns}
+            dataSource={items}
+            loading={loading}
+            pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+            scroll={{ x: 1440 }}
+            onChange={(pagination) => {
+              setPage(pagination.current || 1);
+              setPageSize(pagination.pageSize || 10);
+            }}
+          />
+        </div>
+      </SettingsCard>
+      <Modal
+        destroyOnHidden
+        width={1100}
+        open={modalOpen}
+        title={editing ? "编辑主体" : "新增主体"}
+        onCancel={() => {
+          setModalOpen(false);
+          form.resetFields();
+        }}
+        onOk={submit}
+      >
+        <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submit)}>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-3">
+            <Form.Item name="subjectName" label="主体名称" rules={[{ required: true, message: "请输入主体名称" }, { max: 128, message: "主体名称不能超过128个字符" }]}>
+              <Input maxLength={128} placeholder="请输入主体名称" />
+            </Form.Item>
+            <Form.Item name="shortName" label="主体简称" rules={[{ max: 64, message: "主体简称不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入主体简称" />
+            </Form.Item>
+            <Form.Item name="legalPerson" label="法人" rules={[{ max: 64, message: "法人不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入法人" />
+            </Form.Item>
+            <Form.Item name="registeredPhone" label="注册电话" rules={[{ max: 64, message: "注册电话不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入注册电话" />
+            </Form.Item>
+            <Form.Item name="sellerTaxNo" label="纳税人识别号" rules={[{ max: 64, message: "纳税人识别号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入纳税人识别号" />
+            </Form.Item>
+            <Form.Item name="defaultTaxRate" label="税率" rules={[{ required: true, message: "请输入税率" }]}>
+              <InputNumber min={0} max={1} precision={4} step={0.01} className="w-full" />
+            </Form.Item>
+            <Form.Item name="goodsCode" label="税收分类编码" rules={[{ max: 64, message: "税收分类编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入税收分类编码" />
+            </Form.Item>
+            <Form.Item name="registeredAddress" label="注册地址" rules={[{ max: 300, message: "注册地址不能超过300个字符" }]}>
+              <Input maxLength={300} placeholder="请输入注册地址" />
+            </Form.Item>
+            <Form.Item name="bankName" label="默认开户行" rules={[{ max: 200, message: "默认开户行不能超过200个字符" }]}>
+              <Input maxLength={200} placeholder="请输入默认开户行" />
+            </Form.Item>
+            <Form.Item name="bankAccount" label="默认银行账号" rules={[{ max: 128, message: "默认银行账号不能超过128个字符" }]}>
+              <Input maxLength={128} placeholder="请输入默认银行账号" />
+            </Form.Item>
+            <Form.Item name="normalInvoiceTypeCode" label="普票代码" rules={[{ required: true, message: "请输入普票代码" }, { max: 8, message: "普票代码不能超过8个字符" }]}>
+              <Input maxLength={8} placeholder="请输入普票代码" />
+            </Form.Item>
+            <Form.Item name="specialInvoiceTypeCode" label="专票代码" rules={[{ required: true, message: "请输入专票代码" }, { max: 8, message: "专票代码不能超过8个字符" }]}>
+              <Input maxLength={8} placeholder="请输入专票代码" />
+            </Form.Item>
+            <Form.Item name="paperInvoiceFlag" label="纸票标识" rules={[{ required: true, message: "请选择纸票标识" }]}>
+              <Select searchMode="off" options={[{ label: "否", value: "N" }, { label: "是", value: "Y" }]} />
+            </Form.Item>
+            <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+              <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+            </Form.Item>
+            <Form.Item name="sortOrder" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
+              <InputNumber min={0} max={9999} className="w-full" />
+            </Form.Item>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-6">
+            <Form.Item name="isDefault" valuePropName="checked" className="mb-0">
+              <Switch checkedChildren="默认主体" unCheckedChildren="非默认" />
+            </Form.Item>
+            <Form.Item name="autoSendPdfToStudent" valuePropName="checked" className="mb-0">
+              <Switch checkedChildren="PDF自动发送" unCheckedChildren="PDF不发送" />
+            </Form.Item>
+          </div>
+          <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        destroyOnHidden
+        width={960}
+        open={advancedModalOpen}
+        title="开票配置"
+        onCancel={() => {
+          setAdvancedModalOpen(false);
+          advancedForm.resetFields();
+        }}
+        onOk={submitAdvancedConfig}
+      >
+        <Form form={advancedForm} layout="vertical" onKeyDown={submitOnEnter(submitAdvancedConfig)}>
+          <Alert
+            className="mb-4"
+            type="info"
+            showIcon
+            message="发票云自动开票需要维护纳税人识别号、税收分类编码、税率和开票人；税收分类编码会作为 revenueCode 传给发票云，百望兼容字段会继续保留。"
+          />
+          <div className="mb-3 text-sm font-semibold text-slate-700">发票云必填</div>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-3">
+            <Form.Item name="sellerTaxNo" label="纳税人识别号" rules={[{ required: true, message: "请输入纳税人识别号" }, { max: 64, message: "纳税人识别号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入纳税人识别号" />
+            </Form.Item>
+            <Form.Item name="goodsCode" label="税收分类编码 revenueCode" rules={[{ required: true, message: "请输入税收分类编码" }, { max: 64, message: "税收分类编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入税收分类编码" />
+            </Form.Item>
+            <Form.Item name="defaultTaxRate" label="税率" rules={[{ required: true, message: "请输入税率" }]}>
+              <InputNumber min={0} max={1} precision={4} step={0.01} className="w-full" />
+            </Form.Item>
+            <Form.Item name="drawer" label="开票人" rules={[{ required: true, message: "请输入开票人" }, { max: 128, message: "开票人不能超过128个字符" }]}>
+              <Input maxLength={128} placeholder="请输入开票人" />
+            </Form.Item>
+            <Form.Item name="checker" label="复核人" rules={[{ max: 128, message: "复核人不能超过128个字符" }]}>
+              <Input maxLength={128} placeholder="请输入复核人" />
+            </Form.Item>
+            <Form.Item name="payee" label="收款人" rules={[{ max: 128, message: "收款人不能超过128个字符" }]}>
+              <Input maxLength={128} placeholder="请输入收款人" />
+            </Form.Item>
+            <Form.Item name="sellerAddress" label="销方地址" rules={[{ max: 300, message: "销方地址不能超过300个字符" }]}>
+              <Input maxLength={300} placeholder="请输入销方地址" />
+            </Form.Item>
+            <Form.Item name="sellerPhone" label="销方电话" rules={[{ max: 64, message: "销方电话不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入销方电话" />
+            </Form.Item>
+            <Form.Item name="sellerBankName" label="销方开户行" rules={[{ max: 200, message: "销方开户行不能超过200个字符" }]}>
+              <Input maxLength={200} placeholder="请输入销方开户行" />
+            </Form.Item>
+            <Form.Item name="sellerBankAccount" label="销方账号" rules={[{ max: 128, message: "销方账号不能超过128个字符" }]}>
+              <Input maxLength={128} placeholder="请输入销方账号" />
+            </Form.Item>
+          </div>
+          <div className="mb-3 text-sm font-semibold text-slate-700">平台兼容字段</div>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-3">
+            <Form.Item name="taxUserName" label="数电账号" rules={[{ max: 64, message: "数电账号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入数电账号" />
+            </Form.Item>
+            <Form.Item name="orgCode" label="组织机构编码" rules={[{ max: 64, message: "组织机构编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入组织机构编码" />
+            </Form.Item>
+            <Form.Item name="businessCode" label="业务单元编码" rules={[{ max: 64, message: "业务单元编码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入业务单元编码" />
+            </Form.Item>
+            <Form.Item name="invoiceTerminalCode" label="开票终端代码" rules={[{ max: 64, message: "开票终端代码不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入开票终端代码" />
+            </Form.Item>
+            <Form.Item name="taxDiskNo" label="税控设备编号" rules={[{ max: 64, message: "税控设备编号不能超过64个字符" }]}>
+              <Input maxLength={64} placeholder="请输入税控设备编号" />
+            </Form.Item>
+          </div>
+        </Form>
+      </Modal>
+    </div>
+  );
 }
 
 function ReceiptAccountPanel() {
   const [messageApi, contextHolder] = message.useMessage();
   const [form] = Form.useForm<ReceiptAccountPayload>();
   const [items, setItems] = useState<ReceiptAccountItem[]>([]);
+  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
@@ -285,15 +773,25 @@ function ReceiptAccountPanel() {
     void loadData();
   }, [page, pageSize, queryKey]);
 
+  useEffect(() => {
+    fetchBusinessSubjectOptions().then(setBusinessSubjects).catch(() => setBusinessSubjects([]));
+  }, []);
+
   const openCreate = () => {
     setEditing(null);
-    form.setFieldsValue({ accountType: "BANK", status: "ACTIVE", isDefault: false });
+    form.setFieldsValue({
+      businessSubjectId: businessSubjects[0]?.id,
+      accountType: "BANK",
+      status: "ACTIVE",
+      isDefault: false,
+    });
     setModalOpen(true);
   };
 
   const openEdit = (record: ReceiptAccountItem) => {
     setEditing(record);
     form.setFieldsValue({
+      businessSubjectId: record.businessSubjectId,
       accountName: record.accountName,
       bankName: record.bankName,
       accountNo: "",
@@ -335,6 +833,7 @@ function ReceiptAccountPanel() {
 
   const columns: TableColumnsType<ReceiptAccountItem> = [
     { title: "账户名称", dataIndex: "accountName", width: 180 },
+    { title: "所属主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
     { title: "开户行", dataIndex: "bankName", width: 180, render: (value?: string) => value || "-" },
     { title: "账号", dataIndex: "accountNoMasked", width: 180, render: (value?: string) => value || "-" },
     {
@@ -449,6 +948,13 @@ function ReceiptAccountPanel() {
         onOk={submitAccount}
       >
         <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submitAccount)}>
+          <Form.Item name="businessSubjectId" label="所属主体" rules={[{ required: true, message: "请选择所属主体" }]}>
+            <Select
+              showSearch
+              placeholder="请选择主体"
+              options={businessSubjects.map((item) => ({ label: item.subjectName, value: item.id }))}
+            />
+          </Form.Item>
           <Form.Item name="accountName" label="账户名称" rules={[{ required: true, message: "请输入账户名称" }, { max: 128, message: "账户名称不能超过128个字符" }]}>
             <Input placeholder="请输入账户名称" />
           </Form.Item>
@@ -475,6 +981,353 @@ function ReceiptAccountPanel() {
           <Form.Item name="isDefault" valuePropName="checked">
             <Switch checkedChildren="默认" unCheckedChildren="非默认" />
           </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+function createEmptyPaymentChannelConfig(subjectId?: number): PaymentChannelConfigItem {
+  return {
+    businessSubjectId: subjectId || 0,
+    configName: "",
+    channelType: "CHINAUMS_BILLS_QR",
+    isDefault: false,
+    status: "ACTIVE",
+    sortOrder: 0,
+    settings: {},
+  };
+}
+
+function PaymentChannelConfigPanel() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [form] = Form.useForm<PaymentChannelConfigItem>();
+  const [items, setItems] = useState<PaymentChannelConfigItem[]>([]);
+  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState<string>();
+  const [subjectId, setSubjectId] = useState<number>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [queryKey, setQueryKey] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<PaymentChannelConfigItem | null>(null);
+  const [configuredPaymentSubjectIds, setConfiguredPaymentSubjectIds] = useState<number[]>([]);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const response = await fetchPaymentChannelConfigs({
+        keyword: keyword || undefined,
+        status,
+        businessSubjectId: subjectId,
+        page,
+        pageSize,
+      });
+      setItems(response.items);
+      setTotal(response.total);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载在线支付配置失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [page, pageSize, queryKey]);
+
+  useEffect(() => {
+    fetchBusinessSubjectOptions().then(setBusinessSubjects).catch(() => setBusinessSubjects([]));
+  }, []);
+
+  const loadConfiguredPaymentSubjectIds = async () => {
+    const firstPage = await fetchPaymentChannelConfigs({ page: 1, pageSize: 100 });
+    const allItems = [...firstPage.items];
+    const totalPages = Math.ceil(firstPage.total / 100);
+    for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
+      const response = await fetchPaymentChannelConfigs({ page: nextPage, pageSize: 100 });
+      allItems.push(...response.items);
+    }
+    const ids = Array.from(new Set(allItems.map((item) => item.businessSubjectId).filter((id): id is number => typeof id === "number")));
+    setConfiguredPaymentSubjectIds(ids);
+    return ids;
+  };
+
+  const paymentSubjectOptions = useMemo(() => {
+    const configuredSet = new Set(configuredPaymentSubjectIds);
+    if (editing?.id) {
+      return businessSubjects.filter((item) => item.id === editing.businessSubjectId || !configuredSet.has(item.id));
+    }
+    return businessSubjects.filter((item) => !configuredSet.has(item.id));
+  }, [businessSubjects, configuredPaymentSubjectIds, editing]);
+
+  const openCreate = async () => {
+    try {
+      const configuredIds = await loadConfiguredPaymentSubjectIds();
+      const configuredSet = new Set(configuredIds);
+      const availableSubjects = businessSubjects.filter((item) => !configuredSet.has(item.id));
+      if (availableSubjects.length === 0) {
+        messageApi.warning("所有主体均已配置在线支付参数，不能重复配置");
+        return;
+      }
+      const defaultSubject = availableSubjects.find((item) => item.isDefault) || availableSubjects[0];
+      setEditing(null);
+      form.setFieldsValue(createEmptyPaymentChannelConfig(defaultSubject?.id));
+      setModalOpen(true);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载主体配置状态失败");
+    }
+  };
+
+  const openEdit = async (record: PaymentChannelConfigItem) => {
+    try {
+      await loadConfiguredPaymentSubjectIds();
+      setEditing(record);
+      form.setFieldsValue({
+        ...record,
+        settings: record.settings || {},
+      });
+      setModalOpen(true);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载主体配置状态失败");
+    }
+  };
+
+  const submitConfig = async () => {
+    const values = await form.validateFields();
+    try {
+      if (editing?.id) {
+        await updatePaymentChannelConfig(editing.id, values);
+        messageApi.success("在线支付配置已更新");
+      } else {
+        await createPaymentChannelConfig(values);
+        messageApi.success("在线支付配置已新增");
+      }
+      setModalOpen(false);
+      setQueryKey((previous) => previous + 1);
+      void loadConfiguredPaymentSubjectIds();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存在线支付配置失败");
+    }
+  };
+
+  const changeStatus = async (record: PaymentChannelConfigItem) => {
+    if (!record.id) {
+      return;
+    }
+    const nextStatus = record.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
+    try {
+      await updatePaymentChannelConfigStatus(record.id, nextStatus);
+      messageApi.success(nextStatus === "ACTIVE" ? "在线支付配置已启用" : "在线支付配置已停用");
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新在线支付配置状态失败");
+    }
+  };
+
+  const setDefaultConfig = async (record: PaymentChannelConfigItem) => {
+    if (!record.id) {
+      return;
+    }
+    try {
+      await setDefaultPaymentChannelConfig(record.id);
+      messageApi.success("默认在线支付配置已更新");
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "设置默认配置失败");
+    }
+  };
+
+  const columns: TableColumnsType<PaymentChannelConfigItem> = [
+    { title: "配置名称", dataIndex: "configName", width: 180, fixed: "left" },
+    { title: "所属主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
+    { title: "配置编码", dataIndex: "configCode", width: 160, render: (value?: string) => value || "-" },
+    { title: "渠道类型", dataIndex: "channelType", width: 160, render: (value?: string) => value === "CHINAUMS_BILLS_QR" ? "银联商务二维码" : value || "-" },
+    { title: "商户号", dataIndex: "merchantNo", width: 160, render: (value?: string) => value || "-" },
+    { title: "终端号", dataIndex: "terminalNo", width: 140, render: (value?: string) => value || "-" },
+    { title: "来源号", dataIndex: "msgSrcId", width: 140, render: (value?: string) => value || "-" },
+    {
+      title: "默认",
+      dataIndex: "isDefault",
+      width: 90,
+      render: (value: boolean) => (value ? <Tag color="blue">默认</Tag> : "-"),
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (value: string) => <Tag color={value === "ACTIVE" ? "green" : "default"}>{statusLabel(value)}</Tag>,
+    },
+    { title: "更新时间", dataIndex: "updatedAt", width: 180, render: formatDateTime },
+    {
+      title: "操作",
+      key: "actions",
+      width: 240,
+      fixed: "right",
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="settings:payment-channel-config:update">
+            <Button size="small" color="default" variant="filled" onClick={() => openEdit(record)}>
+              编辑
+            </Button>
+          </PermissionControl>
+          {!record.isDefault && record.status === "ACTIVE" ? (
+            <PermissionControl permission="settings:payment-channel-config:default">
+              <Button size="small" color="default" variant="filled" onClick={() => setDefaultConfig(record)}>
+                设默认
+              </Button>
+            </PermissionControl>
+          ) : null}
+          <PermissionControl permission="settings:payment-channel-config:status">
+            <Button size="small" color={record.status === "ACTIVE" ? "danger" : "default"} variant="filled" onClick={() => changeStatus(record)}>
+              {record.status === "ACTIVE" ? "停用" : "启用"}
+            </Button>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      {contextHolder}
+      <div className="mb-4 rounded-[8px] bg-white p-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <Space wrap>
+            <Input
+              allowClear
+              className="w-[240px]"
+              placeholder="配置名称 / 商户号 / 主体"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              onPressEnter={() => {
+                setPage(1);
+                setQueryKey((previous) => previous + 1);
+              }}
+            />
+            <Select
+              allowClear
+              showSearch
+              className="w-[200px]"
+              placeholder="所属主体"
+              value={subjectId}
+              onChange={(value) => setSubjectId(value ? Number(value) : undefined)}
+              options={businessSubjects.map((item) => ({ label: item.subjectName, value: item.id }))}
+            />
+            <Select
+              allowClear
+              searchMode="off"
+              className="w-[160px]"
+              placeholder="配置状态"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { label: "启用", value: "ACTIVE" },
+                { label: "停用", value: "DISABLED" },
+              ]}
+            />
+            <Button
+              type="primary"
+              onClick={() => {
+                setPage(1);
+                setQueryKey((previous) => previous + 1);
+              }}
+            >
+              查询
+            </Button>
+            <Button
+              onClick={() => {
+                setKeyword("");
+                setStatus(undefined);
+                setSubjectId(undefined);
+                setPage(1);
+                setQueryKey((previous) => previous + 1);
+              }}
+            >
+              重置
+            </Button>
+          </Space>
+          <PermissionControl permission="settings:payment-channel-config:create">
+            <Button type="primary" onClick={openCreate}>
+              新增配置
+            </Button>
+          </PermissionControl>
+        </div>
+      </div>
+      <div className="prototype-table-card">
+        <DataTable<PaymentChannelConfigItem>
+          rowKey="id"
+          columns={columns}
+          dataSource={items}
+          loading={loading}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true }}
+          scroll={{ x: 1590 }}
+          onChange={(pagination) => {
+            setPage(pagination.current || 1);
+            setPageSize(pagination.pageSize || 10);
+          }}
+        />
+      </div>
+      <Modal
+        destroyOnHidden
+        open={modalOpen}
+        title={editing ? "编辑在线支付配置" : "新增在线支付配置"}
+        onCancel={() => setModalOpen(false)}
+        onOk={submitConfig}
+      >
+        <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submitConfig)}>
+          <Form.Item name="businessSubjectId" label="所属主体" rules={[{ required: true, message: "请选择所属主体" }]}>
+            <Select
+              showSearch
+              placeholder="请选择主体"
+              disabled={paymentSubjectOptions.length === 0}
+              notFoundContent="暂无未配置在线支付参数的主体"
+              options={paymentSubjectOptions.map((item) => ({ label: item.subjectName, value: item.id }))}
+            />
+          </Form.Item>
+          <Form.Item name="configName" label="配置名称" rules={[{ required: true, message: "请输入配置名称" }, { max: 128, message: "配置名称不能超过128个字符" }]}>
+            <Input placeholder="请输入配置名称" />
+          </Form.Item>
+          <Form.Item name="configCode" label="配置编码" rules={[{ max: 64, message: "配置编码不能超过64个字符" }]}>
+            <Input placeholder="留空由系统自动生成" disabled={Boolean(editing?.id)} />
+          </Form.Item>
+          <Form.Item name="channelType" label="支付渠道" rules={[{ required: true, message: "请选择支付渠道" }]}>
+            <Select searchMode="off" options={[{ label: "银联商务二维码", value: "CHINAUMS_BILLS_QR" }]} />
+          </Form.Item>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+            <Form.Item name="merchantNo" label="商户号" rules={[{ max: 128, message: "商户号不能超过128个字符" }]}>
+              <Input placeholder="请输入商户号" />
+            </Form.Item>
+            <Form.Item name="terminalNo" label="终端号" rules={[{ max: 128, message: "终端号不能超过128个字符" }]}>
+              <Input placeholder="请输入终端号" />
+            </Form.Item>
+            <Form.Item name="msgSrcId" label="来源号" rules={[{ max: 128, message: "来源号不能超过128个字符" }]}>
+              <Input placeholder="请输入来源号" />
+            </Form.Item>
+            <Form.Item name="sortOrder" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
+              <InputNumber min={0} max={9999} className="w-full" />
+            </Form.Item>
+          </div>
+          <Form.Item name="notifyUrl" label="回调地址" rules={[{ max: 500, message: "回调地址不能超过500个字符" }]}>
+            <Input placeholder="请输入支付回调地址" />
+          </Form.Item>
+          <Form.Item name="returnUrl" label="返回地址" rules={[{ max: 500, message: "返回地址不能超过500个字符" }]}>
+            <Input placeholder="请输入支付完成返回地址" />
+          </Form.Item>
+          <div className="flex items-center gap-6">
+            <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+              <Select searchMode="off" className="w-[160px]" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+            </Form.Item>
+            <Form.Item name="isDefault" valuePropName="checked" label="默认配置">
+              <Switch checkedChildren="默认" unCheckedChildren="非默认" />
+            </Form.Item>
+          </div>
           <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
             <Input.TextArea rows={3} placeholder="请输入备注" />
           </Form.Item>
@@ -919,142 +1772,6 @@ function TagManagementPanel() {
   );
 }
 
-function InvoiceSubjectPanel() {
-  const [messageApi, contextHolder] = message.useMessage();
-  const [form] = Form.useForm<{ subjects: InvoiceSubjectItem[] }>();
-  const [loading, setLoading] = useState(false);
-
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const data = await fetchInvoiceSubjects();
-      form.setFieldsValue({ subjects: data.items.length ? data.items : [createEmptyInvoiceSubject()] });
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载开票主体失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadData();
-  }, []);
-
-  const submitSubjects = async () => {
-    const values = await form.validateFields();
-    const subjects = values.subjects || [];
-    if (!subjects.length) {
-      messageApi.warning("请至少填写一个开票主体");
-      return;
-    }
-    setLoading(true);
-    try {
-      const result = await updateInvoiceSubjects(subjects);
-      form.setFieldsValue({ subjects: result.items });
-      messageApi.success("开票主体已保存");
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "保存开票主体失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div>
-      {contextHolder}
-      <SettingsCard title="开票主体">
-        <Alert
-          className="mb-4"
-          type="info"
-          showIcon
-          message="自动开票按主体读取税号、税率和税收分类编码。未配置完整时审批仍可提交，但自动开票会进入异常队列。"
-        />
-        <Form form={form} layout="vertical" disabled={loading}>
-          <Form.List name="subjects">
-            {(fields, { add, remove }) => (
-              <div className="space-y-3">
-                {fields.map((field) => (
-                  <div key={field.key} className="rounded-[8px] border border-slate-200 bg-slate-50 p-4">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <div className="text-sm font-semibold text-slate-900">开票主体 {field.name + 1}</div>
-                      <Button danger size="small" onClick={() => remove(field.name)} disabled={fields.length <= 1}>
-                        删除
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-4">
-                      <Form.Item name={[field.name, "subjectName"]} label="主体名称" rules={[{ required: true, message: "请输入主体名称" }]}>
-                        <Input maxLength={128} />
-                      </Form.Item>
-                      <Form.Item name={[field.name, "sellerTaxNo"]} label="纳税人识别号">
-                        <Input maxLength={64} />
-                      </Form.Item>
-                      <Form.Item name={[field.name, "defaultTaxRate"]} label="税率" rules={[{ required: true, message: "请输入税率" }]}>
-                        <InputNumber min={0} max={1} precision={4} step={0.01} className="w-full" />
-                      </Form.Item>
-                      <Form.Item name={[field.name, "goodsCode"]} label="税收分类编码">
-                        <Input maxLength={64} />
-                      </Form.Item>
-                      <Form.Item name={[field.name, "normalInvoiceTypeCode"]} label="普票代码" rules={[{ required: true, message: "请输入普票代码" }]}>
-                        <Input maxLength={8} />
-                      </Form.Item>
-                      <Form.Item name={[field.name, "specialInvoiceTypeCode"]} label="专票代码" rules={[{ required: true, message: "请输入专票代码" }]}>
-                        <Input maxLength={8} />
-                      </Form.Item>
-                      <Form.Item name={[field.name, "status"]} label="状态" rules={[{ required: true, message: "请选择状态" }]}>
-                        <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
-                      </Form.Item>
-                      <div className="flex items-center gap-6 pb-6 pt-7">
-                        <Form.Item name={[field.name, "isDefault"]} valuePropName="checked" noStyle>
-                          <Switch checkedChildren="默认" unCheckedChildren="非默认" />
-                        </Form.Item>
-                        <Form.Item name={[field.name, "autoSendPdfToStudent"]} valuePropName="checked" noStyle>
-                          <Switch checkedChildren="PDF发送" unCheckedChildren="暂不发送" />
-                        </Form.Item>
-                      </div>
-                    </div>
-                    <Collapse
-                      ghost
-                      size="small"
-                      items={[{
-                        key: "advanced",
-                        label: "百望高级配置",
-                        children: (
-                          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-4">
-                            <Form.Item name={[field.name, "taxUserName"]} label="数电账号"><Input maxLength={64} /></Form.Item>
-                            <Form.Item name={[field.name, "orgCode"]} label="组织机构编码"><Input maxLength={64} /></Form.Item>
-                            <Form.Item name={[field.name, "businessCode"]} label="业务单元编码"><Input maxLength={64} /></Form.Item>
-                            <Form.Item name={[field.name, "invoiceTerminalCode"]} label="开票终端代码"><Input maxLength={64} /></Form.Item>
-                            <Form.Item name={[field.name, "taxDiskNo"]} label="税控设备编号"><Input maxLength={64} /></Form.Item>
-                            <Form.Item name={[field.name, "drawer"]} label="开票人"><Input maxLength={128} /></Form.Item>
-                            <Form.Item name={[field.name, "checker"]} label="复核人"><Input maxLength={128} /></Form.Item>
-                            <Form.Item name={[field.name, "payee"]} label="收款人"><Input maxLength={128} /></Form.Item>
-                            <Form.Item name={[field.name, "sellerAddress"]} label="销方地址"><Input maxLength={300} /></Form.Item>
-                            <Form.Item name={[field.name, "sellerPhone"]} label="销方电话"><Input maxLength={64} /></Form.Item>
-                            <Form.Item name={[field.name, "sellerBankName"]} label="销方开户行"><Input maxLength={200} /></Form.Item>
-                            <Form.Item name={[field.name, "sellerBankAccount"]} label="销方账号"><Input maxLength={128} /></Form.Item>
-                          </div>
-                        ),
-                      }]}
-                    />
-                  </div>
-                ))}
-                <div className="flex gap-2">
-                  <Button onClick={() => add(createEmptyInvoiceSubject())}>新增主体</Button>
-                  <PermissionControl permission="settings:invoice-subject:update">
-                    <Button type="primary" loading={loading} onClick={submitSubjects}>
-                      保存配置
-                    </Button>
-                  </PermissionControl>
-                </div>
-              </div>
-            )}
-          </Form.List>
-        </Form>
-      </SettingsCard>
-    </div>
-  );
-}
-
 /**
  * Unified system settings page, matching the settings prototype tabs.
  */
@@ -1361,8 +2078,11 @@ function SystemSettingsPage() {
     if (activeTab === "tag") {
       return <TagManagementPanel />;
     }
-    if (activeTab === "invoice-subject") {
-      return <InvoiceSubjectPanel />;
+    if (activeTab === "business-subject") {
+      return <BusinessSubjectPanel />;
+    }
+    if (activeTab === "payment-channel-config") {
+      return <PaymentChannelConfigPanel />;
     }
     if (activeTab === "lead-rule") {
       return renderLeadRules();
@@ -1382,7 +2102,7 @@ function SystemSettingsPage() {
       <PageHeader
         title="系统设置"
         actions={
-          !["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "invoice-subject"].includes(activeTab) ? (
+          !["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "business-subject", "payment-channel-config"].includes(activeTab) ? (
             <PermissionControl permission="settings:crm-lead-rule:update">
               <Button type="primary" loading={loading} onClick={submit}>
                 保存设置
@@ -1407,7 +2127,7 @@ function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "invoice-subject"].includes(activeTab) ? (
+      {["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "business-subject", "payment-channel-config"].includes(activeTab) ? (
         renderActiveTab()
       ) : (
         <Form

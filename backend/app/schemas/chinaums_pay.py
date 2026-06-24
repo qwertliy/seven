@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class ChinaumsBillQrCodeCreateRequest(BaseModel):
     order_id: int | None = Field(default=None, alias="orderId")
+    business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
     expire_minutes: int = Field(default=30, alias="expireMinutes", ge=5, le=1440)
     remark: str | None = None
 

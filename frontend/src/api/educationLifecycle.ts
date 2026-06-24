@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import type { FileAsset } from "./storage";
-import type { AppraisalFeeAdvancePaymentItem, AppraisalFeePreviewResponse, FinanceAppraisalFeeApplicationItem } from "./crm";
+import type { AppraisalFeeAdvancePaymentItem, AppraisalFeeCreateResponse, AppraisalFeePreviewResponse } from "./crm";
 
 type ApiResponse<T> = {
   code: string;
@@ -130,6 +130,12 @@ export type ExamRuleSubjectPayload = {
   remark?: string;
 };
 
+export type ExamRuleSitePayload = {
+  siteName: string;
+  sort: number;
+  remark?: string;
+};
+
 export type ExamRule = {
   id: number;
   workTypeId: number;
@@ -138,6 +144,7 @@ export type ExamRule = {
   subjectMode: "SINGLE" | "MULTI";
   timeNodes: Array<ExamRuleTimeNodePayload & { id: number }>;
   subjects: Array<ExamRuleSubjectPayload & { id: number }>;
+  sites: Array<ExamRuleSitePayload & { id: number }>;
   freeMakeupCount: number;
   freeMakeupValidDays?: number;
   status: "ACTIVE" | "DISABLED";
@@ -152,6 +159,7 @@ export type ExamRulePayload = {
   subjectMode: "SINGLE" | "MULTI";
   timeNodes: ExamRuleTimeNodePayload[];
   subjects: ExamRuleSubjectPayload[];
+  sites: ExamRuleSitePayload[];
   freeMakeupCount: number;
   freeMakeupValidDays?: number;
   status: "ACTIVE" | "DISABLED";
@@ -865,7 +873,7 @@ export async function previewFireOperatorAppraisalFeeApplication(payload: { orde
 }
 
 export async function createFireOperatorAppraisalFeeApplication(payload: { orderIds: number[]; appraisalOrgName?: string; applyReason?: string }) {
-  const response = await apiClient.post<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
+  const response = await apiClient.post<ApiResponse<AppraisalFeeCreateResponse>>(
     "/api/admin/education/lifecycle/fire-operator/appraisal-fee-applications",
     payload,
   );

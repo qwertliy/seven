@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
+import { Button, Drawer, Input, Modal, Space, Tag, message, type TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
@@ -171,6 +171,7 @@ function AppraisalFeeApplicationPage() {
   const columns: TableColumnsType<FinanceAppraisalFeeApplicationItem> = useMemo(
     () => [
       { title: "申请单号", dataIndex: "applicationNo", fixed: "left", width: 190 },
+      { title: "支出主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
       { title: "订单数", dataIndex: "orderCount", width: 90, render: (value?: number, record?: FinanceAppraisalFeeApplicationItem) => value || record?.itemCount || 1 },
       {
         title: "总金额",
@@ -357,6 +358,7 @@ function AppraisalFeeApplicationPage() {
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               <Info label="申请单号" value={detail.applicationNo} />
+              <Info label="支出主体" value={detail.businessSubjectName} />
               <Info label="学员人数" value={detail.studentCount || detail.itemCount || detail.items?.length || 1} />
               <Info label="订单数" value={detail.orderCount || detail.itemCount || detail.items?.length || 1} />
               <Info label="总金额" value={formatCurrency(detail.totalAmount ?? detail.feeAmount)} />
@@ -368,6 +370,18 @@ function AppraisalFeeApplicationPage() {
             </div>
             <Info label="申请原因" value={detail.applyReason} />
             <Info label="失败原因" value={detail.failureReason} />
+            {detail.siteSummaries?.length ? (
+              <div>
+                <div className="mb-2 font-medium text-slate-700">考试站点汇总</div>
+                <Space wrap>
+                  {detail.siteSummaries.map((site) => (
+                    <Tag key={site.examSite} color="cyan">
+                      {site.examSite}：{formatCurrency(site.totalAmount)} / {site.itemCount}人
+                    </Tag>
+                  ))}
+                </Space>
+              </div>
+            ) : null}
             <DataTable<FinanceAppraisalFeeApplicationDetailItem>
               rowKey="id"
               size="small"
@@ -377,6 +391,7 @@ function AppraisalFeeApplicationPage() {
                 { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value?: string) => value || "-" },
                 { title: "手机号", dataIndex: "studentPhone", width: 130 },
                 { title: "产品", dataIndex: "productName", width: 180 },
+                { title: "考试站点", dataIndex: "examSite", width: 160, render: (value?: string) => value || "-" },
                 { title: "来源", dataIndex: "sourceType", width: 110, render: (value?: string) => value === "ADVANCE_PAYMENT" ? "代缴鉴定费" : "产品订单" },
                 { title: "金额", dataIndex: "feeAmount", width: 100, render: (value?: number) => formatCurrency(value) },
                 { title: "次数", dataIndex: "payoutRoundNo", width: 80, render: (value?: number) => `第${value || 1}次` },
@@ -384,7 +399,7 @@ function AppraisalFeeApplicationPage() {
               ]}
               dataSource={detail.items ?? []}
               pagination={false}
-              scroll={{ x: 1220 }}
+              scroll={{ x: 1380 }}
             />
             <div>
               <div className="mb-2 font-medium text-slate-700">来源快照</div>

@@ -8,8 +8,10 @@ import re
 import secrets
 import time
 from urllib.parse import urlencode
+from html import escape
+from pathlib import Path
 
-from sqlalchemy import String, and_, cast, func, inspect, not_, or_, tuple_
+from sqlalchemy import String, and_, case, cast, exists, func, inspect, not_, or_, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -53,6 +55,7 @@ from app.models.business import (
     Lead,
     LeadAssignmentRecord,
     Student,
+    SystemInvoiceSubject,
     SystemReceiptAccount,
     SystemTag,
     SystemTagGroup,
@@ -150,6 +153,8 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
+C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
+CRM_C_EXPORT_LIMIT = 10000
 
 STUDENT_REGION_LABELS = {
     "MAIN_CITY": "主城",
@@ -393,18 +398,64 @@ def _order_effective_invoice_amount(db: Session | None, order_id: int | None) ->
     """Return issued invoice amount that still occupies one order amount."""
     if db is None or not order_id:
         return Decimal("0.00")
-    value = (
+    item_value = (
         db.query(func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0))
         .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
         .filter(
             FinanceInvoiceApplicationItem.is_deleted.is_(False),
             FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
             FinanceInvoiceApplicationItem.order_id == order_id,
         )
         .scalar()
     )
-    return _decimal_money(value)
+    direct_value = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount - FinanceInvoiceApplication.red_flushed_amount), 0))
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id == order_id,
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .scalar()
+    )
+    return _decimal_money(item_value) + _decimal_money(direct_value)
+
+
+def _order_has_red_flushed_invoice(db: Session | None, order_id: int | None) -> bool:
+    """Return whether one order has any completed red-flushed invoice application."""
+    if db is None or not order_id:
+        return False
+    item_exists = (
+        db.query(FinanceInvoiceApplication.id)
+        .join(FinanceInvoiceApplicationItem, FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+        )
+        .first()
+    )
+    if item_exists is not None:
+        return True
+    direct_exists = (
+        db.query(FinanceInvoiceApplication.id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id == order_id,
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .first()
+    )
+    return direct_exists is not None
 
 
 def _order_approving_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
@@ -417,7 +468,7 @@ def _order_approving_invoice_amount(db: Session | None, order_id: int | None) ->
         .filter(
             FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
             FinanceInvoiceApprovalRequest.is_deleted.is_(False),
-            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
             FinanceInvoiceApprovalRequestItem.order_id == order_id,
         )
         .scalar()
@@ -437,6 +488,27 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def _export_text(value: object | None) -> str:
+    """Return a CSV-safe display string for nullable export values."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return str(value)
+
+
+def _export_region(value: object | None) -> str:
+    """Return a readable region path string for CSV exports."""
+    if isinstance(value, list):
+        return " / ".join(str(item) for item in value if item)
+    return _export_text(value)
+
+
+def _export_tags(tags: list[dict] | None) -> str:
+    """Return saved tag names for CSV exports."""
+    return "、".join(_tag_names(tags))
 
 
 def _parse_datetime_text(value: str | None) -> datetime | None:
@@ -627,7 +699,58 @@ def _receipt_account_snapshot(item: SystemReceiptAccount) -> dict[str, Any]:
         "bankName": item.bank_name,
         "accountNoMasked": item.account_no_masked or _mask_account_no(item.account_no),
         "accountType": item.account_type,
+        "businessSubjectId": item.business_subject_id,
+        "businessSubjectName": item.business_subject_name,
+        "businessSubjectSnapshot": item.business_subject_snapshot,
     }
+
+
+def _business_subject_snapshot(item: SystemInvoiceSubject | None) -> dict[str, Any] | None:
+    """Build an immutable business subject snapshot."""
+    if item is None:
+        return None
+    return {
+        "id": item.id,
+        "subjectCode": item.subject_code,
+        "subjectName": item.subject_name,
+        "shortName": item.short_name,
+        "sellerTaxNo": item.seller_tax_no,
+        "defaultTaxRate": float(item.default_tax_rate or 0),
+        "goodsCode": item.goods_code,
+        "normalInvoiceTypeCode": item.normal_invoice_type_code,
+        "specialInvoiceTypeCode": item.special_invoice_type_code,
+        "sellerAddress": item.seller_address,
+        "sellerPhone": item.seller_phone,
+        "sellerBankName": item.seller_bank_name,
+        "sellerBankAccount": item.seller_bank_account,
+    }
+
+
+def _active_business_subject_or_404(db: Session, subject_id: int | None) -> SystemInvoiceSubject:
+    """Return one active business subject or raise."""
+    if subject_id is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-REQUIRED", "请选择主体", 400)
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False), SystemInvoiceSubject.status == "ACTIVE")
+        .first()
+    )
+    if subject is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-404", "请选择启用中的主体", 400)
+    return subject
+
+
+def _default_business_subject_or_404(db: Session) -> SystemInvoiceSubject:
+    """Return the default active business subject."""
+    subject = (
+        db.query(SystemInvoiceSubject)
+        .filter(SystemInvoiceSubject.is_deleted.is_(False), SystemInvoiceSubject.status == "ACTIVE")
+        .order_by(SystemInvoiceSubject.is_default.desc(), SystemInvoiceSubject.sort_order.asc(), SystemInvoiceSubject.id.asc())
+        .first()
+    )
+    if subject is None:
+        raise AppError("SETTINGS-BUSINESS-SUBJECT-DEFAULT-404", "请先在主体管理中配置启用主体", 400)
+    return subject
 
 
 def _order_is_effective(order: COrder) -> bool:
@@ -645,6 +768,23 @@ def _order_is_effective(order: COrder) -> bool:
     if order.status in {"CANCELED"}:
         return False
     return True
+
+
+def _c_order_display_status_expr():
+    """Return the SQL expression used by the list page to display order status."""
+    return case(
+        (COrder.refund_status.in_(["REFUNDED", "PARTIAL_REFUNDED"]), COrder.refund_status),
+        (
+            and_(
+                COrder.paid_amount.is_not(None),
+                COrder.refunded_amount.is_not(None),
+                COrder.paid_amount > 0,
+                COrder.refunded_amount >= COrder.paid_amount,
+            ),
+            "REFUNDED",
+        ),
+        else_=COrder.status,
+    )
 
 
 def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None) -> None:
@@ -880,6 +1020,138 @@ def _content_hash(content: str) -> str:
     """Return a stable SHA-256 hash for contract content."""
     return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
 
+
+def _safe_contract_pdf_filename(contract: CContract) -> str:
+    """Return a browser-safe PDF filename for one C-end contract."""
+    raw_name = contract.contract_name or contract.contract_no or "电子合同"
+    filename = re.sub(r'[\\/:*?"<>|]+', "_", raw_name).strip(" ._") or "电子合同"
+    return f"{filename}.pdf"
+
+
+def _contract_pdf_html(contract: CContract) -> str:
+    """Build the complete HTML document used for C-end contract PDF rendering."""
+    content = _refresh_signature_image_sources(contract.content) if contract.sign_status == "SIGNED" else contract.content
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>{escape(_safe_contract_pdf_filename(contract))}</title>
+  <style>
+    @page {{ size: A4; margin: 0; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      background: #fff;
+      color: #0f172a;
+      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif;
+    }}
+    .contract-print-page {{
+      width: 794px;
+      min-height: 1123px;
+      margin: 0 auto;
+      padding: 74px 72px;
+      background: #fff;
+      font-size: 16px;
+      line-height: 2;
+    }}
+    .contract-page-break {{ break-after: page; page-break-after: always; }}
+    .contract-signature-result {{
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+    }}
+    .contract-signature-result img {{
+      width: 120px;
+      height: auto;
+      max-height: 48px;
+      object-fit: contain;
+    }}
+    img {{ max-width: 100%; }}
+  </style>
+</head>
+<body>
+  <main class="contract-print-page">{content or ""}</main>
+</body>
+</html>"""
+
+
+def _contract_pdf_browser_executable() -> str | None:
+    """Return a locally installed Chromium browser executable for PDF rendering."""
+    from os import environ
+
+    candidates = [
+        environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
+        environ.get("CHROME_EXECUTABLE"),
+        environ.get("EDGE_EXECUTABLE"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        str(Path.home() / "AppData/Local/Google/Chrome/Application/chrome.exe"),
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        str(Path.home() / "AppData/Local/Microsoft/Edge/Application/msedge.exe"),
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return candidate
+    return None
+
+def _render_contract_pdf_bytes(contract: CContract) -> bytes:
+    """Render one C-end contract as PDF bytes with Playwright."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:  # pragma: no cover - depends on runtime packaging
+        raise AppError("CRM-C-CONTRACT-PDF-001", "PDF\u751f\u6210\u7ec4\u4ef6\u4e0d\u53ef\u7528\uff0c\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458", 500) from exc
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                executable_path=_contract_pdf_browser_executable(),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--no-sandbox"],
+            )
+            try:
+                page = browser.new_page(viewport={"width": 794, "height": 1123})
+                page.set_content(_contract_pdf_html(contract), wait_until="networkidle", timeout=30000)
+                return page.pdf(
+                    format="A4",
+                    print_background=True,
+                    prefer_css_page_size=True,
+                    margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+                )
+            finally:
+                browser.close()
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError("CRM-C-CONTRACT-PDF-002", "PDF\u6587\u4ef6\u751f\u6210\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5", 500) from exc
+
+
+def build_c_contract_pdf_download(db: Session, contract_id: int, current_user: UnifiedUser) -> tuple[bytes, str]:
+    """Build a downloadable C-end electronic contract PDF after permission checks."""
+    contract = _get_c_contract_or_404(db, contract_id)
+    _assert_c_contract_access(db, current_user, contract)
+    _audit_target(
+        "c_contract",
+        contract.id,
+        contract.contract_no,
+        f"下载C端电子合同《{contract.contract_no}》PDF",
+    )
+    return _render_contract_pdf_bytes(contract), _safe_contract_pdf_filename(contract)
+
+
+def build_public_c_contract_pdf_download(
+    db: Session,
+    token: str,
+    *,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> tuple[bytes, str]:
+    """Build a downloadable signed C-end contract PDF from a public signing token."""
+    contract = _get_public_contract_by_token(db, token)
+    if contract.sign_status != "SIGNED":
+        raise AppError("CRM-C-CONTRACT-PUBLIC-PDF-001", "合同尚未完成签署，暂不能下载PDF", 409)
+    record_c_contract_access(db, contract=contract, access_type="DOWNLOAD_PDF", ip=ip, user_agent=user_agent)
+    return _render_contract_pdf_bytes(contract), _safe_contract_pdf_filename(contract)
 
 def _signature_image_src(signature_image_url: str) -> str:
     """Return a browser-readable signature image source."""
@@ -1507,6 +1779,56 @@ def serialize_c_customer(
     }
 
 
+def _build_c_lead_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end lead row with Chinese CSV headers."""
+    latest_follow = item.get("latestFollowRecord") if isinstance(item.get("latestFollowRecord"), dict) else {}
+    channel_value = item.get("channel") or item.get("sourceCode")
+    return {
+        "线索ID": f"X{int(item.get('id') or 0):06d}",
+        "客户姓名": _export_text(item.get("leadName")),
+        "联系电话": _export_text(item.get("phone")),
+        "性别": _label(labels, "SEX", item.get("sex")),
+        "年龄": _export_text(item.get("age")),
+        "学历": _label(labels, "EDUCATION", item.get("education")),
+        "微信": _export_text(item.get("wechat")),
+        "所在城市": _export_region(item.get("city")),
+        "来源渠道": _label(labels, "CLUE_CHANNEL", channel_value),
+        "渠道明细": _export_text(item.get("channelDetail")),
+        "阶段": _label(labels, "CLUE_STAGE", item.get("stage")),
+        "负责人": _export_text(item.get("ownerName")),
+        "分配状态": _export_text(item.get("assignStatus")),
+        "跟进状态": _label(labels, "FOLLOW_STATUS", item.get("followStatus")),
+        "成交状态": _export_text(item.get("dealStatusLabel")),
+        "意向证书": _export_text(item.get("profession") or item.get("certificateName")),
+        "线索标签": _export_tags(item.get("tags")),
+        "最近跟进时间": _export_text(item.get("lastFollowTime")),
+        "最新跟进内容": _export_text(latest_follow.get("content")),
+        "下次跟进时间": _export_text(item.get("nextFollowTime")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
+    }
+
+
+def _build_c_customer_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end customer row with Chinese CSV headers."""
+    return {
+        "客户ID": f"K{int(item.get('id') or 0):06d}",
+        "客户姓名": _export_text(item.get("customerName")),
+        "手机号": _export_text(item.get("phone")),
+        "微信": _export_text(item.get("wechat")),
+        "负责人": _export_text(item.get("ownerName")),
+        "客户状态": _label(labels, "CUSTOMER_STATUS", item.get("status")),
+        "学历": _label(labels, "EDUCATION", item.get("education")),
+        "客户标签": _export_tags(item.get("tags")),
+        "所在城市": _export_region(item.get("city")),
+        "来源": _export_text(item.get("sourceCode")),
+        "最近跟进": _export_text(item.get("lastFollowTime")),
+        "下次跟进": _export_text(item.get("nextFollowTime")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
+    }
+
+
 def serialize_assignment_record(item: LeadAssignmentRecord, lead: Lead | None = None) -> dict:
     """Serialize one lead assignment operation record."""
     return {
@@ -1558,11 +1880,27 @@ def serialize_c_order(
     issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
     invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
+    if issued_invoice_amount <= Decimal("0.00") and approving_invoice_amount <= Decimal("0.00") and _order_has_red_flushed_invoice(db, item.id):
+        invoice_status = "RED_FLUSHED"
     available_invoice_amount = max(
         _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
         Decimal("0.00"),
     )
     student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
+    payment_subject_id = item.payment_business_subject_id
+    payment_subject_name = item.payment_business_subject_name
+    payment_subject_snapshot = item.payment_business_subject_snapshot
+    if (payment_subject_id is None or payment_subject_name is None or payment_subject_snapshot is None) and db is not None:
+        payment_order = (
+            db.query(CPaymentOrder)
+            .filter(CPaymentOrder.order_id == item.id)
+            .order_by(CPaymentOrder.paid_at.desc().nullslast(), CPaymentOrder.id.desc())
+            .first()
+        )
+        if payment_order is not None:
+            payment_subject_id = payment_subject_id or _payment_order_subject_id(db, payment_order)
+            payment_subject_name = payment_subject_name or payment_order.business_subject_name
+            payment_subject_snapshot = payment_subject_snapshot or payment_order.business_subject_snapshot
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -1607,6 +1945,9 @@ def serialize_c_order(
         "paymentStatus": item.payment_status,
         "status": item.status,
         "dealPayMethod": item.deal_pay_method,
+        "paymentBusinessSubjectId": payment_subject_id,
+        "paymentBusinessSubjectName": payment_subject_name,
+        "paymentBusinessSubjectSnapshot": payment_subject_snapshot,
         "receiptAccountId": item.receipt_account_id,
         "receiptAccountSnapshot": item.receipt_account_snapshot,
         "fundLedgerId": item.fund_ledger_id,
@@ -1627,6 +1968,9 @@ def serialize_c_order(
         "availableInvoiceAmount": _money(available_invoice_amount),
         "orderEffectStatus": item.__dict__.get("order_effect_status", "VALID"),
         "orderEffectReason": item.__dict__.get("order_effect_reason"),
+        "expireAt": _serialize_timestamp(item.expire_at),
+        "canceledAt": _serialize_timestamp(item.canceled_at),
+        "cancelReason": item.cancel_reason,
         "sourceType": item.source_type,
         "sourceId": item.source_id,
         "contractId": contract.id if contract else None,
@@ -2658,6 +3002,53 @@ def list_c_leads(
     ], total, stats
 
 
+def export_c_leads(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    channel: str | None = None,
+    stage: str | None = None,
+    deal_status: str | None = None,
+    follow_status: str | None = None,
+    assign_status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+    tag_ids: str | None = None,
+    in_public_pool: bool | None = False,
+) -> list[dict[str, object]]:
+    """Export C-end leads using the same filters and data scope as the list page."""
+    items, total, _ = list_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        assign_status=assign_status,
+        owner_id=owner_id,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        created_from=created_from,
+        created_to=created_to,
+        tag_ids=tag_ids,
+        in_public_pool=in_public_pool,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_lead", "export", "C端线索列表导出")
+    set_audit_content(f"导出C端线索列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_lead_export_row(item, labels) for item in items]
+
+
 def create_c_lead(db: Session, payload: CLeadCreateRequest, current_user: UnifiedUser) -> Lead:
     """Create one C-end lead."""
     data = payload.model_dump(by_alias=False)
@@ -3513,6 +3904,37 @@ def list_c_customers(
     return [serialize_c_customer(row, labels, owner_map.get(row.owner_id, {}).get("name")) for row in rows], total, stats
 
 
+def export_c_customers(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    owner_id: int | None = None,
+    city: str | None = None,
+    tag_ids: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
+) -> list[dict[str, object]]:
+    """Export C-end customers using the same filters and data scope as the list page."""
+    items, total, _ = list_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_customer", "export", "客户列表导出")
+    set_audit_content(f"导出客户列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_customer_export_row(item, labels) for item in items]
+
+
 def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user: UnifiedUser) -> Customer:
     """Create one C-end customer with phone duplicate protection."""
     phone = _normalize_phone(payload.phone)
@@ -3829,6 +4251,9 @@ def serialize_receipt_account(item: SystemReceiptAccount) -> dict:
     """Serialize one receipt account for settings and deal forms."""
     return {
         "id": item.id,
+        "businessSubjectId": item.business_subject_id,
+        "businessSubjectName": item.business_subject_name,
+        "businessSubjectSnapshot": item.business_subject_snapshot,
         "accountName": item.account_name,
         "bankName": item.bank_name,
         "accountNoMasked": item.account_no_masked or _mask_account_no(item.account_no),
@@ -3894,6 +4319,7 @@ def _unset_other_default_receipt_accounts(db: Session, *, except_id: int | None 
 
 
 def _apply_receipt_account_payload(
+    db: Session,
     item: SystemReceiptAccount,
     payload: SystemReceiptAccountCreateRequest | SystemReceiptAccountUpdateRequest,
     current_user: UnifiedUser,
@@ -3905,7 +4331,11 @@ def _apply_receipt_account_payload(
     account_type = payload.account_type.upper()
     if account_type not in {"BANK"}:
         raise AppError("SETTINGS-RECEIPT-ACCOUNT-TYPE-001", "收款账户类型不合法", 400)
+    subject = _active_business_subject_or_404(db, payload.business_subject_id)
     account_no = payload.account_no.strip()
+    item.business_subject_id = subject.id
+    item.business_subject_name = subject.subject_name
+    item.business_subject_snapshot = _business_subject_snapshot(subject)
     item.account_name = payload.account_name.strip()
     item.bank_name = _normalize_text(payload.bank_name)
     item.account_no = account_no
@@ -3920,7 +4350,7 @@ def _apply_receipt_account_payload(
 def create_receipt_account(db: Session, payload: SystemReceiptAccountCreateRequest, current_user: UnifiedUser) -> dict:
     """Create one receipt account."""
     item = SystemReceiptAccount(created_by=current_user.id)
-    _apply_receipt_account_payload(item, payload, current_user)
+    _apply_receipt_account_payload(db, item, payload, current_user)
     db.add(item)
     db.flush()
     if item.is_default:
@@ -3952,7 +4382,7 @@ def update_receipt_account(
     if item is None:
         raise AppError("SETTINGS-RECEIPT-ACCOUNT-404", "收款账户不存在", 404)
     before = serialize_receipt_account(item)
-    _apply_receipt_account_payload(item, payload, current_user)
+    _apply_receipt_account_payload(db, item, payload, current_user)
     db.add(item)
     db.flush()
     if item.is_default:
@@ -4919,6 +5349,71 @@ def _c_order_channel_map(db: Session, rows: list[COrder]) -> dict[int, SystemOrd
     }
 
 
+def _c_order_red_flushed_condition(db: Session):
+    """Return a query condition for orders whose invoice amount has been fully red-flushed."""
+    item_red_order_ids = (
+        db.query(FinanceInvoiceApplicationItem.order_id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id.is_not(None),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+        )
+        .distinct()
+    )
+    direct_red_order_ids = (
+        db.query(FinanceInvoiceApplication.source_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.is_not(None),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .distinct()
+    )
+    active_order_ids = (
+        db.query(FinanceInvoiceApplicationItem.order_id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id.is_not(None),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+        )
+        .distinct()
+    )
+    direct_active_order_ids = (
+        db.query(FinanceInvoiceApplication.source_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.is_not(None),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .distinct()
+    )
+    approving_order_ids = (
+        db.query(FinanceInvoiceApprovalRequest.order_id)
+        .filter(
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.order_id.is_not(None),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
+        )
+        .distinct()
+    )
+    return and_(
+        or_(COrder.id.in_(item_red_order_ids), COrder.id.in_(direct_red_order_ids)),
+        not_(or_(COrder.id.in_(active_order_ids), COrder.id.in_(direct_active_order_ids), COrder.id.in_(approving_order_ids))),
+    )
+
+
 def _c_order_has_invoice_condition(db: Session, has_invoice: bool):
     """Return a query condition that reflects real invoice occupancy for C-end orders."""
     issued_order_ids = (
@@ -4932,16 +5427,29 @@ def _c_order_has_invoice_condition(db: Session, has_invoice: bool):
         )
         .distinct()
     )
+    direct_issued_order_ids = (
+        db.query(FinanceInvoiceApplication.source_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.is_not(None),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .distinct()
+    )
     approving_order_ids = (
         db.query(FinanceInvoiceApprovalRequest.order_id)
         .filter(
             FinanceInvoiceApprovalRequest.is_deleted.is_(False),
             FinanceInvoiceApprovalRequest.order_id.is_not(None),
-            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
         )
         .distinct()
     )
-    has_invoice_condition = or_(COrder.id.in_(issued_order_ids), COrder.id.in_(approving_order_ids))
+    has_invoice_condition = or_(COrder.id.in_(issued_order_ids), COrder.id.in_(direct_issued_order_ids), COrder.id.in_(approving_order_ids))
     return has_invoice_condition if has_invoice else not_(has_invoice_condition)
 
 
@@ -5937,6 +6445,13 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
         if _money(ledger.unsettled_amount) < _money(payload.amount):
             raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
+    if receipt_account is not None:
+        if receipt_account.business_subject_id is None:
+            raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
+        _active_business_subject_or_404(db, receipt_account.business_subject_id)
+    payment_business_subject = None
+    if payload.business_subject_id is not None and (payload.deal_pay_method or "ONLINE").strip().upper() == "ONLINE":
+        payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
     order_amount = 0 if is_free_service else payload.amount
     if not is_free_service and order_amount <= 0:
         raise AppError("CRM-C-DEAL-AMOUNT-001", "成交金额必须大于0", 400)
@@ -6036,7 +6551,11 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         unpaid_amount=order_amount,
         payment_status="FREE_SERVICE" if is_free_service else "UNPAID",
         status="FREE_SERVICE" if is_free_service else "PENDING_PAY",
+        expire_at=None if is_free_service else datetime.now(UTC) + timedelta(days=7),
         deal_pay_method=deal_pay_method,
+        payment_business_subject_id=payment_business_subject.id if payment_business_subject else None,
+        payment_business_subject_name=payment_business_subject.subject_name if payment_business_subject else None,
+        payment_business_subject_snapshot=_business_subject_snapshot(payment_business_subject) if payment_business_subject else None,
         receipt_account_id=receipt_account.id if receipt_account else None,
         receipt_account_snapshot=_receipt_account_snapshot(receipt_account) if receipt_account else None,
         fund_ledger_id=payload.fund_ledger_id,
@@ -6068,50 +6587,49 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     db.flush()
     ensure_product_fee_snapshot(db, order, current_user.id)
 
-    template = (
-        _get_c_contract_template_or_404(db, payload.contract_template_id)
-        if payload.contract_template_id
-        else _get_or_create_default_c_template(db, current_user)
-    )
-    if template.status != "ACTIVE":
-        raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
-    requires_approval = _contract_requires_approval(db, payload, product)
-    if is_free_service or service_first:
-        requires_approval = False
-    contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
-    content = _render_c_contract_content(
-        template,
-        payload,
-        product,
-        certificate_name,
-        contract_no=contract_no,
-        customer=customer,
-        order=order,
-    )
-    contract = CContract(
-        contract_no=contract_no,
-        contract_name=f"{customer_name}-{product.product_name}电子合同",
-        order_id=order.id,
-        customer_id=customer.id,
-        lead_id=lead.id if lead else None,
-        template_id=template.id,
-        owner_id=owner_id,
-        product_id=product.id,
-        amount=order_amount,
-        standard_amount=product.sale_price,
-        has_special_terms=bool(_normalize_text(payload.special_terms)),
-        special_terms=_normalize_text(payload.special_terms),
-        content=content,
-        sign_method="E_SIGN",
-        sign_status="UNSIGNED",
-        status="PENDING_REVIEW" if requires_approval else "APPROVED",
-        approved_at=None if requires_approval else _now_iso(),
-        created_by=current_user.id,
-        updated_by=current_user.id,
-        remark=_normalize_text(payload.remark),
-    )
-    contract.content_hash = _content_hash(contract.content)
-    db.add(contract)
+    contract: CContract | None = None
+    requires_approval = False
+    if channel is None and payload.contract_template_id:
+        template = _get_c_contract_template_or_404(db, payload.contract_template_id)
+        if template.status != "ACTIVE":
+            raise AppError("CRM-C-CONTRACT-TEMPLATE-DISABLED-001", "请选择启用中的合同模板", 400)
+        requires_approval = _contract_requires_approval(db, payload, product)
+        if is_free_service or service_first:
+            requires_approval = False
+        contract_no = _generate_biz_no(db, CContract, "contract_no", "CC")
+        content = _render_c_contract_content(
+            template,
+            payload,
+            product,
+            certificate_name,
+            contract_no=contract_no,
+            customer=customer,
+            order=order,
+        )
+        contract = CContract(
+            contract_no=contract_no,
+            contract_name=f"{customer_name}-{product.product_name}电子合同",
+            order_id=order.id,
+            customer_id=customer.id,
+            lead_id=lead.id if lead else None,
+            template_id=template.id,
+            owner_id=owner_id,
+            product_id=product.id,
+            amount=order_amount,
+            standard_amount=product.sale_price,
+            has_special_terms=bool(_normalize_text(payload.special_terms)),
+            special_terms=_normalize_text(payload.special_terms),
+            content=content,
+            sign_method="E_SIGN",
+            sign_status="UNSIGNED",
+            status="PENDING_REVIEW" if requires_approval else "APPROVED",
+            approved_at=None if requires_approval else _now_iso(),
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=_normalize_text(payload.remark),
+        )
+        contract.content_hash = _content_hash(contract.content)
+        db.add(contract)
 
     if lead is not None:
         deal_stage = _field_option_value_by_labels(db, "CLUE_STAGE", {"成交", "已成交"}) or lead.stage or "deal"
@@ -6126,7 +6644,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(lead)
     db.commit()
     db.refresh(order)
-    db.refresh(contract)
+    if contract is not None:
+        db.refresh(contract)
     contract_approval_instance = None
     if requires_approval:
         from app.services.approval_engine import submit_c_contract_for_approval
@@ -6217,8 +6736,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         f"{source_type_label}【{source_name}】确认成交，生成订单【{order.order_no}】，成交站点【{order.site_name_snapshot or '-'}】",
         {
             "orderNo": order.order_no,
-            "contractNo": contract.contract_no,
+            "contractNo": contract.contract_no if contract else None,
             "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
+            "contractTemplateId": contract.template_id if contract else None,
             "amount": str(order.amount),
             "companyId": order.company_id,
             "companyName": order.company_name_snapshot,
@@ -6243,9 +6763,73 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             owner_name=current_user.real_name,
             channel=channel_map.get(order.channel_id),
         ),
-        "contract": serialize_c_contract(contract, order, customer, current_user.real_name),
+        "contract": serialize_c_contract(contract, order, customer, current_user.real_name) if contract else None,
         "requiresApproval": requires_approval,
     }
+
+
+def _cancel_c_order_internal(
+    db: Session,
+    order_id: int,
+    reason: str,
+    operator: UnifiedUser | None,
+    *,
+    assert_access: bool = True,
+) -> dict:
+    """Cancel one unpaid C-end order."""
+    order = _get_c_order_or_404(db, order_id)
+    if assert_access and operator is not None:
+        _assert_c_order_access(db, operator, order)
+    if order.status in C_ORDER_CANCELLED_STATUSES or order.payment_status in C_ORDER_CANCELLED_STATUSES:
+        raise AppError("CRM-C-DEAL-CANCEL-001", "订单已取消，无需重复操作", 409)
+    if order.payment_status in {"PAID", "PARTIAL", "REFUNDED", "FREE_SERVICE"}:
+        raise AppError("CRM-C-DEAL-CANCEL-002", "已支付或免费服务订单不能直接取消，请先走退款流程", 400)
+    if order.refund_status in {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"}:
+        raise AppError("CRM-C-DEAL-CANCEL-003", "订单正在退款处理中，不能直接取消", 400)
+
+    active_payment_order = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status.in_(["INIT", "QR_CREATED", "WAIT_PAY"]))
+        .order_by(CPaymentOrder.id.desc())
+        .first()
+    )
+    now = datetime.now(UTC)
+    order.status = "CANCELLED"
+    order.payment_status = "CANCELLED"
+    order.canceled_at = now
+    order.cancel_reason = reason
+    order.expire_at = order.expire_at or now
+    order.updated_by = operator.id if operator else order.updated_by
+    db.add(order)
+    if active_payment_order is not None:
+        active_payment_order.status = "CANCELLED"
+        active_payment_order.updated_by = operator.id if operator else active_payment_order.updated_by
+        db.add(active_payment_order)
+    db.commit()
+    db.refresh(order)
+    contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
+    channel_map = _c_order_channel_map(db, [order])
+    _audit_target(
+        "crm_c_deal",
+        order.id,
+        order.order_no,
+        f"取消订单【{order.order_no}】",
+        {
+            "orderNo": order.order_no,
+            "reason": reason,
+            "status": order.status,
+            "paymentStatus": order.payment_status,
+            "paymentOrderId": active_payment_order.id if active_payment_order else None,
+        },
+    )
+    return {
+        "order": serialize_c_order(order, contract=contract, owner_name=(operator.real_name if operator else None), channel=channel_map.get(order.channel_id)),
+    }
+
+
+def cancel_c_order(db: Session, order_id: int, reason: str, current_user: UnifiedUser) -> dict:
+    """Cancel one unpaid C-end order."""
+    return _cancel_c_order_internal(db, order_id, reason, current_user, assert_access=True)
 
 
 def list_c_orders(
@@ -6283,20 +6867,23 @@ def list_c_orders(
     summary_query = _c_order_query(db).filter(*base_conditions)
     query = _apply_c_order_scope(query, current_user, db)
     summary_query = _apply_c_order_scope(summary_query, current_user, db)
+    display_status_expr = _c_order_display_status_expr()
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
         query = query.filter(keyword_condition)
         summary_query = summary_query.filter(keyword_condition)
     if status:
-        query = query.filter(COrder.status == status)
-        summary_query = summary_query.filter(COrder.status == status)
+        query = query.filter(display_status_expr == status)
+        summary_query = summary_query.filter(display_status_expr == status)
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
     if invoice_status:
         if invoice_status == "NOT_INVOICED":
             invoice_filter = or_(COrder.invoice_status.is_(None), COrder.invoice_status.in_(["", "NONE", "NOT_INVOICED"]))
+        elif invoice_status == "RED_FLUSHED":
+            invoice_filter = or_(COrder.invoice_status == invoice_status, _c_order_red_flushed_condition(db))
         else:
             invoice_filter = COrder.invoice_status == invoice_status
         query = query.filter(invoice_filter)
@@ -6388,8 +6975,8 @@ def list_c_orders(
         "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
         "statusCounts": {
             status_value: count
-            for status_value, count in summary_query.with_entities(COrder.status, func.count(COrder.id))
-            .group_by(COrder.status)
+            for status_value, count in summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
+            .group_by(display_status_expr)
             .all()
         },
     }
@@ -6847,6 +7434,9 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     _assert_c_order_access(db, current_user, order)
     if order.payment_status == "PAID":
         raise AppError("CRM-C-DEAL-PAY-001", "订单已支付，无需重复支付", 409)
+    if not _normalize_text(order.deal_pay_method):
+        order.deal_pay_method = "ONLINE"
+        order.updated_by = current_user.id
     payment_order = (
         db.query(CPaymentOrder)
         .filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status.in_(["INIT", "QR_CREATED", "WAIT_PAY"]))
@@ -6868,6 +7458,14 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
         source="SIMULATED",
         remark="临时模拟支付，后续接入真实支付后替换",
     )
+    if payment_order is not None and payment_order.business_subject_id is not None:
+        order.payment_business_subject_id = payment_order.business_subject_id
+        order.payment_business_subject_name = payment_order.business_subject_name
+        order.payment_business_subject_snapshot = payment_order.business_subject_snapshot
+        order.updated_by = current_user.id
+        db.add(order)
+        db.commit()
+        db.refresh(order)
     customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])

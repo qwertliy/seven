@@ -15,6 +15,7 @@ import {
   confirmCDeal,
   createCCustomer,
   createCCustomerFollowRecord,
+  exportCCustomers,
   fetchCCrmMetaOptions,
   fetchCCustomers,
   fetchCFieldOptions,
@@ -96,6 +97,7 @@ function CustomerListPage() {
     pendingFollow: 0,
   });
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -135,17 +137,30 @@ function CustomerListPage() {
     }
   };
 
+  const buildQueryParams = () => ({
+    keyword: keyword || undefined,
+    status,
+    ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+    city: city?.at(-1),
+    tagIds: tagIds.length ? tagIds.join(",") : undefined,
+    createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
+    createdTo: createdRange?.[1]?.endOf("day").toISOString(),
+  });
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const loadData = async () => {
     setLoading(true);
     try {
       const response = await fetchCCustomers({
-        keyword: keyword || undefined,
-        status,
-        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
-        city: city?.at(-1),
-        tagIds: tagIds.length ? tagIds.join(",") : undefined,
-        createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
-        createdTo: createdRange?.[1]?.endOf("day").toISOString(),
+        ...buildQueryParams(),
         page,
         pageSize,
       });
@@ -335,6 +350,18 @@ function CustomerListPage() {
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportCCustomers(buildQueryParams());
+      downloadBlob(blob, `客户列表-${new Date().toISOString().slice(0, 10)}.csv`);
+      messageApi.success("客户列表已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出客户列表失败");
+    } finally {
+      setExporting(false);
+    }
+  };
   const handleSyncAiPhone = () => {
     if (!selectedCustomerIds.length) {
       messageApi.warning("请先选择要同步的客户");
@@ -364,7 +391,9 @@ function CustomerListPage() {
         actions={
           <Space wrap>
             <PermissionControl permission="crm:c-customer:export">
-              <Button icon={<i className="bi bi-download" />}>导出</Button>
+              <Button icon={<i className="bi bi-download" />} loading={exporting} onClick={exportData}>
+                导出
+              </Button>
             </PermissionControl>
             <PermissionControl permission="crm:c-customer:create">
               <Button
@@ -565,11 +594,7 @@ function CustomerListPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(
-                result.requiresApproval
-                  ? "成交已发起，合同待审批"
-                  : "成交已发起，电子合同已生成"
-              );
+              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : "成交已发起");
               setDealCustomer(null);
               navigate("/crm/deals", {
                 state: { openOrder: result.order },

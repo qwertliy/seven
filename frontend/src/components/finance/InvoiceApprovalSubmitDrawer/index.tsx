@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Drawer, Form, Input, InputNumber, Radio, message, type TableColumnsType } from "antd";
-import { fetchInvoiceSubjects } from "@/api/crm";
 import DataTable from "@/components/DataTable";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -100,6 +99,18 @@ function validateInvoiceInfoComplete(info: InvoiceInfoValues) {
   return "";
 }
 
+function requestedAmountTooLargeMessage(
+  candidate: FinanceInvoiceOrderCandidate | FinanceInvoiceContractLedgerCandidate,
+  requestedAmount: number,
+) {
+  const availableAmount = Number(candidate.availableAmount || 0);
+  if (requestedAmount <= availableAmount + 0.000001) {
+    return "";
+  }
+  const sourceNo = "orderNo" in candidate && candidate.orderNo ? candidate.orderNo : candidate.ledgerNo || candidate.sourceKey;
+  return `【${sourceNo}】本次开票金额 ${formatCurrency(requestedAmount)} 超过可开票金额 ${formatCurrency(availableAmount)}`;
+}
+
 /**
  * Render the shared invoice approval submit drawer for deal orders and contract ledgers.
  */
@@ -119,10 +130,10 @@ function InvoiceApprovalSubmitDrawer({
   const [form] = Form.useForm<InvoiceApprovalFormValues>();
   const [orderCandidates, setOrderCandidates] = useState<FinanceInvoiceOrderCandidate[]>([]);
   const [ledgerCandidates, setLedgerCandidates] = useState<FinanceInvoiceContractLedgerCandidate[]>([]);
+  const [selectedOrderKeys, setSelectedOrderKeys] = useState<string[]>([]);
   const [selectedLedgerKeys, setSelectedLedgerKeys] = useState<string[]>([]);
   const [amounts, setAmounts] = useState<Record<string, number>>({});
-  const [itemInvoiceInfo, setItemInvoiceInfo] = useState<Record<number, InvoiceInfoValues>>({});
-  const [invoiceSubjects, setInvoiceSubjects] = useState<string[]>([]);
+  const [itemInvoiceInfo, setItemInvoiceInfo] = useState<Record<string, InvoiceInfoValues>>({});
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const batchInvoiceMode = Form.useWatch("batchInvoiceMode", form);
@@ -147,18 +158,36 @@ function InvoiceApprovalSubmitDrawer({
   const selectedLedgerCandidates = ledgerCandidates.filter((item) =>
     selectedLedgerKeys.includes(item.sourceKey),
   );
-  const activeOrderCandidates = isOrderMode ? orderCandidates : [];
+  const activeOrderCandidates = isOrderMode
+    ? orderCandidates.filter((item) => selectedOrderKeys.includes(item.sourceKey))
+    : [];
   const activeLedgerCandidates = isOrderMode ? [] : selectedLedgerCandidates;
+  const activeSubjectCandidates = isOrderMode ? activeOrderCandidates : activeLedgerCandidates;
+  const hasMissingSubject = activeSubjectCandidates.some((item) => !item.businessSubjectId);
+  const activeSubjectIds = Array.from(new Set(activeSubjectCandidates.map((item) => item.businessSubjectId).filter((id): id is number => typeof id === "number")));
+  const derivedSubjectName = activeSubjectIds.length === 1
+    ? activeSubjectCandidates.find((item) => item.businessSubjectId === activeSubjectIds[0])?.businessSubjectName
+    : undefined;
+  const subjectTip = !activeSubjectCandidates.length
+    ? "请选择开票明细"
+    : activeSubjectIds.length > 1
+      ? "所选明细主体不一致，不能合并开票"
+      : hasMissingSubject
+        ? "所选明细存在未配置主体的数据"
+        : derivedSubjectName || "主体将由支付/收款主体自动带出";
   const independentMode = isOrderMode && selectedOrders.length > 1 && batchInvoiceMode === "INDEPENDENT";
-  const independentExpandedRowKeys = independentMode ? orderCandidates.map((item) => item.orderId) : [];
+  const independentExpandedRowKeys = independentMode ? orderCandidates.map((item) => item.sourceKey) : [];
   const isAdvanceInvoice = isOrderMode && selectedOrders.length === 1 && selectedOrders[0]?.paymentStatus === "UNPAID";
+  const activeAmountKeys = isOrderMode
+    ? activeOrderCandidates.map((item) => item.sourceKey)
+    : activeLedgerCandidates.map((item) => item.sourceKey);
   const totalRequestedAmount = useMemo(
     () =>
-      Object.values(amounts).reduce(
-        (sum, value) => sum + (Number.isFinite(Number(value)) ? Number(value) : 0),
+      activeAmountKeys.reduce(
+        (sum, key) => sum + (Number.isFinite(Number(amounts[key])) ? Number(amounts[key]) : 0),
         0,
       ),
-    [amounts],
+    [activeAmountKeys.join(","), amounts],
   );
   const loadInitialData = useCallback(async () => {
     setLoading(true);
@@ -174,6 +203,7 @@ function InvoiceApprovalSubmitDrawer({
           pageSize: Math.max(orderIds.length, 10),
         });
         setOrderCandidates(response.items);
+        setSelectedOrderKeys(response.items.filter((item) => Number(item.availableAmount || 0) > 0).map((item) => item.sourceKey));
         if (selectedOrders.length === 1 && response.items[0]) {
           form.setFieldsValue({
             invoiceTitle: response.items[0].studentName || response.items[0].customerName || selectedOrders[0]?.customerName || "",
@@ -184,7 +214,7 @@ function InvoiceApprovalSubmitDrawer({
         setAmounts(
           Object.fromEntries(
             response.items.map((item) => [
-              `order-${item.orderId}`,
+              item.sourceKey,
               isAdvanceInvoice
                 ? Math.max(Number(item.orderAmount || 0), 0)
                 : Math.max(Number(item.availableAmount || 0), 0),
@@ -194,7 +224,7 @@ function InvoiceApprovalSubmitDrawer({
         setItemInvoiceInfo(
           Object.fromEntries(
             response.items.map((item) => [
-              item.orderId,
+              item.sourceKey,
               {
                 invoiceTitle: item.studentName || item.customerName || "",
                 titleType: "PERSONAL",
@@ -264,18 +294,6 @@ function InvoiceApprovalSubmitDrawer({
     }
   }, [channelId, contractId, form, initialFundLedgerIds, isAdvanceInvoice, isChannelMode, isOrderMode, selectedOrders]);
 
-  const loadInvoiceSubjects = useCallback(async () => {
-    try {
-      const data = await fetchInvoiceSubjects();
-      setInvoiceSubjects(data.subjects);
-      if (data.subjects.length) {
-        form.setFieldValue("invoiceSubjectName", data.subjects[0]);
-      }
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载开票主体失败");
-    }
-  }, [form, messageApi]);
-
   useEffect(() => {
     if (!open) {
       return;
@@ -292,22 +310,22 @@ function InvoiceApprovalSubmitDrawer({
     });
     setOrderCandidates([]);
     setLedgerCandidates([]);
+    setSelectedOrderKeys([]);
     setSelectedLedgerKeys([]);
     setAmounts({});
     setItemInvoiceInfo({});
-    void loadInvoiceSubjects();
     void loadInitialData();
-  }, [form, isOrderMode, loadInitialData, loadInvoiceSubjects, open, selectedOrders.length, sourceMode, channelId, contractId, initialFundLedgerIds]);
+  }, [form, isOrderMode, loadInitialData, open, selectedOrders.length, sourceMode, channelId, contractId, initialFundLedgerIds]);
 
   const setItemAmount = (key: string, value?: number | null) => {
     setAmounts((previous) => ({ ...previous, [key]: Number(value || 0) }));
   };
 
-  const setOrderInvoiceInfo = (orderId: number, patch: Partial<InvoiceInfoValues>) => {
+  const setOrderInvoiceInfo = (key: string, patch: Partial<InvoiceInfoValues>) => {
     setItemInvoiceInfo((previous) => ({
       ...previous,
-      [orderId]: {
-        ...(previous[orderId] || {}),
+      [key]: {
+        ...(previous[key] || {}),
         ...patch,
       },
     }));
@@ -386,6 +404,7 @@ function InvoiceApprovalSubmitDrawer({
 
   const orderColumns: TableColumnsType<FinanceInvoiceOrderCandidate> = [
     { title: "订单编号", dataIndex: "orderNo", width: 170, fixed: "left" },
+    { title: "流水号", dataIndex: "ledgerNo", width: 170, render: (value?: string) => value || "在线支付" },
     {
       title: "学员",
       dataIndex: "studentName",
@@ -399,6 +418,8 @@ function InvoiceApprovalSubmitDrawer({
       ),
     },
     { title: "报名项目", dataIndex: "productName", width: 220, render: (value?: string) => value || "-" },
+    { title: "到账账户", dataIndex: "accountName", width: 180, render: (value?: string) => value || "-" },
+    { title: "主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "未配置" },
     { title: "已收金额", dataIndex: "receivedAmount", width: 120, render: formatCurrency },
     { title: "已开票金额", dataIndex: "issuedAmount", width: 120, render: formatCurrency },
     { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: formatCurrency },
@@ -413,8 +434,8 @@ function InvoiceApprovalSubmitDrawer({
           min={0.01}
           precision={2}
           className="w-full"
-          value={amounts[`order-${record.orderId}`]}
-          onChange={(value) => setItemAmount(`order-${record.orderId}`, value)}
+          value={amounts[record.sourceKey]}
+          onChange={(value) => setItemAmount(record.sourceKey, value)}
         />
       ),
     },
@@ -435,6 +456,7 @@ function InvoiceApprovalSubmitDrawer({
       render: (value: string | undefined, record) => value || (record.sourceType === "CHANNEL_LEDGER" ? "渠道流水" : "-"),
     },
     { title: "流水金额", dataIndex: "ledgerAmount", width: 120, render: formatCurrency },
+    { title: "主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "未配置" },
     { title: "已分配金额", dataIndex: "allocatedAmount", width: 120, render: formatCurrency },
     { title: "已开票金额", dataIndex: "issuedAmount", width: 120, render: formatCurrency },
     { title: "审批中金额", dataIndex: "approvingAmount", width: 120, render: formatCurrency },
@@ -468,13 +490,23 @@ function InvoiceApprovalSubmitDrawer({
       messageApi.warning("提前开票必须填写提前开票原因");
       return;
     }
+    if (hasMissingSubject || !activeSubjectIds.length) {
+      messageApi.warning("所选明细缺少支付/收款主体，请先补齐主体配置");
+      return;
+    }
+    if (activeSubjectIds.length > 1) {
+      messageApi.warning("所选明细主体不一致，不能合并开票");
+      return;
+    }
     setSubmitting(true);
     try {
       if (isOrderMode) {
         const items = activeOrderCandidates.map((item) => ({
           orderId: item.orderId,
-          requestedAmount: Number(amounts[`order-${item.orderId}`] || 0),
-          ...(independentMode ? itemInvoiceInfo[item.orderId] || {} : {}),
+          fundLedgerId: item.fundLedgerId,
+          allocationId: item.allocationId,
+          requestedAmount: Number(amounts[item.sourceKey] || 0),
+          ...(independentMode ? itemInvoiceInfo[item.sourceKey] || {} : {}),
         }));
         if (!items.length) {
           messageApi.warning("请选择需要开票的订单");
@@ -483,6 +515,15 @@ function InvoiceApprovalSubmitDrawer({
         if (items.some((item) => item.requestedAmount <= 0)) {
           messageApi.warning("本次开票金额必须大于 0");
           return;
+        }
+        if (!advanceInvoice) {
+          const overLimit = activeOrderCandidates
+            .map((candidate) => requestedAmountTooLargeMessage(candidate, Number(amounts[candidate.sourceKey] || 0)))
+            .find(Boolean);
+          if (overLimit) {
+            messageApi.warning(overLimit);
+            return;
+          }
         }
         if (!independentMode) {
           const invalidMessage = validateInvoiceInfoComplete(values);
@@ -495,7 +536,7 @@ function InvoiceApprovalSubmitDrawer({
           const invalidItem = activeOrderCandidates
             .map((candidate) => ({
               candidate,
-              message: validateInvoiceInfoComplete(itemInvoiceInfo[candidate.orderId] || {}),
+              message: validateInvoiceInfoComplete(itemInvoiceInfo[candidate.sourceKey] || {}),
             }))
             .find((item) => item.message);
           if (invalidItem) {
@@ -525,6 +566,13 @@ function InvoiceApprovalSubmitDrawer({
         }
         if (items.some((item) => item.requestedAmount <= 0)) {
           messageApi.warning("本次开票金额必须大于 0");
+          return;
+        }
+        const overLimit = activeLedgerCandidates
+          .map((candidate) => requestedAmountTooLargeMessage(candidate, Number(amounts[candidate.sourceKey] || 0)))
+          .find(Boolean);
+        if (overLimit) {
+          messageApi.warning(overLimit);
           return;
         }
         if (isChannelMode) {
@@ -596,16 +644,12 @@ function InvoiceApprovalSubmitDrawer({
                   <Radio.Group optionType="button" buttonStyle="solid" options={batchModeOptions} />
                 </Form.Item>
               ) : null}
-              <Form.Item
-                label="开票主体"
-                name="invoiceSubjectName"
-                rules={[{ required: true, message: "请选择开票主体" }]}
-              >
-                <Select
-                  searchMode="off"
-                  options={invoiceSubjects.map((item) => ({ label: item, value: item }))}
-                />
-              </Form.Item>
+              <div className="mb-6">
+                <label className="prototype-filter-label">主体</label>
+                <div className={`flex h-8 items-center rounded-[6px] border px-3 text-sm ${activeSubjectIds.length > 1 || hasMissingSubject ? "border-red-200 bg-red-50 text-red-600" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
+                  {subjectTip}
+                </div>
+              </div>
               {!independentMode ? (
                 <>
                   <Form.Item
@@ -646,7 +690,7 @@ function InvoiceApprovalSubmitDrawer({
                       <Input placeholder="请输入身份证号" />
                     </Form.Item>
                   )}
-                  <Form.Item label="接收手机号" name="buyerMobile" rules={[{ max: 64, message: "手机号不能超过 64 个字符" }]}>
+                  <Form.Item label="接收手机号" name="buyerMobile" rules={[{ required: true, message: "请输入接收手机号" }, { max: 64, message: "手机号不能超过 64 个字符" }]}>
                     <Input />
                   </Form.Item>
                 </>
@@ -670,24 +714,31 @@ function InvoiceApprovalSubmitDrawer({
 
           {isOrderMode ? (
             <DataTable<FinanceInvoiceOrderCandidate>
-              rowKey="orderId"
+              rowKey="sourceKey"
               loading={loading}
               columns={orderColumns}
               dataSource={orderCandidates}
               pagination={false}
+              rowSelection={{
+                selectedRowKeys: selectedOrderKeys,
+                onChange: (keys) => setSelectedOrderKeys(keys.map((key) => String(key))),
+                getCheckboxProps: (record) => ({
+                  disabled: Number(record.availableAmount || 0) <= 0 && !isAdvanceInvoice,
+                }),
+              }}
               expandable={independentMode ? {
                 expandedRowKeys: independentExpandedRowKeys,
                 expandedRowRender: (record) => (
                   <div className="rounded-[8px] border border-slate-100 bg-white px-3 py-2">
                     {renderInvoiceInfoFields(
-                      itemInvoiceInfo[record.orderId] || {},
-                      (patch) => setOrderInvoiceInfo(record.orderId, patch),
+                      itemInvoiceInfo[record.sourceKey] || {},
+                      (patch) => setOrderInvoiceInfo(record.sourceKey, patch),
                       true,
                     )}
                   </div>
                 ),
               } : undefined}
-              scroll={{ x: 1290 }}
+              scroll={{ x: 1470 }}
             />
           ) : (
             <DataTable<FinanceInvoiceContractLedgerCandidate>
@@ -703,7 +754,7 @@ function InvoiceApprovalSubmitDrawer({
                   disabled: Number(record.availableAmount || 0) <= 0,
                 }),
               }}
-              scroll={{ x: 1380 }}
+              scroll={{ x: 1560 }}
             />
           )}
         </div>

@@ -92,6 +92,28 @@ class EducationTeachingPlanPullStudentsRequest(BaseModel):
     student_ids: list[int] = Field(alias="studentIds", min_length=1, max_length=500)
 
 
+class EducationTeachingPlanImportStudentRow(BaseModel):
+    row_no: int = Field(alias="rowNo", ge=2)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    phone: str | None = Field(default=None, max_length=32)
+    student_no: str | None = Field(default=None, alias="studentNo", max_length=64)
+    certificate_info: str | None = Field(default=None, alias="certificateInfo", max_length=200)
+
+    @field_validator("student_name", "id_card_no", "phone", "student_no", "certificate_info")
+    @classmethod
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        """Normalize imported teaching plan student text cells."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationTeachingPlanImportStudentsRequest(BaseModel):
+    rows: list[EducationTeachingPlanImportStudentRow] = Field(min_length=1, max_length=1000)
+
+
 class EducationTeachingPlanAttendanceRequest(BaseModel):
     attendance_status: str = Field(alias="attendanceStatus", max_length=32)
     morning_sign_time: datetime | None = Field(default=None, alias="morningSignTime")
@@ -201,6 +223,37 @@ class EducationClassPullStudentsRequest(BaseModel):
     @classmethod
     def normalize_order_ids(cls, value: list[int]) -> list[int]:
         """Normalize selected order IDs."""
+        return list(dict.fromkeys(value))
+
+
+class EducationClassStudentImportRowRequest(BaseModel):
+    row_no: int = Field(alias="rowNo", ge=1)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    phone: str | None = Field(default=None, max_length=32)
+    certificate_name: str | None = Field(default=None, alias="certificateName", max_length=200)
+
+    @field_validator("student_name", "id_card_no", "phone", "certificate_name")
+    @classmethod
+    def strip_optional_import_text(cls, value: str | None) -> str | None:
+        """Strip optional import text fields."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationClassStudentImportRequest(BaseModel):
+    rows: list[EducationClassStudentImportRowRequest] = Field(min_length=1, max_length=1000)
+
+
+class EducationClassStudentImportConfirmRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=1000)
+
+    @field_validator("order_ids")
+    @classmethod
+    def normalize_order_ids(cls, value: list[int]) -> list[int]:
+        """Normalize import-confirmed order IDs."""
         return list(dict.fromkeys(value))
 
 

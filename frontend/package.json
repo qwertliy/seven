@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev2": "vite --port 11111",
     "build": "tsc -b && vite build",
     "build:fast": "vite build",
     "typecheck": "tsc -b",

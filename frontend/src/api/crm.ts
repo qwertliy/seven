@@ -1,8 +1,27 @@
 import { apiClient } from "./client";
+import type { AiPhoneEmployeeItem } from "./aiPhone";
 import type { FileAsset, UploadCredential } from "./storage";
 import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const FINANCE_REFUND_BADGE_REFRESH_EVENT = "finance-refund-badge-refresh";
+
+function filenameFromContentDisposition(value?: string) {
+  const disposition = value || "";
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    return decodeURIComponent(utf8Match[1].replace(/\"/g, ""));
+  }
+  const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  return plainMatch?.[1] ? decodeURIComponent(plainMatch[1]) : "电子合同.pdf";
+}
+
+function resolveApiDownloadUrl(path: string) {
+  const base = String(apiClient.defaults.baseURL || "").replace(/\/$/, "");
+  if (!base) return path;
+  if (/^https?:\/\//i.test(base)) return new URL(path, base).toString();
+  return `${base}${path}`;
+}
+
 
 type ApiResponse<T> = {
   code: string;
@@ -179,6 +198,13 @@ export type CCrmMetaOptions = {
   customerOwnerScopeType: string;
   leadUsers: OptionItem[];
   customerUsers: OptionItem[];
+};
+
+export type AiPhoneOwnerOptionsResponse = {
+  items: AiPhoneEmployeeItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export async function fetchBusinessEnrollmentReport(params: {
@@ -423,6 +449,8 @@ export type COrderItem = {
   channelAssignedAt?: string;
   channelAssignedBy?: number;
   dealPayMethod?: string;
+  paymentBusinessSubjectId?: number;
+  paymentBusinessSubjectName?: string;
   receiptAccountId?: number;
   receiptAccountSnapshot?: ReceiptAccountSnapshot;
   fundLedgerId?: number;
@@ -651,6 +679,7 @@ export type ProductChangePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "
 };
 
 export type ChinaumsPaymentQrCodePayload = {
+  businessSubjectId?: number;
   expireMinutes?: number;
   remark?: string;
 };
@@ -950,6 +979,8 @@ export type FinanceAppraisalFeeApplicationItem = {
   certificateName?: string;
   appraisalOrgId?: number;
   appraisalOrgName?: string;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
   payeeType?: string;
   payeeId?: number;
   payeeName?: string;
@@ -967,6 +998,7 @@ export type FinanceAppraisalFeeApplicationItem = {
     orderId?: number;
     orderNo?: string;
   }>;
+  siteSummaries?: AppraisalFeeSiteSummary[];
   applyReason?: string;
   approvalStatus: string;
   paymentStatus: string;
@@ -1003,6 +1035,7 @@ export type FinanceAppraisalFeeApplicationDetailItem = {
   feeAmount: number;
   payoutRoundNo: number;
   appraisalOrgName?: string;
+  examSite?: string;
   examArrangementId?: number;
   validationStatus: string;
   validationMessage?: string;
@@ -1027,6 +1060,7 @@ export type AppraisalFeePreviewItem = {
   orderNo?: string;
   studentId?: number;
   studentName?: string;
+  idCardNo?: string;
   studentPhone?: string;
   productId?: number;
   productName?: string;
@@ -1039,9 +1073,29 @@ export type AppraisalFeePreviewItem = {
   payoutStatus?: string;
   payableStatus?: string;
   appraisalOrgName?: string;
+  examSite?: string;
   examArrangementId?: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
   eligible: boolean;
   reason?: string;
+};
+
+export type AppraisalFeeSiteSummary = {
+  examSite: string;
+  totalAmount: number;
+  itemCount: number;
+};
+
+export type AppraisalFeeBusinessSubjectGroup = {
+  businessSubjectId?: number;
+  businessSubjectName: string;
+  eligibleItems: AppraisalFeePreviewItem[];
+  ineligibleItems: AppraisalFeePreviewItem[];
+  eligibleCount: number;
+  ineligibleCount: number;
+  totalAmount: number;
+  siteSummaries: AppraisalFeeSiteSummary[];
 };
 
 export type AppraisalFeePreviewResponse = {
@@ -1049,6 +1103,14 @@ export type AppraisalFeePreviewResponse = {
   ineligibleItems: AppraisalFeePreviewItem[];
   eligibleCount: number;
   ineligibleCount: number;
+  totalAmount: number;
+  siteSummaries?: AppraisalFeeSiteSummary[];
+  businessSubjectGroups?: AppraisalFeeBusinessSubjectGroup[];
+};
+
+export type AppraisalFeeCreateResponse = {
+  applications: FinanceAppraisalFeeApplicationItem[];
+  applicationCount: number;
   totalAmount: number;
 };
 
@@ -1242,6 +1304,7 @@ export type CConfirmDealPayload = {
   channelId?: number;
   supplierProductPriceId?: number;
   dealPayMethod?: "ONLINE" | "BANK_TRANSFER" | "FREE_SERVICE";
+  businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;
   fundLedgerAllocatedAmount?: number;
@@ -1949,6 +2012,9 @@ export type CrmLeadRule = {
 
 export type ReceiptAccountItem = {
   id: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
   accountName: string;
   bankName?: string;
   accountNoMasked?: string;
@@ -1963,6 +2029,7 @@ export type ReceiptAccountItem = {
 };
 
 export type ReceiptAccountPayload = {
+  businessSubjectId: number;
   accountName: string;
   bankName?: string;
   accountNo: string;
@@ -1983,6 +2050,14 @@ export type InvoiceSubjectItem = {
   id?: number;
   subjectCode?: string;
   subjectName: string;
+  shortName?: string;
+  legalPerson?: string;
+  businessLicenseNo?: string;
+  registeredAddress?: string;
+  registeredPhone?: string;
+  bankName?: string;
+  bankAccount?: string;
+  bankAccountName?: string;
   sellerTaxNo: string;
   taxUserName?: string;
   orgCode?: string;
@@ -2011,6 +2086,43 @@ export type InvoiceSubjectItem = {
 export type InvoiceSubjectSettings = {
   subjects: string[];
   items: InvoiceSubjectItem[];
+};
+
+export type BusinessSubjectItem = InvoiceSubjectItem;
+
+export type BusinessSubjectListResponse = {
+  items: BusinessSubjectItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type PaymentChannelConfigItem = {
+  id?: number;
+  businessSubjectId: number;
+  businessSubjectName?: string;
+  configCode?: string;
+  configName: string;
+  channelType: string;
+  merchantNo?: string;
+  terminalNo?: string;
+  msgSrcId?: string;
+  notifyUrl?: string;
+  returnUrl?: string;
+  settings?: Record<string, unknown>;
+  isDefault: boolean;
+  status: string;
+  sortOrder: number;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PaymentChannelConfigListResponse = {
+  items: PaymentChannelConfigItem[];
+  page: number;
+  pageSize: number;
+  total: number;
 };
 
 export type SystemTagGroup = {
@@ -2532,6 +2644,19 @@ export async function fetchCCrmMetaOptions() {
   return response.data.data;
 }
 
+/** 获取 AI 手机客户线索负责人选项。 */
+export async function fetchAiPhoneCustomerLeadOwnerOptions(params?: {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<AiPhoneOwnerOptionsResponse>>(
+    "/api/admin/ai-phone/customer-leads/owner-options",
+    { params },
+  );
+  return response.data.data;
+}
+
 export async function fetchCFieldOptions() {
   const response = await apiClient.get<ApiResponse<FieldOptionGroups>>(
     "/api/admin/crm/c-leads/options",
@@ -2539,7 +2664,7 @@ export async function fetchCFieldOptions() {
   return response.data.data;
 }
 
-export async function fetchCLeads(params?: {
+export type CLeadQueryParams = {
   keyword?: string;
   channel?: string;
   stage?: string;
@@ -2556,12 +2681,22 @@ export async function fetchCLeads(params?: {
   tagIds?: string;
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCLeads(params?: CLeadQueryParams) {
   const response = await apiClient.get<ApiResponse<CLeadListResponse>>(
     "/api/admin/crm/c-leads",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCLeads(params?: Omit<CLeadQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-leads/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function fetchCLeadPool(params?: {
@@ -2720,7 +2855,7 @@ export async function fetchCLeadAssignments(params?: {
   return response.data.data;
 }
 
-export async function fetchCCustomers(params?: {
+export type CCustomerQueryParams = {
   keyword?: string;
   status?: string;
   ownerId?: number;
@@ -2730,12 +2865,22 @@ export async function fetchCCustomers(params?: {
   createdTo?: string;
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCCustomers(params?: CCustomerQueryParams) {
   const response = await apiClient.get<ApiResponse<CCustomerListResponse>>(
     "/api/admin/crm/c-customers",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCCustomers(params?: Omit<CCustomerQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-customers/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function createCCustomer(payload: CCustomerFormPayload) {
@@ -2814,7 +2959,7 @@ export async function fetchCFollowReminders(params?: {
 export async function confirmCDeal(payload: CConfirmDealPayload) {
   const response = await apiClient.post<ApiResponse<{
     order: COrderItem;
-    contract: CContractItem;
+    contract?: CContractItem | null;
     requiresApproval: boolean;
   }>>("/api/admin/crm/c-deals/confirm", payload);
   return response.data.data;
@@ -2884,6 +3029,14 @@ export async function simulateCDealPayment(id: number) {
     studentId: number;
     paymentId: number;
   }>>(`/api/admin/crm/c-deals/${id}/simulate-payment`);
+  return response.data.data;
+}
+
+export async function cancelCDealOrder(id: number, payload: { reason: string }) {
+  const response = await apiClient.post<ApiResponse<{ order: COrderItem }>>(
+    `/api/admin/crm/c-deals/${id}/cancel`,
+    payload,
+  );
   return response.data.data;
 }
 
@@ -3119,6 +3272,16 @@ export async function signCContract(id: number) {
   return response.data.data;
 }
 
+export async function downloadCContractPdf(id: number) {
+  const response = await apiClient.get<Blob>(
+    `/api/admin/crm/c-contracts/${id}/download`,
+    { responseType: "blob" },
+  );
+  return {
+    blob: response.data,
+    filename: filenameFromContentDisposition(response.headers["content-disposition"]),
+  };
+}
 export async function recordCContractDownload(id: number) {
   const response = await apiClient.post<ApiResponse<{ id: number; contractNo: string }>>(
     `/api/admin/crm/c-contracts/${id}/download-log`,
@@ -3213,6 +3376,11 @@ export async function updateCContractTemplate(payload: CContractTemplatePayload)
   return response.data.data;
 }
 
+export function publicCContractPdfDownloadUrl(token: string) {
+  return resolveApiDownloadUrl(
+    `/api/public/contracts/signing/download?token=${encodeURIComponent(token)}`,
+  );
+}
 export async function fetchPublicCContractSigning(token: string) {
   const response = await apiClient.get<ApiResponse<PublicCContractSigning>>(
     "/api/public/contracts/signing",
@@ -3721,6 +3889,109 @@ export async function updateInvoiceSubjects(subjects: InvoiceSubjectItem[]) {
   const response = await apiClient.put<ApiResponse<InvoiceSubjectSettings>>(
     "/api/admin/settings/invoice-subjects",
     { subjects },
+  );
+  return response.data.data;
+}
+
+export async function fetchBusinessSubjects(params?: {
+  keyword?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<BusinessSubjectListResponse>>(
+    "/api/admin/settings/business-subjects",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchBusinessSubjectOptions() {
+  const response = await apiClient.get<ApiResponse<BusinessSubjectItem[]>>(
+    "/api/admin/settings/business-subjects/options",
+  );
+  return response.data.data;
+}
+
+export async function fetchPaymentBusinessSubjectOptions() {
+  const response = await apiClient.get<ApiResponse<BusinessSubjectItem[]>>(
+    "/api/admin/settings/business-subjects/payment-options",
+  );
+  return response.data.data;
+}
+
+export async function createBusinessSubject(payload: BusinessSubjectItem) {
+  const response = await apiClient.post<ApiResponse<BusinessSubjectItem>>(
+    "/api/admin/settings/business-subjects",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateBusinessSubject(id: number, payload: BusinessSubjectItem) {
+  const response = await apiClient.put<ApiResponse<BusinessSubjectItem>>(
+    `/api/admin/settings/business-subjects/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateBusinessSubjectStatus(id: number, status: string) {
+  const response = await apiClient.patch<ApiResponse<BusinessSubjectItem>>(
+    `/api/admin/settings/business-subjects/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function setDefaultBusinessSubject(id: number) {
+  const response = await apiClient.patch<ApiResponse<BusinessSubjectItem>>(
+    `/api/admin/settings/business-subjects/${id}/default`,
+  );
+  return response.data.data;
+}
+
+export async function fetchPaymentChannelConfigs(params?: {
+  keyword?: string;
+  status?: string;
+  businessSubjectId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<PaymentChannelConfigListResponse>>(
+    "/api/admin/settings/payment-channel-configs",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createPaymentChannelConfig(payload: PaymentChannelConfigItem) {
+  const response = await apiClient.post<ApiResponse<PaymentChannelConfigItem>>(
+    "/api/admin/settings/payment-channel-configs",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updatePaymentChannelConfig(id: number, payload: PaymentChannelConfigItem) {
+  const response = await apiClient.put<ApiResponse<PaymentChannelConfigItem>>(
+    `/api/admin/settings/payment-channel-configs/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updatePaymentChannelConfigStatus(id: number, status: string) {
+  const response = await apiClient.patch<ApiResponse<PaymentChannelConfigItem>>(
+    `/api/admin/settings/payment-channel-configs/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function setDefaultPaymentChannelConfig(id: number) {
+  const response = await apiClient.patch<ApiResponse<PaymentChannelConfigItem>>(
+    `/api/admin/settings/payment-channel-configs/${id}/default`,
   );
   return response.data.data;
 }

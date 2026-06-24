@@ -189,6 +189,40 @@ export type EducationClassAssignmentBatchAssignResult = {
   skippedCount: number;
 };
 
+export type EducationClassStudentImportRowPayload = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  certificateName?: string;
+};
+
+export type EducationClassStudentImportPreviewRow = EducationClassStudentImportRowPayload & {
+  status: "SUCCESS" | "FAILED";
+  reason: string;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  productName?: string;
+  matchedStudentName?: string;
+  matchedIdCardNo?: string;
+  matchedPhone?: string;
+  matchedCertificateName?: string;
+};
+
+export type EducationClassStudentImportPreviewResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  items: EducationClassStudentImportPreviewRow[];
+};
+
+export type EducationClassStudentImportConfirmResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  detail: EducationClassDetail;
+};
+
 export type SystemUserOption = {
   id: number;
   realName?: string;
@@ -272,6 +306,41 @@ export async function pullEducationClassStudents(classId: number, orderIds: numb
     { orderIds },
   );
   return response.data.data;
+}
+
+export async function downloadEducationClassStudentImportTemplate() {
+  const response = await apiClient.get<Blob>(
+    "/api/admin/education/classes/students/import-template",
+    { responseType: "blob" },
+  );
+  return response.data;
+}
+
+export async function previewEducationClassStudentImport(
+  classId: number,
+  rows: EducationClassStudentImportRowPayload[],
+) {
+  const response = await apiClient.post<ApiResponse<EducationClassStudentImportPreviewResult>>(
+    `/api/admin/education/classes/${classId}/students/import-preview`,
+    { rows },
+  );
+  return response.data.data;
+}
+
+export async function confirmEducationClassStudentImport(classId: number, orderIds: number[]) {
+  const response = await apiClient.post<ApiResponse<EducationClassStudentImportConfirmResult>>(
+    `/api/admin/education/classes/${classId}/students/import-confirm`,
+    { orderIds },
+  );
+  return response.data.data;
+}
+
+export async function exportEducationClassStudents(classId: number) {
+  const response = await apiClient.get<Blob>(
+    `/api/admin/education/classes/${classId}/students/export`,
+    { responseType: "blob" },
+  );
+  return response.data;
 }
 
 export async function removeEducationClassStudent(classId: number, classStudentId: number) {

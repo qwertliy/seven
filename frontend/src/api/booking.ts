@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type { OperationLogListResponse } from "./operationLogs";
 import type { FileAsset } from "./storage";
+import type { StudentListItem, StudentStatus } from "./students";
 
 type ApiResponse<T> = {
   code: string;
@@ -119,6 +120,30 @@ export type TeachingPlanCategory = "UPCOMING" | "ARCHIVED";
 export type TeachingPlanDetail = TeachingPlanItem & {
   students: TeachingPlanStudent[];
   printStudents?: TeachingPlanPrintStudent[];
+};
+
+export type TeachingPlanStudentImportRowPayload = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  studentNo?: string;
+  certificateInfo?: string;
+};
+
+export type TeachingPlanStudentImportResultRow = TeachingPlanStudentImportRowPayload & {
+  status: "SUCCESS" | "SKIPPED" | "FAILED";
+  message: string;
+  studentId?: number;
+  scheduleStudentId?: number;
+};
+
+export type TeachingPlanStudentImportResult = {
+  total: number;
+  successCount: number;
+  skippedCount: number;
+  failedCount: number;
+  items: TeachingPlanStudentImportResultRow[];
+  detail: TeachingPlanDetail;
 };
 
 export type EducationCheckinRecord = TeachingPlanStudent & {
@@ -404,6 +429,13 @@ export type TeacherQuery = {
   pageSize?: number;
 };
 
+export type TeachingPlanEligibleStudentQuery = {
+  keyword?: string;
+  studentStatus?: StudentStatus;
+  page?: number;
+  pageSize?: number;
+};
+
 export type AutoScheduleRuleQuery = {
   keyword?: string;
   siteId?: number;
@@ -497,10 +529,26 @@ export async function fetchTeachingPlanOperationLogs(id: number, params?: { page
   return response.data.data;
 }
 
+export async function fetchTeachingPlanEligibleStudents(id: number, params: TeachingPlanEligibleStudentQuery) {
+  const response = await apiClient.get<ApiResponse<ListResponse<StudentListItem>>>(
+    `/api/admin/education/teaching-plans/${id}/eligible-students`,
+    { params },
+  );
+  return response.data.data;
+}
+
 export async function pullTeachingPlanStudents(id: number, studentIds: number[]) {
   const response = await apiClient.post<ApiResponse<TeachingPlanDetail>>(
     `/api/admin/education/teaching-plans/${id}/students`,
     { studentIds },
+  );
+  return response.data.data;
+}
+
+export async function importTeachingPlanStudents(id: number, rows: TeachingPlanStudentImportRowPayload[]) {
+  const response = await apiClient.post<ApiResponse<TeachingPlanStudentImportResult>>(
+    `/api/admin/education/teaching-plans/${id}/students/import`,
+    { rows },
   );
   return response.data.data;
 }

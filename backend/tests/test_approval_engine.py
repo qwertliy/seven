@@ -400,6 +400,36 @@ def test_submit_contract_creates_site_notification_for_pending_approver(monkeypa
         db.close()
 
 
+def test_approval_detail_includes_not_yet_created_approval_nodes(monkeypatch) -> None:
+    """Verify approval detail previews downstream approval nodes before runtime tasks are created."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, _manager, _general_manager = _seed_approval_contract_flow(db)
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        detail = get_approval_instance_detail(db, instance.id, applicant)
+        tasks = detail["tasks"]
+
+        assert [task["nodeName"] for task in tasks] == ["直属上级审批", "总经理审批"]
+        assert tasks[0].get("previewOnly") is not True
+        assert tasks[0]["status"] == "PENDING"
+        assert tasks[0]["assigneeName"] == "审批人"
+        assert tasks[1]["previewOnly"] is True
+        assert tasks[1]["status"] == "PENDING"
+        assert tasks[1]["assigneeId"] == 3
+        assert tasks[1]["assigneeName"] == "总经理"
+    finally:
+        db.close()
+
+
 def test_c_order_fund_ledger_auto_approval_marks_order_paid(monkeypatch) -> None:
     """Verify auto-approved fund-ledger approval applies the payment effects."""
     db = _db_session()

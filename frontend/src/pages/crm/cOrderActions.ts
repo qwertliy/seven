@@ -3,6 +3,7 @@ import type { COrderItem } from "@/api/crm";
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const PAYABLE_ORDER_STATUSES = new Set(["PENDING_PAY", "EFFECTIVE_PENDING_PAYMENT"]);
 const SIGNABLE_CONTRACT_STATUSES = new Set(["APPROVED", "ACTIVE"]);
+const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
 /**
  * Return whether a C-end order still needs the customer contract to be signed.
@@ -27,10 +28,21 @@ export function canStartCOrderContractSign(order?: COrderItem | null) {
 export function canShowCOrderOnlinePay(order?: COrderItem | null) {
   if (!order) return false;
   if (needsCOrderContractSign(order)) return false;
-  if (order.status === "CANCELLED" || order.status === "CANCELED" || order.status === "FREE_SERVICE") return false;
+  if (CANCELLED_ORDER_STATUSES.has(order.status || "") || CANCELLED_ORDER_STATUSES.has(order.paymentStatus || "")) return false;
+  if (order.status === "FREE_SERVICE") return false;
   if (order.paymentStatus === "PAID" || order.paymentStatus === "FREE_SERVICE") return false;
   if (!PAYABLE_ORDER_STATUSES.has(order.status)) return false;
   return (order.dealPayMethod || "ONLINE") === "ONLINE";
+}
+
+/**
+ * Return whether a C-end order can be canceled.
+ */
+export function canCancelCOrder(order?: COrderItem | null) {
+  if (!order) return false;
+  if (CANCELLED_ORDER_STATUSES.has(order.status || "") || CANCELLED_ORDER_STATUSES.has(order.paymentStatus || "")) return false;
+  if (order.paymentStatus === "PAID" || order.paymentStatus === "PARTIAL" || order.paymentStatus === "FREE_SERVICE") return false;
+  return PAYABLE_ORDER_STATUSES.has(order.status) || order.status === "EFFECTIVE_PENDING_PAYMENT";
 }
 
 /**
@@ -122,5 +134,5 @@ export function canApplyCOrderAnyInvoice(order: COrderItem) {
  * Return whether a C-end order can be selected for batch deal-list actions.
  */
 export function canSelectCOrderForBatch(order: COrderItem) {
-  return order.paymentStatus !== "UNPAID" && (canApplyCOrderRefund(order) || canApplyCOrderInvoice(order));
+  return order.paymentStatus !== "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "") && (canApplyCOrderRefund(order) || canApplyCOrderInvoice(order));
 }

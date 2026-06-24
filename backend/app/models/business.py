@@ -305,6 +305,9 @@ class COrder(AuditMixin, Base):
     payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="PENDING_PAY", nullable=False)
     deal_pay_method: Mapped[str | None] = mapped_column(String(32))
+    payment_business_subject_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="支付主体ID")
+    payment_business_subject_name: Mapped[str | None] = mapped_column(String(128), comment="支付主体名称")
+    payment_business_subject_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="支付主体快照")
     receipt_account_id: Mapped[int | None] = mapped_column(Integer, index=True)
     receipt_account_snapshot: Mapped[dict | None] = mapped_column(JSON)
     fund_ledger_id: Mapped[int | None] = mapped_column(ForeignKey("finance_fund_ledgers.id"), index=True)
@@ -339,6 +342,9 @@ class COrder(AuditMixin, Base):
     refund_status: Mapped[str | None] = mapped_column(String(32))
     order_effect_status: Mapped[str] = mapped_column(String(32), default="VALID", nullable=False)
     order_effect_reason: Mapped[str | None] = mapped_column(String(32))
+    expire_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="订单过期时间")
+    canceled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="订单取消时间")
+    cancel_reason: Mapped[str | None] = mapped_column(Text, comment="订单取消原因")
     channel_id: Mapped[int | None] = mapped_column(ForeignKey("system_order_channels.id"), index=True)
     channel_assigned_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
     channel_assigned_by: Mapped[int | None] = mapped_column(Integer)
@@ -429,6 +435,9 @@ class CrmRecruitmentTarget(AuditMixin, Base):
 class SystemReceiptAccount(AuditMixin, Base):
     __tablename__ = "system_receipt_accounts"
 
+    business_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_business_subjects.id"), index=True)
+    business_subject_name: Mapped[str | None] = mapped_column(String(128))
+    business_subject_snapshot: Mapped[dict | None] = mapped_column(JSON)
     account_name: Mapped[str] = mapped_column(String(128), nullable=False)
     bank_name: Mapped[str | None] = mapped_column(String(128))
     account_no: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -473,12 +482,23 @@ class SystemTag(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
-class SystemInvoiceSubject(AuditMixin, Base):
-    __tablename__ = "system_invoice_subjects"
-    __table_args__ = (UniqueConstraint("subject_code", name="uq_system_invoice_subjects_code"),)
+class SystemBusinessSubject(AuditMixin, Base):
+    __tablename__ = "system_business_subjects"
+    __table_args__ = (
+        UniqueConstraint("subject_code", name="uq_system_business_subjects_code"),
+        {"comment": "经营主体表"},
+    )
 
     subject_code: Mapped[str] = mapped_column(String(64), nullable=False)
     subject_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    short_name: Mapped[str | None] = mapped_column(String(64))
+    legal_person: Mapped[str | None] = mapped_column(String(64))
+    business_license_no: Mapped[str | None] = mapped_column(String(64))
+    registered_address: Mapped[str | None] = mapped_column(String(300))
+    registered_phone: Mapped[str | None] = mapped_column(String(64))
+    bank_name: Mapped[str | None] = mapped_column(String(200))
+    bank_account: Mapped[str | None] = mapped_column(String(128))
+    bank_account_name: Mapped[str | None] = mapped_column(String(128))
     seller_tax_no: Mapped[str] = mapped_column(String(64), nullable=False)
     tax_user_name: Mapped[str | None] = mapped_column(String(64))
     org_code: Mapped[str | None] = mapped_column(String(64))
@@ -502,6 +522,32 @@ class SystemInvoiceSubject(AuditMixin, Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
+SystemInvoiceSubject = SystemBusinessSubject
+
+
+class SystemPaymentChannelConfig(AuditMixin, Base):
+    __tablename__ = "system_payment_channel_configs"
+    __table_args__ = (UniqueConstraint("config_code", name="uq_system_payment_channel_configs_code"),)
+
+    business_subject_id: Mapped[int] = mapped_column(ForeignKey("system_business_subjects.id"), index=True, nullable=False)
+    config_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    config_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    channel_type: Mapped[str] = mapped_column(String(32), default="CHINAUMS_BILLS_QR", nullable=False)
+    merchant_no: Mapped[str | None] = mapped_column(String(128))
+    terminal_no: Mapped[str | None] = mapped_column(String(128))
+    msg_src_id: Mapped[str | None] = mapped_column(String(128))
+    notify_url: Mapped[str | None] = mapped_column(String(500))
+    return_url: Mapped[str | None] = mapped_column(String(500))
+    settings: Mapped[dict | None] = mapped_column(JSON)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
@@ -881,6 +927,11 @@ class CPaymentOrder(AuditMixin, Base):
     target_type: Mapped[str | None] = mapped_column(String(32), index=True)
     target_id: Mapped[int | None] = mapped_column(Integer, index=True)
     target_no: Mapped[str | None] = mapped_column(String(64))
+    business_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_business_subjects.id"), index=True)
+    business_subject_name: Mapped[str | None] = mapped_column(String(128))
+    business_subject_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    payment_config_id: Mapped[int | None] = mapped_column(ForeignKey("system_payment_channel_configs.id"), index=True)
+    payment_config_snapshot: Mapped[dict | None] = mapped_column(JSON)
     provider: Mapped[str] = mapped_column(String(32), default="CHINAUMS", nullable=False)
     channel: Mapped[str] = mapped_column(String(32), default="BILLS_QR", nullable=False)
     bill_no: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -1107,7 +1158,7 @@ class FinanceInvoiceApprovalRequest(AuditMixin, Base):
     buyer_bank_account: Mapped[str | None] = mapped_column(String(128))
     buyer_email: Mapped[str | None] = mapped_column(String(200))
     buyer_mobile: Mapped[str | None] = mapped_column(String(64))
-    invoice_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_invoice_subjects.id"), index=True)
+    invoice_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_business_subjects.id"), index=True)
     invoice_subject_name: Mapped[str | None] = mapped_column(String(200))
     invoice_subject_snapshot: Mapped[dict | None] = mapped_column(JSON)
     seller_tax_no_snapshot: Mapped[str | None] = mapped_column(String(64))
@@ -1204,7 +1255,7 @@ class FinanceInvoiceApplication(AuditMixin, Base):
     buyer_bank_account: Mapped[str | None] = mapped_column(String(128))
     buyer_email: Mapped[str | None] = mapped_column(String(200))
     buyer_mobile: Mapped[str | None] = mapped_column(String(64))
-    invoice_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_invoice_subjects.id"), index=True)
+    invoice_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_business_subjects.id"), index=True)
     invoice_subject_name: Mapped[str | None] = mapped_column(String(200))
     invoice_subject_snapshot: Mapped[dict | None] = mapped_column(JSON)
     seller_tax_no_snapshot: Mapped[str | None] = mapped_column(String(64))
@@ -1715,6 +1766,8 @@ class FinanceAppraisalFeeApplication(AuditMixin, Base):
     certificate_name: Mapped[str | None] = mapped_column(String(200))
     appraisal_org_id: Mapped[int | None] = mapped_column(Integer)
     appraisal_org_name: Mapped[str | None] = mapped_column(String(200))
+    business_subject_id: Mapped[int | None] = mapped_column(ForeignKey("system_business_subjects.id"), index=True)
+    business_subject_name: Mapped[str | None] = mapped_column(String(128))
     payee_type: Mapped[str | None] = mapped_column(String(32))
     payee_id: Mapped[int | None] = mapped_column(Integer)
     payee_name: Mapped[str | None] = mapped_column(String(200))

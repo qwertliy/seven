@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Button, Card, DatePicker, Drawer, Form, Input, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
+import { Button, Card, DatePicker, Drawer, Form, Input, Modal, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
 import type { CContractItem, CContractSignInitiation, COrderItem, OptionItem } from "@/api/crm";
-import { fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
+import { cancelCDealOrder, fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
 import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import DataTable from "@/components/DataTable";
@@ -27,7 +27,7 @@ import StudentOrderSupplierAssignModal from "./components/StudentOrderSupplierAs
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { enumLabel } from "@/pages/crm/cCrmShared";
+import { enumLabel, fixedEnumLabels } from "@/pages/crm/cCrmShared";
 import "@/styles/common.css";
 
 type FilterValues = {
@@ -153,6 +153,36 @@ function StudentOrderListPage() {
     }
   }
 
+  function handleCancelOrder(record: COrderItem) {
+    let reason = "";
+    Modal.confirm({
+      title: "取消订单",
+      content: (
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          placeholder="请输入取消原因"
+          onChange={(event) => {
+            reason = event.target.value;
+          }}
+        />
+      ),
+      okText: "确认取消",
+      cancelText: "返回",
+      centered: true,
+      onOk: async () => {
+        const normalizedReason = reason.trim();
+        if (!normalizedReason) {
+          throw new Error("取消原因不能为空");
+        }
+        await cancelCDealOrder(record.id, { reason: normalizedReason });
+        messageApi.success("订单已取消");
+        void loadOrders();
+      },
+    });
+  }
+
   useEffect(() => {
     void loadMeta();
     void loadOrders(1, 10);
@@ -209,7 +239,7 @@ function StudentOrderListPage() {
       title: "支付方式",
       dataIndex: "dealPayMethod",
       width: 130,
-      render: (value?: string) => enumLabel({}, "DEAL_PAY_METHOD", value),
+      render: (value?: string) => enumLabel({ DEAL_PAY_METHOD: fixedEnumLabels.DEAL_PAY_METHOD }, "DEAL_PAY_METHOD", value),
     },
     {
       title: "订单状态",
@@ -324,6 +354,7 @@ function StudentOrderListPage() {
           onView={setDetailOrder}
           onContractPreview={(order) => void openContractPreview(order)}
           onPay={setPaymentOrder}
+          onCancel={handleCancelOrder}
           onRefund={setRefundOrder}
           onProductChange={setProductChangeOrder}
           onStudentReplacement={setStudentReplacementOrder}

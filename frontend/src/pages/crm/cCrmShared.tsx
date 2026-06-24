@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag } from "antd";
+import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag, message } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
 import { formatDateTime } from "@/utils/date";
@@ -14,13 +14,14 @@ import type {
   CDealStudentMatchResult,
   CLeadFormPayload,
   CLeadItem,
+  BusinessSubjectItem,
   FinanceFundLedgerItem,
   FieldOptionGroups,
   OptionItem,
   ReceiptAccountItem,
   SystemTagOptionGroup,
 } from "@/api/crm";
-import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchReceiptAccountOptions } from "@/api/crm";
+import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchPaymentBusinessSubjectOptions, fetchReceiptAccountOptions } from "@/api/crm";
 import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
 import { fetchCurrentOrganization, fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
 import { fetchStudentDetail, type StudentDetail } from "@/api/students";
@@ -391,6 +392,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     INVOICE_APPROVING: "开票审批中",
     PARTIAL_INVOICED: "部分开票",
     INVOICED: "已开票",
+    RED_FLUSHED: "已红冲",
   },
   DEAL_PAY_METHOD: {
     ONLINE: "在线支付",
@@ -1172,6 +1174,7 @@ export function ConfirmDealModal({
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
   const [supplierPriceOptions, setSupplierPriceOptions] = useState<SystemSupplierProductPriceOption[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
+  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
   const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
   const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
   const [studentMatch, setStudentMatch] = useState<CDealStudentMatchResult | null>(null);
@@ -1187,6 +1190,7 @@ export function ConfirmDealModal({
   const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
+  const selectedChannelId = Form.useWatch("channelId", form);
   const submit = async () => {
     const values = await form.validateFields();
     const dealMode = values.studentDealMode || "NEW";
@@ -1195,11 +1199,13 @@ export function ConfirmDealModal({
       return;
     }
     setStudentBindError(undefined);
-    const normalizedDealPayMethod = values.serviceFirst && !values.dealPayMethod ? "ONLINE" : values.dealPayMethod;
+    const normalizedDealPayMethod = values.dealPayMethod || "ONLINE";
+    const usesChannelDeal = Boolean(values.channelId);
     const nextValues: CConfirmDealPayload = {
       ...values,
       studentDealMode: dealMode,
       dealPayMethod: normalizedDealPayMethod,
+      businessSubjectId: normalizedDealPayMethod === "ONLINE" ? values.businessSubjectId : undefined,
       amount: normalizedDealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
       supplierProductPriceId: values.supplierProductPriceId,
       receiptAccountId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
@@ -1210,6 +1216,10 @@ export function ConfirmDealModal({
       sourceType,
       sourceId,
     };
+    if (usesChannelDeal) {
+      nextValues.contractTemplateId = undefined;
+      nextValues.specialTerms = undefined;
+    }
     if (dealMode === "EXISTING") {
       nextValues.wechat = undefined;
       nextValues.education = undefined;
@@ -1220,8 +1230,8 @@ export function ConfirmDealModal({
   };
 
   const selectedProductId = Form.useWatch("productId", form) as number | undefined;
-  const selectedChannelId = Form.useWatch("channelId", form);
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
+  const effectiveDealPayMethod = selectedDealPayMethod || (!selectedChannelId ? "ONLINE" : undefined);
   const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
@@ -1239,10 +1249,14 @@ export function ConfirmDealModal({
     () => channelOptions.find((item) => item.value === selectedChannelId),
     [channelOptions, selectedChannelId],
   );
+  const defaultBusinessSubject = useMemo(
+    () => businessSubjects.find((item) => item.isDefault) || businessSubjects[0],
+    [businessSubjects],
+  );
   const availableChannelOptions = useMemo(() => {
     if (!selectedProductId) return channelOptions;
     return channelOptions.filter((item) =>
-      item.productPrices?.some((price) => price.productId === selectedProductId),
+      item.channelType === "SPECIAL" || item.productPrices?.some((price) => price.productId === selectedProductId),
     );
   }, [channelOptions, selectedProductId]);
   const selectedChannelBasePrice = useMemo(() => {
@@ -1264,7 +1278,13 @@ export function ConfirmDealModal({
     () => supplierPriceOptions.find((item) => item.id === selectedSupplierProductPriceId),
     [selectedSupplierProductPriceId, supplierPriceOptions],
   );
-  const shouldShowNoChannelPrice = Boolean(selectedProductId && selectedChannelId && selectedChannel && selectedChannelBasePrice === undefined);
+  const shouldShowChannelPriceHint = Boolean(
+    selectedProductId &&
+      selectedChannelId &&
+      selectedChannel &&
+      selectedChannel.channelType !== "SPECIAL" &&
+      selectedChannelBasePrice === undefined,
+  );
   const approvalThreshold = selectedChannelId ? selectedChannelBasePrice : selectedProductBasePrice;
   const shouldShowApprovalHint = useMemo(() => {
     if (approvalThreshold === undefined || approvalThreshold === null) return false;
@@ -1419,10 +1439,6 @@ export function ConfirmDealModal({
     fetchCContractTemplateOptions()
       .then((options) => {
         setTemplateOptions(options);
-        const defaultTemplate = options.find((item) => item.isDefault) || options[0];
-        if (defaultTemplate && !initialValues?.contractTemplateId) {
-          form.setFieldValue("contractTemplateId", defaultTemplate.id);
-        }
       })
       .catch(() => setTemplateOptions([]));
   }, [form, open, sourceId, sourceType]);
@@ -1461,10 +1477,15 @@ export function ConfirmDealModal({
         : ["customerName", "phone", "idCardNo", "sex", "studentRegionType", "isEmployed", "wechat", "education", "city", "address"];
     }
     if (step === 1) {
-      return ["siteId", "productId", "channelId", "supplierProductPriceId", "contractTemplateId", "amount"];
+      return selectedChannelId
+        ? ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"]
+        : ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"];
     }
     if (step === 2) {
       const names = ["dealPayMethod", "serviceFirst"] as string[];
+      if (effectiveDealPayMethod === "ONLINE") {
+        names.push("businessSubjectId");
+      }
       if (selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER") {
         names.push("receiptAccountId");
         if (selectedReceiptAccountId && !selectedServiceFirst) {
@@ -1474,7 +1495,10 @@ export function ConfirmDealModal({
       if (selectedServiceFirst) {
         names.push("serviceFirstReason");
       }
-      names.push("specialTerms", "remark");
+      if (!selectedChannelId) {
+        names.push("specialTerms");
+      }
+      names.push("remark");
       return names;
     }
     return [];
@@ -1538,6 +1562,16 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
+    fetchPaymentBusinessSubjectOptions()
+      .then(setBusinessSubjects)
+      .catch(() => setBusinessSubjects([]));
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (selectedChannelId) {
+      form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
+    }
     if (
       selectedProductId &&
       selectedChannelId &&
@@ -1559,9 +1593,7 @@ export function ConfirmDealModal({
       form.setFieldsValue({ dealPayMethod: selectedServiceFirst ? "ONLINE" : undefined, receiptAccountId: undefined });
       return;
     }
-    if (!selectedDealPayMethod) {
-      form.setFieldValue("dealPayMethod", "ONLINE");
-    }
+    form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
   }, [availableChannelOptions, form, open, selectedChannelId, selectedDealPayMethod, selectedProductId, selectedServiceFirst]);
 
   useEffect(() => {
@@ -1569,6 +1601,18 @@ export function ConfirmDealModal({
     if (selectedDealPayMethod !== "BANK_TRANSFER") {
       form.setFieldsValue({ receiptAccountId: undefined, fundLedgerId: undefined });
       setFundLedgerOptions([]);
+    }
+    if (effectiveDealPayMethod === "ONLINE") {
+      const currentSubjectId = form.getFieldValue("businessSubjectId");
+      if (defaultBusinessSubject && !currentSubjectId) {
+        form.setFieldValue("businessSubjectId", defaultBusinessSubject.id);
+      }
+      if (!defaultBusinessSubject && currentSubjectId) {
+        form.setFieldValue("businessSubjectId", undefined);
+      }
+    }
+    if (effectiveDealPayMethod !== "ONLINE") {
+      form.setFieldValue("businessSubjectId", undefined);
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
@@ -1581,7 +1625,7 @@ export function ConfirmDealModal({
         form.setFieldValue("amount", fallbackAmount);
       }
     }
-  }, [form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
+  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
 
   useEffect(() => {
     if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId || !selectedChannelId) {
@@ -1854,7 +1898,7 @@ export function ConfirmDealModal({
           </ConfirmDealSection>
           <ConfirmDealSection
             title="成交配置"
-            description="先选站点、产品和渠道，再补合同模板与成交金额。"
+            description={selectedChannelId ? "先选站点、产品和渠道，再补成交金额。" : "先选站点和产品后，可选择创建合同，也可以直接支付。"}
             hidden={currentStep !== 1}
           >
             <Form.Item
@@ -1927,7 +1971,7 @@ export function ConfirmDealModal({
                 }))}
               />
             </Form.Item>
-            {shouldShowNoChannelPrice ? (
+            {shouldShowChannelPriceHint ? (
               <div className="md:col-span-2 text-xs text-amber-600">渠道下暂无对应产品底价。</div>
             ) : null}
             <Form.Item
@@ -1956,21 +2000,23 @@ export function ConfirmDealModal({
                 {selectedSupplierPrice.priceUnit ? ` / ${selectedSupplierPrice.priceUnit}` : ""}，订单生效后将自动生成供应商支出。
               </div>
             ) : null}
-            <Form.Item
-              className="md:col-span-2"
-              label="合同模板"
-              name="contractTemplateId"
-              rules={[{ required: true, message: "请选择合同模板" }]}
-            >
-              <Select
-                showSearch
-                placeholder="请选择本次成交使用的合同模板"
-                options={templateOptions.map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                }))}
-              />
-            </Form.Item>
+            {!selectedChannelId ? (
+              <Form.Item
+                className="md:col-span-2"
+                label="合同模板"
+                name="contractTemplateId"
+              >
+                <Select
+                  allowClear
+                  showSearch
+                  placeholder="不创建合同可不选"
+                  options={templateOptions.map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  }))}
+                />
+              </Form.Item>
+            ) : null}
             {selectedProduct ? (
               <div className="md:col-span-2 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-xs text-slate-600">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2030,6 +2076,25 @@ export function ConfirmDealModal({
                   searchMode="off"
                   placeholder="请选择支付方式"
                   options={dealPayMethodOptions()}
+                />
+              </Form.Item>
+            ) : null}
+            {effectiveDealPayMethod === "ONLINE" ? (
+              <Form.Item
+                className="md:col-span-2"
+                label="支付主体"
+                name="businessSubjectId"
+                rules={[{ required: true, message: "请选择支付主体" }]}
+              >
+                <Select
+                  showSearch
+                  placeholder="请选择在线支付主体"
+                  disabled={businessSubjects.length === 0}
+                  notFoundContent="暂无已配置在线支付的主体"
+                  options={businessSubjects.map((item) => ({
+                    value: item.id,
+                    label: item.isDefault ? `${item.subjectName}（默认）` : item.subjectName,
+                  }))}
                 />
               </Form.Item>
             ) : null}
@@ -2140,14 +2205,16 @@ export function ConfirmDealModal({
                 ) : null}
               </>
             ) : null}
-            <Form.Item
-              className="md:col-span-2"
-              label="特殊条款"
-              name="specialTerms"
-              rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}
-            >
-              <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
-            </Form.Item>
+            {!selectedChannelId ? (
+              <Form.Item
+                className="md:col-span-2"
+                label="特殊条款"
+                name="specialTerms"
+                rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}
+              >
+                <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
+              </Form.Item>
+            ) : null}
             <Form.Item
               className="md:col-span-2"
               label="备注"

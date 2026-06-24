@@ -12,9 +12,9 @@ from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Student, Customer
 from app.models.certificate import Certificate, WorkType
-from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
-from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, lifecycle_base_query, list_sync_tasks, save_exam_scores
-from app.schemas.education_lifecycle import ExamScoreSaveRequest
+from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSite, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
+from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_rule_detail, get_exam_score_detail, lifecycle_base_query, list_exam_rules, list_sync_tasks, save_exam_rule, save_exam_scores
+from app.schemas.education_lifecycle import ExamRuleSaveRequest, ExamScoreSaveRequest
 from app.core.config import get_settings
 from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines, stop_station_sync_async_runner
 from app.models.scheduled_job import ScheduledJob
@@ -899,6 +899,48 @@ def test_exam_detail_normalizes_first_attempt_makeup_type() -> None:
     assert record["isMakeup"] is False
     assert db.query(EducationExamArrangement).filter(EducationExamArrangement.id == arrangement.id).first().makeup_type == "NORMAL"
     assert db.query(EducationExamScore).filter(EducationExamScore.id == score.id).first().makeup_type == "NORMAL"
+
+
+def test_save_exam_rule_persists_exam_sites() -> None:
+    """Verify exam rule site options are saved and returned with the rule."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+
+    payload = ExamRuleSaveRequest.model_validate(
+        {
+            "workTypeId": certificate.work_type_id,
+            "ruleName": "消防设施操作员考试规则",
+            "subjectMode": "SINGLE",
+            "timeNodes": [{"examMonthDay": "05-01", "sort": 1, "required": True}],
+            "subjects": [{"subjectCode": "DEFAULT", "subjectName": "考试科目", "passScore": 60, "sort": 1, "required": True}],
+            "sites": [{"siteName": "成都鉴定站", "sort": 1}, {"siteName": "绵阳鉴定站", "sort": 2}],
+            "freeMakeupCount": 1,
+            "freeMakeupValidDays": 365,
+            "status": "ACTIVE",
+        }
+    )
+
+    saved = save_exam_rule(db, user, payload)
+    items, total = list_exam_rules(db, work_type_id=certificate.work_type_id)
+    detail = get_exam_rule_detail(db, saved["id"])
+
+    assert total == 1
+    assert [item["siteName"] for item in saved["sites"]] == ["成都鉴定站", "绵阳鉴定站"]
+    assert [item["siteName"] for item in items[0]["sites"]] == ["成都鉴定站", "绵阳鉴定站"]
+    assert [item["siteName"] for item in detail["sites"]] == ["成都鉴定站", "绵阳鉴定站"]
+
+    update_payload = ExamRuleSaveRequest.model_validate(
+        {
+            **payload.model_dump(by_alias=True),
+            "sites": [{"siteName": "成都鉴定站", "sort": 1}],
+        }
+    )
+    updated = save_exam_rule(db, user, update_payload, rule_id=saved["id"])
+
+    assert [item["siteName"] for item in updated["sites"]] == ["成都鉴定站"]
+    assert db.query(EducationExamRuleSite).filter(EducationExamRuleSite.rule_id == saved["id"], EducationExamRuleSite.is_deleted.is_(False)).count() == 1
 
 
 def test_save_exam_scores_generates_fixed_full_attempt_subjects() -> None:

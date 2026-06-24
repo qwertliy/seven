@@ -161,12 +161,12 @@ function BasicProfileForm({ profile, onChange, onDraftChange, onToast }: BasicPr
   }, [backFile, educationCertificateFile, frontFile, graduationDate, householdRegion, idCardAddress, nation, onDraftChange, schoolName]);
 
   useEffect(() => {
-    if (!ocrTrigger || (!frontFile && !backFile) || recognizing) return;
-    const currentPair = filePairKey(frontFile, backFile);
-    if (currentPair === lastOcrPairRef.current) return;
-    lastOcrPairRef.current = currentPair;
+    if (!ocrTrigger || !frontFile || recognizing) return;
+    const currentFrontKey = fileKey(frontFile);
+    if (currentFrontKey === lastOcrPairRef.current) return;
+    lastOcrPairRef.current = currentFrontKey;
     setRecognizing(true);
-    runIdCardOcr({ frontFile: persistableFileAsset(frontFile), backFile: persistableFileAsset(backFile) })
+    runIdCardOcr({ frontFile: persistableFileAsset(frontFile) })
       .then((result) => {
         onChange(result.profile);
         onToast(result.message || "身份证信息已自动识别");
@@ -176,7 +176,7 @@ function BasicProfileForm({ profile, onChange, onDraftChange, onToast }: BasicPr
         onToast(error instanceof Error ? error.message : "身份证识别失败");
       })
       .finally(() => setRecognizing(false));
-  }, [backFile, frontFile, ocrTrigger, onChange, onToast, recognizing]);
+  }, [frontFile, ocrTrigger, onChange, onToast, recognizing]);
 
   useEffect(() => {
     if (!educationOcrTrigger || !educationCertificateFile || recognizingEducation) return;
@@ -253,7 +253,7 @@ function BasicProfileForm({ profile, onChange, onDraftChange, onToast }: BasicPr
         />
       </div>
       <p className="profile-ocr-note">
-        上传身份证任一面后会自动识别，正面优先填充民族、户口所在地和身份证地址，识别结果仍可手动修正。
+      上传身份证正面后会自动识别，识别结果仍可手动修正。
       </p>
       <div className="material-field-card">
         <div className="material-field-head"><span>民族</span></div>

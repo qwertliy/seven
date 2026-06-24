@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
+import { Button, DatePicker, Input, Modal, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmCDeal,
+  cancelCDealOrder,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
   fetchCContractDetail,
@@ -82,12 +83,14 @@ const INVOICE_STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "d
   INVOICE_APPROVING: "warning",
   PARTIAL_INVOICED: "warning",
   INVOICED: "success",
+  RED_FLUSHED: "danger",
 };
 const INVOICE_STATUS_OPTIONS = [
   { label: "未开票", value: "NOT_INVOICED" },
   { label: "开票审批中", value: "INVOICE_APPROVING" },
   { label: "部分开票", value: "PARTIAL_INVOICED" },
   { label: "已开票", value: "INVOICED" },
+  { label: "已红冲", value: "RED_FLUSHED" },
 ];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
@@ -121,6 +124,11 @@ type DealSearchFilters = {
   ownerId?: number;
   createdAtRange: DateRangeValue;
   paidAtRange: DateRangeValue;
+};
+
+type DealSearchFilterPatch = Partial<Omit<DealSearchFilters, "createdAtRange" | "paidAtRange">> & {
+  createdAtRange?: DateRangeValue;
+  paidAtRange?: DateRangeValue;
 };
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
@@ -172,6 +180,7 @@ function CDealListPage() {
     paidAmount: 0,
     statusCounts: {},
   });
+  const [statusShortcutCounts, setStatusShortcutCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
@@ -226,6 +235,36 @@ function CDealListPage() {
     }
   };
 
+  const handleCancelOrder = (record: COrderItem) => {
+    let reason = "";
+    Modal.confirm({
+      title: "取消订单",
+      content: (
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          placeholder="请输入取消原因"
+          onChange={(event) => {
+            reason = event.target.value;
+          }}
+        />
+      ),
+      okText: "确认取消",
+      cancelText: "返回",
+      centered: true,
+      onOk: async () => {
+        const normalizedReason = reason.trim();
+        if (!normalizedReason) {
+          throw new Error("取消原因不能为空");
+        }
+        await cancelCDealOrder(record.id, { reason: normalizedReason });
+        messageApi.success("订单已取消");
+        setQueryKey((previous) => previous + 1);
+      },
+    });
+  };
+
   const handleViewSignedContract = async (record: COrderItem) => {
     if (!record.contractId) return;
     try {
@@ -263,9 +302,8 @@ function CDealListPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const response = await fetchCDeals({
+      const baseParams = {
         keyword: submittedFilters.keyword || undefined,
-        status: submittedFilters.status,
         siteId: submittedFilters.siteId,
         channelId: submittedFilters.channelId,
         hasInvoice: submittedFilters.hasInvoice,
@@ -280,13 +318,35 @@ function CDealListPage() {
         paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
         paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
         invoiceStatus: submittedFilters.invoiceStatus,
-        sortField: createdAtSortOrder ? "createdAt" : undefined,
-        sortOrder: createdAtSortOrder,
-        page,
-        pageSize,
-      });
+      };
+      const [response, statusCountResponse] = await Promise.all([
+        fetchCDeals({
+          ...baseParams,
+          status: submittedFilters.status,
+          sortField: createdAtSortOrder ? "createdAt" : undefined,
+          sortOrder: createdAtSortOrder,
+          page,
+          pageSize,
+        }),
+        submittedFilters.status
+          ? fetchCDeals({
+              ...baseParams,
+              page: 1,
+              pageSize: 1,
+            })
+          : Promise.resolve(null),
+      ]);
+      const statusCounts = (
+        statusCountResponse?.stats.statusCounts
+        ?? response.stats.statusCounts
+        ?? {}
+      );
       setItems(response.items);
-      setStats(response.stats);
+      setStats({
+        ...response.stats,
+        statusCounts: response.stats.statusCounts ?? {},
+      });
+      setStatusShortcutCounts(statusCounts);
       setTotal(response.total);
       const visibleOrderIds = new Set(response.items.map((item) => item.id));
       setSelectedOrderIds((previous) => previous.filter((id) => visibleOrderIds.has(id)));
@@ -297,6 +357,25 @@ function CDealListPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const submitSearch = (patch: DealSearchFilterPatch = {}) => {
+    const hasPatch = <K extends keyof DealSearchFilterPatch>(key: K) =>
+      Object.prototype.hasOwnProperty.call(patch, key);
+    const nextFilters: DealSearchFilters = {
+      keyword: hasPatch("keyword") ? patch.keyword : keyword || undefined,
+      status: hasPatch("status") ? patch.status : status,
+      siteId: hasPatch("siteId") ? patch.siteId : siteId,
+      channelId: hasPatch("channelId") ? patch.channelId : channelId,
+      hasInvoice: hasPatch("hasInvoice") ? patch.hasInvoice : hasInvoice,
+      invoiceStatus: hasPatch("invoiceStatus") ? patch.invoiceStatus : invoiceStatus,
+      productSelection: hasPatch("productSelection") ? patch.productSelection : productSelection,
+      ownerId: hasPatch("ownerId") ? patch.ownerId : ownerId,
+      createdAtRange: hasPatch("createdAtRange") ? patch.createdAtRange : createdAtRange,
+      paidAtRange: hasPatch("paidAtRange") ? patch.paidAtRange : paidAtRange,
+    };
+    setSubmittedFilters(nextFilters);
+    setPage(1);
   };
 
   useEffect(() => {
@@ -314,7 +393,11 @@ function CDealListPage() {
       try {
         const latest = await fetchCDealDetail(openOrder.id);
         if (!active) return;
-        const nextOrder = latest.order;
+        const nextOrder = {
+          ...latest.order,
+          paymentBusinessSubjectId: openOrder.paymentBusinessSubjectId,
+          paymentBusinessSubjectName: openOrder.paymentBusinessSubjectName,
+        };
         setDetailOrder(nextOrder);
         if (nextOrder.contractId) {
           if (nextOrder.signStatus === "SIGNED") {
@@ -347,7 +430,7 @@ function CDealListPage() {
         title: "订单编号",
         dataIndex: "orderNo",
         fixed: "left",
-        width: 240,
+        width: 180,
         render: (value: string | undefined, record) => (
           <Button type="link" size="small" className="h-auto px-0 text-left" onClick={() => navigate(`/crm/deals/${record.id}`)}>
             {value || "-"}
@@ -390,6 +473,21 @@ function CDealListPage() {
           </span>
         ),
       },
+      {
+        title: "订单状态",
+        dataIndex: "status",
+        width: 160,
+        render: (value: string | undefined, record) => (
+          <COrderStatusTag
+            status={value}
+            refundStatus={record.refundStatus}
+            orderEffectStatus={record.orderEffectStatus}
+            orderEffectReason={record.orderEffectReason}
+            paidAmount={record.paidAmount}
+            refundedAmount={record.refundedAmount}
+          />
+        ),
+      },
       { title: "成交渠道", dataIndex: "channelName", width: 160, render: textOrDash },
       { title: "成交站点", dataIndex: "siteName", width: 150, render: textOrDash },
       {
@@ -403,9 +501,17 @@ function CDealListPage() {
         dataIndex: "invoiceStatus",
         width: 170,
         render: (value: string | undefined, record) => {
-          const statusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
+          const paidAmount = Number(record.paidAmount || 0);
+          const rawStatusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
+          const statusValue = rawStatusValue === "INVOICE_APPROVING" && approvingAmount <= 0
+            ? issuedAmount <= 0
+              ? "NOT_INVOICED"
+              : issuedAmount >= paidAmount && paidAmount > 0
+                ? "INVOICED"
+                : "PARTIAL_INVOICED"
+            : rawStatusValue;
           const invoiceAmountTooltip =
             issuedAmount > 0 || approvingAmount > 0 ? (
               <div className="flex flex-col gap-1 px-1 py-0.5 text-xs leading-5 text-slate-600">
@@ -436,21 +542,6 @@ function CDealListPage() {
             )
           );
         },
-      },
-      {
-        title: "订单状态",
-        dataIndex: "status",
-        width: 160,
-        render: (value: string | undefined, record) => (
-          <COrderStatusTag
-            status={value}
-            refundStatus={record.refundStatus}
-            orderEffectStatus={record.orderEffectStatus}
-            orderEffectReason={record.orderEffectReason}
-            paidAmount={record.paidAmount}
-            refundedAmount={record.refundedAmount}
-          />
-        ),
       },
       {
         title: "审批",
@@ -525,6 +616,7 @@ function CDealListPage() {
             onView={setDetailOrder}
             onSign={(order) => void handleStartContractSign(order)}
             onPay={setPaymentOrder}
+            onCancel={handleCancelOrder}
             onRefund={setRefundOrder}
             onProductChange={setProductChangeOrder}
             onStudentReplacement={setStudentReplacementOrder}
@@ -540,19 +632,7 @@ function CDealListPage() {
   }, [createdAtSortOrder, navigate, contractSigningOrderId]);
 
   const search = () => {
-    setSubmittedFilters({
-      keyword: keyword || undefined,
-      status,
-      siteId,
-      channelId,
-      hasInvoice,
-      invoiceStatus,
-      productSelection,
-      ownerId,
-      createdAtRange,
-      paidAtRange,
-    });
-    setPage(1);
+    submitSearch();
   };
 
   const resetSearch = () => {
@@ -591,17 +671,17 @@ function CDealListPage() {
   };
 
   const applyCreatedRangeAll = () => {
+    const nextRange: DateRangeValue = null;
     setCreatedRangeKey("all");
-    setCreatedAtRange(null);
-    setPage(1);
-    setQueryKey((previous) => previous + 1);
+    setCreatedAtRange(nextRange);
+    submitSearch({ createdAtRange: nextRange });
   };
 
   const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    const nextRange = createdRangeFor(key);
     setCreatedRangeKey(key);
-    setCreatedAtRange(createdRangeFor(key));
-    setPage(1);
-    setQueryKey((previous) => previous + 1);
+    setCreatedAtRange(nextRange);
+    submitSearch({ createdAtRange: nextRange });
   };
 
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
@@ -795,8 +875,7 @@ function CDealListPage() {
                 type={!status ? "primary" : "default"}
                 onClick={() => {
                   setStatus(undefined);
-                  setPage(1);
-                  setQueryKey((previous) => previous + 1);
+                  submitSearch({ status: undefined });
                 }}
               >
                 全部
@@ -808,13 +887,12 @@ function CDealListPage() {
                   type={status === option.value ? "primary" : "default"}
                   onClick={() => {
                     setStatus(option.value);
-                    setPage(1);
-                    setQueryKey((previous) => previous + 1);
+                    submitSearch({ status: option.value });
                   }}
                 >
                   {option.label}
                   <span className={`ml-1 text-xs font-medium ${DEAL_STATUS_COUNT_COLOR[option.value] || "text-slate-500"}`}>
-                    ({stats.statusCounts?.[option.value] || 0})
+                    ({statusShortcutCounts[option.value] || 0})
                   </span>
                 </Button>
               ))}
@@ -977,10 +1055,15 @@ function CDealListPage() {
           setDealSubmitting(true);
           try {
             const result = await confirmCDeal(payload);
-            messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
+            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : "成交已添加");
             setDealOpen(false);
             navigate("/crm/deals", {
-              state: { openOrder: result.order },
+              state: {
+                openOrder: {
+                  ...result.order,
+                  paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                },
+              },
             });
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");

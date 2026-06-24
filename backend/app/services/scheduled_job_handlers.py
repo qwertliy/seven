@@ -14,6 +14,7 @@ from app.models.business import COrder, FinanceInvoiceAdjustmentRecord, FinanceI
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore
 from app.models.scheduled_job import ScheduledJob, ScheduledJobRun
 from app.services.education_lifecycle import create_sync_task, run_station_sync_tasks_concurrently
+from app.services.crm_c import _cancel_c_order_internal
 from app.services.ai_phone import sync_ai_phone_employees
 from app.services.ai_phone_customers import sync_ai_phone_customers
 from app.services.ai_phone_messages import (
@@ -791,8 +792,8 @@ def _run_baiwang_invoice_compensation(db: Session, job: ScheduledJob, run: Sched
         "pdfApplicationIds": [row.id for row in pdf_rows],
         "redConfirmAdjustmentIds": [row.id for row in red_rows],
         "blockedReasons": [
-            "已接入百望开票结果查询，自动补偿执行策略待联调确认",
-            "尚未取得百望PDF补拉和发票列表查询联调确认",
+            "已接入开票结果查询，自动补偿执行策略待联调确认",
+            "尚未取得PDF补拉和发票列表查询联调确认",
         ],
         "generatedAt": _serialize_datetime(_now()),
     }
@@ -803,7 +804,7 @@ def _run_baiwang_invoice_compensation(db: Session, job: ScheduledJob, run: Sched
         job=job,
         stage="SCAN",
         level="WARN" if scanned_count else "INFO",
-        message=f"扫描到{scanned_count}条百望开票补偿目标，补偿查询策略联调确认后启用自动处理",
+        message=f"扫描到{scanned_count}条开票补偿目标，补偿查询策略联调确认后启用自动处理",
         detail=snapshot,
     )
     return {
@@ -918,8 +919,74 @@ class BaiwangInvoiceCompensationHandler:
     category: str
 
     def run(self, db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None = None) -> dict[str, Any]:
-        """Scan Baiwang invoice compensation targets."""
+        """Scan invoice compensation targets."""
         return _run_baiwang_invoice_compensation(db, job, run, operator_id)
+
+
+@dataclass
+class COrderExpireCancelHandler:
+    """C-end order expire-and-cancel handler."""
+
+    key: str
+    label: str
+    category: str
+
+    def run(self, db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None = None) -> dict[str, Any]:
+        """Cancel overdue unpaid orders."""
+        now = _now()
+        expire_days = max(1, _int_setting(job.settings or {}, "expireDays", 7, minimum=1, maximum=3650))
+        batch_size = max(1, job.batch_size or 50)
+        candidate_query = (
+            db.query(COrder)
+            .filter(
+                COrder.is_deleted.is_(False),
+                COrder.product_id.is_not(None),
+                COrder.expire_at.is_not(None),
+                COrder.expire_at <= now,
+                COrder.payment_status == "UNPAID",
+                COrder.status.notin_(["CANCELLED", "CANCELED", "PAID", "PARTIAL_PAID", "PARTIAL", "FREE_SERVICE"]),
+            )
+            .order_by(COrder.expire_at.asc().nullsfirst(), COrder.id.asc())
+            .limit(batch_size)
+        )
+        orders = candidate_query.all()
+        operator = _system_operator(db, operator_id)
+        success_count = 0
+        failed_count = 0
+        failed_orders: list[dict[str, Any]] = []
+        for order in orders:
+            try:
+                _cancel_c_order_internal(
+                    db,
+                    order.id,
+                    f"在线支付订单超过{expire_days}天未支付，系统自动取消",
+                    operator,
+                    assert_access=False,
+                )
+                success_count += 1
+            except Exception as exc:
+                failed_count += 1
+                failed_orders.append({"orderId": order.id, "orderNo": order.order_no, "error": str(exc)})
+        snapshot = {
+            "jobCode": job.job_code,
+            "expireDays": expire_days,
+            "scannedCount": len(orders),
+            "successCount": success_count,
+            "failedCount": failed_count,
+            "failedOrders": failed_orders,
+            "generatedAt": _serialize_datetime(now),
+        }
+        append_scheduled_job_run_log(
+            db,
+            run=run,
+            job=job,
+            stage="CANCEL",
+            level="INFO" if success_count else "WARN",
+            message=f"扫描到{len(orders)}个待过期订单，自动取消{success_count}个",
+            detail=snapshot,
+            commit=True,
+        )
+        return snapshot
 
 
 _HANDLERS: dict[str, ScheduledJobHandler] = {
@@ -945,7 +1012,12 @@ _HANDLERS: dict[str, ScheduledJobHandler] = {
     ),
     "baiwang_invoice_compensation": BaiwangInvoiceCompensationHandler(
         key="baiwang_invoice_compensation",
-        label="百望开票补偿",
+        label="开票补偿",
+        category="PAYMENT",
+    ),
+    "c_order_expire_cancel": COrderExpireCancelHandler(
+        key="c_order_expire_cancel",
+        label="订单过期取消",
         category="PAYMENT",
     ),
 }
