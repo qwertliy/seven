@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, Input, message, type TableColumnsType } from "antd";
 import { Printer } from "lucide-react";
@@ -91,7 +91,7 @@ function ApprovalInstanceListPage() {
   }, []);
 
   function handleSearch() {
-    const query = { keyword, bizType, status, page: 1, pageSize };
+    const query = { keyword: keyword.trim(), bizType, status, page: 1, pageSize };
     setPage(1);
     void loadData(query);
   }
@@ -263,6 +263,7 @@ function ApprovalInstanceListPage() {
               placeholder="审批标题 / 业务编号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
+              onPressEnter={handleSearch}
             />
           </div>
           <div>
@@ -342,3 +343,7 @@ function ApprovalInstanceListPage() {
 }
 
 export default ApprovalInstanceListPage;
+
+
+
+

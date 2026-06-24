@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
@@ -226,6 +226,7 @@ function ApprovalDefinitionListPage() {
               placeholder="名称 / 编码"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
+              onPressEnter={() => void loadData()}
             />
           </div>
           <div>
@@ -313,3 +314,4 @@ function ApprovalDefinitionListPage() {
 }
 
 export default ApprovalDefinitionListPage;
+
