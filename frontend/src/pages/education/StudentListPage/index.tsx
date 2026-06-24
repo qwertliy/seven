@@ -7,7 +7,7 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
+import { DownloadOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
@@ -39,7 +39,6 @@ function StudentListPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<StudentListItem[]>([]);
   const [editingStudent, setEditingStudent] = useState<StudentListItem | null>(null);
-  const [creatingStudent, setCreatingStudent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [enrolledRangeKey, setEnrolledRangeKey] = useState<ApplicationDateRangeKey>("all");
   const [enrolledRange, setEnrolledRange] = useState<ApplicationDateRangeValue>(null);
@@ -185,11 +184,6 @@ function StudentListPage() {
             <PermissionControl permission="education:student:export">
               <Button icon={<DownloadOutlined />}>导出</Button>
             </PermissionControl>
-            <PermissionControl permission="education:student:create">
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreatingStudent(true)}>
-                新增学员
-              </Button>
-            </PermissionControl>
           </Space>
         }
       />
@@ -240,17 +234,6 @@ function StudentListPage() {
           onSaved={() => {
             setEditingStudent(null);
             loadStudents(page, pageSize);
-          }}
-        />
-      ) : null}
-
-      {creatingStudent ? (
-        <StudentFormModal
-          student={{}}
-          onClose={() => setCreatingStudent(false)}
-          onSaved={() => {
-            setCreatingStudent(false);
-            loadStudents(1, pageSize);
           }}
         />
       ) : null}
