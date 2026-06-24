@@ -48,11 +48,17 @@ if __name__ == "__main__":
     elif command == "sync-auth":
         run_auth_sync()
     elif command == "sync-certificate-dimensions":
-        run_certificate_dimension_sync()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_certificate_dimension_sync(output_path=args.output)
     elif command == "summary-class-products":
         print_class_product_summary()
     elif command == "sync-class-products":
-        run_class_product_sync()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_class_product_sync(output_path=args.output)
     elif command == "summary-channels":
         print_channel_summary()
     elif command == "sync-channels":

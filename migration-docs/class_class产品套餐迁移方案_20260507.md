@@ -33,7 +33,7 @@
 2. 新系统只保留产品和证书真正需要的干净维度。
 3. 老系统中合场、理论、代报名、消防演习、技能培训、结业证等历史维度不进入新系统维度表。
 4. 历史脏维度统一放在 `class_dimension_mapping.json` 中承接。
-5. 每个老 `class_class.id` 都迁移为一个产品套餐，用于承接历史价格、班型和后续学员订单映射。
+5. 每个老 `class_class.id` 都直接作为产品套餐 `id`，用于承接历史价格、班型和后续学员订单映射。
 6. 产品套餐不自动生成 SKU 组合，SKU 权益后续单独补充。
 
 ## 四、配置文件说明
@@ -105,12 +105,13 @@ class_class.deleted_at IS NULL
 
 | 老字段 | 新字段 | 规则 |
 |--------|--------|------|
+| `id` | `id` / `legacy_class_id` | 统一使用老班级 ID 作为新产品 ID，`legacy_class_id` 同步保留同值 |
 | `id` | `product_code` | 统一业务编码格式 `TC000001`，按产品主键生成；老班级 ID 不再写入产品编码 |
 | `name` | `product_name` | `{目标工种}{目标等级}{目标方向}-{班级名称}`；同一目标证书下老班级名称重复时，自动追加金额/班型规则后缀避免页面重名 |
 | `money` | `sale_price` | 原值迁移 |
 | `money` | `original_price` | 原值迁移 |
 | `class_rule_id` | `class_rule_id` | 新增字段保存，不写入备注 |
-| `id` | `legacy_class_id` | 保存老系统 `class_class.id`，用于订单、渠道价格和瀚联学苑课程映射 |
+| `id` | `legacy_class_id` | 保存老系统 `class_class.id`，与产品 `id` 保持一致，用于订单、渠道价格和瀚联学苑课程映射 |
 | `created_at` | `created_at` | 尽量保留 |
 | `updated_at` | `updated_at` | 尽量保留 |
 | 映射后的证书 | `certificate_id` | 通过 `class_dimension_mapping.json.target` 匹配证书 |
@@ -124,7 +125,9 @@ class_class.deleted_at IS NULL
 product_name/base_product_name + certificate_id + product_type + sales_channel + class_rule_id + sale_price
 ```
 
-重复执行迁移时，优先按产品名称、证书、产品类型、销售渠道、班型规则和金额匹配更新，并同步回填 `legacy_class_id = class_class.id`；历史旧编码 `LEGACY_CLASS_{id}` 仅用于兼容查找，不再作为新编码写入。已迁移但仍挂在禁用/删除证书上的历史产品会自动下架并软删除，避免产品列表出现同名脏数据。
+重复执行迁移时，优先按 `class_class.id` 直接更新同一条产品记录，并同步回填 `legacy_class_id = class_class.id`；历史旧编码 `LEGACY_CLASS_{id}` 不再作为新编码写入。已迁移但仍挂在禁用/删除证书上的历史产品会自动下架并软删除，避免产品列表出现同名脏数据。
+
+消防设施操作员工种（`word_class_id = 29`）的迁移产品额外补充一条 `APPRAISAL_FEE` 费用构成，金额固定为 `295`，用于后续鉴定费支出和财务流程。
 
 ## 八、表结构调整
 
@@ -138,7 +141,7 @@ legacy_class_id INTEGER NULL
 用途：
 
 1. 保存老系统 `class_class.class_rule_id`。
-2. 保存老系统 `class_class.id`，新系统新增产品默认写入自身产品 ID。
+2. 保存老系统 `class_class.id`，新系统产品 ID 直接使用该值。
 3. 为后续分班规则、交付规则、权益规则、订单同步和瀚联学苑课程映射预留。
 4. 当前不在前端编辑，不写入产品备注。
 

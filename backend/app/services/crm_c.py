@@ -726,6 +726,23 @@ def _business_subject_snapshot(item: SystemInvoiceSubject | None) -> dict[str, A
     }
 
 
+def _payment_order_subject_id(db: Session, payment_order: CPaymentOrder) -> int | None:
+    """Return the configured payment subject id for one payment order."""
+    if payment_order.business_subject_id:
+        return payment_order.business_subject_id
+    if payment_order.payment_config_id:
+        return (
+            db.query(SystemPaymentChannelConfig.business_subject_id)
+            .filter(
+                SystemPaymentChannelConfig.id == payment_order.payment_config_id,
+                SystemPaymentChannelConfig.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+    snapshot = payment_order.payment_config_snapshot if isinstance(payment_order.payment_config_snapshot, dict) else {}
+    return snapshot.get("businessSubjectId")
+
+
 def _active_business_subject_or_404(db: Session, subject_id: int | None) -> SystemInvoiceSubject:
     """Return one active business subject or raise."""
     if subject_id is None:
