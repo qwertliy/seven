@@ -305,6 +305,22 @@ def _receipt_account_subject_id_from_ledger(db: Session, ledger: FinanceFundLedg
     return next(iter(subject_ids)) if subject_ids else None
 
 
+def _receipt_account_for_subject(db: Session, subject_id: int | None) -> SystemReceiptAccount | None:
+    """Return the active default receipt account for one business subject."""
+    if subject_id is None:
+        return None
+    return (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.business_subject_id == subject_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
+        .first()
+    )
+
+
 def _payment_subject_id_from_order_receipts(db: Session, order: COrder) -> int | None:
     """Return the unique payment subject id from the source order's receipt account or ledgers."""
     subject_ids: set[int] = set()
@@ -564,6 +580,85 @@ def _create_or_update_advance_fund_ledger(
     return ledger
 
 
+def _create_or_update_order_fund_ledger(
+    db: Session,
+    order: COrder,
+    amount: float,
+    transaction_no: str | None,
+    paid_at: datetime,
+    operator_id: int,
+    *,
+    pay_method: str,
+    source: str | None = None,
+) -> FinanceFundLedger:
+    """Create or update income ledger for a paid C-end order."""
+    ledger = None
+    if order.fund_ledger_id:
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == order.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None and transaction_no:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(
+                FinanceFundLedger.source_table == "c_orders",
+                FinanceFundLedger.source_id == order.id,
+                FinanceFundLedger.transaction_no == transaction_no,
+                FinanceFundLedger.is_deleted.is_(False),
+            )
+            .first()
+        )
+    if ledger is None:
+        ledger = (
+            db.query(FinanceFundLedger)
+            .filter(
+                FinanceFundLedger.source_table == "c_orders",
+                FinanceFundLedger.source_id == order.id,
+                FinanceFundLedger.is_deleted.is_(False),
+            )
+            .first()
+        )
+    if ledger is None:
+        ledger = FinanceFundLedger(
+            ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+            direction="INCOME",
+            biz_type="C_ORDER_PAYMENT",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            created_by=operator_id,
+        )
+    receipt_account = _receipt_account_for_subject(db, order.payment_business_subject_id)
+    ledger.amount = amount
+    ledger.occurred_at = paid_at
+    ledger.counterparty_type = "CUSTOMER"
+    ledger.counterparty_id = order.customer_id
+    ledger.counterparty_name = order.customer_name
+    ledger.student_id = order.student_id
+    ledger.customer_id = order.customer_id
+    ledger.order_id = order.id
+    ledger.pay_method = pay_method
+    ledger.pay_channel = "CHINAUMS" if pay_method == "CHINAUMS_BILLS_QR" else "SIMULATED"
+    ledger.transaction_no = transaction_no
+    ledger.account_name = receipt_account.account_name if receipt_account else (order.payment_business_subject_name or order.customer_name)
+    ledger.account_no_masked = receipt_account.account_no_masked if receipt_account else None
+    ledger.raw_payload = {
+        "receiptAccountId": receipt_account.id if receipt_account else None,
+        "receiptAccountName": receipt_account.account_name if receipt_account else None,
+        "businessSubjectId": receipt_account.business_subject_id if receipt_account else order.payment_business_subject_id,
+        "businessSubjectName": receipt_account.business_subject_name if receipt_account else order.payment_business_subject_name,
+        "fallbackAccountName": order.payment_business_subject_name or order.customer_name,
+    }
+    ledger.match_status = "MATCHED"
+    ledger.confirm_status = "CONFIRMED"
+    ledger.settled_amount = amount
+    ledger.unsettled_amount = 0
+    ledger.owner_id = order.owner_id
+    ledger.updated_by = operator_id
+    ledger.remark = f"订单收款，订单号：{order.order_no}" if source != "SIMULATED" else f"模拟订单收款，订单号：{order.order_no}"
+    db.add(ledger)
+    db.flush()
+    return ledger
+
+
 def finalize_paid_appraisal_fee_advance_payment(
     db: Session,
     *,
@@ -740,6 +835,17 @@ def finalize_paid_order(
         from app.services.finance import sync_order_receivable_after_payment
 
         sync_order_receivable_after_payment(db, order, current_user)
+    ledger = _create_or_update_order_fund_ledger(
+        db,
+        order,
+        amount=amount,
+        transaction_no=transaction_no,
+        paid_at=paid_at,
+        operator_id=current_user.id if current_user else (order.updated_by or order.created_by or 1),
+        pay_method=pay_method,
+        source=source,
+    )
+    order.fund_ledger_id = ledger.id
     sync_order_fee_item_payments(db, order)
     from app.services.c_order_product_changes import create_order_deal_performance
 

@@ -164,6 +164,29 @@ def _seed_business_subject(db, subject_id: int, subject_name: str) -> SystemBusi
     return subject
 
 
+def _seed_receipt_account(db, subject_id: int, subject_name: str, *, account_name: str = "重庆锦辉职业培训学校收款账户", account_no: str = "6222020202020202") -> SystemReceiptAccount:
+    """Seed one active default receipt account for payment-ledger tests."""
+    subject = _seed_business_subject(db, subject_id, subject_name)
+    account = SystemReceiptAccount(
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name=account_name,
+        bank_name="中国银行",
+        account_no=account_no,
+        account_no_masked=f"{account_no[:4]}****{account_no[-4:]}",
+        account_type="BANK",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(account)
+    db.commit()
+    return account
+
+
 def _seed_payment_config(db, subject_id: int = 1) -> SystemPaymentChannelConfig:
     """Seed one active default online payment config for qrcode tests."""
     _seed_business_subject(db, subject_id, f"支付主体{subject_id}")
@@ -1127,6 +1150,7 @@ def test_sync_paid_status_finalizes_order(monkeypatch) -> None:
     db = _make_db()
     try:
         user = _seed_user(db)
+        _seed_receipt_account(db, 1, "支付主体A")
         order, payment_order = _seed_payment_order(db)
         _FakeChinaumsClient.response = {
             "billStatus": "PAID",
@@ -1141,10 +1165,16 @@ def test_sync_paid_status_finalizes_order(monkeypatch) -> None:
         db.refresh(order)
         db.refresh(payment_order)
         payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.order_id == order.id).one()
+        fund_ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False)).one()
         assert result["status"] == "PAID"
         assert order.payment_status == "PAID"
         assert payment_order.pay_seq_id == "pay001"
         assert payment_record.transaction_no == "pay001"
+        assert fund_ledger.biz_type == "C_ORDER_PAYMENT"
+        assert fund_ledger.direction == "INCOME"
+        assert fund_ledger.transaction_no == "pay001"
+        assert fund_ledger.account_name == "重庆锦辉职业培训学校收款账户"
+        assert fund_ledger.raw_payload["receiptAccountName"] == "重庆锦辉职业培训学校收款账户"
         assert _FakeChinaumsClient.post_called == 1
     finally:
         db.close()
@@ -1155,6 +1185,7 @@ def test_simulated_payment_reuses_active_payment_order_and_ledger_shows_one_inco
     db = _make_db()
     try:
         user = _seed_user(db)
+        _seed_receipt_account(db, 1, "支付主体A")
         order, payment_order = _seed_payment_order(db)
         order.product_id = 1
         performance = COrderPerformanceAttribution(
@@ -1182,10 +1213,16 @@ def test_simulated_payment_reuses_active_payment_order_and_ledger_shows_one_inco
 
         db.refresh(payment_order)
         payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.order_id == order.id).one()
+        fund_ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False)).one()
         ledger = list_c_order_ledger_records(db, user, order.id)
         assert payment_order.status == "PAID"
         assert payment_order.pay_seq_id == payment_order.bill_no
         assert payment_record.transaction_no == payment_order.bill_no
+        assert fund_ledger.biz_type == "C_ORDER_PAYMENT"
+        assert fund_ledger.direction == "INCOME"
+        assert fund_ledger.pay_method == "SIMULATED"
+        assert fund_ledger.account_name == "重庆锦辉职业培训学校收款账户"
+        assert fund_ledger.raw_payload["receiptAccountName"] == "重庆锦辉职业培训学校收款账户"
         assert [item["recordType"] for item in ledger["items"]] == ["PAYMENT_RECORD"]
     finally:
         db.close()
