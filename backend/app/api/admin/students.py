@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_permission
+from app.api.deps import db_dependency, require_any_permission, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -270,7 +270,7 @@ def get_student_materials_route(
     student_id: int,
     order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student:detail")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:student:detail", "education:student:material:update", "crm:c-deal:material:update")),
 ):
     """Fetch the material template and submitted values for one student."""
     return success_response(get_student_material_context(db, current_user, student_id, order_id=order_id), get_request_id())
@@ -289,7 +289,7 @@ def save_student_materials_route(
     payload: MaterialSubmissionSaveRequest,
     order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student:material:update")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:student:material:update", "crm:c-deal:material:update")),
 ):
     """Save material submissions from the student list entry."""
     return success_response(save_student_material_context(db, current_user, student_id, payload, order_id=order_id), get_request_id())

@@ -13,7 +13,6 @@ from app.core.request_context import get_request_id
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
 from app.core.config import get_settings
-from app.core.operation_audit import audit_log
 from app.schemas.booking import EducationPublicScheduleSignRequest
 from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
@@ -378,15 +377,6 @@ async def chinaums_payment_notify_route(
 
 @router.post("/invoices/callback")
 @router.post("/invoices/baiwang/callback", include_in_schema=False)
-@audit_log(
-    module="finance",
-    module_name="财务管理",
-    operation_type="CALLBACK",
-    action="finance:invoice:callback",
-    default_content="接收发票云开票回调",
-    is_sensitive=True,
-    source="PUBLIC",
-)
 async def invoice_callback_route(
     request: Request,
     db: Session = Depends(db_dependency),

@@ -9,7 +9,6 @@ import time
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
-from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.business import FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceExternalRecord
 from app.services.fapiaoyun_invoice_client import FapiaoyunInvoiceClient
 from app.services.baiwang_invoice import (
@@ -823,21 +822,6 @@ def handle_invoice_callback(db: Session, payload: dict[str, Any], verify_token: 
     client = FapiaoyunInvoiceClient()
     data = client.handle_callback(payload, verify_token)
     callback_type = str(payload.get("interfaceCode") or payload.get("type") or "").strip().upper()
-    request_id = str(payload.get("requestId") or payload.get("request_id") or "").strip()
-    set_audit_target("finance_invoice_callback", request_id or callback_type or "-", "发票云回调")
-    set_audit_content(f"接收发票云开票回调【{callback_type or 'UNKNOWN'}】")
-    set_audit_diff(
-        {
-            "requestId": request_id,
-            "interfaceCode": callback_type,
-            "contentType": "callback",
-            "billNo": data.get("billNo"),
-            "serialNo": data.get("serialNo"),
-            "invoiceType": data.get("invoiceType"),
-            "invoiceStatus": data.get("invoiceStatus"),
-            "decodedData": data,
-        }
-    )
     record = _find_callback_external_record(db, payload, data)
     application = _find_callback_application(db, data, record)
     if application is None:
