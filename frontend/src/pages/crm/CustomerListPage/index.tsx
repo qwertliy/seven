@@ -64,6 +64,13 @@ const CREATED_RANGE_OPTIONS = [
 type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
 type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
 
+function maskPhone(value?: string | null) {
+  if (!value) {
+    return "-";
+  }
+  return value.length >= 7 ? `${value.slice(0, 3)}****${value.slice(-4)}` : value;
+}
+
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
   if (key === "today") return [now.startOf("day"), now.endOf("day")];
@@ -195,7 +202,7 @@ function CustomerListPage() {
           </Link>
         ),
       },
-      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
+      { title: "手机号", dataIndex: "phone", width: 140, render: maskPhone },
       { title: "微信", dataIndex: "wechat", width: 140, render: textOrDash },
       {
         title: "学历",
