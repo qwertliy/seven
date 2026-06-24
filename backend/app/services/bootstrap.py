@@ -111,6 +111,10 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:course-study-record:menu": "education:course-study-record:view",
 }
 
+MATERIAL_PERMISSION_COMPAT_CODES = {
+    "education:student:material:update": "crm:c-deal:material:update",
+}
+
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
     "settings:invoice-subject",
@@ -121,6 +125,29 @@ OBSOLETE_PERMISSION_CODES = {
 def _grant_view_permission_compat(db: Session) -> None:
     """Grant view permissions to roles that already own the related menu permission."""
     for source_code, target_code in VIEW_PERMISSION_COMPAT_CODES.items():
+        source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
+        target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
+        if source_permission is None or target_permission is None:
+            continue
+        existing_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == source_permission.id)
+            .all()
+        }
+        target_role_ids = {
+            item.role_id
+            for item in db.query(UnifiedRolePermission)
+            .filter(UnifiedRolePermission.permission_id == target_permission.id)
+            .all()
+        }
+        for role_id in existing_role_ids - target_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
+
+def _grant_permission_compat(db: Session, compat_map: dict[str, str]) -> None:
+    """Grant one target permission to roles that already own the source permission."""
+    for source_code, target_code in compat_map.items():
         source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
         target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
         if source_permission is None or target_permission is None:
@@ -1614,13 +1641,14 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-deal:refund-apply-batch", "批量申请退款", "BUTTON", None, None, "crm:c-deal:list", 6),
         ("crm:c-deal:refund-history", "查看退款记录", "BUTTON", None, None, "crm:c-deal:list", 7),
         ("crm:c-deal:ledger-records", "查看订单流水", "BUTTON", None, None, "crm:c-deal:list", 8),
-        ("crm:c-order:product-change-apply", "申请变更产品", "BUTTON", None, None, "crm:c-deal:list", 9),
-        ("crm:c-order:product-change:list", "查看产品变更记录", "BUTTON", None, None, "crm:c-deal:list", 10),
-        ("crm:c-order:product-change:detail", "查看产品变更详情", "BUTTON", None, None, "crm:c-deal:list", 11),
-        ("crm:c-order:product-change:pay", "产品变更补款", "BUTTON", None, None, "crm:c-deal:list", 12),
-        ("crm:c-order:product-change:process", "处理产品变更", "BUTTON", None, None, "crm:c-deal:list", 13),
-        ("crm:c-order:student-replacement-apply", "申请订单换人", "BUTTON", None, None, "crm:c-deal:list", 14),
-        ("crm:c-order:student-replacement:list", "查看订单换人记录", "BUTTON", None, None, "crm:c-deal:list", 15),
+        ("crm:c-deal:material:update", "填写学员资料", "BUTTON", None, None, "crm:c-deal:list", 9),
+        ("crm:c-order:product-change-apply", "申请变更产品", "BUTTON", None, None, "crm:c-deal:list", 10),
+        ("crm:c-order:product-change:list", "查看产品变更记录", "BUTTON", None, None, "crm:c-deal:list", 11),
+        ("crm:c-order:product-change:detail", "查看产品变更详情", "BUTTON", None, None, "crm:c-deal:list", 12),
+        ("crm:c-order:product-change:pay", "产品变更补款", "BUTTON", None, None, "crm:c-deal:list", 13),
+        ("crm:c-order:product-change:process", "处理产品变更", "BUTTON", None, None, "crm:c-deal:list", 14),
+        ("crm:c-order:student-replacement-apply", "申请订单换人", "BUTTON", None, None, "crm:c-deal:list", 15),
+        ("crm:c-order:student-replacement:list", "查看订单换人记录", "BUTTON", None, None, "crm:c-deal:list", 16),
         ("crm:business-report:sync", "手动统计业务报表", "BUTTON", None, None, "crm:business-report:menu", 1),
         ("crm:business-report:export", "导出招生看板", "BUTTON", None, None, "crm:business-report:menu", 2),
         ("crm:business-report:work-type-setting", "设置统计工种", "BUTTON", None, None, "crm:business-report:menu", 3),
@@ -1997,6 +2025,7 @@ def seed_initial_data(db: Session) -> None:
     _ensure_view_permissions(db)
     db.flush()
     _grant_view_permission_compat(db)
+    _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     teacher_menu = permission_by_code.get("education:teacher:menu")

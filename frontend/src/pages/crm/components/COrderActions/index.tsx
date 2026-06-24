@@ -24,6 +24,7 @@ type COrderActionsProps = {
   onProductChange?: (order: COrderItem) => void;
   onStudentReplacement?: (order: COrderItem) => void;
   onLedger?: (order: COrderItem) => void;
+  onMaterial?: (order: COrderItem) => void;
   onInvoice?: (order: COrderItem) => void;
 };
 
@@ -42,6 +43,7 @@ function COrderActions({
   onProductChange,
   onStudentReplacement,
   onLedger,
+  onMaterial,
   onInvoice,
 }: COrderActionsProps) {
   const { user } = useAuth();
@@ -84,6 +86,9 @@ function COrderActions({
   if (onLedger && can("crm:c-deal:ledger-records")) {
     moreItems.push({ key: "ledger", label: "订单流水" });
   }
+  if (onMaterial && Boolean(order.studentId) && (can("crm:c-deal:material:update") || can("education:student:material:update"))) {
+    moreItems.push({ key: "material", label: "资料填写" });
+  }
   if (onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
     moreItems.push({ key: "invoice", label: "开票" });
   }
@@ -97,6 +102,7 @@ function COrderActions({
     if (key === "product-change") onProductChange?.(order);
     if (key === "student-replacement") onStudentReplacement?.(order);
     if (key === "ledger") onLedger?.(order);
+    if (key === "material") onMaterial?.(order);
     if (key === "invoice") onInvoice?.(order);
   };
 

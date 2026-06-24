@@ -28,6 +28,7 @@ import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChange
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import StudentMaterialModal from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialModal";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
@@ -205,6 +206,7 @@ function CDealListPage() {
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
+  const [materialOrder, setMaterialOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
@@ -621,6 +623,7 @@ function CDealListPage() {
             onProductChange={setProductChangeOrder}
             onStudentReplacement={setStudentReplacementOrder}
             onLedger={setLedgerOrder}
+            onMaterial={() => setMaterialOrder(record)}
             onInvoice={(order) => {
               setInvoiceOrders([order]);
               setInvoiceOpen(true);
@@ -1021,6 +1024,13 @@ function CDealListPage() {
           setPaymentOrder(order);
           setDetailOrder(null);
         }}
+      />
+      <StudentMaterialModal
+        open={Boolean(materialOrder)}
+        mode="fill"
+        record={materialOrder}
+        source="student"
+        onClose={() => setMaterialOrder(null)}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}

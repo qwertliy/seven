@@ -5,6 +5,7 @@ import CityCascader from "@/components/CityCascader";
 import FileUploader from "@/components/FileUploader";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import StatusTag from "@/components/StatusTag";
+import type { COrderItem } from "@/api/crm";
 import { formatRegionParts, normalizeRegionCodes } from "@/utils/region";
 import {
   fetchWorkMaterialTemplates,
@@ -35,7 +36,7 @@ type ModalMode = "fill" | "view";
 type StudentMaterialModalProps = {
   open: boolean;
   mode: ModalMode;
-  record: LifecycleStudent | StudentListItem | null;
+  record: LifecycleStudent | StudentListItem | COrderItem | null;
   source?: "lifecycle" | "student";
   flowType?: LifecycleFlowType;
   onClose: () => void;
@@ -64,7 +65,7 @@ function fieldOptions(field: WorkMaterialTemplate["fields"][number]) {
     .filter((item) => item.label && item.value);
 }
 
-function materialRecordCertificateName(record: LifecycleStudent | StudentListItem | null) {
+function materialRecordCertificateName(record: LifecycleStudent | StudentListItem | COrderItem | null) {
   if (!record) return undefined;
   const values = record as Record<string, unknown>;
   return typeof values.latestCertificateName === "string"
@@ -74,11 +75,38 @@ function materialRecordCertificateName(record: LifecycleStudent | StudentListIte
       : undefined;
 }
 
-function baseRecordText(record: LifecycleStudent | StudentListItem | null, field: string) {
+function baseRecordText(record: LifecycleStudent | StudentListItem | COrderItem | null, field: string) {
   if (!record) return undefined;
   const values = record as Record<string, unknown>;
   const value = values[field];
   return typeof value === "string" ? value : value === null || value === undefined ? undefined : String(value);
+}
+
+function recordStudentId(record: LifecycleStudent | StudentListItem | COrderItem | null, source: "lifecycle" | "student") {
+  if (!record) return undefined;
+  if ("studentId" in record && typeof record.studentId === "number") return record.studentId;
+  if (source === "student" && "studentNo" in record && typeof record.id === "number") return record.id;
+  return undefined;
+}
+
+function recordOrderId(record: LifecycleStudent | StudentListItem | COrderItem | null, source: "lifecycle" | "student") {
+  if (!record) return undefined;
+  if (source === "student") {
+    if ("latestOrderId" in record && typeof record.latestOrderId === "number") return record.latestOrderId;
+    if ("orderNo" in record && typeof record.id === "number") return record.id;
+    return undefined;
+  }
+  if ("orderId" in record && typeof record.orderId === "number") return record.orderId;
+  if ("id" in record && typeof record.id === "number") return record.id;
+  return undefined;
+}
+
+function recordStudentName(record: LifecycleStudent | StudentListItem | COrderItem | null) {
+  if (!record) return undefined;
+  const values = record as Record<string, unknown>;
+  if (typeof values.studentName === "string" && values.studentName.trim()) return values.studentName;
+  if (typeof values.customerName === "string" && values.customerName.trim()) return values.customerName;
+  return undefined;
 }
 
 function renderFieldEditor(field: WorkMaterialTemplate["fields"][number], disabled: boolean) {
@@ -178,13 +206,13 @@ function regionPayload(text: string) {
   };
 }
 
-function profileFromRecord(record: LifecycleStudent | StudentListItem | null): StudentBasicProfile | null {
+function profileFromRecord(record: LifecycleStudent | StudentListItem | COrderItem | null): StudentBasicProfile | null {
   if (!record) return null;
   const values = record as Record<string, unknown>;
   return {
-    id: "studentId" in record ? record.studentId : record.id,
+    id: recordStudentId(record, "student") || 0,
     studentNo: "",
-    studentName: record.studentName,
+    studentName: recordStudentName(record) || "",
     phone: record.phone || "",
     idCardNo: (values.idCardNo as string | null | undefined) || null,
     gender: undefined,
@@ -515,7 +543,7 @@ function MaterialTab({
   saving,
   onSubmit,
 }: {
-  record: LifecycleStudent | StudentListItem | null;
+  record: LifecycleStudent | StudentListItem | COrderItem | null;
   mode: ModalMode;
   source: "lifecycle" | "student";
   flowType: LifecycleFlowType;
@@ -560,11 +588,16 @@ function MaterialTab({
     let cancelled = false;
     async function loadMaterials() {
       if (!record) return;
+      const studentId = source === "student" ? recordStudentId(record, source) : undefined;
+      if (source === "student" && !studentId) {
+        message.error("未找到学员信息");
+        return;
+      }
       setLoading(true);
       try {
         const result =
           source === "student"
-            ? await fetchStudentMaterials(record.id, "latestOrderId" in record ? record.latestOrderId : undefined)
+            ? await fetchStudentMaterials(studentId || 0, recordOrderId(record, source))
             : flowType === "FIRE_OPERATOR"
               ? await fetchFireOperatorMaterials(record.id)
               : await fetchLifecycleMaterials(record.id);
@@ -644,13 +677,22 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
     setActiveKey("basic");
     setProfile(profileFromRecord(record));
     setTemplate(null);
-    void fetchStudentBasicProfile("studentId" in record ? record.studentId : record.id).then(setProfile).catch((error) => message.error(error instanceof Error ? error.message : "基础资料加载失败"));
+    const studentId = recordStudentId(record, source);
+    if (!studentId) {
+      message.error("未找到学员信息");
+      return;
+    }
+    void fetchStudentBasicProfile(studentId).then(setProfile).catch((error) => message.error(error instanceof Error ? error.message : "基础资料加载失败"));
   }, [open, record]);
 
   async function saveBasic(nextProfile: StudentBasicProfile) {
     if (!record) return;
     setSavingProfile(true);
     try {
+      const studentId = recordStudentId(record, source);
+      if (!studentId) {
+        throw new Error("未找到学员信息");
+      }
       const payload: StudentBasicProfilePayload = {
         nation: nextProfile.nation || undefined,
         householdRegion: nextProfile.householdRegion || null,
@@ -661,7 +703,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
         graduationDate: nextProfile.graduationDate || undefined,
         educationCertificateFile: nextProfile.educationCertificateFile || null,
       };
-      const saved = await saveStudentBasicProfile("studentId" in record ? record.studentId : record.id, payload);
+      const saved = await saveStudentBasicProfile(studentId, payload);
       setProfile(saved);
       message.success("基础资料已保存");
     } catch (error) {
@@ -676,7 +718,11 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
     setSavingMaterial(true);
     try {
       if (source === "student") {
-        await saveStudentMaterials(record.id, { items }, "latestOrderId" in record ? record.latestOrderId : undefined);
+        const studentId = recordStudentId(record, source);
+        if (!studentId) {
+          throw new Error("未找到学员信息");
+        }
+        await saveStudentMaterials(studentId, { items }, recordOrderId(record, source));
       } else if (flowType === "FIRE_OPERATOR") {
         await saveFireOperatorMaterials(record.id, { items });
       } else {
@@ -692,7 +738,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
   }
 
   return (
-      <Modal
+    <Modal
       open={open}
       width={1040}
       title={mode === "fill" ? "填写学员资料" : "查看学员资料"}
@@ -704,8 +750,8 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
         <Descriptions size="small" bordered column={2}>
           <Descriptions.Item label="学员姓名">
             <StudentProfilePopover
-              studentId={record ? ("studentId" in record ? record.studentId : record.id) : undefined}
-              name={record?.studentName}
+              studentId={recordStudentId(record, source)}
+              name={recordStudentName(record)}
               phone={baseRecordText(record, "phone")}
               idCardNo={baseRecordText(record, "idCardNo")}
               certificateName={materialRecordCertificateName(record)}
@@ -713,7 +759,15 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
           </Descriptions.Item>
           <Descriptions.Item label="手机号">{baseRecordText(record, "phone") || "-"}</Descriptions.Item>
           <Descriptions.Item label="身份证号">{baseRecordText(record, "idCardNo") || "-"}</Descriptions.Item>
-          <Descriptions.Item label="订单编号">{record ? (("orderNo" in record ? (record as LifecycleStudent).orderNo : (record as StudentListItem).latestOrderNo) || "-") : "-"}</Descriptions.Item>
+          <Descriptions.Item label="订单编号">
+            {record
+              ? ("orderNo" in record
+                ? (record as LifecycleStudent).orderNo
+                : "latestOrderNo" in record
+                  ? (record as StudentListItem).latestOrderNo || "-"
+                  : (record as COrderItem).orderNo || "-")
+              : "-"}
+          </Descriptions.Item>
           <Descriptions.Item label="当前节点">{record && "currentNodeName" in record ? (record as LifecycleStudent).currentNodeName : "-"}</Descriptions.Item>
           <Descriptions.Item label="工种">{record && "workTypeName" in record ? (record as LifecycleStudent).workTypeName : "-"}</Descriptions.Item>
         </Descriptions>
