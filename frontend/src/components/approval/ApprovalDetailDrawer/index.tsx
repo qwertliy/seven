@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Clock3,
   Hourglass,
+  Printer,
   X,
 } from "lucide-react";
 import {
@@ -27,6 +28,7 @@ import {
   type ApprovalTimelineItem,
 } from "@/api/approval";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import { printApprovalInstance } from "@/components/approval/approvalPrint";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import useAuth from "@/components/auth/useAuth";
 import DataTable from "@/components/DataTable";
@@ -1801,6 +1803,21 @@ function ApprovalDetailDrawer({
     });
   }
 
+  function handlePrint() {
+    if (!detail) {
+      messageApi.warning("审批详情加载完成后再打印");
+      return;
+    }
+    try {
+      const printUserName = user?.realName || user?.username || "-";
+      printApprovalInstance({ ...detail, printUserName });
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "打开打印预览失败",
+      );
+    }
+  }
+
   return (
     <>
       {contextHolder}
@@ -1813,6 +1830,14 @@ function ApprovalDetailDrawer({
         }
         footer={
           <div className="flex justify-end gap-2">
+            <Button
+              className="h-9 min-w-[82px] rounded-[4px]"
+              icon={<Printer className="h-4 w-4" />}
+              disabled={loading || !detail}
+              onClick={handlePrint}
+            >
+              打印
+            </Button>
             {currentTask ? (
               <>
                 <Button
