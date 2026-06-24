@@ -5,7 +5,7 @@
   ApprovalTimelineItem,
 } from "@/api/approval";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
-import { getApprovalPrintExpenseRows } from "@/components/approval/approvalPrintExpenseRows";
+import { getApprovalPrintExpenseTable } from "@/components/approval/approvalPrintExpenseRows";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { formatDateTime, formatPrintDate } from "@/utils/date";
 
@@ -147,10 +147,6 @@ function firstNumber(source: Record<string, unknown>, keys: string[]) {
   return 0;
 }
 
-function normalizeAmount(value: unknown) {
-  const numberValue = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(numberValue) ? numberValue : 0;
-}
 
 
 function countValues(value: unknown): number {
@@ -236,8 +232,8 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
   const detailTitle = approvalDetailTitle(printTitle);
   const snapshotItems = buildApprovalSnapshotDisplayItems(instance).filter((item) => !isApprovalDetailSnapshotItem(item));
   const totalAmount = firstNumber(snapshot, AMOUNT_KEYS);
-  const rows = getApprovalPrintExpenseRows(instance.bizType, snapshot, totalAmount, detailTitle);
-  const computedTotal = rows.reduce((sum, row) => sum + normalizeAmount(row.amount), 0) || totalAmount;
+  const detailTable = getApprovalPrintExpenseTable(instance.bizType, snapshot, totalAmount, detailTitle);
+  const computedTotal = detailTable.totalAmount || totalAmount;
   const approvalRows = buildApprovalRecordRows(detail);
   const applicantName = instance.applicantName || firstText(snapshot, ["applicantName", "applicant_name", "applyUserName", "apply_user_name"]);
   const departmentName =
@@ -259,16 +255,20 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
   const attachmentCount = getAttachmentCount(snapshot);
   const printTime = formatDateTime(new Date().toISOString());
   const printUser = detail.printUserName || "-";
-  const requestNo = firstText(snapshot, ["applicationNo", "application_no", "requestNo", "request_no"], instance.bizCode || instance.instanceNo || "-");
+  const approvalNo = instance.instanceNo || firstText(snapshot, ["approvalNo", "approval_no"], instance.bizCode || "-");
 
-  const expenseRows = rows
+  const detailHeaderCells = detailTable.columns
+    .map((column) => `<th class="${column.align === "right" ? "amount-cell" : ""}">${escapeHtml(column.label)}</th>`)
+    .join("");
+
+  const expenseRows = detailTable.rows
     .map(
       (row, index) => `
         <tr>
           <td class="cell-index">${index + 1}</td>
-          <td>${escapeHtml(row.name || "-")}</td>
-          <td>${escapeHtml(row.summary || "-")}</td>
-          <td>${escapeHtml(formatPlainAmount(normalizeAmount(row.amount)))}</td>
+          ${detailTable.columns
+            .map((column) => `<td class="${column.align === "right" ? "amount-cell" : column.align === "center" ? "center-cell" : ""}">${escapeHtml(row.cells[column.key] || "-")}</td>`)
+            .join("")}
         </tr>`,
     )
     .join("");
@@ -324,10 +324,10 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
     .section-cell { padding: 5px 8px; text-align: center; font-weight: 700; background: #fff; }
     .subsection-cell { padding: 5px 8px; background: #fff; font-weight: 500; }
     .detail-table th { background: #f1f3f5; font-weight: 500; }
+    .detail-table td, .detail-table th { padding: 5px 6px; font-size: 11px; }
     .detail-table .cell-index { width: 5%; text-align: center; }
-    .detail-table .name-col { width: 32%; }
-    .detail-table .summary-col { width: 32%; }
-    .detail-table .amount-col { width: 31%; }
+    .detail-table .amount-cell { text-align: right; white-space: nowrap; }
+    .detail-table .center-cell { text-align: center; }
     .total-label { background: #fff; font-weight: 500; }
     .approval-title { text-align: center; font-weight: 700; background: #fff; }
     .muted { color: #6b7280; }
@@ -346,7 +346,7 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
   <main class="page">
     <h1 class="title">${escapeHtml(printTitle)}</h1>
     <div class="topline">
-      <div>\u7533\u8bf7\u7f16\u53f7\uff1a${escapeHtml(requestNo)}</div>
+      <div>审批编号：${escapeHtml(approvalNo)}</div>
       <div class="print-meta">
         <div>\u6253\u5370\u4eba\uff1a${escapeHtml(printUser)}</div>
         <div>\u6253\u5370\u65f6\u95f4\uff1a${escapeHtml(printTime)}</div>
@@ -379,9 +379,7 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
       <thead>
         <tr>
           <th class="cell-index">#</th>
-          <th class="name-col">明细名称</th>
-          <th class="summary-col">\u6458\u8981</th>
-          <th class="amount-col">\u91d1\u989d</th>
+          ${detailHeaderCells}
         </tr>
       </thead>
       <tbody>
@@ -422,16 +420,47 @@ function buildPrintLoadingHtml() {
   <meta charset="utf-8" />
   <title>\u6b63\u5728\u751f\u6210\u6253\u5370\u9884\u89c8</title>
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; color: #334155; font-family: "Microsoft YaHei", Arial, sans-serif; background: #f8fafc; }
-    .panel { padding: 24px 32px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; box-shadow: 0 10px 30px rgba(15,23,42,.08); }
-    .title { margin-bottom: 8px; font-size: 16px; font-weight: 600; color: #0f172a; }
-    .muted { font-size: 13px; color: #64748b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; color: #334155; font-family: "Microsoft YaHei", Arial, sans-serif; background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%); }
+    .panel { width: min(420px, calc(100vw - 32px)); padding: 28px 30px 30px; border: 1px solid #e2e8f0; border-radius: 8px; background: rgba(255,255,255,.96); box-shadow: 0 18px 48px rgba(15,23,42,.12); }
+    .loader { width: 52px; height: 52px; margin: 0 auto 18px; border-radius: 50%; border: 4px solid #dbeafe; border-top-color: #1677ff; animation: spin .85s linear infinite; }
+    .title { display: flex; align-items: center; justify-content: center; gap: 4px; margin-bottom: 18px; font-size: 16px; font-weight: 600; color: #0f172a; }
+    .dot { width: 5px; height: 5px; border-radius: 50%; background: #1677ff; animation: pulse 1.2s ease-in-out infinite; }
+    .dot:nth-child(2) { animation-delay: .16s; }
+    .dot:nth-child(3) { animation-delay: .32s; }
+    .preview { display: grid; gap: 8px; padding: 14px; border: 1px solid #e5e7eb; border-radius: 6px; background: #f8fafc; overflow: hidden; }
+    .line { height: 10px; border-radius: 999px; background: linear-gradient(90deg, #e2e8f0 0%, #f8fafc 45%, #e2e8f0 90%); background-size: 220% 100%; animation: shimmer 1.25s ease-in-out infinite; }
+    .line.title-line { width: 48%; height: 14px; margin: 0 auto 4px; }
+    .line.short { width: 42%; }
+    .line.mid { width: 68%; }
+    .line.long { width: 92%; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+    .cell { height: 24px; border-radius: 4px; background: #eef2f7; position: relative; overflow: hidden; }
+    .cell::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.78), transparent); transform: translateX(-100%); animation: sweep 1.35s ease-in-out infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 80%, 100% { opacity: .28; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+    @keyframes shimmer { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
+    @keyframes sweep { 100% { transform: translateX(100%); } }
   </style>
 </head>
 <body>
   <div class="panel">
-    <div class="title">\u6b63\u5728\u751f\u6210\u6253\u5370\u9884\u89c8</div>
-    <div class="muted">\u8bf7\u7a0d\u5019\uff0c\u5ba1\u6279\u6570\u636e\u52a0\u8f7d\u5b8c\u6210\u540e\u4f1a\u81ea\u52a8\u6253\u5f00\u6253\u5370\u9762\u677f\u3002</div>
+    <div class="loader" aria-hidden="true"></div>
+    <div class="title">
+      <span>\u6b63\u5728\u751f\u6210\u6253\u5370\u9884\u89c8</span>
+      <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+    </div>
+    <div class="preview" aria-hidden="true">
+      <div class="line title-line"></div>
+      <div class="line long"></div>
+      <div class="line mid"></div>
+      <div class="grid">
+        <div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div>
+      </div>
+      <div class="line short"></div>
+    </div>
   </div>
 </body>
 </html>`;
