@@ -453,7 +453,7 @@ function CustomerListPage() {
               placeholder="全部客户状态"
               options={[
                 { label: "已成交", value: "DEAL" },
-                { label: "待成交", value: "PENDING_DEAL" },
+                { label: "活跃", value: "PENDING_DEAL" },
               ]}
             />
           </div>
