@@ -569,8 +569,9 @@ def _serialize_hanlian_product_class(
 ) -> dict[str, Any]:
     """Serialize one course product as Hanlian product_class data."""
     status = _hanlian_status(item.status, deleted=item.is_deleted)
+    legacy_class_id = int(item.legacy_class_id) if item.legacy_class_id is not None else item.id
     return {
-        "id": int(item.legacy_class_id),
+        "id": legacy_class_id,
         "name": item.product_name,
         "status": status,
         "status_text": _status_text(status),
@@ -624,9 +625,8 @@ def get_hanlian_product_class_sync_data(db: Session) -> dict[str, list[dict[str,
         .filter(
             CourseProduct.is_deleted.is_(False),
             Certificate.is_deleted.is_(False),
-            CourseProduct.legacy_class_id.is_not(None),
         )
-        .order_by(CourseProduct.legacy_class_id.asc(), CourseProduct.id.asc())
+        .order_by(CourseProduct.legacy_class_id.is_(None).asc(), CourseProduct.legacy_class_id.asc(), CourseProduct.id.asc())
         .all()
     )
     product_ids = [row[0].id for row in product_rows]
