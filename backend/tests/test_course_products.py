@@ -1,0 +1,83 @@
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db.base import Base
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProductFeeComponent
+from app.schemas.product import CourseProductCreateRequest
+from app.services.course_products import create_product
+
+
+def _db_session():
+    """Create an isolated in-memory database session for course product tests."""
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session_local = sessionmaker(bind=engine)
+    return session_local()
+
+
+def test_create_product_persists_fee_component_name_before_flush() -> None:
+    """Verify fee component records are inserted with required names before flush."""
+    db = _db_session()
+    work_type = WorkType(id=1, name="消防设施操作员", status="ACTIVE", is_deleted=False)
+    work_level = WorkLevel(id=2, work_type_id=1, name="中级", status="ACTIVE", is_deleted=False)
+    work_direction = WorkDirection(id=3, work_type_id=1, work_level_id=2, name="监控", status="ACTIVE", is_deleted=False)
+    certificate = Certificate(
+        id=4,
+        certificate_name="消防设施操作员中级监控",
+        certificate_code="CERT000001",
+        work_type_id=1,
+        work_level_id=2,
+        work_direction_id=3,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    db.add_all([work_type, work_level, work_direction, certificate])
+    db.commit()
+
+    payload = CourseProductCreateRequest(
+        productName="消防设施操作员中级监控-基础班",
+        certificateId=4,
+        productType="STANDARD_CLASS",
+        salesChannel="TO_C",
+        salePrice=2300,
+        basePrice=2000,
+        originalPrice=2600,
+        validityType="FIXED",
+        validityDays=365,
+        status="DRAFT",
+        feeComponents=[
+            {
+                "componentName": "培训费",
+                "componentType": "COURSE_FEE",
+                "amount": 2000,
+                "pricingMode": "MANUAL",
+                "revenueIncluded": True,
+                "commissionIncluded": True,
+                "refundable": True,
+                "payableRequired": False,
+                "payableType": "NONE",
+                "payoutLimit": 1,
+                "status": "ACTIVE",
+            },
+            {
+                "componentName": "鉴定费",
+                "componentType": "APPRAISAL_FEE",
+                "amount": 300,
+                "pricingMode": "MANUAL",
+                "revenueIncluded": True,
+                "commissionIncluded": False,
+                "refundable": True,
+                "payableRequired": True,
+                "payableType": "APPRAISAL_FEE",
+                "payoutLimit": 1,
+                "status": "ACTIVE",
+            },
+        ],
+    )
+
+    item = create_product(db, payload, operator_id=6)
+
+    assert item.id is not None
+    fee_names = [row.component_name for row in db.query(CourseProductFeeComponent).order_by(CourseProductFeeComponent.id.asc()).all()]
+    assert fee_names == ["培训费", "鉴定费"]
