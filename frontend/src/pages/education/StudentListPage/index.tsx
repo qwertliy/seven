@@ -25,6 +25,7 @@ import {
 } from "@/api/students";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
+import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 
 type FilterValues = {
@@ -206,7 +207,7 @@ function StudentListPage() {
       />
 
       <div className="prototype-filter-card">
-        <Form form={form} layout="vertical" onFinish={() => search()}>
+        <Form form={form} layout="vertical" onFinish={() => search()} onKeyDown={submitOnEnter(() => search())}>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Form.Item label="关键词" name="keyword" className="mb-0">
               <Input allowClear placeholder="姓名/电话/身份证/编号" />
