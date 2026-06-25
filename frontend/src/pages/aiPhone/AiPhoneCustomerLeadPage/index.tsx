@@ -78,6 +78,7 @@ import {
 import type { FileAsset } from "@/api/storage";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
 import Select from "@/components/Select";
@@ -1211,7 +1212,21 @@ export default function AiPhoneCustomerLeadPage({
         );
       },
     },
-    { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
+    {
+      title: "联系方式",
+      dataIndex: "customerPhone",
+      width: 140,
+      render: (value?: string) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制联系方式"
+          copySuccessMessage="联系方式已复制"
+          copyErrorMessage="复制联系方式失败"
+        />
+      ),
+    },
     {
       title: "负责人",
       dataIndex: "ownerName",
@@ -1399,7 +1414,21 @@ export default function AiPhoneCustomerLeadPage({
   const importDetailColumns: TableColumnsType<AiPhonePendingCustomerImportRecordItem> = [
     { title: "Excel行号", dataIndex: "rowNum", width: 100, render: (value) => `第${value}行` },
     { title: "姓名", key: "name", width: 120, render: (_value, record) => displayText(record.importData?.name as string | undefined) },
-    { title: "手机号", key: "mobile", width: 140, render: (_value, record) => displayText(record.importData?.mobile as string | undefined) },
+    {
+      title: "手机号",
+      key: "mobile",
+      width: 140,
+      render: (_value, record) => (
+        <MaskedCopyText
+          value={record.importData?.mobile as string | undefined}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制手机号"
+          copySuccessMessage="手机号已复制"
+          copyErrorMessage="复制手机号失败"
+        />
+      ),
+    },
     { title: "失败原因", dataIndex: "failReason", width: 220, render: displayText },
     { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
   ];

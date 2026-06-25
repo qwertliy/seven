@@ -29,6 +29,7 @@ import {
   type OptionItem,
   type SystemTagOptionGroup,
 } from "@/api/crm";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
 import CityCascader from "@/components/CityCascader";
@@ -64,20 +65,10 @@ const CREATED_RANGE_OPTIONS = [
 type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
 type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
 
-function maskPhone(value?: string | null) {
-  if (!value) {
-    return "-";
-  }
-  return value.length >= 7 ? `${value.slice(0, 3)}****${value.slice(-4)}` : value;
-}
-function maskWechat(value?: string | null) {
-  const wechat = (value || "").trim();
-  if (!wechat) {
-    return "-";
-  }
-  if (wechat.length <= 3) return "***";
-  if (wechat.length <= 6) return `${wechat.slice(0, 1)}***${wechat.slice(-1)}`;
-  return `${wechat.slice(0, 3)}***${wechat.slice(-2)}`;
+function maskWechat(value: string) {
+  if (value.length <= 3) return "***";
+  if (value.length <= 6) return `${value.slice(0, 1)}***${value.slice(-1)}`;
+  return `${value.slice(0, 3)}***${value.slice(-2)}`;
 }
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
@@ -211,8 +202,36 @@ function CustomerListPage() {
           </Link>
         ),
       },
-      { title: "手机号", dataIndex: "phone", width: 140, render: maskPhone },
-      { title: "微信", dataIndex: "wechat", width: 140, render: maskWechat },
+      {
+        title: "手机号",
+        dataIndex: "phone",
+        width: 140,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="phone"
+            tooltipTitle="点击复制手机号"
+            copySuccessMessage="手机号已复制"
+            copyErrorMessage="复制手机号失败"
+          />
+        ),
+      },
+      {
+        title: "微信",
+        dataIndex: "wechat",
+        width: 140,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskText={maskWechat}
+            tooltipTitle="点击复制微信"
+            copySuccessMessage="微信已复制"
+            copyErrorMessage="复制微信失败"
+          />
+        ),
+      },
       {
         title: "学历",
         dataIndex: "education",

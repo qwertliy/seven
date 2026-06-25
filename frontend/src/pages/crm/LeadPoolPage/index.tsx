@@ -24,6 +24,7 @@ import CertificateDimensionCascader, {
 } from "@/components/CertificateDimensionCascader";
 import CityCascader from "@/components/CityCascader";
 import MetricCard from "@/components/crm/MetricCard";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
@@ -300,7 +301,22 @@ function LeadPoolPage() {
         </Link>
       ),
     },
-    { title: "联系电话", dataIndex: "phone", fixed: "left", width: 140, render: textOrDash },
+    {
+      title: "联系电话",
+      dataIndex: "phone",
+      fixed: "left",
+      width: 140,
+      render: (value?: string) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制联系电话"
+          copySuccessMessage="联系电话已复制"
+          copyErrorMessage="复制联系电话失败"
+        />
+      ),
+    },
     {
       title: "最新跟进",
       width: 260,
