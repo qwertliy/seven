@@ -212,6 +212,7 @@ function StudentOrderSupplierAssignModal({
           studentId={record.studentId}
           name={record.studentName}
           phone={record.phone}
+          maskPhone
           idCardNo={record.idCardNo}
           certificateName={record.certificateName}
         />

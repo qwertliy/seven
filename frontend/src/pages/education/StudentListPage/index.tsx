@@ -11,6 +11,7 @@ import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
   type ProductCascadeValue,
@@ -99,6 +100,7 @@ function StudentListPage() {
           studentId={record.id}
           name={record.studentName}
           phone={record.phone}
+          maskPhone
           idCardNo={record.idCardNo}
           certificateName={record.latestCertificateName}
         />
@@ -108,7 +110,16 @@ function StudentListPage() {
       title: "身份证号",
       dataIndex: "idCardNo",
       width: 190,
-      render: (value) => value || "-",
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
     },
     {
       title: "性别",
