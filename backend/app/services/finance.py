@@ -2739,6 +2739,7 @@ def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel:
     """Serialize one rebate item for approval snapshot display."""
     return {
         "orderNo": item.order_no,
+        "studentId": item.student_id,
         "studentName": item.student_name_snapshot,
         "phone": item.phone_snapshot,
         "productName": item.product_name_snapshot,
@@ -2932,6 +2933,7 @@ def _build_invoice_request_snapshot(request: FinanceInvoiceApprovalRequest, item
                 "channelName": item_snapshot.get("channelName"),
                 "counterpartyName": item_snapshot.get("counterpartyName"),
                 "occurredAt": item_snapshot.get("occurredAt"),
+                "studentId": item.student_id,
                 "studentName": item.student_name_snapshot,
                 "phone": item.phone_snapshot,
                 "productName": item.product_name_snapshot,
@@ -5453,6 +5455,7 @@ def _serialize_supplier_expense_snapshot_item(row: FinanceSupplierExpenseApplica
     payee_account = snapshot.get("payeeAccount") if isinstance(snapshot.get("payeeAccount"), dict) else {}
     return {
         "orderNo": row.order_no,
+        "studentId": row.student_id,
         "studentName": snapshot.get("studentName") or row.student_name_snapshot,
         "gender": snapshot.get("gender"),
         "idCardNo": snapshot.get("idCardNo"),
@@ -6006,6 +6009,7 @@ def _serialize_appraisal_snapshot_item(item: FinanceAppraisalFeeApplicationItem)
         "orderNo": item.order_no,
         "sourceType": item.source_type,
         "advancePaymentId": item.advance_payment_id,
+        "studentId": item.student_id,
         "studentName": item.student_name_snapshot,
         "phone": item.phone_snapshot,
         "productName": item.product_name_snapshot,

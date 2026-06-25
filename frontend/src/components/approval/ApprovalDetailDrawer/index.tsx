@@ -75,6 +75,8 @@ type ContractProductSnapshotItem = {
 
 type RebateSnapshotOrderItem = {
   orderNo?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   phone?: string;
   productName?: string;
@@ -91,6 +93,8 @@ type RebateSnapshotInvoiceItem = FileAsset;
 type SupplierExpenseSnapshotItem = {
   orderNo?: string;
   order_no?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   gender?: string;
   idCardNo?: string;
@@ -109,6 +113,8 @@ type AppraisalFeeSnapshotItem = {
   source_type?: string;
   orderNo?: string;
   order_no?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   student_name?: string;
   phone?: string;
@@ -154,6 +160,8 @@ type InvoiceSnapshotItem = {
   channelName?: string;
   counterpartyName?: string;
   occurredAt?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   phone?: string;
   productName?: string;
@@ -1112,6 +1120,7 @@ function ApprovalDetailDrawer({
         width: 180,
         render: (_, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName}
             phone={record.phone}
           />
@@ -1233,6 +1242,7 @@ function ApprovalDetailDrawer({
         width: 150,
         render: (_: unknown, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName}
             phone={record.phone}
           />
@@ -1326,6 +1336,7 @@ function ApprovalDetailDrawer({
         width: 180,
         render: (_, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName || record.student_name}
             phone={record.phone}
           />
@@ -1473,6 +1484,7 @@ function ApprovalDetailDrawer({
         width: 180,
         render: (_, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName}
             phone={record.phone}
           />
