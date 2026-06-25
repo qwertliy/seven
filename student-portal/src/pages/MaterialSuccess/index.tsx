@@ -6,7 +6,7 @@ function MaterialSuccessPage() {
   const location = useLocation();
   const state = location.state as {
     student?: { studentName?: string; phone?: string };
-    order?: { productName?: string; certificateName?: string | null };
+    order?: { productName?: string; certificateName?: string | null; headTeacher?: { name?: string | null; phone?: string | null } | null };
   } | null;
 
   return (
@@ -26,6 +26,10 @@ function MaterialSuccessPage() {
             <div>
               <span>报名项目</span>
               <strong>{state?.order?.certificateName || state?.order?.productName || "-"}</strong>
+            </div>
+            <div>
+              <span>班主任</span>
+              <strong>{state?.order?.headTeacher?.name || "-"}</strong>
             </div>
           </div>
           <button className="primary-button" type="button" onClick={() => navigate("/profile/materials")}>

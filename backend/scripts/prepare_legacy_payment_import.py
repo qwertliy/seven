@@ -724,6 +724,15 @@ def build_import_plan(paths: list[Path], batch_no: str) -> dict[str, Any]:
         summary_rows.extend(collect_summary_ledger_rows(path, summary_sheet))
     detail_rows = collect_detail_ledger_rows(paths)
     index = load_current_order_index()
+    detail_row_keys = {
+        (
+            normalize_text(row.get("studentName")),
+            normalize_text(row.get("baseIdCard")),
+            money(row.get("totalAmount")),
+            normalize_text(row.get("paymentDate")),
+        )
+        for row in detail_rows
+    }
     base_totals: dict[str, Decimal] = {}
     for row in summary_rows:
         if row["baseIdCard"]:
@@ -742,6 +751,18 @@ def build_import_plan(paths: list[Path], batch_no: str) -> dict[str, Any]:
         if status.startswith("SKIP_"):
             continue
         order = match.get("order")
+        if matched_row.get("sourceSheet") == "202401起收款汇总":
+            if is_appraisal_fee_disbursement_row(row):
+                actions.append(appraisal_fee_payment_action(matched_row, order, batch_no)) if order else None
+            if money(row.get("examUnpaidAmount")) > 0 and order is not None:
+                actions.append(receivable_action(matched_row, order, batch_no))
+            invoice = invoice_action(matched_row, order, batch_no) if order is not None else None
+            if invoice:
+                actions.append(invoice)
+            rebate = rebate_action(matched_row, order, batch_no) if order is not None else None
+            if rebate:
+                actions.append(rebate)
+            continue
         if order is None:
             actions.append(
                 special_ledger_action(
@@ -777,11 +798,10 @@ def build_import_plan(paths: list[Path], batch_no: str) -> dict[str, Any]:
         order, _reason = resolve_detail_order(row, index)
         if order is None:
             continue
-        detail_order_correction_groups.setdefault(int(order["id"]), []).append(detail_order_correction_row(row))
+        order_correction_groups.setdefault(int(order["id"]), {"order": order, "rows": []})["rows"].append(detail_order_correction_row(row))
 
     for group in order_correction_groups.values():
-        detail_rows_for_order = detail_order_correction_groups.get(int(group["order"]["id"]), [])
-        action = grouped_order_correction_action(group["order"], [*group["rows"], *detail_rows_for_order], batch_no)
+        action = grouped_order_correction_action(group["order"], group["rows"], batch_no)
         if action:
             actions.append(action)
 

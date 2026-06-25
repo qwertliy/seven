@@ -13,6 +13,8 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.security import create_token
+from app.models.auth import UnifiedUser, UnifiedUserWechatProfile
+from app.models.booking import EducationClass, EducationClassStudent
 from app.models.business import COrder, Student
 from app.models.education_lifecycle import StudentMaterialField, StudentMaterialSubmission
 from app.schemas.education_lifecycle import MaterialSubmissionSaveRequest
@@ -440,6 +442,59 @@ def _student_order_for_materials(db: Session, student: Student) -> COrder | None
     return query.order_by(COrder.created_at.desc().nullslast(), COrder.id.desc()).first()
 
 
+def _student_order_head_teacher(db: Session, order: COrder) -> dict[str, Any] | None:
+    """Return the head teacher contact shown to student after order assignment."""
+    teacher_id = order.teacher_id
+    teacher_name: str | None = None
+    teacher: UnifiedUser | None = None
+    if teacher_id is not None:
+        teacher = (
+            db.query(UnifiedUser)
+            .filter(UnifiedUser.id == teacher_id, UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+            .first()
+        )
+        if teacher is not None:
+            teacher_name = teacher.real_name or teacher.username
+    else:
+        row = (
+            db.query(EducationClass, EducationClassStudent)
+            .join(EducationClassStudent, EducationClassStudent.class_id == EducationClass.id)
+            .filter(
+                EducationClassStudent.order_id == order.id,
+                EducationClassStudent.is_deleted.is_(False),
+                EducationClassStudent.status == "ACTIVE",
+                EducationClass.is_deleted.is_(False),
+                EducationClass.status == "ACTIVE",
+            )
+            .order_by(EducationClassStudent.joined_at.desc(), EducationClassStudent.id.desc())
+            .first()
+        )
+        if row is not None:
+            education_class, _class_student = row
+            teacher_id = education_class.head_teacher_id
+            teacher_name = education_class.head_teacher_name
+    if teacher_id is None:
+        return None
+    if teacher is None:
+        teacher = (
+            db.query(UnifiedUser)
+            .filter(UnifiedUser.id == teacher_id, UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+            .first()
+        )
+    profile = (
+        db.query(UnifiedUserWechatProfile)
+        .filter(UnifiedUserWechatProfile.user_id == teacher_id)
+        .first()
+    )
+    return {
+        "id": teacher_id,
+        "name": teacher_name or (teacher.real_name if teacher else None) or (teacher.username if teacher else None),
+        "phone": teacher.phone if teacher else None,
+        "wechat": profile.wechat if profile else None,
+        "wechatQrCodeUrl": profile.wechat_qr_code_url if profile else None,
+    }
+
+
 def _student_actor(student: Student) -> StudentActor:
     """Build a lightweight student actor."""
     return StudentActor(id=student.id, username=student.phone, real_name=student.student_name)
@@ -519,6 +574,7 @@ def get_student_materials(db: Session, student: Student) -> dict[str, Any]:
         "orderNo": order.order_no,
         "productName": order.product_name,
         "certificateName": order.certificate_name,
+        "headTeacher": _student_order_head_teacher(db, order),
     }
     data["completion"] = _completion_for_materials(data)
     data["materialStatus"] = "COMPLETED" if not data["completion"]["missingFieldCodes"] else ("FILLING" if data.get("items") else "NOT_STARTED")

@@ -15,6 +15,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import { formatDateTime } from "@/utils/date";
+import { showCOrderHeadTeacherWechatModal } from "../../cOrderEffectiveNotice";
 import { enumLabel, textOrDash } from "../../cCrmShared";
 
 type ChinaumsPaymentModalProps = {
@@ -137,6 +138,11 @@ function ChinaumsPaymentModal({
     };
   }, [open, order?.id, order?.paymentBusinessSubjectId]);
 
+  async function handlePaidOrder(paidOrder: COrderItem) {
+    showCOrderHeadTeacherWechatModal(paidOrder);
+    await onPaid?.(paidOrder);
+  }
+
   useEffect(() => {
     if (!open || !order || !subjectLoaded || payment || !selectedBusinessSubjectId) {
       return;
@@ -154,7 +160,7 @@ function ChinaumsPaymentModal({
         if (!ignore) {
           setPayment(result);
           if (result.status === "PAID") {
-            await onPaid?.(result.order);
+            await handlePaidOrder(result.order);
           }
         }
       } catch (error) {
@@ -181,7 +187,7 @@ function ChinaumsPaymentModal({
         const result = await fetchCDealPaymentStatus(order.id);
         setPayment(result);
         if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
-          await onPaid?.(result.order);
+          await handlePaidOrder(result.order);
         }
       } catch {
         window.clearInterval(timer);
@@ -198,7 +204,7 @@ function ChinaumsPaymentModal({
       setPayment(result);
       if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
         messageApi.success("支付已确认");
-        await onPaid?.(result.order);
+        await handlePaidOrder(result.order);
       } else {
         messageApi.success("支付状态已同步");
       }
@@ -219,7 +225,7 @@ function ChinaumsPaymentModal({
         setPayment(nextPayment);
       }
       messageApi.success("模拟支付已完成");
-      await onPaid?.(nextPayment?.order || result.order);
+      await handlePaidOrder(nextPayment?.order || result.order);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "模拟支付失败");
     } finally {

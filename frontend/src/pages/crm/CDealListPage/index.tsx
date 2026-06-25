@@ -37,6 +37,8 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
@@ -59,7 +61,9 @@ import {
   canApplyCOrderRefund,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
+  orderForAutoOnlinePayment,
 } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 const DEAL_STATUS_SHORTCUTS = [
@@ -154,6 +158,7 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 function CDealListPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -1083,17 +1088,14 @@ function CDealListPage() {
           setDealSubmitting(true);
           try {
             const result = await confirmCDeal(payload);
-            const shouldOpenPayment = Boolean(payload.depositEnabled && payload.depositAmount);
-            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : shouldOpenPayment ? "成交已添加，已进入定金支付" : "成交已添加");
+            const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+              ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+              : null;
+            showCOrderHeadTeacherWechatModal(result.order);
+            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : autoPaymentOrder ? "成交已添加，已进入在线支付" : "成交已添加");
             setDealOpen(false);
-            if (shouldOpenPayment) {
-              setPaymentOrder({
-                ...result.order,
-                paymentBusinessSubjectId:
-                  payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE"
-                    ? payload.businessSubjectId
-                    : undefined,
-              });
+            if (autoPaymentOrder) {
+              setPaymentOrder(autoPaymentOrder);
               setQueryKey((previous) => previous + 1);
             } else if (result.order.paymentStatus === "PARTIAL") {
               setPaymentOrder(result.order);

@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import OperationTypeTag from "@/components/OperationTypeTag";
 import PageHeader from "@/components/PageHeader";
@@ -51,7 +53,8 @@ import {
   userOptions,
 } from "../cCrmShared";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { canShowCOrderOnlinePay } from "../cOrderActions";
+import { canShowCOrderOnlinePay, orderForAutoOnlinePayment } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 type InfoItem = {
   label: string;
@@ -380,6 +383,8 @@ function DealOrderList({
 
 function LeadDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [detail, setDetail] = useState<CLeadDetailResponse | null>(null);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -948,16 +953,25 @@ function LeadDetailPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(result.requiresApproval ? "成交已确认，待审批" : "成交已确认");
+              const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+                ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+                : null;
+              showCOrderHeadTeacherWechatModal(result.order);
+              messageApi.success(result.requiresApproval ? "成交已确认，待审批" : autoPaymentOrder ? "成交已确认，已进入在线支付" : "成交已确认");
               setDealOpen(false);
-              navigate("/crm/deals", {
-                state: {
-                  openOrder: {
-                    ...result.order,
-                    paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+              if (autoPaymentOrder) {
+                setPaymentOrder(autoPaymentOrder);
+                await loadData();
+              } else {
+                navigate("/crm/deals", {
+                  state: {
+                    openOrder: {
+                      ...result.order,
+                      paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                    },
                   },
-                },
-              });
+                });
+              }
             } catch (error) {
               messageApi.error(
                 error instanceof Error ? error.message : "确认成交失败"

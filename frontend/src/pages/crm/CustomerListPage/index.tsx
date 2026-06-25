@@ -23,6 +23,7 @@ import {
   syncCCustomersToAiPhone,
   updateCCustomer,
   type CConfirmDealPayload,
+  type COrderItem,
   type CCustomerFormPayload,
   type CCustomerItem,
   type FieldOptionGroups,
@@ -31,12 +32,14 @@ import {
 } from "@/api/crm";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
+import { hasPermission } from "@/components/auth/permission";
 import CityCascader from "@/components/CityCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import { submitOnEnter } from "@/utils/form";
 import { type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
@@ -51,6 +54,8 @@ import {
   textOrDash,
   userOptions,
 } from "../cCrmShared";
+import { orderForAutoOnlinePayment } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 type DateRangeValue = [Dayjs, Dayjs] | null;
 
@@ -83,7 +88,7 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 function CustomerListPage() {
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
-  const { permissionCodes } = useAuth();
+  const { permissionCodes, user } = useAuth();
   const canSyncAiPhone = permissionCodes.includes("crm:c-customer:sync-ai-phone");
   const [items, setItems] = useState<CCustomerItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -116,6 +121,7 @@ function CustomerListPage() {
     null
   );
   const [dealCustomer, setDealCustomer] = useState<CCustomerItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
 
   const loadMeta = async () => {
@@ -594,11 +600,20 @@ function CustomerListPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : "成交已发起");
+              const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+                ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+                : null;
+              showCOrderHeadTeacherWechatModal(result.order);
+              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : autoPaymentOrder ? "成交已发起，已进入在线支付" : "成交已发起");
               setDealCustomer(null);
-              navigate("/crm/deals", {
-                state: { openOrder: result.order },
-              });
+              if (autoPaymentOrder) {
+                setPaymentOrder(autoPaymentOrder);
+                setQueryKey((previous) => previous + 1);
+              } else {
+                navigate("/crm/deals", {
+                  state: { openOrder: result.order },
+                });
+              }
             } catch (error) {
               messageApi.error(error instanceof Error ? error.message : "发起成交失败");
             } finally {
@@ -607,6 +622,34 @@ function CustomerListPage() {
           }}
         />
       ) : null}
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
+        onClose={() => setPaymentOrder(null)}
+        onPaid={() => {
+          setPaymentOrder(null);
+          setQueryKey((previous) => previous + 1);
+          messageApi.success("订单支付成功");
+        }}
+      />
     </div>
   );
 }

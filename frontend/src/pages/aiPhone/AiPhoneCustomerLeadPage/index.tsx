@@ -40,6 +40,7 @@ import {
   createCCustomer,
   fetchCCrmMetaOptions,
   type CConfirmDealPayload,
+  type COrderItem,
   type CCustomerFormPayload,
   type CCustomerItem,
   type FieldOptionGroups,
@@ -89,6 +90,9 @@ import { buildSearchText } from "@/components/Select/search";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
 import { CustomerFormModal } from "@/pages/crm/cCrmShared";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import { orderForAutoOnlinePayment } from "@/pages/crm/cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "@/pages/crm/cOrderEffectiveNotice";
 import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
@@ -428,6 +432,7 @@ export default function AiPhoneCustomerLeadPage({
   >([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
   const [customerTagGroups, setCustomerTagGroups] = useState<SystemTagOptionGroup[]>([]);
@@ -1115,12 +1120,20 @@ export default function AiPhoneCustomerLeadPage({
     setDealSubmitting(true);
     try {
       const result = await confirmCDeal(payload);
-      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
+      const autoPaymentOrder = can("crm:c-deal:pay")
+        ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+        : null;
+      showCOrderHeadTeacherWechatModal(result.order);
+      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : autoPaymentOrder ? "成交已添加，已进入在线支付" : "成交已添加，电子合同已生成");
       setDealOpen(false);
       setDealRecord(null);
-      navigate("/crm/deals", {
-        state: { openOrder: result.order },
-      });
+      if (autoPaymentOrder) {
+        setPaymentOrder(autoPaymentOrder);
+      } else {
+        navigate("/crm/deals", {
+          state: { openOrder: result.order },
+        });
+      }
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "发起成交失败");
     } finally {
@@ -2021,6 +2034,33 @@ export default function AiPhoneCustomerLeadPage({
           onSubmit={submitDeal}
         />
       ) : null}
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
+        onClose={() => setPaymentOrder(null)}
+        onPaid={() => {
+          setPaymentOrder(null);
+          messageApi.success("订单支付成功");
+        }}
+      />
     </div>
   );
 }

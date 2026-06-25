@@ -18,7 +18,8 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.ai_phone import AiPhoneEmployee
-from app.models.auth import UnifiedUser
+from app.models.auth import UnifiedUser, UnifiedUserWechatProfile
+from app.models.booking import EducationClass
 from app.models.business import (
     CContract,
     CContractAccessLog,
@@ -1437,6 +1438,37 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
 
 def create_or_bind_student_from_free_service_order(db: Session, order: COrder, current_user: UnifiedUser | None) -> Student:
     """Create or bind the student after a free service order is approved."""
+    student = ensure_c_order_effective_side_effects(db, order, current_user, source="FREE_SERVICE_APPROVED")
+    if student is None:
+        raise AppError("CRM-C-DEAL-FREE-SERVICE-EFFECTIVE-001", "免费服务订单尚未生效，无法创建学员", 400)
+    return student
+
+
+def _should_apply_c_order_effective_side_effects(order: COrder) -> bool:
+    """Return whether one C-end order has reached the effective business state."""
+    if order.is_deleted:
+        return False
+    if order.order_effect_status != "VALID":
+        return False
+    if order.payment_status == "PAID":
+        return True
+    if order.payment_status == "FREE_SERVICE" and order.free_service_approval_status == "APPROVED":
+        return True
+    if order.service_first and order.service_first_approval_status == "APPROVED":
+        return True
+    return False
+
+
+def ensure_c_order_effective_side_effects(
+    db: Session,
+    order: COrder,
+    current_user: UnifiedUser | None,
+    *,
+    source: str,
+) -> Student | None:
+    """Apply student binding, supplier hook and auto class assignment after an order becomes effective."""
+    if not _should_apply_c_order_effective_side_effects(order):
+        return None
     student = _create_or_update_student_from_paid_order(db, order, current_user)
     order.student_id = student.id
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
@@ -1447,7 +1479,8 @@ def create_or_bind_student_from_free_service_order(db: Session, order: COrder, c
     create_supplier_expense_for_order(db, order, current_user)
     from app.services.booking import trigger_auto_class_assignment_for_order
 
-    trigger_auto_class_assignment_for_order(db, order, current_user, source="FREE_SERVICE_APPROVED")
+    trigger_auto_class_assignment_for_order(db, order, current_user, source=source)
+    db.flush()
     return student
 
 
@@ -1918,6 +1951,7 @@ def serialize_c_order(
             payment_subject_id = payment_subject_id or _payment_order_subject_id(db, payment_order)
             payment_subject_name = payment_subject_name or payment_order.business_subject_name
             payment_subject_snapshot = payment_subject_snapshot or payment_order.business_subject_snapshot
+    head_teacher = _c_order_head_teacher(db, item)
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -2000,6 +2034,46 @@ def serialize_c_order(
         "paidAt": item.paid_at,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+        "headTeacher": head_teacher,
+    }
+
+
+def _c_order_head_teacher(db: Session | None, item: COrder) -> dict[str, Any] | None:
+    """Return the assigned class head teacher contact for one order."""
+    if db is None:
+        return None
+    teacher_id = item.teacher_id
+    teacher_name: str | None = None
+    if item.teaching_class_id is not None:
+        education_class = (
+            db.query(EducationClass)
+            .filter(
+                EducationClass.id == item.teaching_class_id,
+                EducationClass.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if education_class is not None:
+            teacher_id = teacher_id or education_class.head_teacher_id
+            teacher_name = education_class.head_teacher_name
+    if teacher_id is None:
+        return None
+    teacher = (
+        db.query(UnifiedUser)
+        .filter(UnifiedUser.id == teacher_id, UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+        .first()
+    )
+    profile = (
+        db.query(UnifiedUserWechatProfile)
+        .filter(UnifiedUserWechatProfile.user_id == teacher_id)
+        .first()
+    )
+    return {
+        "id": teacher_id,
+        "name": teacher_name or (teacher.real_name if teacher else None) or (teacher.username if teacher else None),
+        "phone": teacher.phone if teacher else None,
+        "wechat": profile.wechat if profile else None,
+        "wechatQrCodeUrl": profile.wechat_qr_code_url if profile else None,
     }
 
 
@@ -6501,6 +6575,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(order)
         db.commit()
         db.refresh(order)
+    order = _get_c_order_or_404(db, order.id)
+    ensure_c_order_effective_side_effects(db, order, current_user, source="ORDER_CREATED")
+    db.commit()
+    db.refresh(order)
     source_name = lead.lead_name if lead else customer.customer_name
     source_type_label = "线索" if payload.source_type == "lead" else "客户" if payload.source_type == "customer" else "手动成交"
     _audit_target(
@@ -6538,6 +6616,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             contract=contract,
             owner_name=current_user.real_name,
             channel=channel_map.get(order.channel_id),
+            db=db,
         ),
         "contract": serialize_c_contract(contract, order, customer, current_user.real_name) if contract else None,
         "requiresApproval": requires_approval,
@@ -7191,12 +7270,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     db.add(item)
     db.add(order)
     if order.payment_status == "PAID":
-        from app.services.supplier_finance import create_supplier_expense_for_order
-
-        create_supplier_expense_for_order(db, order, current_user)
-        from app.services.booking import trigger_auto_class_assignment_for_order
-
-        trigger_auto_class_assignment_for_order(db, order, current_user, source="PAYMENT_RECORD")
+        ensure_c_order_effective_side_effects(db, order, current_user, source="PAYMENT_RECORD")
     db.commit()
     db.refresh(item)
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)
@@ -7253,6 +7327,7 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
             current_user.real_name,
             fee_items=order_fee_item_map(db, [order.id]).get(order.id),
             channel=channel_map.get(order.channel_id),
+            db=db,
         ),
         "studentId": result["studentId"],
         "paymentId": result["paymentId"],
@@ -7277,6 +7352,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
             product_detail=product_map.get(order.product_id),
             fee_items=fee_item_map.get(order.id),
             channel=channel_map.get(order.channel_id),
+            db=db,
         ),
         "feeItems": fee_item_map.get(order.id, []),
         "productDetail": product_map.get(order.product_id),

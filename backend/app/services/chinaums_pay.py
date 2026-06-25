@@ -19,11 +19,11 @@ from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPa
 from app.services.chinaums_pay_client import ChinaumsPayClient
 from app.services.crm_c import (
     _assert_c_order_access,
-    _create_or_update_student_from_paid_order,
     _generate_biz_no,
     _money,
     _normalize_text,
     _get_c_order_or_404,
+    ensure_c_order_effective_side_effects,
     serialize_c_order,
     serialize_c_payment_record,
 )
@@ -486,6 +486,7 @@ def _serialize_payment_status(
             contract=contract,
             owner_name=current_user.real_name,
             fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+            db=db,
         ),
         "customer": None if customer is None else {"id": customer.id, "customerName": customer.customer_name},
     }
@@ -847,8 +848,7 @@ def finalize_paid_order(
 
     student = None
     if order.payment_status == "PAID":
-        student = _create_or_update_student_from_paid_order(db, order, current_user)
-        order.student_id = student.id
+        student = ensure_c_order_effective_side_effects(db, order, current_user, source=source or "PAYMENT_PAID")
     if payment_order is not None:
         payment_order.status = "PAID"
         payment_order.paid_at = paid_at
@@ -879,12 +879,6 @@ def finalize_paid_order(
         from app.services.c_order_product_changes import create_order_deal_performance
 
         create_order_deal_performance(db, order, current_user)
-        from app.services.supplier_finance import create_supplier_expense_for_order
-
-        create_supplier_expense_for_order(db, order, current_user)
-        from app.services.booking import trigger_auto_class_assignment_for_order
-
-        trigger_auto_class_assignment_for_order(db, order, current_user, source=source or "PAYMENT_PAID")
 
     db.add(order)
     db.commit()
@@ -900,8 +894,9 @@ def finalize_paid_order(
             contract=contract,
             owner_name=current_user.real_name if current_user else None,
             fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+            db=db,
         ),
-        "studentId": student.id,
+        "studentId": student.id if student is not None else order.student_id,
         "paymentId": payment_record.id,
         "paymentRecord": serialize_c_payment_record(payment_record, order, customer, current_user.real_name if current_user else None),
     }

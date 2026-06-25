@@ -474,6 +474,7 @@ export type COrderItem = {
   paidAmount: number;
   depositEnabled?: boolean;
   depositAmount?: number;
+  unpaidAmount?: number;
   availableInvoiceAmount?: number;
   revenueAmount?: number;
   commissionBaseAmount?: number;
@@ -501,6 +502,13 @@ export type COrderItem = {
   createdAt?: string;
   updatedAt?: string;
   studentId?: number;
+  headTeacher?: {
+    id: number;
+    name?: string | null;
+    phone?: string | null;
+    wechat?: string | null;
+    wechatQrCodeUrl?: string | null;
+  } | null;
   latestApproval?: COrderApprovalItem | null;
 };
 

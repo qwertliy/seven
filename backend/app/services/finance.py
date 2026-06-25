@@ -58,7 +58,7 @@ from app.services.approval_engine import (
     validate_approval_dsl,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
-from app.services.crm_c import _apply_related_scope, _create_or_update_student_from_paid_order, _generate_biz_no, _money, _normalize_text
+from app.services.crm_c import _apply_related_scope, ensure_c_order_effective_side_effects, _generate_biz_no, _money, _normalize_text
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
     count_pending_finance_refund_applications,
@@ -451,20 +451,13 @@ def create_or_update_service_first_receivable(db: Session, order: COrder, operat
 
 def activate_service_first_order(db: Session, order: COrder, operator: UnifiedUser | None) -> FinanceReceivable:
     """Activate a service-first order, bind/create student, and create receivable."""
-    student = _create_or_update_student_from_paid_order(db, order, operator)
-    order.student_id = student.id
     order.status = "EFFECTIVE_PENDING_PAYMENT" if _money(order.paid_amount) < _money(order.amount) else "PAID"
     order.unpaid_amount = max(_money(order.amount) - _money(order.paid_amount), 0)
     order.payment_status = "PAID" if order.unpaid_amount <= 0 else "PARTIAL" if _money(order.paid_amount) > 0 else "UNPAID"
     order.updated_by = operator.id if operator else (order.updated_by or order.created_by or 1)
     db.add(order)
     db.flush()
-    from app.services.supplier_finance import create_supplier_expense_for_order
-
-    create_supplier_expense_for_order(db, order, operator)
-    from app.services.booking import trigger_auto_class_assignment_for_order
-
-    trigger_auto_class_assignment_for_order(db, order, operator, source="SERVICE_FIRST_APPROVED")
+    ensure_c_order_effective_side_effects(db, order, operator, source="SERVICE_FIRST_APPROVED")
     return create_or_update_service_first_receivable(db, order, operator)
 
 
@@ -897,14 +890,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         order.status = "PAID" if order.payment_status == "PAID" else "EFFECTIVE_PENDING_PAYMENT" if order.service_first else "PENDING_PAY"
         order.paid_at = now.isoformat()
         if order.payment_status == "PAID":
-            student = _create_or_update_student_from_paid_order(db, order, operator)
-            order.student_id = student.id
-            from app.services.supplier_finance import create_supplier_expense_for_order
-
-            create_supplier_expense_for_order(db, order, operator)
-            from app.services.booking import trigger_auto_class_assignment_for_order
-
-            trigger_auto_class_assignment_for_order(db, order, operator, source="FUND_LEDGER_ALLOCATION")
+            ensure_c_order_effective_side_effects(db, order, operator, source="FUND_LEDGER_ALLOCATION")
         order.updated_by = operator.id
         db.add(order)
         if order.payment_status == "PAID":

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AppPage from "@/components/AppPage";
 import BasicProfileForm, { type BasicProfileDraft } from "@/components/BasicProfileForm";
+import HeadTeacherWechatModal from "@/components/HeadTeacherWechatModal";
 import UnifiedMaterialForm from "@/components/UnifiedMaterialForm";
 import Toast from "@/components/Toast";
 import { fetchBasicProfile, fetchMaterialContext, saveBasicProfile, saveMaterialContext, type StudentBasicProfile } from "@/api/profile";
@@ -15,6 +16,7 @@ function MaterialProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
+  const [wechatModalOpen, setWechatModalOpen] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -27,6 +29,13 @@ function MaterialProfilePage() {
       .then(([basicProfile, materialContext]) => {
         setProfile(basicProfile);
         setContext(materialContext);
+        const qrCodeUrl = materialContext.order?.headTeacher?.wechatQrCodeUrl;
+        const orderId = materialContext.order?.id;
+        const storageKey = orderId ? `student-portal-head-teacher-wechat:${orderId}` : "";
+        if (qrCodeUrl && storageKey && window.localStorage.getItem(storageKey) !== "shown") {
+          setWechatModalOpen(true);
+          window.localStorage.setItem(storageKey, "shown");
+        }
       })
       .catch((error) => setToast(error instanceof Error ? error.message : "资料加载失败"))
       .finally(() => setLoading(false));
@@ -57,6 +66,11 @@ function MaterialProfilePage() {
   return (
     <AppPage className="material-page" title="报名资料">
       <Toast message={toast} />
+      <HeadTeacherWechatModal
+        open={wechatModalOpen}
+        teacher={context?.order?.headTeacher}
+        onClose={() => setWechatModalOpen(false)}
+      />
       <div className="page-pad material-content">
         <section className="material-hero">
           <span>资料填写</span>

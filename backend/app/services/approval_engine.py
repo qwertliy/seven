@@ -2022,11 +2022,10 @@ def _sync_c_free_service_approval_state(
         order.free_service_approval_status = "APPROVING"
     elif approval_status == "APPROVED":
         order.free_service_approval_status = "APPROVED"
-        if order.student_id is None:
-            from app.services.crm_c import create_or_bind_student_from_free_service_order
+        from app.services.crm_c import ensure_c_order_effective_side_effects
 
-            operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
-            create_or_bind_student_from_free_service_order(db, order, operator)
+        operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
+        ensure_c_order_effective_side_effects(db, order, operator, source="FREE_SERVICE_APPROVED")
     elif approval_status == "REJECTED":
         order.free_service_approval_status = "APPROVAL_REJECTED"
     elif approval_status == "CANCELED":
