@@ -1213,6 +1213,8 @@ export function ConfirmDealModal({
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
+      depositEnabled: Boolean(values.depositEnabled),
+      depositAmount: values.depositEnabled ? values.depositAmount : undefined,
       sourceType,
       sourceId,
     };
@@ -1234,6 +1236,8 @@ export function ConfirmDealModal({
   const effectiveDealPayMethod = selectedDealPayMethod || (!selectedChannelId ? "ONLINE" : undefined);
   const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
+  const selectedDepositEnabled = Form.useWatch("depositEnabled", form);
+  const selectedDepositAmount = Form.useWatch("depositAmount", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
   const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
   const selectedStudentDealMode = Form.useWatch("studentDealMode", form) || "NEW";
@@ -1274,6 +1278,11 @@ export function ConfirmDealModal({
     }
     return Math.max(0, Number(dealAmount) - Number(selectedChannelBasePrice));
   }, [dealAmount, selectedChannelBasePrice, selectedDealPayMethod]);
+  const balanceAmount = useMemo(() => {
+    if (!selectedDepositEnabled || dealAmount === undefined || dealAmount === null) return undefined;
+    if (selectedDepositAmount === undefined || selectedDepositAmount === null) return undefined;
+    return Math.max(0, Number(dealAmount) - Number(selectedDepositAmount));
+  }, [dealAmount, selectedDepositAmount, selectedDepositEnabled]);
   const selectedSupplierPrice = useMemo(
     () => supplierPriceOptions.find((item) => item.id === selectedSupplierProductPriceId),
     [selectedSupplierProductPriceId, supplierPriceOptions],
@@ -1412,6 +1421,8 @@ export function ConfirmDealModal({
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: initialValues?.serviceFirst || false,
       serviceFirstReason: initialValues?.serviceFirstReason,
+      depositEnabled: initialValues?.depositEnabled || false,
+      depositAmount: initialValues?.depositAmount,
       contractTemplateId: initialValues?.contractTemplateId,
       amount: initialValues?.amount,
       specialTerms: initialValues?.specialTerms,
@@ -1482,7 +1493,10 @@ export function ConfirmDealModal({
         : ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"];
     }
     if (step === 2) {
-      const names = ["dealPayMethod", "serviceFirst"] as string[];
+      const names = ["dealPayMethod", "depositEnabled", "serviceFirst"] as string[];
+      if (selectedDepositEnabled) {
+        names.push("depositAmount");
+      }
       if (effectiveDealPayMethod === "ONLINE") {
         names.push("businessSubjectId");
       }
@@ -1616,6 +1630,7 @@ export function ConfirmDealModal({
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+      form.setFieldsValue({ depositEnabled: false, depositAmount: undefined });
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldValue("amount", 0);
@@ -1626,6 +1641,17 @@ export function ConfirmDealModal({
       }
     }
   }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!selectedDepositEnabled) {
+      form.setFieldsValue({ depositAmount: undefined });
+      return;
+    }
+    if (selectedDepositAmount !== undefined && selectedDepositAmount !== null && dealAmount !== undefined && Number(selectedDepositAmount) >= Number(dealAmount)) {
+      form.setFieldValue("depositAmount", undefined);
+    }
+  }, [dealAmount, form, open, selectedDepositAmount, selectedDepositEnabled]);
 
   useEffect(() => {
     if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId || !selectedChannelId) {
@@ -2049,6 +2075,37 @@ export function ConfirmDealModal({
                 <div className="text-xs text-amber-600">
                   {shouldShowApprovalHint ? `成交金额低于${selectedChannelId ? "渠道底价" : "底价"}将会发起审批。` : ""}
                 </div>
+              </div>
+            ) : null}
+            {!isFreeService ? (
+              <div className="md:col-span-2 rounded-[8px] border border-slate-100 bg-white px-3 py-3">
+                <Form.Item name="depositEnabled" valuePropName="checked" className="mb-2">
+                  <Checkbox>支付定金</Checkbox>
+                </Form.Item>
+                {selectedDepositEnabled ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <Form.Item
+                      label="定金金额"
+                      name="depositAmount"
+                      rules={[
+                        { required: true, message: "请输入定金金额" },
+                        {
+                          validator: async (_rule, value) => {
+                            if (value === undefined || value === null) return;
+                            if (Number(value) <= 0) throw new Error("定金金额必须大于0");
+                            if (dealAmount !== undefined && Number(value) >= Number(dealAmount)) throw new Error("定金金额必须小于成交金额");
+                          },
+                        },
+                      ]}
+                    >
+                      <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入定金金额" />
+                    </Form.Item>
+                    <div className="text-xs text-slate-600">
+                      <div>尾款金额：{formatCurrency(balanceAmount)}</div>
+                      <div className="mt-1 text-amber-600">定金支付完成后订单仍不生效，尾款付清后才会生效。</div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {selectedChannelId && selectedProductId && selectedChannelBasePrice !== undefined && !isFreeService ? (

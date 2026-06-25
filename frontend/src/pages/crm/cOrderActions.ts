@@ -1,7 +1,7 @@
-import type { COrderItem } from "@/api/crm";
+import type { CConfirmDealPayload, COrderItem } from "@/api/crm";
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
-const PAYABLE_ORDER_STATUSES = new Set(["PENDING_PAY", "EFFECTIVE_PENDING_PAYMENT"]);
+const PAYABLE_ORDER_STATUSES = new Set(["PENDING_PAY", "PARTIAL_PAID", "EFFECTIVE_PENDING_PAYMENT"]);
 const SIGNABLE_CONTRACT_STATUSES = new Set(["APPROVED", "ACTIVE"]);
 const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
@@ -33,6 +33,38 @@ export function canShowCOrderOnlinePay(order?: COrderItem | null) {
   if (order.paymentStatus === "PAID" || order.paymentStatus === "FREE_SERVICE") return false;
   if (!PAYABLE_ORDER_STATUSES.has(order.status)) return false;
   return (order.dealPayMethod || "ONLINE") === "ONLINE";
+}
+
+/**
+ * Return an order that should open the online payment modal after deal creation.
+ */
+export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDealPayload, requiresApproval = false) {
+  const dealPayMethod = payload.dealPayMethod || "ONLINE";
+  const nextOrder = {
+    ...order,
+    dealPayMethod,
+    paymentBusinessSubjectId:
+      dealPayMethod !== "BANK_TRANSFER" && dealPayMethod !== "FREE_SERVICE"
+        ? payload.businessSubjectId || order.paymentBusinessSubjectId
+        : order.paymentBusinessSubjectId,
+  };
+  if (requiresApproval || dealPayMethod !== "ONLINE") return null;
+  return canShowCOrderOnlinePay(nextOrder) ? nextOrder : null;
+}
+
+/**
+ * Return whether a C-end order has become effective and can show head teacher contact.
+ */
+export function isEffectiveCOrder(order?: COrderItem | null) {
+  if (!order) return false;
+  if (order.orderEffectStatus === "INVALID") return false;
+  if (!order.studentId) return false;
+  if (order.paymentStatus === "PAID") return true;
+  if (order.paymentStatus === "FREE_SERVICE" && order.freeServiceApprovalStatus === "APPROVED") return true;
+  if (order.status === "FREE_SERVICE" && order.freeServiceApprovalStatus === "APPROVED") return true;
+  if (order.serviceFirst && order.serviceFirstApprovalStatus === "APPROVED") return true;
+  if (order.status === "EFFECTIVE_PENDING_PAYMENT") return true;
+  return false;
 }
 
 /**

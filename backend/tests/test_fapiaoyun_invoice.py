@@ -615,8 +615,8 @@ def test_fapiaoyun_callback_persists_decoded_payload_and_pdf_url(monkeypatch) ->
         get_settings.cache_clear()
 
 
-def test_fapiaoyun_callback_route_records_audit_log(monkeypatch) -> None:
-    """Verify the public callback route writes one readable operation log."""
+def test_fapiaoyun_callback_route_does_not_write_audit_log(monkeypatch) -> None:
+    """Verify the public callback route no longer writes an operation log."""
     app = create_app()
     engine, db = _make_shared_db()
     try:
@@ -679,13 +679,7 @@ def test_fapiaoyun_callback_route_records_audit_log(monkeypatch) -> None:
 
         assert response.status_code == 200
         rows = db.query(SystemLog).order_by(SystemLog.id.desc()).all()
-        assert rows
-        assert rows[0].request_path == "/api/public/invoices/callback"
-        assert rows[0].action == "finance:invoice:callback"
-        assert rows[0].content == "接收发票云开票回调【INVOICE.OPEN】"
-        request_params = json.loads(rows[0].request_params)
-        assert request_params["body"]["requestId"] == "1782116122395948"
-        assert request_params["body"]["data"]["billNo"] == "KP202606230001"
+        assert rows == []
     finally:
         app.dependency_overrides.clear()
         db.close()

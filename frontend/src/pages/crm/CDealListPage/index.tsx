@@ -32,6 +32,7 @@ import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChange
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import StudentMaterialModal from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialModal";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
@@ -40,6 +41,8 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
 import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
@@ -62,7 +65,9 @@ import {
   canApplyCOrderRefund,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
+  orderForAutoOnlinePayment,
 } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 const DEAL_STATUS_SHORTCUTS = [
@@ -254,6 +259,7 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 function CDealListPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<COrderItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -306,6 +312,7 @@ function CDealListPage() {
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
+  const [materialOrder, setMaterialOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [rebateOpen, setRebateOpen] = useState(false);
@@ -751,6 +758,7 @@ function CDealListPage() {
             onProductChange={setProductChangeOrder}
             onStudentReplacement={setStudentReplacementOrder}
             onLedger={setLedgerOrder}
+            onMaterial={() => setMaterialOrder(record)}
             onInvoice={(order) => {
               setInvoiceOrders([order]);
               setInvoiceOpen(true);
@@ -1094,6 +1102,24 @@ function CDealListPage() {
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
         onClose={() => setPaymentOrder(null)}
         onViewSignedContract={(order) => void handleViewSignedContract(order)}
         onPaid={async () => {
@@ -1153,6 +1179,13 @@ function CDealListPage() {
           setPaymentOrder(order);
           setDetailOrder(null);
         }}
+      />
+      <StudentMaterialModal
+        open={Boolean(materialOrder)}
+        mode="fill"
+        record={materialOrder}
+        source="student"
+        onClose={() => setMaterialOrder(null)}
       />
       <OrderApprovalHistoryDrawer
         open={Boolean(approvalOrder)}
@@ -1267,16 +1300,27 @@ function CDealListPage() {
           setDealSubmitting(true);
           try {
             const result = await confirmCDeal(payload);
-            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : "成交已添加");
+            const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+              ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+              : null;
+            showCOrderHeadTeacherWechatModal(result.order);
+            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : autoPaymentOrder ? "成交已添加，已进入在线支付" : "成交已添加");
             setDealOpen(false);
-            navigate("/crm/deals", {
-              state: {
-                openOrder: {
-                  ...result.order,
-                  paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+            if (autoPaymentOrder) {
+              setPaymentOrder(autoPaymentOrder);
+              setQueryKey((previous) => previous + 1);
+            } else if (result.order.paymentStatus === "PARTIAL") {
+              setPaymentOrder(result.order);
+            } else {
+              navigate("/crm/deals", {
+                state: {
+                  openOrder: {
+                    ...result.order,
+                    paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                  },
                 },
-              },
-            });
+              });
+            }
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

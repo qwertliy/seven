@@ -3,6 +3,8 @@ import { Button, Empty, Spin, Tabs, Tooltip, message, type TableColumnsType } fr
 import { Link, useNavigate, useParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import ReminderModal from "@/components/ReminderModal";
 import StatusTag from "@/components/StatusTag";
@@ -46,7 +48,8 @@ import {
   renderCrmTags,
   textOrDash,
 } from "../cCrmShared";
-import { canShowCOrderOnlinePay } from "../cOrderActions";
+import { canShowCOrderOnlinePay, orderForAutoOnlinePayment } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 type InfoItem = {
   label: string;
@@ -340,6 +343,7 @@ function ContractList({ detail }: { detail: CCustomerDetailResponse | null }) {
 function CustomerDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [detail, setDetail] = useState<CCustomerDetailResponse | null>(null);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
@@ -822,16 +826,25 @@ function CustomerDetailPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : "成交已发起");
+              const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+                ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+                : null;
+              showCOrderHeadTeacherWechatModal(result.order);
+              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : autoPaymentOrder ? "成交已发起，已进入在线支付" : "成交已发起");
               setDealOpen(false);
-              navigate("/crm/deals", {
-                state: {
-                  openOrder: {
-                    ...result.order,
-                    paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+              if (autoPaymentOrder) {
+                setPaymentOrder(autoPaymentOrder);
+                await loadData();
+              } else {
+                navigate("/crm/deals", {
+                  state: {
+                    openOrder: {
+                      ...result.order,
+                      paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                    },
                   },
-                },
-              });
+                });
+              }
             } catch (error) {
               messageApi.error(
                 error instanceof Error ? error.message : "发起成交失败"
@@ -846,11 +859,29 @@ function CustomerDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPay={(order) => setPaymentOrder(order)}
+        onPay={(order) => canShowCOrderOnlinePay(order) && setPaymentOrder(order)}
       />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
         onClose={() => setPaymentOrder(null)}
         onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {

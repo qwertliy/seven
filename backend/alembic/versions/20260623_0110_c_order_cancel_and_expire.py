@@ -58,6 +58,13 @@ def _column_exists(connection, table_name: str, column_name: str) -> bool:
     return column_name in {column["name"] for column in sa.inspect(connection).get_columns(table_name, schema="public")}
 
 
+def _index_exists(connection, table_name: str, index_name: str) -> bool:
+    """Return whether one index exists."""
+    if not _table_exists(connection, table_name):
+        return False
+    return index_name in {index["name"] for index in sa.inspect(connection).get_indexes(table_name, schema="public")}
+
+
 def _permission_id_by_code(connection, code: str) -> int | None:
     """Fetch one permission id by code."""
     return connection.execute(
@@ -137,7 +144,7 @@ def _seed_permissions(connection) -> None:
 def _seed_scheduled_jobs(connection) -> None:
     """Seed the expire-cancel scheduled job."""
     existing = connection.execute(
-        sa.text("SELECT id FROM scheduled_jobs WHERE job_code = :job_code AND is_deleted = FALSE"),
+        sa.text("SELECT id FROM scheduled_jobs WHERE job_code = :job_code"),
         {"job_code": DEFAULT_JOB["job_code"]},
     ).scalar_one_or_none()
     if existing is None:
@@ -173,7 +180,6 @@ def _seed_scheduled_jobs(connection) -> None:
                 enabled = :enabled,
                 settings = CAST(:settings AS json),
                 status = 'ACTIVE',
-                is_deleted = FALSE,
                 updated_by = 1
             WHERE job_code = :job_code
             """
@@ -211,9 +217,12 @@ def upgrade() -> None:
         if not _column_exists(connection, "c_orders", "payment_business_subject_snapshot"):
             op.add_column("c_orders", sa.Column("payment_business_subject_snapshot", sa.JSON(), nullable=True))
         if connection.dialect.name == "postgresql":
-            op.create_index("ix_c_orders_expire_at", "c_orders", ["expire_at"], unique=False)
-            op.create_index("ix_c_orders_canceled_at", "c_orders", ["canceled_at"], unique=False)
-            op.create_index("ix_c_orders_payment_business_subject_id", "c_orders", ["payment_business_subject_id"], unique=False)
+            if not _index_exists(connection, "c_orders", "ix_c_orders_expire_at"):
+                op.create_index("ix_c_orders_expire_at", "c_orders", ["expire_at"], unique=False)
+            if not _index_exists(connection, "c_orders", "ix_c_orders_canceled_at"):
+                op.create_index("ix_c_orders_canceled_at", "c_orders", ["canceled_at"], unique=False)
+            if not _index_exists(connection, "c_orders", "ix_c_orders_payment_business_subject_id"):
+                op.create_index("ix_c_orders_payment_business_subject_id", "c_orders", ["payment_business_subject_id"], unique=False)
         connection.execute(
             sa.text(
                 """
@@ -247,7 +256,6 @@ def upgrade() -> None:
                             END
                         ) AS payment_config_subject_id
                     FROM c_payment_orders
-                    WHERE is_deleted = FALSE
                     ORDER BY order_id, paid_at DESC NULLS LAST, id DESC
                 ) p
                 WHERE o.id = p.order_id
@@ -275,8 +283,11 @@ def downgrade() -> None:
     )
     if _table_exists(connection, "c_orders") and connection.dialect.name == "postgresql":
         with contextlib.suppress(Exception):
-            op.drop_index("ix_c_orders_payment_business_subject_id", table_name="c_orders")
+            if _index_exists(connection, "c_orders", "ix_c_orders_payment_business_subject_id"):
+                op.drop_index("ix_c_orders_payment_business_subject_id", table_name="c_orders")
         with contextlib.suppress(Exception):
-            op.drop_index("ix_c_orders_canceled_at", table_name="c_orders")
+            if _index_exists(connection, "c_orders", "ix_c_orders_canceled_at"):
+                op.drop_index("ix_c_orders_canceled_at", table_name="c_orders")
         with contextlib.suppress(Exception):
-            op.drop_index("ix_c_orders_expire_at", table_name="c_orders")
+            if _index_exists(connection, "c_orders", "ix_c_orders_expire_at"):
+                op.drop_index("ix_c_orders_expire_at", table_name="c_orders")

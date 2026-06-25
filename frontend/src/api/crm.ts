@@ -472,6 +472,9 @@ export type COrderItem = {
   feeItems?: COrderFeeItem[];
   amount: number;
   paidAmount: number;
+  depositEnabled?: boolean;
+  depositAmount?: number;
+  unpaidAmount?: number;
   availableInvoiceAmount?: number;
   revenueAmount?: number;
   commissionBaseAmount?: number;
@@ -499,6 +502,13 @@ export type COrderItem = {
   createdAt?: string;
   updatedAt?: string;
   studentId?: number;
+  headTeacher?: {
+    id: number;
+    name?: string | null;
+    phone?: string | null;
+    wechat?: string | null;
+    wechatQrCodeUrl?: string | null;
+  } | null;
   latestApproval?: COrderApprovalItem | null;
 };
 
@@ -673,6 +683,7 @@ export type ChinaumsPaymentOrderStatus = {
   status: string;
   billStatus?: string;
   billPayment?: Record<string, unknown>;
+  amountCent?: number;
   order: COrderItem;
   customer?: {
     id: number;
@@ -720,6 +731,7 @@ export type ProductChangePaymentOrderStatus = Omit<ChinaumsPaymentOrderStatus, "
 
 export type ChinaumsPaymentQrCodePayload = {
   businessSubjectId?: number;
+  amountCent?: number;
   expireMinutes?: number;
   remark?: string;
 };
@@ -844,6 +856,8 @@ export type FinanceFundLedgerItem = {
   occurredAt?: string;
   bizType?: string;
   bizTypeLabel?: string;
+  paymentPhase?: string | null;
+  paymentPhaseLabel?: string | null;
   sourceTable?: string;
   sourceId?: number;
   sourceNo?: string;
@@ -1192,6 +1206,8 @@ export type COrderLedgerRecordItem = {
   id: string;
   recordType: string;
   recordTypeLabel: string;
+  paymentPhase?: string | null;
+  paymentPhaseLabel?: string | null;
   recordNo?: string;
   direction?: "INCOME" | "EXPENSE" | string;
   amount: number;
@@ -1344,6 +1360,8 @@ export type CConfirmDealPayload = {
   channelId?: number;
   supplierProductPriceId?: number;
   dealPayMethod?: "ONLINE" | "BANK_TRANSFER" | "FREE_SERVICE";
+  depositEnabled?: boolean;
+  depositAmount?: number;
   businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;

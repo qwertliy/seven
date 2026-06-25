@@ -192,8 +192,6 @@ def _default_meta_for_request(request: Request) -> AuditMeta | None:
         return AuditMeta("auth", "系统管理", "LOGOUT", "auth:logout", "用户退出系统", False, False, "WEB_ADMIN")
     if path.startswith("/api/public/approval/feishu/action"):
         return AuditMeta("approval", "审批中心", "APPROVE", "approval:feishu-action", "飞书审批动作", True, False, "FEISHU")
-    if path.startswith("/api/public/invoices/callback") or path.startswith("/api/public/invoices/baiwang/callback"):
-        return AuditMeta("finance", "财务管理", "CALLBACK", "finance:invoice:callback", "接收发票云开票回调", True, False, "PUBLIC")
     if path.startswith("/api/public/contracts/signing") and method != "GET":
         return AuditMeta("crm", "CRM管理", "SIGN", "crm:c-contract:public-sign", "公开合同签署动作", True, False, "PUBLIC")
     if path.startswith("/api/public/education/schedules/") and path.endswith("/signing/submit"):

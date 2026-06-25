@@ -305,6 +305,8 @@ class COrder(AuditMixin, Base):
     payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="PENDING_PAY", nullable=False)
     deal_pay_method: Mapped[str | None] = mapped_column(String(32))
+    deposit_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否启用定金支付")
+    deposit_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), comment="定金金额")
     payment_business_subject_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="支付主体ID")
     payment_business_subject_name: Mapped[str | None] = mapped_column(String(128), comment="支付主体名称")
     payment_business_subject_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="支付主体快照")
