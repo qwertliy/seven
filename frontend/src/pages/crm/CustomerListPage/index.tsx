@@ -459,7 +459,7 @@ function CustomerListPage() {
         <MetricCard value={`${stats.total}`} label="客户总数" />
         <MetricCard
           value={`${stats.activeCount}`}
-          label="活跃客户"
+          label="待成交客户"
           accent="text-emerald-600"
         />
         <MetricCard
@@ -487,8 +487,8 @@ function CustomerListPage() {
               onChange={setStatus}
               placeholder="全部客户状态"
               options={[
+                { label: "待成交", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "活跃", value: "PENDING_DEAL" },
               ]}
             />
           </div>

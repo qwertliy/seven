@@ -26,6 +26,7 @@ from app.services.crm_c import (
     _get_c_order_or_404,
     serialize_c_order,
     serialize_c_payment_record,
+    sync_customer_deal_status,
 )
 from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
@@ -597,6 +598,7 @@ def finalize_paid_order(
     from app.services.booking import trigger_auto_class_assignment_for_order
 
     trigger_auto_class_assignment_for_order(db, order, current_user, source=source or "PAYMENT_PAID")
+    sync_customer_deal_status(db, order.customer_id, current_user.id if current_user else None)
 
     db.add(order)
     db.commit()
@@ -1363,6 +1365,7 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
         order.refund_status = "REFUNDED" if is_full_refund else "PARTIAL_REFUNDED"
         release_order_fund_ledger_allocations_after_refund(db, order, _from_cent(payload.refund_amount_cent), current_user.id)
         sync_order_fee_item_refunds(db, order)
+        sync_customer_deal_status(db, order.customer_id, current_user.id)
     elif refund_status in {"FAIL", "FAILED"}:
         refund.refund_status = "FAIL"
         payment_order.status = "PAID"

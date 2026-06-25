@@ -57,7 +57,7 @@ from app.services.approval_engine import (
     validate_approval_dsl,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
-from app.services.crm_c import _apply_related_scope, _create_or_update_student_from_paid_order, _generate_biz_no, _money, _normalize_text
+from app.services.crm_c import _apply_related_scope, _create_or_update_student_from_paid_order, _generate_biz_no, _money, _normalize_text, sync_customer_deal_status
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
     count_pending_finance_refund_applications,
@@ -902,6 +902,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
             from app.services.booking import trigger_auto_class_assignment_for_order
 
             trigger_auto_class_assignment_for_order(db, order, operator, source="FUND_LEDGER_ALLOCATION")
+            sync_customer_deal_status(db, order.customer_id, operator.id)
         order.updated_by = operator.id
         db.add(order)
         sync_order_receivable_after_payment(db, order, fund_ledger=ledger)

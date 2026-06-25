@@ -361,10 +361,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     AI手机通话自动创建: "AI手机通话自动创建",
   },
   CUSTOMER_STATUS: {
-    ACTIVE: "活跃",
+    ACTIVE: "待成交",
     DEAL: "已成交",
-    LOST: "已流失",
-    DISABLED: "停用",
   },
   C_ORDER_STATUS: {
     PENDING_PAY: "待支付",
@@ -1054,9 +1052,8 @@ export function CustomerFormModal({
             <Select
               searchMode="off"
               options={[
-                { label: "活跃", value: "ACTIVE" },
+                { label: "待成交", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "已流失", value: "LOST" },
               ]}
             />
           </Form.Item>

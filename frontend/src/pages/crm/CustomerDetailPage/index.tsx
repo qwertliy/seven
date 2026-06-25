@@ -647,7 +647,7 @@ function CustomerDetailPage() {
                       variant="success"
                       label={
                         customer?.status === "ACTIVE"
-                          ? "跟进中"
+                          ? "待成交"
                           : enumLabel(
                               fieldOptions,
                               "CUSTOMER_STATUS",
@@ -710,7 +710,7 @@ function CustomerDetailPage() {
                         variant="success"
                         label={
                           customer?.status === "ACTIVE"
-                            ? "跟进中"
+                            ? "待成交"
                             : enumLabel(
                                 fieldOptions,
                                 "CUSTOMER_STATUS",
