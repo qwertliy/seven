@@ -995,6 +995,8 @@ class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
     response_payload: Mapped[dict | None] = mapped_column(JSON)
     response_code: Mapped[str | None] = mapped_column(String(64))
     response_message: Mapped[str | None] = mapped_column(String(500))
+    student_sync_success: Mapped[bool | None] = mapped_column(Boolean, default=None, comment="学员信息是否同步成功")
+    product_sync_success: Mapped[bool | None] = mapped_column(Boolean, default=None, comment="产品信息是否同步成功")
     last_error: Mapped[str | None] = mapped_column(Text)
     last_synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_by: Mapped[int | None] = mapped_column(Integer)

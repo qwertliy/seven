@@ -613,6 +613,13 @@ export type CPaymentRecordItem = {
   paymentOrderId?: number;
   ownerId?: number;
   ownerName?: string;
+  hanlianAcademySyncStatus?: string;
+  hanlianAcademySyncScene?: string;
+  hanlianAcademySyncLastError?: string;
+  hanlianAcademySyncLastSyncedAt?: string;
+  hanlianAcademySyncAttemptCount?: number;
+  hanlianAcademyStudentSyncSuccess?: boolean;
+  hanlianAcademyProductSyncSuccess?: boolean;
   amount: number;
   payMethod?: string;
   transactionNo?: string;
@@ -621,6 +628,39 @@ export type CPaymentRecordItem = {
   remark?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type CPaymentHanlianSyncRecord = {
+  id: number;
+  orderId: number;
+  orderNo: string;
+  studentId?: number;
+  studentName?: string;
+  phone?: string;
+  syncScene: string;
+  status: string;
+  attemptCount: number;
+  endpointUrl?: string;
+  requestPayload?: unknown;
+  responsePayload?: unknown;
+  responseCode?: string;
+  responseMessage?: string;
+  lastError?: string;
+  lastSyncedAt?: string;
+  studentSyncSuccess?: boolean;
+  productSyncSuccess?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  remark?: string;
+};
+
+export type CPaymentHanlianSyncLog = {
+  syncRecordExisted?: boolean;
+  previousSyncStatus?: string;
+  order?: COrderItem;
+  paymentRecord?: CPaymentRecordItem | null;
+  syncRecord?: CPaymentHanlianSyncRecord | null;
+  syncRecords?: CPaymentHanlianSyncRecord[];
 };
 
 export type ChinaumsPaymentOrderStatus = {
@@ -3023,6 +3063,20 @@ export async function fetchCDealDetail(id: number) {
   return response.data.data;
 }
 
+export async function refreshCDealHanlianSync(id: number) {
+  const response = await apiClient.post<ApiResponse<CPaymentHanlianSyncLog>>(
+    `/api/admin/crm/c-deals/${id}/hanlian-sync`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCDealHanlianSyncLog(id: number) {
+  const response = await apiClient.get<ApiResponse<CPaymentHanlianSyncLog>>(
+    `/api/admin/crm/c-deals/${id}/hanlian-sync`,
+  );
+  return response.data.data;
+}
+
 export async function simulateCDealPayment(id: number) {
   const response = await apiClient.post<ApiResponse<{
     order: COrderItem;
@@ -3458,6 +3512,20 @@ export async function refundCPayment(id: number, payload: ChinaumsRefundPayload)
   const response = await apiClient.post<ApiResponse<ChinaumsRefundResult>>(
     `/api/admin/crm/c-payments/${id}/refund`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function refreshCPaymentHanlianSync(id: number) {
+  const response = await apiClient.post<ApiResponse<CPaymentHanlianSyncLog>>(
+    `/api/admin/crm/c-payments/${id}/hanlian-sync`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCPaymentHanlianSyncLog(id: number) {
+  const response = await apiClient.get<ApiResponse<CPaymentHanlianSyncLog>>(
+    `/api/admin/crm/c-payments/${id}/hanlian-sync`,
   );
   return response.data.data;
 }
