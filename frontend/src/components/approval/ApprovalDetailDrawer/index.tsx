@@ -10,7 +10,15 @@ import {
   type TableColumnsType,
 } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
-import { ArrowRight, Check, Clock3, Hourglass, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock3,
+  Hourglass,
+  Printer,
+  X,
+} from "lucide-react";
 import {
   approveApprovalTask,
   fetchApprovalInstanceDetail,
@@ -21,6 +29,7 @@ import {
   type ApprovalTimelineItem,
 } from "@/api/approval";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import { printApprovalInstance } from "@/components/approval/approvalPrint";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import useAuth from "@/components/auth/useAuth";
 import DataTable from "@/components/DataTable";
@@ -68,6 +77,8 @@ type ContractProductSnapshotItem = {
 
 type RebateSnapshotOrderItem = {
   orderNo?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   phone?: string;
   productName?: string;
@@ -84,6 +95,8 @@ type RebateSnapshotInvoiceItem = FileAsset;
 type SupplierExpenseSnapshotItem = {
   orderNo?: string;
   order_no?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   gender?: string;
   idCardNo?: string;
@@ -102,6 +115,8 @@ type AppraisalFeeSnapshotItem = {
   source_type?: string;
   orderNo?: string;
   order_no?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   student_name?: string;
   idCardNo?: string;
@@ -149,6 +164,8 @@ type InvoiceSnapshotItem = {
   channelName?: string;
   counterpartyName?: string;
   occurredAt?: string;
+  studentId?: number;
+  student_id?: number;
   studentName?: string;
   phone?: string;
   productName?: string;
@@ -1157,6 +1174,7 @@ function ApprovalDetailDrawer({
         width: 180,
         render: (_, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName}
             phone={record.phone}
           />
@@ -1278,6 +1296,7 @@ function ApprovalDetailDrawer({
         width: 150,
         render: (_: unknown, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName}
             phone={record.phone}
           />
@@ -1371,6 +1390,7 @@ function ApprovalDetailDrawer({
         width: 120,
         render: (_, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName || record.student_name}
             phone={record.phone}
           />
@@ -1525,6 +1545,7 @@ function ApprovalDetailDrawer({
         width: 180,
         render: (_, record) => (
           <StudentProfilePopover
+            studentId={record.studentId || record.student_id}
             name={record.studentName}
             phone={record.phone}
           />
@@ -1855,6 +1876,21 @@ function ApprovalDetailDrawer({
     });
   }
 
+  function handlePrint() {
+    if (!detail) {
+      messageApi.warning("审批详情加载完成后再打印");
+      return;
+    }
+    try {
+      const printUserName = user?.realName || user?.username || "-";
+      printApprovalInstance({ ...detail, printUserName });
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "打开打印预览失败",
+      );
+    }
+  }
+
   return (
     <>
       {contextHolder}
@@ -1867,6 +1903,14 @@ function ApprovalDetailDrawer({
         }
         footer={
           <div className="flex justify-end gap-2">
+            <Button
+              className="h-9 min-w-[82px] rounded-[4px]"
+              icon={<Printer className="h-4 w-4" />}
+              disabled={loading || !detail}
+              onClick={handlePrint}
+            >
+              打印
+            </Button>
             {currentTask ? (
               <>
                 <Button

@@ -15,6 +15,7 @@ import {
 import { DeleteOutlined, EditOutlined, PlusOutlined, SaveOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -444,7 +445,16 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
           <Descriptions bordered size="small" column={2}>
             <Descriptions.Item label="姓名">{detail.student.name}</Descriptions.Item>
             <Descriptions.Item label="电话">{detail.student.phone || "-"}</Descriptions.Item>
-            <Descriptions.Item label="身份证">{detail.student.idCardNo || "-"}</Descriptions.Item>
+            <Descriptions.Item label="身份证">
+              <MaskedCopyText
+                value={detail.student.idCardNo}
+                masked
+                maskType="idCard"
+                tooltipTitle="点击复制身份证号"
+                copySuccessMessage="身份证号已复制"
+                copyErrorMessage="复制身份证号失败"
+              />
+            </Descriptions.Item>
             <Descriptions.Item label="证书">{detail.certificate.certificateName || "-"}</Descriptions.Item>
             {isFireOperator ? <Descriptions.Item label="考试批次">第 {detail.roundNo} 批次</Descriptions.Item> : null}
             {isFireOperator ? <Descriptions.Item label="第几次缴费">第 {detail.paymentNo} 次</Descriptions.Item> : null}

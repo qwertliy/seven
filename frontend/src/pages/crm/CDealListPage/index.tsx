@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Descriptions, Empty, Input, Modal, Spin, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -584,6 +585,7 @@ function CDealListPage() {
             studentId={record.studentId}
             name={record.customerName}
             phone={record.phone}
+            maskPhone={true}
           />
         ),
       },
@@ -599,7 +601,22 @@ function CDealListPage() {
           </Tooltip>
         ),
       },
-      { title: "身份证号", dataIndex: "idCardNo", fixed: "left", width: 190, render: textOrDash },
+      {
+        title: "身份证号",
+        dataIndex: "idCardNo",
+        fixed: "left",
+        width: 190,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="idCard"
+            tooltipTitle="点击复制身份证号"
+            copySuccessMessage="身份证号已复制"
+            copyErrorMessage="复制身份证号失败"
+          />
+        ),
+      },
       {
         title: "成交金额",
         dataIndex: "amount",

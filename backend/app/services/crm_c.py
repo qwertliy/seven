@@ -6187,6 +6187,41 @@ def _assert_c_contract_access(db: Session, current_user: UnifiedUser, contract: 
     )
 
 
+def customer_has_completed_deal_order(db: Session, customer_id: int | None) -> bool:
+    """Return whether one customer has at least one valid paid or completed C-end order."""
+    if customer_id is None:
+        return False
+    return (
+        db.query(COrder.id)
+        .filter(
+            COrder.customer_id == customer_id,
+            COrder.is_deleted.is_(False),
+            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+            or_(
+                COrder.payment_status == "PAID",
+                COrder.status.in_(["PAID", "COMPLETED"]),
+            ),
+        )
+        .first()
+        is not None
+    )
+
+
+def sync_customer_deal_status(db: Session, customer_id: int | None, operator_id: int | None = None) -> None:
+    """Recalculate one customer status from valid paid or completed C-end orders."""
+    if customer_id is None:
+        return
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.is_deleted.is_(False)).first()
+    if customer is None:
+        return
+    next_status = "DEAL" if customer_has_completed_deal_order(db, customer_id) else "ACTIVE"
+    if customer.status == next_status:
+        return
+    customer.status = next_status
+    customer.updated_by = operator_id or customer.updated_by
+    db.add(customer)
+
+
 def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
     if payload.source_type not in {"lead", "customer", "manual"}:
@@ -6377,7 +6412,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             education=payload.education,
             lifecycle_stage="deal",
             source_code=lead.source_code if lead else "manual_deal",
-            status="DEAL",
+            status="ACTIVE",
             created_by=current_user.id,
             updated_by=current_user.id,
             remark=payload.remark,
@@ -6393,7 +6428,6 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         customer.address = payload.address or customer.address
         customer.education = payload.education or customer.education
         customer.lifecycle_stage = "deal"
-        customer.status = "DEAL"
         customer.owner_id = customer.owner_id or deal_owner_id
         customer.updated_by = current_user.id
         db.add(customer)

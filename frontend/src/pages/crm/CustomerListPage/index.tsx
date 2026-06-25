@@ -30,6 +30,7 @@ import {
   type OptionItem,
   type SystemTagOptionGroup,
 } from "@/api/crm";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { hasPermission } from "@/components/auth/permission";
@@ -68,6 +69,12 @@ const CREATED_RANGE_OPTIONS = [
 ] as const;
 type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
 type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function maskWechat(value: string) {
+  if (value.length <= 3) return "***";
+  if (value.length <= 6) return `${value.slice(0, 1)}***${value.slice(-1)}`;
+  return `${value.slice(0, 3)}***${value.slice(-2)}`;
+}
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
@@ -201,8 +208,36 @@ function CustomerListPage() {
           </Link>
         ),
       },
-      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
-      { title: "微信", dataIndex: "wechat", width: 140, render: textOrDash },
+      {
+        title: "手机号",
+        dataIndex: "phone",
+        width: 140,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="phone"
+            tooltipTitle="点击复制手机号"
+            copySuccessMessage="手机号已复制"
+            copyErrorMessage="复制手机号失败"
+          />
+        ),
+      },
+      {
+        title: "微信",
+        dataIndex: "wechat",
+        width: 140,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskText={maskWechat}
+            tooltipTitle="点击复制微信"
+            copySuccessMessage="微信已复制"
+            copyErrorMessage="复制微信失败"
+          />
+        ),
+      },
       {
         title: "学历",
         dataIndex: "education",
@@ -430,7 +465,7 @@ function CustomerListPage() {
         <MetricCard value={`${stats.total}`} label="客户总数" />
         <MetricCard
           value={`${stats.activeCount}`}
-          label="活跃客户"
+          label="待成交客户"
           accent="text-emerald-600"
         />
         <MetricCard
@@ -458,8 +493,8 @@ function CustomerListPage() {
               onChange={setStatus}
               placeholder="全部客户状态"
               options={[
+                { label: "待成交", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "待成交", value: "PENDING_DEAL" },
               ]}
             />
           </div>
@@ -655,3 +690,7 @@ function CustomerListPage() {
 }
 
 export default CustomerListPage;
+
+
+
+
