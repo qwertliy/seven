@@ -7,6 +7,7 @@ import UserProfilePopover from "@/components/UserProfilePopover";
 import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
 import {
   fetchStudentDetail,
+  fetchStudents,
   type StudentCertificateSummary,
   type StudentDetail,
   type StudentOrderPreview,
@@ -87,6 +88,14 @@ function paymentStatusText(value?: string) {
   return value ? PAYMENT_STATUS_LABELS[value] ?? value : "-";
 }
 
+function normalizeText(value?: string | null) {
+  return String(value || "").trim();
+}
+
+function normalizePhone(value?: string | null) {
+  return normalizeText(value).replace(/\D/g, "");
+}
+
 function CertificateList({ certificates }: { certificates: StudentCertificateSummary[] }) {
   if (!certificates.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无证书信息" />;
   return (
@@ -123,14 +132,38 @@ function StudentProfilePopover({
 
   async function openDetail() {
     setOpen(true);
-    if (!studentId || detail) return;
+    if (detail) return;
     setLoading(true);
     try {
-      setDetail(await fetchStudentDetail(studentId));
+      const resolvedStudentId = studentId || await resolveStudentIdBySnapshot();
+      if (!resolvedStudentId) return;
+      setDetail(await fetchStudentDetail(resolvedStudentId));
     } catch (error) {
       message.error(error instanceof Error ? error.message : "学员信息加载失败");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function resolveStudentIdBySnapshot() {
+    const keyword = normalizePhone(phone) || normalizeText(name);
+    if (!keyword) return undefined;
+    try {
+      const response = await fetchStudents({ keyword, page: 1, pageSize: 10 });
+      const snapshotPhone = normalizePhone(phone);
+      const snapshotName = normalizeText(name);
+      const matchedItems = response.items.filter((item) => {
+        const phoneMatched = snapshotPhone && normalizePhone(item.phone) === snapshotPhone;
+        const nameMatched = snapshotName && normalizeText(item.studentName) === snapshotName;
+        return phoneMatched || (!snapshotPhone && nameMatched);
+      });
+      const exactMatchedItems = snapshotPhone && snapshotName
+        ? matchedItems.filter((item) => normalizeText(item.studentName) === snapshotName)
+        : matchedItems;
+      const candidates = exactMatchedItems.length ? exactMatchedItems : matchedItems;
+      return candidates.length === 1 ? candidates[0].id : undefined;
+    } catch {
+      return undefined;
     }
   }
 
