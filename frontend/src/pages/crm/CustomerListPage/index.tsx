@@ -70,6 +70,15 @@ function maskPhone(value?: string | null) {
   }
   return value.length >= 7 ? `${value.slice(0, 3)}****${value.slice(-4)}` : value;
 }
+function maskWechat(value?: string | null) {
+  const wechat = (value || "").trim();
+  if (!wechat) {
+    return "-";
+  }
+  if (wechat.length <= 3) return "***";
+  if (wechat.length <= 6) return `${wechat.slice(0, 1)}***${wechat.slice(-1)}`;
+  return `${wechat.slice(0, 3)}***${wechat.slice(-2)}`;
+}
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
@@ -203,7 +212,7 @@ function CustomerListPage() {
         ),
       },
       { title: "手机号", dataIndex: "phone", width: 140, render: maskPhone },
-      { title: "微信", dataIndex: "wechat", width: 140, render: textOrDash },
+      { title: "微信", dataIndex: "wechat", width: 140, render: maskWechat },
       {
         title: "学历",
         dataIndex: "education",
@@ -619,3 +628,7 @@ function CustomerListPage() {
 }
 
 export default CustomerListPage;
+
+
+
+
