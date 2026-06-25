@@ -232,6 +232,8 @@ class CConfirmDealRequest(BaseModel):
     channel_id: int | None = Field(default=None, alias="channelId")
     supplier_product_price_id: int | None = Field(default=None, alias="supplierProductPriceId")
     deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
+    deposit_enabled: bool = Field(default=False, alias="depositEnabled")
+    deposit_amount: float | None = Field(default=None, alias="depositAmount", ge=0)
     business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
     receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
     fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")

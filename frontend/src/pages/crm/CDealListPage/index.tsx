@@ -965,6 +965,24 @@ function CDealListPage() {
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
         onClose={() => setPaymentOrder(null)}
         onViewSignedContract={(order) => void handleViewSignedContract(order)}
         onPaid={async () => {
@@ -1065,16 +1083,30 @@ function CDealListPage() {
           setDealSubmitting(true);
           try {
             const result = await confirmCDeal(payload);
-            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : "成交已添加");
+            const shouldOpenPayment = Boolean(payload.depositEnabled && payload.depositAmount);
+            messageApi.success(result.requiresApproval ? "成交已添加，待审批" : shouldOpenPayment ? "成交已添加，已进入定金支付" : "成交已添加");
             setDealOpen(false);
-            navigate("/crm/deals", {
-              state: {
-                openOrder: {
-                  ...result.order,
-                  paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+            if (shouldOpenPayment) {
+              setPaymentOrder({
+                ...result.order,
+                paymentBusinessSubjectId:
+                  payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE"
+                    ? payload.businessSubjectId
+                    : undefined,
+              });
+              setQueryKey((previous) => previous + 1);
+            } else if (result.order.paymentStatus === "PARTIAL") {
+              setPaymentOrder(result.order);
+            } else {
+              navigate("/crm/deals", {
+                state: {
+                  openOrder: {
+                    ...result.order,
+                    paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                  },
                 },
-              },
-            });
+              });
+            }
           } catch (error) {
             messageApi.error(error instanceof Error ? error.message : "添加成交失败");
           } finally {

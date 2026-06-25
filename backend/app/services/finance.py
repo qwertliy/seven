@@ -78,6 +78,8 @@ APPRAISAL_FEE_ADVANCE_ALLOWED_REASONS = {"订单未包含鉴定费", "鉴定费�
 
 FUND_BIZ_TYPE_LABELS = {
     "C_ORDER_PAYMENT": "订单收款",
+    "C_ORDER_PAYMENT_DEPOSIT": "订单定金",
+    "C_ORDER_PAYMENT_TAIL": "订单尾款",
     "B_CONTRACT_PAYMENT": "B端合同收款",
     "MANUAL_INCOME": "人工收款",
     "BANK_IMPORT": "银行流水导入",
@@ -905,7 +907,8 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
             trigger_auto_class_assignment_for_order(db, order, operator, source="FUND_LEDGER_ALLOCATION")
         order.updated_by = operator.id
         db.add(order)
-        sync_order_receivable_after_payment(db, order, fund_ledger=ledger)
+        if order.payment_status == "PAID":
+            sync_order_receivable_after_payment(db, order, fund_ledger=ledger)
     elif target_type == "FINANCE_RECEIVABLE":
         receivable = target
         receivable.received_amount = float(_to_decimal(receivable.received_amount) + amount)

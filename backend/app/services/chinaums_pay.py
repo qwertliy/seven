@@ -412,6 +412,8 @@ def _order_payment_amount_cent(client: ChinaumsPayClient, order: COrder) -> int:
     configured = client._settings.chinaums_order_payment_test_amount_cent
     if configured is not None and configured > 0:
         return configured
+    if getattr(order, "deposit_enabled", False) and _money(order.paid_amount) <= 0 and getattr(order, "deposit_amount", None) is not None:
+        return _to_cent(order.deposit_amount)
     return _to_cent(order.amount) - _to_cent(order.paid_amount)
 
 
@@ -589,13 +591,12 @@ def _create_or_update_order_fund_ledger(
     operator_id: int,
     *,
     pay_method: str,
+    biz_type: str = "C_ORDER_PAYMENT",
     source: str | None = None,
 ) -> FinanceFundLedger:
-    """Create or update income ledger for a paid C-end order."""
+    """Create one income ledger row for one C-end order payment."""
     ledger = None
-    if order.fund_ledger_id:
-        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == order.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
-    if ledger is None and transaction_no:
+    if transaction_no:
         ledger = (
             db.query(FinanceFundLedger)
             .filter(
@@ -607,20 +608,10 @@ def _create_or_update_order_fund_ledger(
             .first()
         )
     if ledger is None:
-        ledger = (
-            db.query(FinanceFundLedger)
-            .filter(
-                FinanceFundLedger.source_table == "c_orders",
-                FinanceFundLedger.source_id == order.id,
-                FinanceFundLedger.is_deleted.is_(False),
-            )
-            .first()
-        )
-    if ledger is None:
         ledger = FinanceFundLedger(
             ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
             direction="INCOME",
-            biz_type="C_ORDER_PAYMENT",
+            biz_type=biz_type,
             source_table="c_orders",
             source_id=order.id,
             source_no=order.order_no,
@@ -653,8 +644,41 @@ def _create_or_update_order_fund_ledger(
     ledger.unsettled_amount = 0
     ledger.owner_id = order.owner_id
     ledger.updated_by = operator_id
-    ledger.remark = f"订单收款，订单号：{order.order_no}" if source != "SIMULATED" else f"模拟订单收款，订单号：{order.order_no}"
+    payment_label = "模拟订单收款" if source == "SIMULATED" else "订单收款"
+    payment_suffix = f"，交易号：{transaction_no}" if transaction_no else ""
+    ledger.remark = f"{payment_label}，订单号：{order.order_no}{payment_suffix}"
     db.add(ledger)
+    db.flush()
+    return ledger
+
+
+def _sync_order_payment_fund_ledger(
+    db: Session,
+    order: COrder,
+    *,
+    amount: float,
+    transaction_no: str | None,
+    paid_at: datetime,
+    current_user: UnifiedUser | None,
+    pay_method: str,
+    biz_type: str = "C_ORDER_PAYMENT",
+    source: str | None = None,
+) -> FinanceFundLedger:
+    """Create or update the payment fund ledger for one order payment."""
+    operator_id = current_user.id if current_user else (order.updated_by or order.created_by or 1)
+    ledger = _create_or_update_order_fund_ledger(
+        db,
+        order,
+        amount=amount,
+        transaction_no=transaction_no,
+        paid_at=paid_at,
+        operator_id=operator_id,
+        pay_method=pay_method,
+        biz_type=biz_type,
+        source=source,
+    )
+    order.fund_ledger_id = ledger.id
+    db.add(order)
     db.flush()
     return ledger
 
@@ -771,8 +795,9 @@ def finalize_paid_order(
         raise AppError("CHINAUMS-PAY-AMOUNT-001", "支付金额必须大于0", 400)
     if amount > _money(order.amount):
         raise AppError("CHINAUMS-PAY-AMOUNT-002", "支付金额不能超过订单金额", 400)
-    if payment_order is None and _to_cent(order.amount) != amount_cent:
-        raise AppError("CHINAUMS-PAY-AMOUNT-003", "当前仅支持订单全额支付", 400)
+    remaining_amount = _money(order.amount) - _money(order.paid_amount)
+    if amount > remaining_amount:
+        raise AppError("CHINAUMS-PAY-AMOUNT-003", "支付金额不能超过订单剩余应付金额", 400)
 
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     payment_record = None
@@ -808,11 +833,11 @@ def finalize_paid_order(
         db.add(payment_record)
         db.flush()
 
-    order.paid_amount = _money(order.amount)
-    order.unpaid_amount = 0
+    order.paid_amount = _money(order.paid_amount) + amount
+    order.unpaid_amount = max(_money(order.amount) - _money(order.paid_amount), 0)
     order.paid_at = paid_at.isoformat()
-    order.payment_status = "PAID"
-    order.status = "PAID"
+    order.payment_status = "PAID" if order.unpaid_amount <= 0 else "PARTIAL"
+    order.status = "PAID" if order.payment_status == "PAID" else "PARTIAL_PAID"
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     if order.product_id and not order.certificate_id:
         product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
@@ -820,8 +845,10 @@ def finalize_paid_order(
             order.certificate_id = product.certificate_id
             order.certificate_name = db.query(Certificate.certificate_name).filter(Certificate.id == product.certificate_id).scalar()
 
-    student = _create_or_update_student_from_paid_order(db, order, current_user)
-    order.student_id = student.id
+    student = None
+    if order.payment_status == "PAID":
+        student = _create_or_update_student_from_paid_order(db, order, current_user)
+        order.student_id = student.id
     if payment_order is not None:
         payment_order.status = "PAID"
         payment_order.paid_at = paid_at
@@ -831,38 +858,41 @@ def finalize_paid_order(
             order.payment_business_subject_id = payment_order.business_subject_id
             order.payment_business_subject_name = payment_order.business_subject_name
             order.payment_business_subject_snapshot = payment_order.business_subject_snapshot
-    if order.service_first:
+    if order.payment_status == "PAID" and order.service_first:
         from app.services.finance import sync_order_receivable_after_payment
 
         sync_order_receivable_after_payment(db, order, current_user)
-    ledger = _create_or_update_order_fund_ledger(
+    ledger_biz_type = "C_ORDER_PAYMENT_DEPOSIT" if getattr(order, "deposit_enabled", False) and _money(order.paid_amount) == amount else "C_ORDER_PAYMENT_TAIL" if getattr(order, "deposit_enabled", False) and order.payment_status in {"PARTIAL", "PARTIAL_PAID"} else "C_ORDER_PAYMENT"
+    ledger = _sync_order_payment_fund_ledger(
         db,
         order,
         amount=amount,
         transaction_no=transaction_no,
         paid_at=paid_at,
-        operator_id=current_user.id if current_user else (order.updated_by or order.created_by or 1),
+        current_user=current_user,
         pay_method=pay_method,
+        biz_type=ledger_biz_type,
         source=source,
     )
-    order.fund_ledger_id = ledger.id
-    sync_order_fee_item_payments(db, order)
-    from app.services.c_order_product_changes import create_order_deal_performance
+    if order.payment_status == "PAID":
+        sync_order_fee_item_payments(db, order)
+        from app.services.c_order_product_changes import create_order_deal_performance
 
-    create_order_deal_performance(db, order, current_user)
-    from app.services.supplier_finance import create_supplier_expense_for_order
+        create_order_deal_performance(db, order, current_user)
+        from app.services.supplier_finance import create_supplier_expense_for_order
 
-    create_supplier_expense_for_order(db, order, current_user)
-    from app.services.booking import trigger_auto_class_assignment_for_order
+        create_supplier_expense_for_order(db, order, current_user)
+        from app.services.booking import trigger_auto_class_assignment_for_order
 
-    trigger_auto_class_assignment_for_order(db, order, current_user, source=source or "PAYMENT_PAID")
+        trigger_auto_class_assignment_for_order(db, order, current_user, source=source or "PAYMENT_PAID")
 
     db.add(order)
     db.commit()
     db.refresh(order)
-    from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
+    if student is not None:
+        from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
 
-    sync_paid_order_to_hanlian_academy(db, order, student, current_user)
+        sync_paid_order_to_hanlian_academy(db, order, student, current_user)
     customer = _order_customer(db, order)
     return {
         "order": serialize_c_order(
@@ -897,7 +927,12 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)
-    desired_amount_cent = _order_payment_amount_cent(client, order)
+    desired_amount_cent = payload.amount_cent or _order_payment_amount_cent(client, order)
+    remaining_cent = _to_cent(order.amount) - _to_cent(order.paid_amount)
+    if desired_amount_cent <= 0:
+        raise AppError("CHINAUMS-PAY-AMOUNT-004", "支付金额必须大于0", 400)
+    if desired_amount_cent > remaining_cent:
+        raise AppError("CHINAUMS-PAY-AMOUNT-005", "支付金额不能超过订单剩余应付金额", 400)
     desired_return_url = _order_payment_return_url(client)
     active = _active_payment_order(db, order.id)
     if (
@@ -994,6 +1029,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         "billQRCode": payment_order.bill_qrcode,
         "expireAt": payment_order.expire_at.isoformat() if payment_order.expire_at else None,
         "status": payment_order.status,
+        "amountCent": payment_order.amount_cent,
     }
 
 

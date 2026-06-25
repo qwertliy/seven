@@ -1284,6 +1284,89 @@ def test_simulate_c_order_payment_backfills_deal_pay_method() -> None:
         db.close()
 
 
+def test_partial_payment_creates_fund_ledger_and_leaves_order_partial() -> None:
+    """Verify partial order payment still writes one fund ledger row and keeps the order unpaid."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db, order_amount=8800.0)
+        order.deposit_enabled = True
+        order.deposit_amount = 500.0
+        db.commit()
+
+        result = finalize_paid_order(
+            db,
+            order=order,
+            amount_cent=50000,
+            pay_method="SIMULATED",
+            transaction_no="SIM-DEPOSIT-500",
+            current_user=user,
+            paid_at=datetime.now(UTC),
+        )
+
+        db.refresh(order)
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.transaction_no == "SIM-DEPOSIT-500", FinanceFundLedger.is_deleted.is_(False)).one()
+        assert result["order"]["paymentStatus"] == "PARTIAL"
+        assert order.payment_status == "PARTIAL"
+        assert order.status == "PARTIAL_PAID"
+        assert float(order.paid_amount) == 500
+        assert float(order.unpaid_amount) == 8300
+        assert ledger.amount == 500
+        assert ledger.transaction_no == "SIM-DEPOSIT-500"
+    finally:
+        db.close()
+
+
+def test_partial_payment_then_full_payment_keeps_deposit_ledger_and_adds_tail_ledger() -> None:
+    """Verify deposit and tail payment create two distinct income ledgers."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db, order_amount=8800.0)
+        order.deposit_enabled = True
+        order.deposit_amount = 500.0
+        db.commit()
+
+        finalize_paid_order(
+            db,
+            order=order,
+            amount_cent=50000,
+            pay_method="SIMULATED",
+            transaction_no="SIM-DEPOSIT-500",
+            current_user=user,
+            paid_at=datetime.now(UTC),
+        )
+        finalize_paid_order(
+            db,
+            order=order,
+            amount_cent=830000,
+            pay_method="SIMULATED",
+            transaction_no="SIM-TAIL-8300",
+            current_user=user,
+            paid_at=datetime.now(UTC),
+        )
+
+        db.refresh(order)
+        ledgers = (
+            db.query(FinanceFundLedger)
+            .filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False))
+            .order_by(FinanceFundLedger.created_at.asc(), FinanceFundLedger.id.asc())
+            .all()
+        )
+        assert [ledger.transaction_no for ledger in ledgers] == ["SIM-DEPOSIT-500", "SIM-TAIL-8300"]
+        assert [float(ledger.amount) for ledger in ledgers] == [500.0, 8300.0]
+        assert [ledger.biz_type for ledger in ledgers] == ["C_ORDER_PAYMENT_DEPOSIT", "C_ORDER_PAYMENT_TAIL"]
+        assert order.payment_status == "PAID"
+        assert order.status == "PAID"
+        assert float(order.paid_amount) == 8800
+        assert float(order.unpaid_amount) == 0
+        ledger_records = list_c_order_ledger_records(db, user, order.id)
+        assert [item["paymentPhaseLabel"] for item in ledger_records["items"] if item["recordType"] == "FUND_LEDGER"] == ["订单尾款", "订单定金"]
+        assert [item["paymentPhase"] for item in ledger_records["items"] if item["recordType"] == "FUND_LEDGER"] == ["TAIL", "DEPOSIT"]
+    finally:
+        db.close()
+
+
 def test_create_c_deal_payment_qrcode_keeps_selected_business_subject(monkeypatch) -> None:
     """Verify payment QR creation respects the selected payment subject."""
     os.environ.update(

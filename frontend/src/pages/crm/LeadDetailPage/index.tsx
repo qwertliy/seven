@@ -51,6 +51,7 @@ import {
   userOptions,
 } from "../cCrmShared";
 import { formatCurrency } from "@/components/crm/crmShared";
+import { canShowCOrderOnlinePay } from "../cOrderActions";
 
 type InfoItem = {
   label: string;
@@ -859,11 +860,29 @@ function LeadDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPay={(order) => setPaymentOrder(order)}
+        onPay={(order) => canShowCOrderOnlinePay(order) && setPaymentOrder(order)}
       />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
         onClose={() => setPaymentOrder(null)}
         onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
