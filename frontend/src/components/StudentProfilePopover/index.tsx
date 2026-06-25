@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Descriptions, Empty, Modal, Skeleton, Statistic, Tag, message } from "antd";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import StudentLearningTabs from "@/components/StudentLearningTabs";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
@@ -21,6 +22,7 @@ type StudentProfilePopoverProps = {
   idCardNo?: string | null;
   certificateName?: string | null;
   className?: string;
+  maskPhone?: boolean;
 };
 
 const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
@@ -113,6 +115,7 @@ function StudentProfilePopover({
   idCardNo,
   certificateName,
   className,
+  maskPhone = false,
 }: StudentProfilePopoverProps) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -132,14 +135,14 @@ function StudentProfilePopover({
   }
 
   const displayName = detail?.studentName || name || "未知学员";
-  const displayPhone = detail?.phone || phone || "-";
+  const rawPhone = detail?.phone || phone || "";
   const displayIdCardNo = detail?.idCardNo || idCardNo || "-";
   const displayCertificateName = detail?.latestCertificateName || certificateName || "-";
   const displayStudentId = detail?.id || studentId || "-";
 
   return (
     <>
-      <div className={`leading-6 ${className || ""}`}>
+      <div className={`flex flex-col items-start leading-6 ${className || ""}`}>
         <button
           type="button"
           className="prototype-link border-0 bg-transparent p-0 text-left font-medium"
@@ -147,7 +150,16 @@ function StudentProfilePopover({
         >
           {displayName}
         </button>
-        <div className="text-xs text-slate-500">{displayPhone}</div>
+        <div className="text-xs text-slate-500">
+          <MaskedCopyText
+            value={rawPhone}
+            masked={maskPhone}
+            maskType="phone"
+            tooltipTitle="点击复制手机号"
+            copySuccessMessage="手机号已复制"
+            copyErrorMessage="复制手机号失败"
+          />
+        </div>
       </div>
 
       <Modal
@@ -168,7 +180,15 @@ function StudentProfilePopover({
                   <div className="text-lg font-semibold text-slate-900">{displayName}</div>
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                     <span>学员ID：{displayStudentId}</span>
-                    <span>电话：{displayPhone}</span>
+                    <MaskedCopyText
+                      value={rawPhone}
+                      masked={maskPhone}
+                      maskType="phone"
+                      prefix="电话："
+                      tooltipTitle="点击复制手机号"
+                      copySuccessMessage="手机号已复制"
+                      copyErrorMessage="复制手机号失败"
+                    />
                     <span>身份证：{displayIdCardNo}</span>
                     <span>证书：{displayCertificateName}</span>
                   </div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import { Button, DatePicker, Input, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
@@ -144,17 +145,6 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   return [now.startOf("year"), now.endOf("year")];
 }
 
-function maskPhone(value?: string | null) {
-  const phone = (value || "").trim();
-  if (!phone) return "-";
-  return phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone;
-}
-
-function maskIdCardNo(value?: string | null) {
-  const idCardNo = (value || "").trim();
-  if (!idCardNo) return "-";
-  return idCardNo.length >= 8 ? `${idCardNo.slice(0, 4)}********${idCardNo.slice(-4)}` : idCardNo;
-}
 /**
  * Render C-end deal order list. The list is the source of the deal module.
  */
@@ -424,7 +414,8 @@ function CDealListPage() {
           <StudentProfilePopover
             studentId={record.studentId}
             name={record.customerName}
-            phone={maskPhone(record.phone)}
+            phone={record.phone}
+            maskPhone={true}
           />
         ),
       },
@@ -440,7 +431,22 @@ function CDealListPage() {
           </Tooltip>
         ),
       },
-      { title: "身份证号", dataIndex: "idCardNo", fixed: "left", width: 190, render: maskIdCardNo },
+      {
+        title: "身份证号",
+        dataIndex: "idCardNo",
+        fixed: "left",
+        width: 190,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="idCard"
+            tooltipTitle="点击复制身份证号"
+            copySuccessMessage="身份证号已复制"
+            copyErrorMessage="复制身份证号失败"
+          />
+        ),
+      },
       {
         title: "成交金额",
         dataIndex: "amount",
